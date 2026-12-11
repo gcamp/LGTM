@@ -13,8 +13,8 @@ struct PRDeskApp: App {
         }
         .menuBarExtraStyle(.window)
 
-        WindowGroup("Review", id: "review", for: TrialID.self) { $trialID in
-            ReviewWindowPlaceholder(trialID: trialID)
+        WindowGroup("Review", id: "review", for: ReviewTarget.self) { $target in
+            ReviewWindow(target: target)
                 .environment(store)
         }
 

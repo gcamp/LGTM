@@ -48,3 +48,9 @@ struct RemotePR: Codable, Identifiable, Hashable {
     var section: PRSection
     var updatedAt: Date
 }
+
+/// What a review window shows: a local trial, or a GitHub draft PR reviewed the same way.
+enum ReviewTarget: Codable, Hashable {
+    case trial(TrialID)
+    case pullRequest(repo: String, number: Int)
+}
