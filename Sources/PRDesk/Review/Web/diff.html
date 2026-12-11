@@ -100,12 +100,27 @@ button.link.danger { color: var(--danger); }
 .md a { color: var(--accent); text-decoration: none; } .md a:hover { text-decoration: underline; }
 .kw { color: var(--kw); } .str { color: var(--str); } .com { color: var(--com); font-style: italic; }
 .nu { color: var(--num); } .ty { color: var(--type); }
+.cid { font: 600 11px ui-monospace, Menlo, monospace; color: var(--fg); margin-right: 4px; }
+.tag { font-size: 10px; padding: 0 6px; border-radius: 8px; border: 1px solid var(--border); margin-left: 4px; }
+.tag.pending, .queued { color: #bf8700; }
+.tag.resolved { color: var(--added); }
+.msgs { margin-top: 8px; }
+.msg { margin-top: 6px; padding: 2px 0 2px 10px; border-left: 3px solid var(--border); }
+.msg.claude { border-left-color: var(--added); }
+.msg .md { font-size: 13px; line-height: 1.5; }
+.msg .meta b { color: var(--fg); font-weight: 600; }
+.comment.resolved { opacity: .8; }
+.comment .summary { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: var(--muted); }
+.reply-text { margin-top: 8px; min-height: 56px; }
+#conversation:empty { display: none; }
+#conversation { border: 1px solid var(--border); border-radius: 6px; padding: 8px 12px; margin-bottom: 14px; background: var(--card); }
+#conversation .conv-title { font-weight: 600; }
 @keyframes flash { from { box-shadow: 0 0 0 3px var(--accent); } to { box-shadow: none; } }
 .flash { animation: flash 1.2s ease-out; }
 </style>
 </head>
 <body>
-<main id="main"><header id="pr-header"></header><div id="files"></div></main>
+<main id="main"><header id="pr-header"></header><div id="conversation"></div><div id="files"></div></main>
 <script>
 "use strict";
 
@@ -126,6 +141,11 @@ const state = {
   header: null,
   editingHeader: false,
   currentFile: -1,
+  threads: {},            // comment id → messages (Claude's replies and the user's follow-ups)
+  overall: [],            // messages that belong to no comment
+  replyOpen: new Set(),   // threads whose reply box is open
+  replyDrafts: {},        // unsaved reply text per thread
+  expanded: new Set(),    // resolved threads shown in full
 };
 
 // MARK: - Bridge
@@ -180,6 +200,9 @@ window.prdesk = {
       restoreViewState(saved, doc.version);
       state.header = null;
       state.editingHeader = false;
+      state.replyOpen = new Set();
+      state.replyDrafts = {};
+      state.expanded = new Set();
       renderHeader();
     } else {
       state.selection = null;
@@ -190,20 +213,34 @@ window.prdesk = {
     state.version = doc.version;
     state.files = parsePatch(doc.patch || "");
     state.comments = doc.comments || [];
+    applyThreads(doc.threads);
     state.editingId = null;
     state.currentFile = -1;
     if (state.selection && !state.files[state.selection.file]) state.selection = null;
     collapseLargeFiles();
     renderAll();
+    renderConversation();
     main.scrollTop = scroll;
     publishOutline();
     trackCurrentFile();
   },
   clear() {
     saveViewState();
-    Object.assign(state, { key: null, version: null, files: [], comments: [], header: null, editingHeader: false });
+    Object.assign(state, { key: null, version: null, files: [], comments: [], header: null, editingHeader: false,
+      threads: {}, overall: [] });
     renderHeader();
     renderAll();
+    renderConversation();
+  },
+  // Swift owns which comments exist once sent, their ids and the conversation; only changed files re-render.
+  setThreads(payload) {
+    if (payload.key !== state.key) return;
+    const before = fileSignatures();
+    applyThreads(payload);
+    const after = fileSignatures();
+    after.forEach((signature, index) => { if (signature !== before[index]) rerenderFileKeepingFocus(index); });
+    renderConversation();
+    publishOutline();
   },
   setHeader(header) {
     if (header.key !== state.key) return;
@@ -368,6 +405,31 @@ function fileIndexOf(comment) {
   return state.files.findIndex((file) => file.path === comment.path && file.keyIndex.has(comment.endKey));
 }
 
+function applyThreads(payload) {
+  if (!payload) return;
+  state.comments = payload.comments || state.comments;
+  state.threads = payload.threads || {};
+  state.overall = payload.overall || [];
+}
+
+// What a file's comment rows show, to re-render only the files a thread update touched.
+function fileSignatures() {
+  return state.files.map((file) => JSON.stringify(state.comments.filter((c) => c.path === file.path)
+    .map((c) => [c.id, c.shortId, !!c.sentAt, !!c.resolved, c.text, state.threads[c.id] || []])));
+}
+
+function rerenderFileKeepingFocus(index) {
+  const active = document.activeElement;
+  const section = document.getElementById("file-" + index);
+  const focusId = active && active.id && section && section.contains(active) ? active.id : null;
+  const caret = focusId && active.selectionStart != null ? [active.selectionStart, active.selectionEnd] : null;
+  rerenderFile(index);
+  const element = focusId && document.getElementById(focusId);
+  if (!element) return;
+  element.focus();
+  if (caret) element.setSelectionRange(caret[0], caret[1]);
+}
+
 function commentFromSelection(text) {
   const { file: fileIndex, start, end } = state.selection;
   const file = state.files[fileIndex];
@@ -448,20 +510,81 @@ function fileBodyHTML(file, fileIndex) {
 }
 
 function commentHTML(comment) {
+  if (comment.sentAt) return threadHTML(comment);
   if (comment.id === state.editingId) {
     return `<div class="comment" id="c-${comment.id}">
-      <div class="meta"><span>${escapeHTML(commentLocation(comment))}</span></div>
+      <div class="meta"><span>${idLabel(comment)}${escapeHTML(commentLocation(comment))}</span></div>
       <textarea id="edit-text">${escapeHTML(comment.text)}</textarea>
       <div class="actions"><button data-action="cancel-edit">Cancel</button>
         <button class="primary" data-action="save-edit" data-id="${comment.id}">Save</button></div>
     </div>`;
   }
   return `<div class="comment" id="c-${comment.id}">
-    <div class="meta"><span>${escapeHTML(commentLocation(comment))}</span>
+    <div class="meta"><span>${idLabel(comment)}${escapeHTML(commentLocation(comment))}<span class="tag pending">pending</span></span>
       <span><button class="link" data-action="edit" data-id="${comment.id}">Edit</button>
       <button class="link danger" data-action="delete" data-id="${comment.id}">Delete</button></span></div>
     <div class="text">${escapeHTML(comment.text)}</div>
   </div>`;
+}
+
+function idLabel(comment) {
+  return comment.shortId ? `<span class="cid">${escapeHTML(comment.shortId)}</span>` : "";
+}
+
+function threadLink(action, label, id) {
+  return `<button class="link" data-action="${action}" data-id="${id}">${label}</button>`;
+}
+
+function threadHTML(comment) {
+  const id = comment.id;
+  const messages = state.threads[id] || [];
+  const location = `${idLabel(comment)}${escapeHTML(commentLocation(comment))}`;
+  if (comment.resolved && !state.expanded.has(id)) {
+    const count = messages.length ? ` · ${messages.length} repl${messages.length > 1 ? "ies" : "y"}` : "";
+    return `<div class="comment thread resolved" id="c-${id}">
+      <div class="meta"><span>${location}<span class="tag resolved">resolved</span>${count}</span>
+        <span>${threadLink("expand", "Show", id)}${threadLink("unresolve", "Unresolve", id)}</span></div>
+      <div class="summary">${escapeHTML(comment.text.split("\n")[0])}</div>
+    </div>`;
+  }
+  const actions = [];
+  if (!state.replyOpen.has(id)) actions.push(threadLink("reply", "Reply", id));
+  if (messages.some((message) => message.pending)) actions.push(threadLink("send-reply", "Send Reply", id));
+  if (comment.resolved) actions.push(threadLink("collapse", "Hide", id), threadLink("unresolve", "Unresolve", id));
+  else actions.push(threadLink("resolve", "Resolve", id));
+  return `<div class="comment thread${comment.resolved ? " resolved" : ""}" id="c-${id}">
+    <div class="meta"><span>${location}</span><span>${actions.join("")}</span></div>
+    <div class="text">${escapeHTML(comment.text)}</div>
+    ${messages.length ? `<div class="msgs">${messages.map(messageHTML).join("")}</div>` : ""}
+    ${state.replyOpen.has(id) ? replyBoxHTML(id) : ""}
+  </div>`;
+}
+
+function messageHTML(message) {
+  const claude = message.author === "claude";
+  const time = message.time ? ` · ${escapeHTML(message.time)}` : "";
+  const queued = message.pending ? ` · <span class="queued">queued for the next send</span>` : "";
+  const commits = (message.commits || []).length
+    ? ` · ${message.commits.map((sha) => `<code>${escapeHTML(sha)}</code>`).join(" ")}` : "";
+  const remove = message.pending
+    ? `<span><button class="link danger" data-action="delete-reply" data-id="${escapeHTML(message.id)}">Delete</button></span>` : "";
+  const body = claude ? `<div class="md">${renderMarkdown(message.body)}</div>` : `<div class="text">${escapeHTML(message.body)}</div>`;
+  return `<div class="msg ${claude ? "claude" : "you"}">
+    <div class="meta"><span><b>${claude ? "Claude" : "You"}</b>${time}${queued}${commits}</span>${remove}</div>${body}
+  </div>`;
+}
+
+function replyBoxHTML(id) {
+  return `<textarea id="reply-${id}" class="reply-text" placeholder="Reply to Claude (⌘↩ adds it to the next send)">${escapeHTML(state.replyDrafts[id] || "")}</textarea>
+    <div class="actions"><button data-action="cancel-reply" data-id="${id}">Cancel</button>
+      <button data-action="queue-reply" data-id="${id}">Add to Review</button>
+      <button class="primary" data-action="send-reply-now" data-id="${id}">Send Reply</button></div>`;
+}
+
+function renderConversation() {
+  const element = document.getElementById("conversation");
+  element.innerHTML = state.key && state.overall.length
+    ? `<div class="conv-title">Conversation</div>${state.overall.map(messageHTML).join("")}` : "";
 }
 
 function newCommentHTML() {
@@ -765,11 +888,47 @@ function cancelEdit() {
 
 function deleteComment(id) {
   const comment = state.comments.find((c) => c.id === id);
-  if (!comment || !confirm("Delete this comment?")) return;
+  const question = comment && comment.sentAt ? "Delete this comment and its thread?" : "Delete this comment?";
+  if (!comment || !confirm(question)) return;
   const fileIndex = fileIndexOf(comment);
   state.comments = state.comments.filter((c) => c.id !== id);
   if (fileIndex >= 0) rerenderFile(fileIndex);
-  publishComments();
+  post({ type: "deleteComment", id });
+  publishOutline();
+}
+
+function openReply(id) {
+  state.replyOpen.add(id);
+  rerenderCommentFile(id);
+  focusLater("reply-" + id);
+}
+
+function closeReply(id) {
+  state.replyOpen.delete(id);
+  delete state.replyDrafts[id];
+  rerenderCommentFile(id);
+}
+
+function submitReply(id, sendNow) {
+  const box = document.getElementById("reply-" + id);
+  const text = box ? box.value.trim() : "";
+  if (!text) return;
+  post({ type: "reply", id, text, send: sendNow });
+  closeReply(id);
+}
+
+function setResolved(id, resolved) {
+  const comment = state.comments.find((c) => c.id === id);
+  if (!comment) return;
+  comment.resolved = resolved || null;
+  state.expanded.delete(id);
+  rerenderCommentFile(id);
+  post({ type: "resolve", id, resolved });
+}
+
+function setExpanded(id, expanded) {
+  if (expanded) state.expanded.add(id); else state.expanded.delete(id);
+  rerenderCommentFile(id);
 }
 
 function rerenderCommentFile(id) {
@@ -828,6 +987,16 @@ function handleAction(element) {
     case "save-edit": saveEdit(id); break;
     case "cancel-edit": cancelEdit(); break;
     case "delete": deleteComment(id); break;
+    case "reply": openReply(id); break;
+    case "cancel-reply": closeReply(id); break;
+    case "queue-reply": submitReply(id, false); break;
+    case "send-reply-now": submitReply(id, true); break;
+    case "send-reply": post({ type: "sendReply", id }); break;
+    case "delete-reply": post({ type: "deleteReply", id }); break;
+    case "resolve": setResolved(id, true); break;
+    case "unresolve": setResolved(id, false); break;
+    case "expand": setExpanded(id, true); break;
+    case "collapse": setExpanded(id, false); break;
   }
 }
 
@@ -860,6 +1029,17 @@ document.addEventListener("keydown", (event) => {
     }
     return;
   }
+  if (id.startsWith("reply-")) {
+    const commentId = id.slice("reply-".length);
+    if (event.key === "Enter" && event.metaKey) {
+      event.preventDefault();
+      submitReply(commentId, false);
+    } else if (event.key === "Escape") {
+      event.preventDefault();
+      closeReply(commentId);
+    }
+    return;
+  }
   if (id !== "new-text" && id !== "edit-text") return;
   if (event.key === "Enter" && event.metaKey) {
     event.preventDefault();
@@ -872,6 +1052,7 @@ document.addEventListener("keydown", (event) => {
 
 document.addEventListener("input", (event) => {
   if (event.target.id === "new-text") state.draftText = event.target.value;
+  if (event.target.id.startsWith("reply-")) state.replyDrafts[event.target.id.slice("reply-".length)] = event.target.value;
 });
 
 document.getElementById("main").addEventListener("scroll", trackCurrentFile, { passive: true });

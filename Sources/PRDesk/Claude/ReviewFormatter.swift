@@ -2,19 +2,52 @@ import Foundation
 
 /// Turns a review into the single message Claude receives.
 enum ReviewFormatter {
-    static func message(for context: ReviewContext, overall: String, comments: [ReviewComment]) -> String {
+    /// The local-pr skill triggers on messages that start with this.
+    static let prefix = "Review from PRDesk"
+
+    /// A full review: the overall note, new comments and queued follow-ups on earlier ones.
+    static func message(
+        for context: ReviewContext, overall: String, comments: [ReviewComment], followUps: [FollowUp],
+        threads: [ReviewComment]
+    ) -> String {
         // Live delivery arrives as a message from another session, so say whose review this is.
         var sections: [String] = [
-            "Review from PRDesk of `\(context.branch)` — \(context.title)\n"
+            "\(prefix) of `\(context.branch)` — \(context.title)\n"
                 + "This is \(reviewer)'s own review, sent from their PRDesk review app. Please address it.",
         ]
         let overallText = overall.trimmingCharacters(in: .whitespacesAndNewlines)
         if !overallText.isEmpty { sections.append(overallText) }
-        for (index, comment) in comments.enumerated() {
-            sections.append(format(comment, number: index + 1))
+        for comment in comments {
+            sections.append(format(comment))
+        }
+        for (commentId, texts) in grouped(followUps) {
+            let thread = threads.first { $0.shortId == commentId }
+            sections.append(formatFollowUp(on: commentId, thread: thread, texts: texts))
         }
         sections.append(instructions(for: context))
+        sections.append(replyInstructions(for: context, ids: comments.compactMap(\.shortId) + grouped(followUps).map(\.0)))
         return sections.joined(separator: "\n\n")
+    }
+
+    /// Only the queued replies on one thread, sent on their own.
+    static func followUp(for context: ReviewContext, thread: ReviewComment, followUps: [FollowUp]) -> String {
+        let commentId = thread.shortId ?? "?"
+        var sections = ["\(prefix) — follow-up on [\(commentId)] (`\(thread.location)`) of `\(context.branch)`:"]
+        sections.append(quote(thread.text))
+        sections.append(followUps.map { $0.text.trimmingCharacters(in: .whitespacesAndNewlines) }.joined(separator: "\n\n"))
+        sections.append(
+            "If it asks for a change, make it with new commits on `\(context.branch)` (never amend, rebase or force-push).")
+        sections.append(replyInstructions(for: context, ids: [commentId]))
+        return sections.joined(separator: "\n\n")
+    }
+
+    /// Appended when PRDesk has to start a new session, which knows nothing about the branch.
+    static func newSessionNote(for context: ReviewContext) -> String {
+        let origin = context.pullRequest.map { "PR #\($0.number) in \($0.repo)" }
+            ?? "a local trial registered in \(context.registryPath ?? "~/.prdesk/trials")"
+        return "PRDesk started this session because no Claude session was running for this branch. "
+            + "The work is on `\(context.branch)` (\(origin)), against `\(context.baseRef)`; check the branch out here "
+            + "if it isn't already, read its commits for context, and follow the local-pr skill."
     }
 
     private static var reviewer: String {
@@ -22,8 +55,8 @@ enum ReviewFormatter {
         return name.isEmpty ? "the user" : name
     }
 
-    private static func format(_ comment: ReviewComment, number: Int) -> String {
-        var parts = ["\(number). \(comment.location)"]
+    private static func format(_ comment: ReviewComment) -> String {
+        var parts = ["\(comment.label) \(comment.location)"]
         if !comment.lines.isEmpty {
             let longestTicks = comment.lines.map(backtickRun).max() ?? 0
             let fence = String(repeating: "`", count: max(3, longestTicks + 1))
@@ -31,6 +64,31 @@ enum ReviewFormatter {
         }
         parts.append(comment.text.trimmingCharacters(in: .whitespacesAndNewlines))
         return parts.joined(separator: "\n")
+    }
+
+    private static func formatFollowUp(on commentId: String, thread: ReviewComment?, texts: [String]) -> String {
+        let location = thread.map { " (`\($0.location)`)" } ?? ""
+        var parts = ["Follow-up on [\(commentId)]\(location):"]
+        if let thread { parts.append(quote(thread.text)) }
+        parts.append(texts.joined(separator: "\n\n"))
+        return parts.joined(separator: "\n")
+    }
+
+    /// Follow-ups per thread, in the order the threads were first replied to.
+    private static func grouped(_ followUps: [FollowUp]) -> [(String, [String])] {
+        var order: [String] = []
+        var texts: [String: [String]] = [:]
+        for followUp in followUps {
+            guard let commentId = followUp.commentId else { continue }
+            if texts[commentId] == nil { order.append(commentId) }
+            texts[commentId, default: []].append(followUp.text.trimmingCharacters(in: .whitespacesAndNewlines))
+        }
+        return order.map { ($0, texts[$0] ?? []) }
+    }
+
+    private static func quote(_ text: String) -> String {
+        text.trimmingCharacters(in: .whitespacesAndNewlines).split(separator: "\n", omittingEmptySubsequences: false)
+            .map { "> \($0)" }.joined(separator: "\n")
     }
 
     private static func instructions(for context: ReviewContext) -> String {
@@ -44,6 +102,13 @@ enum ReviewFormatter {
             text += " If the change warrants it, update `title`/`body` in \(registryPath)."
         }
         return text
+    }
+
+    private static func replyInstructions(for context: ReviewContext, ids: [String]) -> String {
+        let list = ids.isEmpty ? "" : " (\(ids.joined(separator: ", ")))"
+        return "Then answer every comment\(list), questions included, by appending one line per comment to "
+            + "`\(PRDeskPaths.replies(for: context.target.storageKey).path)` as the local-pr skill shows; "
+            + "use `null` as the comment id for an overall reply."
     }
 
     private static func backtickRun(_ line: String) -> Int {

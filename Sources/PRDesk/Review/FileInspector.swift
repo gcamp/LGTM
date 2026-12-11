@@ -33,8 +33,11 @@ struct FileInspector: View {
                         .font(.caption)
                         .foregroundStyle(.secondary)
                 }
+                let threads = model.threads.threads
                 ForEach(model.comments) { comment in
-                    CommentRow(comment: comment, isOutdated: model.outdatedCommentIDs.contains(comment.id), page: page)
+                    CommentRow(
+                        comment: comment, messages: threads[comment.id] ?? [],
+                        isOutdated: model.outdatedCommentIDs.contains(comment.id), model: model, page: page)
                         .tag(Item.comment(comment.id))
                 }
             }
@@ -99,31 +102,98 @@ private struct FileRow: View {
     }
 }
 
+/// A comment and, once sent, its thread; an outdated one keeps its quoted lines and replies here since the diff can't show it.
 private struct CommentRow: View {
     let comment: ReviewComment
+    let messages: [DiffThreads.Message]
     let isOutdated: Bool
+    let model: ReviewModel
     let page: DiffPage
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 2) {
-            HStack {
+        VStack(alignment: .leading, spacing: 3) {
+            HStack(spacing: 4) {
+                if let shortId = comment.shortId {
+                    Text(shortId).font(.caption.monospaced().weight(.semibold)).foregroundStyle(.secondary)
+                }
                 Text(comment.location)
                     .font(.caption.monospaced())
-                    .foregroundStyle(isOutdated ? Color.secondary : Color.accentColor)
-                    .strikethrough(isOutdated)
+                    .foregroundStyle(isOutdated || comment.isResolved ? Color.secondary : Color.accentColor)
                     .lineLimit(1)
                     .truncationMode(.head)
                 Spacer(minLength: 4)
-                if isOutdated {
-                    Button("Delete", systemImage: "trash") { page.call("deleteComment", comment.id) }
-                        .labelStyle(.iconOnly)
-                        .buttonStyle(.borderless)
-                        .help("Not in this diff; delete the comment")
+                actions
+            }
+            HStack(spacing: 6) {
+                status
+                let claudeReplies = messages.filter { $0.author == "claude" }.count
+                if claudeReplies > 0 {
+                    Label("\(claudeReplies)", systemImage: "text.bubble.fill").foregroundStyle(.green)
+                        .help(claudeReplies == 1 ? "1 reply from Claude" : "\(claudeReplies) replies from Claude")
                 }
             }
+            .font(.caption2)
             Text(comment.text)
                 .font(.callout)
-                .lineLimit(2)
+                .lineLimit(isOutdated ? nil : 2)
+            if isOutdated { outdatedDetail }
         }
+        .opacity(comment.isResolved ? 0.6 : 1)
+    }
+
+    @ViewBuilder private var status: some View {
+        if isOutdated {
+            Text("Outdated").foregroundStyle(.orange)
+        }
+        if !comment.isSent {
+            Text("Pending").foregroundStyle(.orange)
+        } else if comment.isResolved {
+            Text("Resolved").foregroundStyle(.secondary)
+        } else if messages.contains(where: \.pending) {
+            Text("Reply queued").foregroundStyle(.orange)
+        }
+    }
+
+    @ViewBuilder private var actions: some View {
+        if comment.isSent {
+            Button(comment.isResolved ? "Unresolve" : "Resolve", systemImage: comment.isResolved ? "arrow.uturn.backward" : "checkmark") {
+                model.setResolved(comment.id, !comment.isResolved)
+            }
+            .labelStyle(.iconOnly)
+            .buttonStyle(.borderless)
+            .help(comment.isResolved ? "Reopen this thread" : "Mark this thread resolved")
+        }
+        if isOutdated {
+            Button("Delete", systemImage: "trash") { page.call("deleteComment", comment.id) }
+                .labelStyle(.iconOnly)
+                .buttonStyle(.borderless)
+                .help("Not in this diff; delete the comment and its thread")
+        }
+    }
+
+    /// The lines the comment was made on, then the conversation, since the diff no longer has them.
+    @ViewBuilder private var outdatedDetail: some View {
+        if !comment.lines.isEmpty {
+            Text(comment.lines.prefix(8).joined(separator: "\n"))
+                .font(.caption2.monospaced())
+                .foregroundStyle(.secondary)
+                .lineLimit(8)
+                .padding(4)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .background(.quaternary.opacity(0.5), in: .rect(cornerRadius: 4))
+        }
+        ForEach(messages, id: \.id) { message in
+            VStack(alignment: .leading, spacing: 1) {
+                Text(message.author == "claude" ? "Claude" : (message.pending ? "You (queued)" : "You"))
+                    .font(.caption2.weight(.semibold))
+                    .foregroundStyle(message.author == "claude" ? Color.green : Color.secondary)
+                Text(Self.markdown(message.body)).font(.caption)
+            }
+        }
+    }
+
+    private static func markdown(_ text: String) -> AttributedString {
+        let options = AttributedString.MarkdownParsingOptions(interpretedSyntax: .inlineOnlyPreservingWhitespace)
+        return (try? AttributedString(markdown: text, options: options)) ?? AttributedString(text)
     }
 }

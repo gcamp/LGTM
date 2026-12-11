@@ -9,6 +9,8 @@ final class AppStore {
     var remotePRs: [RemotePR] = []
     var lastError: String?
     @ObservationIgnored let tipWatcher = BranchTipWatcher()
+    @ObservationIgnored let replyStore = ReplyStore()
+    @ObservationIgnored let runTracker = BackgroundRunTracker()
 
     /// GitHub drafts the user reviews locally, minus those a local trial already mirrors.
     var draftsToReview: [RemotePR] {

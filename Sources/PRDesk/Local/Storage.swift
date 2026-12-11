@@ -8,9 +8,15 @@ enum PRDeskPaths {
     static let pullRequests = root.appendingPathComponent("prs")
     static let repoPaths = root.appendingPathComponent("repo-paths.json")
     static let handledReviews = root.appendingPathComponent("handled.json")
+    static let replies = root.appendingPathComponent("replies")
 
     static func trialRecord(_ id: TrialID) -> URL {
         trials.appendingPathComponent("\(id).json")
+    }
+
+    /// Where Claude appends its replies to a review's comments, one JSON object per line.
+    static func replies(for storageKey: String) -> URL {
+        replies.appendingPathComponent("\(storageKey).jsonl")
     }
 
     /// "owner/name" + number → "owner_name_<n>", the key for per-PR files.

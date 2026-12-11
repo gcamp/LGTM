@@ -23,6 +23,8 @@ struct PRDeskApp: App {
         Notifier.configure()
         poller.start()
         trialStore.start()
+        store.replyStore.onNewReplies = hub.repliesArrived
+        store.replyStore.start()
     }
 
     var body: some Scene {

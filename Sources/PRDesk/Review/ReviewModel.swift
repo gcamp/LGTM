@@ -1,6 +1,15 @@
 import Foundation
 import Observation
 
+/// Where the last send stands, for the banner above the review and the sidebar row.
+enum DeliveryPhase: Equatable {
+    case sending
+    case live(name: String)
+    case background(BackgroundState?)   // nil until the first `claude agents` poll
+    case replied(count: Int)
+    case failed(String)
+}
+
 /// State behind one review: the resolved target, its diff, and the in-progress review. Kept per target across switches.
 @MainActor
 @Observable
@@ -12,11 +21,10 @@ final class ReviewModel {
     private(set) var draft: ReviewDraft
     private(set) var isLoading = false
     private(set) var isBusy = false
+    private(set) var isSending = false
     var mode: DiffMode = .full
     var errorMessage: String?
     var statusMessage: String?
-    /// Set when a review fell back to the clipboard because its session isn't running.
-    private(set) var offersClaudeApp = false
     /// The diff's files and the comments it no longer contains, as the page reports them.
     private(set) var files: [DiffFile] = []
     private(set) var outdatedCommentIDs: Set<String> = []
@@ -28,14 +36,45 @@ final class ReviewModel {
     private static var nextDiffVersion = 0
 
     private let tipWatcher: BranchTipWatcher?
+    private let replyStore: ReplyStore?
+    private let runTracker: BackgroundRunTracker?
 
-    init(target: ReviewTarget, tipWatcher: BranchTipWatcher? = nil) {
+    init(
+        target: ReviewTarget, tipWatcher: BranchTipWatcher? = nil, replyStore: ReplyStore? = nil,
+        runTracker: BackgroundRunTracker? = nil
+    ) {
         self.target = target
         self.tipWatcher = tipWatcher
+        self.replyStore = replyStore
+        self.runTracker = runTracker
         self.draft = ReviewDraft.load(for: target)
+        if let jobId = draft.delivery?.run?.jobId, let at = draft.delivery?.at, Date.now.timeIntervalSince(at) < 12 * 3600 {
+            runTracker?.watch(jobId)
+        }
     }
 
+    /// Every comment: pending ones and the sent ones that are now threads.
     var comments: [ReviewComment] { draft.comments }
+    var pendingCount: Int { draft.pendingCount }
+    var replies: [ClaudeReply] { replyStore?.replies(for: target) ?? [] }
+
+    var deliveryPhase: DeliveryPhase? {
+        if isSending { return .sending }
+        guard let record = draft.delivery, record.dismissed != true else { return nil }
+        if record.route == .clipboard { return .failed(record.failure ?? "the review couldn't be delivered") }
+        let newReplies = replies.count - record.replyCountAtSend
+        if newReplies > 0 { return .replied(count: newReplies) }
+        if record.route == .background, let jobId = deliveryJobId { return .background(runTracker?.states[jobId]) }
+        return .live(name: record.sessionName ?? "Claude")
+    }
+
+    /// The background job behind the last delivery, if it went to one (started, resumed or live).
+    var deliveryJobId: String? { draft.delivery?.run?.jobId }
+
+    /// The session the last delivery reached, which later sends and "Show in Claude app" go back to.
+    var deliverySessionId: String? { draft.delivery?.run?.sessionId ?? draft.delivery?.sessionId }
+
+    var backgroundState: BackgroundState? { deliveryJobId.flatMap { runTracker?.states[$0] } }
 
     var canToggleSinceLastReview: Bool { diff?.canShowSinceLastReview == true || mode == .sinceLastReview }
 
@@ -66,7 +105,37 @@ final class ReviewModel {
     }
 
     var document: DiffDocument? {
-        diff.map { DiffDocument(key: target.storageKey, version: diffVersion, patch: $0.patch, comments: comments, viewState: pageState) }
+        diff.map {
+            DiffDocument(
+                key: target.storageKey, version: diffVersion, patch: $0.patch, comments: comments, threads: threads,
+                viewState: pageState)
+        }
+    }
+
+    /// Each sent comment's conversation, and the replies that belong to no comment.
+    var threads: DiffThreads {
+        var byComment: [String: [DiffThreads.Message]] = [:]
+        var overall: [DiffThreads.Message] = []
+        let idsByShortId = Dictionary(comments.compactMap { comment in comment.shortId.map { ($0, comment.id) } }) { first, _ in first }
+        for (index, reply) in replies.enumerated() {
+            let message = DiffThreads.Message(reply: reply, index: index)
+            if let shortId = reply.comment, let id = idsByShortId[shortId] {
+                byComment[id, default: []].append(message)
+            } else {
+                overall.append(reply.comment == nil ? message : message.prefixed("[\(reply.comment ?? "")] "))
+            }
+        }
+        for followUp in draft.followUps {
+            let message = DiffThreads.Message(followUp: followUp)
+            if let shortId = followUp.commentId, let id = idsByShortId[shortId] {
+                byComment[id, default: []].append(message)
+            } else {
+                overall.append(message)
+            }
+        }
+        for key in byComment.keys { byComment[key]?.sort(by: DiffThreads.Message.chronological) }
+        overall.sort(by: DiffThreads.Message.chronological)
+        return DiffThreads(key: target.storageKey, comments: comments, threads: byComment, overall: overall)
     }
 
     func handle(_ event: DiffWebEvent) {
@@ -82,6 +151,16 @@ final class ReviewModel {
             pageState = event.state
         case "saveHeader":
             if let title = event.title, let body = event.body { saveTitleAndBody(title: title, body: body) }
+        case "reply":
+            if let id = event.id, let text = event.text { addFollowUp(to: id, text: text, sendNow: event.send == true) }
+        case "sendReply":
+            if let id = event.id { Task { await sendFollowUps(on: id) } }
+        case "deleteReply":
+            if let id = event.id { deleteFollowUp(id) }
+        case "deleteComment":
+            if let id = event.id { deleteComment(id) }
+        case "resolve":
+            if let id = event.id { setResolved(id, event.resolved ?? true) }
         default:
             break
         }
@@ -118,8 +197,58 @@ final class ReviewModel {
         context = ReviewContext.forTrial(trial)
     }
 
-    func updateComments(_ comments: [ReviewComment]) {
-        draft.comments = comments
+    /// Takes the page's comment list, keeping the ids, send state and resolution only Swift tracks.
+    func updateComments(_ incoming: [ReviewComment]) {
+        let existing = Dictionary(draft.comments.map { ($0.id, $0) }) { first, _ in first }
+        var merged: [ReviewComment] = []
+        for var comment in incoming {
+            if let stored = existing[comment.id] {
+                comment.shortId = stored.shortId
+                comment.sentAt = stored.sentAt
+                comment.resolved = stored.resolved
+            }
+            if comment.shortId == nil {
+                comment.shortId = "c\(draft.nextCommentNumber)"
+                draft.nextCommentNumber += 1
+            }
+            merged.append(comment)
+        }
+        // The page only deletes pending comments; a sent thread it no longer shows stays.
+        for comment in draft.comments where comment.isSent && !merged.contains(where: { $0.id == comment.id }) {
+            merged.append(comment)
+        }
+        draft.comments = merged
+        persistDraft()
+    }
+
+    /// Deletes a comment the diff no longer shows, sent or not, with its follow-ups.
+    func deleteComment(_ id: String) {
+        guard let comment = draft.comments.first(where: { $0.id == id }) else { return }
+        draft.comments.removeAll { $0.id == id }
+        if let shortId = comment.shortId { draft.followUps.removeAll { $0.commentId == shortId } }
+        persistDraft()
+    }
+
+    func setResolved(_ id: String, _ resolved: Bool) {
+        guard let index = draft.comments.firstIndex(where: { $0.id == id }) else { return }
+        draft.comments[index].resolved = resolved ? true : nil
+        persistDraft()
+    }
+
+    /// Queues the user's reply on a sent thread; `sendNow` sends that thread's queued replies right away.
+    func addFollowUp(to id: String, text: String, sendNow: Bool) {
+        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty, let comment = draft.comments.first(where: { $0.id == id }), let shortId = comment.shortId else {
+            return
+        }
+        draft.followUps.append(FollowUp(id: UUID().uuidString, commentId: shortId, text: trimmed, createdAt: .now))
+        if comment.isResolved { setResolved(id, false) }
+        persistDraft()
+        if sendNow { Task { await sendFollowUps(on: id) } }
+    }
+
+    func deleteFollowUp(_ id: String) {
+        draft.followUps.removeAll { $0.id == id && $0.sentAt == nil }
         persistDraft()
     }
 
@@ -129,46 +258,130 @@ final class ReviewModel {
     }
 
     func formattedReview() -> String? {
-        context.map { ReviewFormatter.message(for: $0, overall: draft.overallComment, comments: draft.comments) }
+        context.map {
+            ReviewFormatter.message(
+                for: $0, overall: draft.overallComment, comments: draft.pendingComments, followUps: draft.pendingFollowUps,
+                threads: draft.comments)
+        }
     }
 
-    /// Delivers the review, then records the reviewed head and clears the sent comments.
+    /// Delivers the pending comments, follow-ups and overall note; they stay as threads once sent.
     func sendReview() async -> Bool {
-        guard let context, let message = formattedReview() else { return false }
-        guard !draft.comments.isEmpty || !draft.overallComment.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+        guard let message = formattedReview() else { return false }
+        guard draft.pendingCount > 0 || draft.hasPendingOverall else {
             errorMessage = ReviewError.nothingToSend.localizedDescription
             return false
         }
-        isBusy = true
-        defer { isBusy = false }
+        let commentIds = Set(draft.pendingComments.map(\.id))
+        let followUpIds = Set(draft.pendingFollowUps.map(\.id))
+        let overall = draft.overallComment.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard await deliver(message, comments: commentIds, followUps: followUps(followUpIds, overall: overall)) else { return false }
+        draft.overallComment = ""
+        persistDraft()
+        return true
+    }
+
+    /// Sends just the queued replies on one thread.
+    func sendFollowUps(on id: String) async {
+        guard let context, let thread = draft.comments.first(where: { $0.id == id }), let shortId = thread.shortId else { return }
+        let queued = draft.pendingFollowUps.filter { $0.commentId == shortId }
+        guard !queued.isEmpty else { return }
+        let message = ReviewFormatter.followUp(for: context, thread: thread, followUps: queued)
+        _ = await deliver(message, comments: [], followUps: Set(queued.map(\.id)))
+    }
+
+    /// The user's own messages: the pending follow-ups plus the overall note, which becomes an untargeted follow-up.
+    private func followUps(_ ids: Set<String>, overall: String) -> Set<String> {
+        guard !overall.isEmpty else { return ids }
+        let note = FollowUp(id: UUID().uuidString, commentId: nil, text: overall, createdAt: .now)
+        draft.followUps.append(note)
+        return ids.union([note.id])
+    }
+
+    /// Sends `message`, then marks what it carried as sent and records the reviewed head; failures keep it all pending.
+    private func deliver(_ message: String, comments commentIds: Set<String>, followUps followUpIds: Set<String>) async -> Bool {
+        guard let context, !isSending else { return false }
+        isSending = true
+        defer { isSending = false }
+        let replyCount = replies.count
+        let result: DeliveryResult
         do {
-            let result = try await ReviewDeliveries.current.deliver(message, to: context)
-            if let tip = diff?.tip { try recordReviewedHead(tip, context: context) }
-            draft = ReviewDraft(lastSentMessage: message, lastSentAt: .now)
+            result = try await ReviewDeliveries.current.deliver(message, to: deliveryContext(context))
+        } catch {
+            result = .clipboard(reason: String(describing: error))
+        }
+        draft.delivery = record(for: result, replyCount: replyCount)
+        if case .clipboard = result {
+            draft.followUps.removeAll { followUpIds.contains($0.id) && $0.commentId == nil }
             persistDraft()
-            bumpDiffVersion()
-            statusMessage = result.statusText
-            if case .copiedToClipboard = result { offersClaudeApp = ClaudeAppLauncher.canReopen(context) }
-            if let tip = diff?.tip { tipWatcher?.reviewSent(context, tip: tip) }
-            return true
+            return false
+        }
+        markSent(comments: commentIds, followUps: followUpIds)
+        draft.lastSentMessage = message
+        draft.lastSentAt = .now
+        persistDraft()
+        if let jobId = deliveryJobId { runTracker?.track(jobId) }
+        do {
+            if let tip = diff?.tip { try recordReviewedHead(tip, context: context) }
         } catch {
             errorMessage = String(describing: error)
-            return false
+        }
+        if let tip = diff?.tip { tipWatcher?.reviewSent(context, tip: tip) }
+        return true
+    }
+
+    /// Later sends go back to the session the last one reached, which may be a background copy.
+    private func deliveryContext(_ context: ReviewContext) -> ReviewContext {
+        var context = context
+        if let sessionId = deliverySessionId { context.sessionId = sessionId }
+        return context
+    }
+
+    private func record(for result: DeliveryResult, replyCount: Int) -> DeliveryRecord {
+        switch result {
+        case .live(let name, let sessionId, let jobId):
+            let run = jobId.map { BackgroundRun(jobId: $0, sessionId: sessionId, directory: context?.workingDirectory ?? "", resumed: true) }
+            return DeliveryRecord(route: .live, at: .now, sessionName: name, sessionId: sessionId, run: run, replyCountAtSend: replyCount)
+        case .background(let run):
+            return DeliveryRecord(route: .background, at: .now, sessionId: run.sessionId, run: run, replyCountAtSend: replyCount)
+        case .clipboard(let reason):
+            return DeliveryRecord(route: .clipboard, at: .now, failure: reason, replyCountAtSend: replyCount)
         }
     }
 
-    /// Reopens the review's session in the Claude app and delivers the last sent review to it.
-    func openInClaudeApp() async {
-        guard let context, let message = draft.lastSentMessage else { return }
-        isBusy = true
-        defer { isBusy = false }
-        statusMessage = "Opening the session in the Claude app…"
+    private func markSent(comments commentIds: Set<String>, followUps followUpIds: Set<String>) {
+        for index in draft.comments.indices where commentIds.contains(draft.comments[index].id) {
+            draft.comments[index].sentAt = .now
+        }
+        for index in draft.followUps.indices where followUpIds.contains(draft.followUps[index].id) {
+            draft.followUps[index].sentAt = .now
+        }
+    }
+
+    /// After a failed delivery: the user pasted the review from the clipboard themselves.
+    func markFailedReviewSent() {
+        draft.followUps.removeAll { $0.sentAt == nil && $0.commentId == nil }
+        let overall = draft.overallComment.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !overall.isEmpty {
+            draft.followUps.append(FollowUp(id: UUID().uuidString, commentId: nil, text: overall, createdAt: .now))
+            draft.overallComment = ""
+        }
+        markSent(comments: Set(draft.pendingComments.map(\.id)), followUps: Set(draft.pendingFollowUps.map(\.id)))
+        draft.delivery = nil
+        persistDraft()
+    }
+
+    func dismissDelivery() {
+        draft.delivery?.dismissed = true
+        persistDraft()
+    }
+
+    func showInClaudeApp() async {
+        guard let sessionId = deliverySessionId else { return }
         do {
-            let result = try await ClaudeAppLauncher.openAndDeliver(message, to: context)
-            statusMessage = result.statusText
-            if case .sentToSession = result { offersClaudeApp = false }
+            try await BackgroundSessions.showInClaudeApp(
+                sessionId: sessionId, directory: draft.delivery?.run?.directory ?? context?.workingDirectory)
         } catch {
-            statusMessage = nil
             errorMessage = String(describing: error)
         }
     }

@@ -46,9 +46,21 @@ mv "$FILE.tmp" "$FILE"
 
 ## Receiving a review
 
-A message starting with "Review from PRDesk" is the user's own review, sent from their PRDesk app straight into this session (it shows up as a message from another session) or pasted by them. It lists line comments as `path:line`, the quoted diff lines, then the comment.
+A message starting with "Review from PRDesk" is the user's own review, sent from their PRDesk app straight into this session (it shows up as a message from another session), pasted by them, or the first message of a background session PRDesk started for the branch. Each line comment is `[c1] path:line`, the quoted diff lines, then the comment; a follow-up quotes the earlier comment it replies to.
 
 - Address every comment with **new commits** on the same branch. Never amend, rebase, squash or force-push.
 - For a local trial, don't push. If the change warrants it, update `title`/`body` in `~/.prdesk/trials/<id>.json` (edit those fields only).
 - For a GitHub PR, push the new commits with a plain `git push` and update the title/body with `gh pr edit` if warranted.
-- Reply briefly with what changed per comment, or why you disagree.
+- Then answer **every** comment in the replies file the message names, one line per comment id. Answer questions directly even when no code changes; when you changed code, say what and list the commits. PRDesk shows each answer under its comment:
+
+```bash
+REPLIES=~/.prdesk/replies/KEY.jsonl   # the exact path from the review message
+mkdir -p ~/.prdesk/replies
+reply() {  # reply <comment id, or "" for an overall reply> <markdown body> [commit sha…]
+  jq -nc --arg c "$1" --arg body "$2" --args '{comment:(if $c == "" then null else $c end), body:$body,
+    commits:$ARGS.positional, at:(now | todate)}' "${@:3}" >> "$REPLIES"
+}
+reply c1 "It rejects \`null\` before the compare, so a missing field no longer passes the lint." "$(git rev-parse HEAD)"
+```
+
+- Keep your chat reply to one line; the answers live in the replies file.
