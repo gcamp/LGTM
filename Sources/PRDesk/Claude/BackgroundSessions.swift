@@ -1,0 +1,203 @@
+import Foundation
+import Observation
+
+/// What `claude agents --json` says about a background run.
+enum BackgroundState: Hashable, Sendable {
+    case working        // mid-turn
+    case blocked        // waiting on a permission prompt or other input
+    case idle           // turn finished, process still up
+    case gone           // stopped or exited
+}
+
+/// One entry of `claude agents --json --all`.
+struct AgentEntry: Decodable, Hashable, Sendable {
+    var pid: Int32?
+    var id: String?
+    var cwd: String?
+    var kind: String?
+    var sessionId: String?
+    var name: String?
+    var status: String?         // "busy" or "idle"
+    var state: String?          // "working", "blocked", "done"…
+
+    var backgroundState: BackgroundState {
+        guard pid != nil else { return .gone }
+        if state == "blocked" { return .blocked }
+        return status == "busy" ? .working : .idle
+    }
+}
+
+enum BackgroundSessionError: LocalizedError {
+    case noDirectory
+    case noJobId(String)
+
+    var errorDescription: String? {
+        switch self {
+        case .noDirectory: "no checkout to start Claude in"
+        case .noJobId(let output): "claude --bg printed no session id (\(output.prefix(200)))"
+        }
+    }
+}
+
+/// Starts and inspects `claude --bg` sessions.
+enum BackgroundSessions {
+    /// Continues `sessionId` in the background with `message` as its next turn.
+    static func resume(_ sessionId: String, message: String, in directory: String, isBackgroundJob: Bool) async throws -> BackgroundRun {
+        // A background job keeps its own saved options; passing flags would start a copy instead of continuing it.
+        let flags = isBackgroundJob ? [] : ["--permission-mode", "auto"]
+        let output = try await Shell.run(
+            ["claude", "--bg", "--resume", sessionId] + flags + [message], in: directory, environment: .withoutClaudeSession)
+        let jobId = try jobId(in: output)
+        let copied = output.contains("started a copy")
+        return BackgroundRun(
+            jobId: jobId, sessionId: copied ? await lookUpSessionId(ofJob: jobId) : sessionId, directory: directory, resumed: true)
+    }
+
+    /// Starts a new background session in `directory` whose first turn is `message`.
+    static func start(message: String, in directory: String, name: String) async throws -> BackgroundRun {
+        let output = try await Shell.run(
+            ["claude", "--bg", "--permission-mode", "auto", "--name", name, message], in: directory,
+            environment: .withoutClaudeSession)
+        let jobId = try jobId(in: output)
+        return BackgroundRun(jobId: jobId, sessionId: await lookUpSessionId(ofJob: jobId), directory: directory, resumed: false)
+    }
+
+    /// The id after "backgrounded · ", e.g. "backgrounded · 1b1e92f5".
+    static func jobId(in output: String) throws -> String {
+        guard let match = output.firstMatch(of: /backgrounded\s*·\s*([0-9A-Za-z_-]+)/) else {
+            throw BackgroundSessionError.noJobId(output.trimmingCharacters(in: .whitespacesAndNewlines))
+        }
+        return String(match.1)
+    }
+
+    static func agents() async -> [AgentEntry] {
+        guard let json = try? await Shell.run(["claude", "agents", "--json", "--all"], environment: .withoutClaudeSession) else {
+            return []
+        }
+        return (try? JSONDecoder().decode([AgentEntry].self, from: Data(json.utf8))) ?? []
+    }
+
+    /// Whether `sessionId` was itself started with `claude --bg`.
+    static func isBackgroundJob(_ sessionId: String) async -> Bool {
+        await agents().contains { $0.sessionId == sessionId && $0.kind == "background" }
+    }
+
+    /// The registry lists a new job a moment after `--bg` returns.
+    private static func lookUpSessionId(ofJob jobId: String) async -> String? {
+        for _ in 0..<10 {
+            if let sessionId = await agents().first(where: { $0.id == jobId })?.sessionId { return sessionId }
+            try? await Task.sleep(for: .milliseconds(300))
+        }
+        return nil
+    }
+
+    /// Opens the session in the Claude desktop app.
+    static func showInClaudeApp(sessionId: String, directory: String?) async throws {
+        try await Shell.run(["claude", "--desktop", "--resume", sessionId], in: directory, environment: .withoutClaudeSession)
+    }
+}
+
+/// Polls `claude agents --json` for the background runs reviews are waiting on.
+@MainActor
+@Observable
+final class BackgroundRunTracker {
+    static let pollInterval: Duration = .seconds(4)
+    /// A job can read idle for a moment before it picks up the message it was just given.
+    static let startupGrace: TimeInterval = 10
+
+    /// Latest state per job id.
+    private(set) var states: [String: BackgroundState] = [:]
+    @ObservationIgnored private var tracked: [String: Date] = [:]
+    @ObservationIgnored private var pollTask: Task<Void, Never>?
+
+    /// Starts following a job that was just given a message.
+    func track(_ jobId: String) {
+        tracked[jobId] = .now
+        states[jobId] = .working
+        startPolling()
+    }
+
+    /// Follows a job from an earlier send, e.g. after relaunching, without assuming it is busy.
+    func watch(_ jobId: String) {
+        guard tracked[jobId] == nil, states[jobId] == nil else { return }
+        tracked[jobId] = .distantPast
+        startPolling()
+    }
+
+    private func startPolling() {
+        guard pollTask == nil else { return }
+        pollTask = Task { [weak self] in
+            while !Task.isCancelled {
+                try? await Task.sleep(for: Self.pollInterval)
+                guard let self, await self.poll() else { return }
+            }
+        }
+    }
+
+    /// Updates every tracked job; stops tracking those that settled, and the loop when none is left.
+    private func poll() async -> Bool {
+        let entries = await BackgroundSessions.agents()
+        for (jobId, since) in tracked {
+            var state = entries.first { $0.id == jobId }?.backgroundState ?? .gone
+            if state == .idle && Date.now.timeIntervalSince(since) < Self.startupGrace { state = .working }
+            if states[jobId] != state { states[jobId] = state }
+            if state == .idle || state == .gone { tracked[jobId] = nil }
+        }
+        guard !tracked.isEmpty else {
+            pollTask = nil
+            return false
+        }
+        return true
+    }
+}
+
+/// A readable log of a session from its transcript; `claude logs` prints raw terminal output.
+enum SessionLog {
+    struct Entry: Hashable, Identifiable {
+        enum Role: Hashable { case user, assistant, tool }
+        var id: Int
+        var role: Role
+        var text: String
+    }
+
+    static func entries(sessionId: String, limit: Int = 200) -> [Entry] {
+        guard let transcript = SessionLocator.transcript(of: sessionId),
+              let text = try? String(contentsOf: transcript, encoding: .utf8)
+        else { return [] }
+        var entries: [Entry] = []
+        for line in text.split(whereSeparator: \.isNewline) {
+            guard let object = (try? JSONSerialization.jsonObject(with: Data(line.utf8))) as? [String: Any],
+                  let message = object["message"] as? [String: Any]
+            else { continue }
+            append(message, type: object["type"] as? String, to: &entries)
+        }
+        return Array(entries.suffix(limit))
+    }
+
+    private static func append(_ message: [String: Any], type: String?, to entries: inout [Entry]) {
+        let isAssistant = type == "assistant"
+        if let text = message["content"] as? String {
+            entries.append(Entry(id: entries.count, role: isAssistant ? .assistant : .user, text: text))
+            return
+        }
+        for block in message["content"] as? [[String: Any]] ?? [] {
+            switch block["type"] as? String {
+            case "text":
+                if let text = block["text"] as? String, !text.isEmpty {
+                    entries.append(Entry(id: entries.count, role: isAssistant ? .assistant : .user, text: text))
+                }
+            case "tool_use":
+                entries.append(Entry(id: entries.count, role: .tool, text: toolSummary(block)))
+            default:
+                break
+            }
+        }
+    }
+
+    private static func toolSummary(_ block: [String: Any]) -> String {
+        let name = block["name"] as? String ?? "tool"
+        let input = block["input"] as? [String: Any] ?? [:]
+        let detail = input["command"] as? String ?? input["file_path"] as? String ?? input["description"] as? String ?? ""
+        return detail.isEmpty ? name : "\(name): \(detail.prefix(300))"
+    }
+}

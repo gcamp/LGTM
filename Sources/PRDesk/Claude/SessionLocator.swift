@@ -25,6 +25,22 @@ enum SessionLocator {
         return nil
     }
 
+    /// The transcript `<sessionId>.jsonl`, in whichever project directory holds it.
+    static func transcript(of sessionId: String) -> URL? {
+        let projects = (try? FileManager.default.contentsOfDirectory(at: projectsDirectory, includingPropertiesForKeys: nil)) ?? []
+        return projects.lazy.map { $0.appendingPathComponent("\(sessionId).jsonl") }
+            .first { FileManager.default.fileExists(atPath: $0.path) }
+    }
+
+    /// The directory the session ran in; resuming from another directory doesn't find the conversation.
+    static func workingDirectory(of sessionId: String) -> String? {
+        guard let transcript = transcript(of: sessionId),
+              let data = try? Data(contentsOf: transcript, options: .alwaysMapped),
+              let match = data.range(of: Data("\"cwd\":".utf8))
+        else { return nil }
+        return lineFields(around: match, in: data)?["cwd"] as? String
+    }
+
     private static func transcriptsNewestFirst() -> [(URL, Date)] {
         let manager = FileManager.default
         let projects = (try? manager.contentsOfDirectory(at: projectsDirectory, includingPropertiesForKeys: nil)) ?? []
