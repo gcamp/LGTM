@@ -3,23 +3,29 @@ import SwiftUI
 @main
 struct PRDeskApp: App {
     @State private var store: AppStore
+    @State private var poller: PRPoller
     private let trialStore: TrialStore
 
     init() {
         let store = AppStore()
+        let poller = PRPoller(store: store)
         trialStore = TrialStore(store: store)
         _store = State(initialValue: store)
+        _poller = State(initialValue: poller)
         if ProcessInfo.processInfo.environment["PRDESK_DEBUG"] != nil {
             DebugCommands.runIfRequested(store: store, trialStore: trialStore)
-        } else {
-            trialStore.start()
+            return
         }
+        Notifier.configure()
+        poller.start()
+        trialStore.start()
     }
 
     var body: some Scene {
         MenuBarExtra {
             MenuContentView()
                 .environment(store)
+                .environment(poller)
         } label: {
             MenuBarLabel(count: store.attentionCount)
         }
