@@ -31,9 +31,10 @@ final class PRPoller {
         isRefreshing = true
         defer { isRefreshing = false }
         do {
-            let prs = try await GitHubClient.fetchOpenPRs()
-            notifyTransitions(in: prs)
-            store.remotePRs = prs
+            let fetched = try await GitHubClient.fetchOpenPRs()
+            let handled = HandledReviews.apply(to: fetched)
+            notifyTransitions(in: handled.prs, reopened: handled.reopened)
+            store.remotePRs = handled.prs
             store.lastError = nil
             lastRefreshed = .now
         } catch {
@@ -48,11 +49,14 @@ final class PRPoller {
         }
     }
 
-    private func notifyTransitions(in prs: [RemotePR]) {
+    /// `reopened` PRs were handled until a newer changes-requested review arrived, so they notify again.
+    private func notifyTransitions(in prs: [RemotePR], reopened: Set<RemotePR.ID>) {
         defer { previousSections = Dictionary(uniqueKeysWithValues: prs.map { ($0.id, $0.section) }) }
         guard let previousSections else { return }
-        for pr in prs where previousSections[pr.id] != pr.section {
-            guard let kind = Self.notificationKind(for: pr.section) else { continue }
+        for pr in prs where !pr.handled {
+            let wasReopened = pr.section == .changesRequested && reopened.contains(pr.id)
+            guard previousSections[pr.id] != pr.section || wasReopened,
+                  let kind = Self.notificationKind(for: pr.section) else { continue }
             Notifier.post(title: "\(kind.label): \(pr.repo)#\(pr.number)", body: pr.title, url: pr.url, kind: kind)
         }
     }
@@ -69,12 +73,13 @@ final class PRPoller {
     /// Debug path: PRDESK_DUMP=1 prints the classified PRs and exits.
     private static func dumpAndExit() async {
         do {
-            let prs = try await GitHubClient.fetchOpenPRs()
+            let fetched = try await GitHubClient.fetchOpenPRs()
+            let prs = HandledReviews.reconcile(fetched, records: HandledReviews.load()).prs
             for section in PRSection.allCases {
                 let matching = prs.filter { $0.section == section }
                 print("\(section.title): \(matching.count)")
                 for pr in matching {
-                    print("  \(pr.repo)#\(pr.number)\(pr.hasConflicts ? " [conflicts]" : "") \(pr.title)")
+                    print("  \(pr.repo)#\(pr.number)\(pr.hasConflicts ? " [conflicts]" : "")\(dumpDetail(pr)) \(pr.title)")
                 }
             }
             exit(0)
@@ -82,5 +87,11 @@ final class PRPoller {
             print("error: \(GitHubClient.describe(error))")
             exit(1)
         }
+    }
+
+    private static func dumpDetail(_ pr: RemotePR) -> String {
+        guard pr.section == .changesRequested else { return "" }
+        let requested = pr.changesRequestedAt?.ISO8601Format() ?? "-"
+        return " [requested \(requested) head \(pr.headOid?.prefix(8) ?? "-")\(pr.handled ? " handled" : "")]"
     }
 }

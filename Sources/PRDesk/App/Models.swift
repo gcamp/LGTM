@@ -56,6 +56,11 @@ struct RemotePR: Codable, Identifiable, Hashable {
     var section: PRSection
     var updatedAt: Date
     var hasConflicts = false
+    var headOid: String?
+    var changesRequestedAt: Date?   // newest outstanding CHANGES_REQUESTED review
+    var handled = false             // user marked the changes-requested review as dealt with
+
+    var needsAttention: Bool { section.needsAttention && !handled }
 }
 
 /// What a review window shows: a local trial, or a GitHub draft PR reviewed the same way.

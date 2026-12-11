@@ -4,7 +4,8 @@ import WebKit
 
 /// PRDESK_DEBUG=review:<target> prints the diff and formatted review; snapshot:<target> renders and comments offscreen
 /// (PRDESK_DEBUG_SEND=1 also sends); watch prints live trials; send:<cwd>:<text> delivers <text> live to the only
-/// session in <cwd>. <target> is trial:<id> or pr:<owner/name>#<n>.
+/// session in <cwd>; handled-check exercises the handled-mark rules on synthetic PRs. <target> is trial:<id> or
+/// pr:<owner/name>#<n>.
 @MainActor
 enum DebugCommands {
     static func runIfRequested(store: AppStore, trialStore: TrialStore) {
@@ -16,6 +17,8 @@ enum DebugCommands {
                 await printReview(for: target)
             } else if command.hasPrefix("snapshot:"), let target = parseTarget(String(command.dropFirst("snapshot:".count))) {
                 await snapshot(target)
+            } else if command == "handled-check" {
+                checkHandledRules()
             } else if command.hasPrefix("send:") {
                 await sendLive(String(command.dropFirst("send:".count)))
             } else {
@@ -63,6 +66,35 @@ enum DebugCommands {
         } catch {
             print("error: \((error as? LocalizedError)?.errorDescription ?? String(describing: error))")
         }
+    }
+
+    private static func checkHandledRules() {
+        let review = Date(timeIntervalSince1970: 1_800_000_000)
+        let record = HandledRecord(reviewSubmittedAt: review, headOid: "aaa", handledAt: review)
+        let pushed = syntheticPR(1, section: .changesRequested, requestedAt: review, head: "bbb")
+        let rereviewed = syntheticPR(2, section: .changesRequested, requestedAt: review.addingTimeInterval(60), head: "aaa")
+        let ciFailing = syntheticPR(3, section: .ciFailing, requestedAt: review, head: "aaa")
+        let records = [pushed.id: record, rereviewed.id: record, ciFailing.id: record, "o/r#99": record]
+        let result = HandledReviews.reconcile([pushed, rereviewed, ciFailing], records: records)
+        let handled = Set(result.prs.filter(\.handled).map(\.id))
+        let checks: [(String, Bool)] = [
+            ("new commit alone keeps it handled", handled.contains(pushed.id) && result.records[pushed.id] != nil),
+            ("newer review reopens it", !handled.contains(rereviewed.id) && result.reopened == [rereviewed.id]),
+            ("reopened record is dropped", result.records[rereviewed.id] == nil),
+            ("handled only applies in Changes requested", !handled.contains(ciFailing.id) && result.records[ciFailing.id] != nil),
+            ("closed PR record is pruned", result.records["o/r#99"] == nil),
+            ("handled PR leaves the attention count", !result.prs[0].needsAttention && result.prs[1].needsAttention),
+            ("record without a date reopens on any review", HandledRecord(reviewSubmittedAt: nil, headOid: nil, handledAt: review).isSuperseded(by: review)),
+            ("no outstanding review keeps it", !record.isSuperseded(by: nil)),
+        ]
+        for (name, passed) in checks { print("\(passed ? "PASS" : "FAIL") \(name)") }
+    }
+
+    private static func syntheticPR(_ number: Int, section: PRSection, requestedAt: Date, head: String) -> RemotePR {
+        RemotePR(
+            repo: "o/r", number: number, title: "PR \(number)", url: URL(string: "https://github.com/o/r/pull/\(number)")!,
+            headRef: "b\(number)", isDraft: false, section: section, updatedAt: requestedAt, headOid: head,
+            changesRequestedAt: requestedAt)
     }
 
     private static func watch(store: AppStore, trialStore: TrialStore) async {

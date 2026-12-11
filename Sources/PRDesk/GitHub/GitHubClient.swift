@@ -11,8 +11,9 @@ enum GitHubClient {
             pageInfo { hasNextPage endCursor }
             nodes {
               ... on PullRequest {
-                number title url headRefName isDraft reviewDecision mergeable updatedAt
+                number title url headRefName headRefOid isDraft reviewDecision mergeable updatedAt
                 repository { nameWithOwner }
+                latestOpinionatedReviews(first: 20) { nodes { state submittedAt } }
                 commits(last: 1) { nodes { commit { statusCheckRollup { state } } } }
               }
             }
@@ -89,16 +90,30 @@ private struct Node: Decodable {
         struct Rollup: Decodable { var state: String }
         var nodes: [Entry]
     }
+    struct Reviews: Decodable {
+        struct Review: Decodable {
+            var state: String
+            var submittedAt: Date?
+        }
+        var nodes: [Review]
+    }
     var number: Int?
     var title: String?
     var url: URL?
     var headRefName: String?
+    var headRefOid: String?
     var isDraft: Bool?
     var reviewDecision: String?
     var mergeable: String?
     var updatedAt: Date?
     var repository: Repository?
     var commits: Commits?
+    var latestOpinionatedReviews: Reviews?
+
+    /// Newest outstanding changes-requested review; a reviewer's later approval replaces theirs.
+    var changesRequestedAt: Date? {
+        latestOpinionatedReviews?.nodes.filter { $0.state == "CHANGES_REQUESTED" }.compactMap(\.submittedAt).max()
+    }
 
     var remotePR: RemotePR? {
         guard let number, let title, let url, let headRefName, let repository, let updatedAt else { return nil }
@@ -108,6 +123,7 @@ private struct Node: Decodable {
             repo: repository.nameWithOwner, number: number, title: title, url: url, headRef: headRefName,
             isDraft: isDraft,
             section: GitHubClient.classify(isDraft: isDraft, reviewDecision: reviewDecision, checks: checks),
-            updatedAt: updatedAt, hasConflicts: mergeable == "CONFLICTING")
+            updatedAt: updatedAt, hasConflicts: mergeable == "CONFLICTING", headOid: headRefOid,
+            changesRequestedAt: changesRequestedAt)
     }
 }
