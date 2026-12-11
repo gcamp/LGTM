@@ -29,6 +29,9 @@ enum Shell {
         let input = stdin.map { _ in Pipe() }
         if let input { process.standardInput = input }
 
+        // waitUntilExit() off the main thread can miss the exit and hang; the handler can't.
+        let (exited, exitContinuation) = AsyncStream<Void>.makeStream()
+        process.terminationHandler = { _ in exitContinuation.finish() }
         try process.run()
         if let input, let stdin {
             input.fileHandleForWriting.write(Data(stdin.utf8))
@@ -38,7 +41,7 @@ enum Shell {
         async let stdoutData = Task.detached { out.fileHandleForReading.readDataToEndOfFile() }.value
         async let stderrData = Task.detached { err.fileHandleForReading.readDataToEndOfFile() }.value
         let (stdout, stderr) = await (String(decoding: stdoutData, as: UTF8.self), String(decoding: stderrData, as: UTF8.self))
-        await Task.detached { process.waitUntilExit() }.value
+        for await _ in exited {}
         guard process.terminationStatus == 0 else {
             throw Failure(command: args.joined(separator: " "), status: process.terminationStatus, stderr: stderr)
         }
