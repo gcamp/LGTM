@@ -7,6 +7,7 @@ enum PRDeskPaths {
     static let reviews = root.appendingPathComponent("reviews")
     static let pullRequests = root.appendingPathComponent("prs")
     static let repoPaths = root.appendingPathComponent("repo-paths.json")
+    static let handledReviews = root.appendingPathComponent("handled.json")
 
     static func trialRecord(_ id: TrialID) -> URL {
         trials.appendingPathComponent("\(id).json")

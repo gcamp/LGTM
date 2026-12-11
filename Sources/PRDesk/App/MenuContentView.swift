@@ -66,18 +66,36 @@ struct MenuContentView: View {
         }
     }
 
+    /// Handled changes-requested PRs sit dimmed under their own sub-header at the bottom of the section.
     @ViewBuilder
     private func githubSection(_ section: PRSection) -> some View {
         let prs = store.remotePRs.filter { $0.section == section }
+        let handled = prs.filter(\.handled)
         if !prs.isEmpty {
             SectionHeader(title: section.title, count: prs.count)
-            ForEach(prs) { pr in
-                PRRow(
-                    glyph: Glyph(section: section), title: pr.title, repo: pr.shortRepo, branch: pr.headRef,
-                    date: pr.updatedAt, hasConflicts: pr.hasConflicts
-                ) { open(pr.url) }
+            ForEach(prs.filter { !$0.handled }) { pr in
+                githubRow(pr)
+            }
+            if !handled.isEmpty {
+                SectionHeader(title: "Handled", count: handled.count)
+                    .padding(.leading, 24)
+                ForEach(handled) { pr in
+                    githubRow(pr)
+                }
             }
         }
+    }
+
+    private func githubRow(_ pr: RemotePR) -> some View {
+        PRRow(
+            glyph: Glyph(section: pr.section), title: pr.title, repo: pr.shortRepo, branch: pr.headRef,
+            date: pr.updatedAt, hasConflicts: pr.hasConflicts, isDimmed: pr.handled, handledToggle: handledToggle(for: pr)
+        ) { open(pr.url) }
+    }
+
+    private func handledToggle(for pr: RemotePR) -> HandledToggle? {
+        guard pr.section == .changesRequested else { return nil }
+        return HandledToggle(isHandled: pr.handled) { store.setHandled(!pr.handled, for: pr) }
     }
 
     private var footer: some View {
@@ -157,6 +175,15 @@ private struct Glyph {
     }
 }
 
+/// The "Mark as handled" / "Unmark" action on a changes-requested row.
+private struct HandledToggle {
+    let isHandled: Bool
+    let toggle: () -> Void
+
+    var title: String { isHandled ? "Unmark as handled" : "Mark as handled" }
+    var symbol: String { isHandled ? "arrow.uturn.backward.circle" : "checkmark.circle" }
+}
+
 private struct PRRow: View {
     let glyph: Glyph
     let title: String
@@ -165,6 +192,8 @@ private struct PRRow: View {
     let date: Date
     var hasConflicts = false
     var browserURL: URL?
+    var isDimmed = false
+    var handledToggle: HandledToggle?
     let action: () -> Void
 
     @Environment(\.openURL) private var openURL
@@ -199,7 +228,14 @@ private struct PRRow: View {
                     .buttonStyle(.borderless)
                     .help("Open on GitHub")
             }
+            if let handledToggle, isHovered {
+                Button(handledToggle.title, systemImage: handledToggle.symbol, action: handledToggle.toggle)
+                    .labelStyle(.iconOnly)
+                    .buttonStyle(.borderless)
+                    .help(handledToggle.title)
+            }
         }
+        .opacity(isDimmed ? 0.55 : 1)
         .padding(.horizontal, 8)
         .padding(.vertical, 5)
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -207,6 +243,11 @@ private struct PRRow: View {
         .background(isHovered ? Color.primary.opacity(0.08) : .clear, in: .rect(cornerRadius: 6))
         .onHover { isHovered = $0 }
         .onTapGesture(perform: action)
+        .contextMenu {
+            if let handledToggle {
+                Button(handledToggle.title, systemImage: handledToggle.symbol, action: handledToggle.toggle)
+            }
+        }
     }
 }
 

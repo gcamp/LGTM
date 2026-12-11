@@ -18,6 +18,6 @@ final class AppStore {
 
     /// Everything under "To review" plus PRs that need the user (CI failing, changes requested, ready to merge).
     var attentionCount: Int {
-        localTrials.count + draftsToReview.count + remotePRs.filter { $0.section.needsAttention }.count
+        localTrials.count + draftsToReview.count + remotePRs.filter(\.needsAttention).count
     }
 }
