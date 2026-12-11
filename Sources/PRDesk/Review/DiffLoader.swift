@@ -66,6 +66,26 @@ enum DiffLoader {
             source: "gh pr diff (no local clone of \(pullRequest.repo) in ~/Dev)")
     }
 
+    /// Where the branch is now: the local branch for a trial, GitHub's head for a PR (Claude pushes PR fixes).
+    static func currentTip(of context: ReviewContext) async -> String? {
+        guard let pullRequest = context.pullRequest else {
+            guard let directory = context.workingDirectory else { return nil }
+            return try? await revParse("refs/heads/\(context.branch)", in: directory)
+        }
+        if let clone = context.repoPath {
+            let heads = "refs/heads/\(pullRequest.headRefName)", pull = "refs/pull/\(pullRequest.number)/head"
+            let output = (try? await Shell.run(["git", "ls-remote", "origin", heads, pull], in: clone)) ?? ""
+            var refs: [String: String] = [:]
+            for line in output.split(whereSeparator: \.isNewline) {
+                let fields = line.split(separator: "\t")
+                if fields.count == 2 { refs[String(fields[1])] = String(fields[0]) }
+            }
+            if let tip = refs[pull] ?? refs[heads] { return tip }
+        }
+        let output = try? await Shell.run(["gh", "pr", "view", "\(pullRequest.number)", "-R", pullRequest.repo, "--json", "headRefOid", "-q", ".headRefOid"])
+        return output?.trimmingCharacters(in: .whitespacesAndNewlines).nilIfEmpty
+    }
+
     static func revParse(_ ref: String, in directory: String) async throws -> String {
         try await Shell.run(["git", "rev-parse", "--verify", "\(ref)^{commit}"], in: directory)
             .trimmingCharacters(in: .whitespacesAndNewlines)
@@ -78,4 +98,8 @@ enum DiffLoader {
     static func short(_ sha: String) -> String {
         String(sha.prefix(8))
     }
+}
+
+private extension String {
+    var nilIfEmpty: String? { isEmpty ? nil : self }
 }

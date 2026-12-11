@@ -18,8 +18,11 @@ final class ReviewModel {
     /// Set when a review fell back to the clipboard because its session isn't running.
     private(set) var offersClaudeApp = false
 
-    init(target: ReviewTarget) {
+    private let tipWatcher: BranchTipWatcher?
+
+    init(target: ReviewTarget, tipWatcher: BranchTipWatcher? = nil) {
         self.target = target
+        self.tipWatcher = tipWatcher
         self.draft = ReviewDraft.load(for: target)
     }
 
@@ -45,6 +48,25 @@ final class ReviewModel {
         guard newMode != mode else { return }
         mode = newMode
         await load()
+    }
+
+    /// Called when the watcher sees the branch move after a sent review.
+    func tipMoved(to tip: String?) async {
+        guard let tip, let shown = diff?.tip, tip != shown, !isLoading else { return }
+        await showNewCommits()
+    }
+
+    /// Called when the window becomes key: Claude may have committed while the user was elsewhere.
+    func reloadIfTipMoved() async {
+        guard let context, let shown = diff?.tip, !isLoading, !isBusy else { return }
+        guard let tip = await DiffLoader.currentTip(of: context), tip != shown else { return }
+        await showNewCommits()
+    }
+
+    private func showNewCommits() async {
+        if context?.reviewedHead != nil { mode = .sinceLastReview }
+        await load()
+        if diff?.mode == .sinceLastReview { statusMessage = "New commits since your last review" }
     }
 
     /// Picks up title/body edits Claude made to the registry record without reloading the diff.
@@ -84,6 +106,7 @@ final class ReviewModel {
             diffVersion += 1
             statusMessage = result.statusText
             if case .copiedToClipboard = result { offersClaudeApp = ClaudeAppLauncher.canReopen(context) }
+            if let tip = diff?.tip { tipWatcher?.reviewSent(context, tip: tip) }
             return true
         } catch {
             errorMessage = String(describing: error)

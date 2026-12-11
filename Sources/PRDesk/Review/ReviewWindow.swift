@@ -1,11 +1,12 @@
 import SwiftUI
 
 struct ReviewWindow: View {
+    @Environment(AppStore.self) private var store
     let target: ReviewTarget?
 
     var body: some View {
         if let target {
-            ReviewScreen(target: target).id(target)
+            ReviewScreen(target: target, tipWatcher: store.tipWatcher).id(target)
         } else {
             ContentUnavailableView("Nothing to review", systemImage: "arrow.triangle.pull")
         }
@@ -27,8 +28,10 @@ private struct ReviewScreen: View {
     @State private var publishedURL: URL?
     @State private var showingPublished = false
 
-    init(target: ReviewTarget) {
-        _model = State(initialValue: ReviewModel(target: target))
+    @Environment(\.controlActiveState) private var controlActiveState
+
+    init(target: ReviewTarget, tipWatcher: BranchTipWatcher) {
+        _model = State(initialValue: ReviewModel(target: target, tipWatcher: tipWatcher))
     }
 
     var body: some View {
@@ -41,6 +44,12 @@ private struct ReviewScreen: View {
             .frame(minWidth: 900, minHeight: 600)
             .task { await model.load() }
             .onChange(of: store.localTrials) { model.refreshTrial(from: store.localTrials) }
+            .onAppear { store.tipWatcher.windowOpened(model.target) }
+            .onDisappear { store.tipWatcher.windowClosed(model.target) }
+            .onChange(of: store.tipWatcher.tips[model.target]) { _, tip in Task { await model.tipMoved(to: tip) } }
+            .onChange(of: controlActiveState) { _, state in
+                if state == .key { Task { await model.reloadIfTipMoved() } }
+            }
             .sheet(item: $sheet) { sheet in sheetContent(sheet) }
             .confirmationDialog(publishQuestion, isPresented: $confirmingPublish) {
                 Button("Publish") { Task { await publish() } }

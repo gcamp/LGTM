@@ -8,6 +8,7 @@ final class AppStore {
     var localTrials: [LocalTrial] = []
     var remotePRs: [RemotePR] = []
     var lastError: String?
+    @ObservationIgnored let tipWatcher = BranchTipWatcher()
 
     /// GitHub drafts the user reviews locally, minus those a local trial already mirrors.
     var draftsToReview: [RemotePR] {
