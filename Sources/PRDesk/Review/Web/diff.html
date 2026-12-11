@@ -258,7 +258,7 @@ function escapeHTML(text) {
 
 // MARK: - Comments
 
-function location(comment) {
+function commentLocation(comment) {
   if (comment.newStart != null) return `${comment.path}:${range(comment.newStart, comment.newEnd)}`;
   if (comment.oldStart != null) return `${comment.path}:${range(comment.oldStart, comment.oldEnd)} (removed)`;
   return comment.path;
@@ -355,14 +355,14 @@ function fileBodyHTML(file, fileIndex) {
 function commentHTML(comment) {
   if (comment.id === state.editingId) {
     return `<div class="comment" id="c-${comment.id}">
-      <div class="meta"><span>${escapeHTML(location(comment))}</span></div>
+      <div class="meta"><span>${escapeHTML(commentLocation(comment))}</span></div>
       <textarea id="edit-text">${escapeHTML(comment.text)}</textarea>
       <div class="actions"><button data-action="cancel-edit">Cancel</button>
         <button class="primary" data-action="save-edit" data-id="${comment.id}">Save</button></div>
     </div>`;
   }
   return `<div class="comment" id="c-${comment.id}">
-    <div class="meta"><span>${escapeHTML(location(comment))}</span>
+    <div class="meta"><span>${escapeHTML(commentLocation(comment))}</span>
       <span><button class="link" data-action="edit" data-id="${comment.id}">Edit</button>
       <button class="link danger" data-action="delete" data-id="${comment.id}">Delete</button></span></div>
     <div class="text">${escapeHTML(comment.text)}</div>
@@ -389,7 +389,7 @@ function renderSidebar() {
     const outdated = fileIndexOf(comment) < 0;
     return `<div class="side-comment${outdated ? " outdated" : ""}" data-action="jump-comment" data-id="${comment.id}"
         title="${outdated ? "Not in this diff" : ""}">
-      <div class="loc">${escapeHTML(location(comment))}</div>
+      <div class="loc">${escapeHTML(commentLocation(comment))}</div>
       <div class="snippet">${escapeHTML(comment.text.split("\n")[0])}</div>
       ${outdated ? `<button class="link danger" data-action="delete" data-id="${comment.id}">Delete</button>` : ""}
     </div>`;

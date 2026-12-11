@@ -24,16 +24,7 @@ struct DiffWebView: NSViewRepresentable {
     }
 
     func makeNSView(context: Context) -> WKWebView {
-        let configuration = WKWebViewConfiguration()
-        configuration.userContentController.add(WeakScriptHandler(context.coordinator), name: "prdesk")
-        let webView = WKWebView(frame: .zero, configuration: configuration)
-        webView.navigationDelegate = context.coordinator
-        webView.setValue(false, forKey: "drawsBackground")
-        context.coordinator.webView = webView
-        if let html = Self.pageHTML() {
-            webView.loadHTMLString(html, baseURL: nil)
-        }
-        return webView
+        Self.makeWebView(coordinator: context.coordinator)
     }
 
     func updateNSView(_ webView: WKWebView, context: Context) {
@@ -45,13 +36,27 @@ struct DiffWebView: NSViewRepresentable {
         webView.configuration.userContentController.removeScriptMessageHandler(forName: "prdesk")
     }
 
+    static func makeWebView(coordinator: Coordinator) -> WKWebView {
+        let configuration = WKWebViewConfiguration()
+        configuration.userContentController.add(WeakScriptHandler(coordinator), name: "prdesk")
+        let webView = WKWebView(frame: .zero, configuration: configuration)
+        webView.navigationDelegate = coordinator
+        webView.uiDelegate = coordinator
+        webView.setValue(false, forKey: "drawsBackground")
+        coordinator.webView = webView
+        if let html = pageHTML() {
+            webView.loadHTMLString(html, baseURL: nil)
+        }
+        return webView
+    }
+
     private static func pageHTML() -> String? {
         guard let url = Bundle.module.url(forResource: "diff", withExtension: "html", subdirectory: "Web") else { return nil }
         return try? String(contentsOf: url, encoding: .utf8)
     }
 
     @MainActor
-    final class Coordinator: NSObject, WKScriptMessageHandler, WKNavigationDelegate {
+    final class Coordinator: NSObject, WKScriptMessageHandler, WKNavigationDelegate, WKUIDelegate {
         weak var webView: WKWebView?
         var onEvent: (@MainActor (DiffWebEvent) -> Void)?
         private var isReady = false
@@ -79,6 +84,18 @@ struct DiffWebView: NSViewRepresentable {
             guard action.navigationType == .linkActivated, let url = action.request.url else { return .allow }
             NSWorkspace.shared.open(url)
             return .cancel
+        }
+
+        /// WebKit answers `confirm()` with false unless the host shows the panel.
+        func webView(
+            _ webView: WKWebView, runJavaScriptConfirmPanelWithMessage message: String, initiatedByFrame frame: WKFrameInfo
+        ) async -> Bool {
+            let alert = NSAlert()
+            alert.messageText = message
+            alert.addButton(withTitle: "OK")
+            alert.addButton(withTitle: "Cancel")
+            guard let window = webView.window else { return alert.runModal() == .alertFirstButtonReturn }
+            return await alert.beginSheetModal(for: window) == .alertFirstButtonReturn
         }
 
         private func renderIfPossible() {
