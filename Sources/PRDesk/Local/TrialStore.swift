@@ -69,7 +69,10 @@ final class TrialStore {
     /// Reads every record, deletes those whose branch is gone, newest first.
     nonisolated static func loadLiveTrials() async -> [LocalTrial] {
         var live: [LocalTrial] = []
-        for trial in loadRecords() {
+        for var trial in loadRecords() {
+            if trial.draftPRNumber != nil, trial.draftPRRepo == nil {
+                trial.draftPRRepo = RepoLocator.originSlug(ofCheckout: trial.repoPath)
+            }
             if await branchExists(for: trial) {
                 live.append(trial)
             } else {

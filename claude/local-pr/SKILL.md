@@ -20,6 +20,7 @@ REPO=$(cd "$(git rev-parse --path-format=absolute --git-common-dir)/.." && pwd)
 BRANCH=$(git rev-parse --abbrev-ref HEAD)
 BASE=origin/main   # the branch the PR would target
 DRAFT_PR=          # number of the GitHub draft this branch already has, if any
+DRAFT_REPO=$([ -n "$DRAFT_PR" ] && gh repo view --json nameWithOwner -q .nameWithOwner || true)
 ID="$(basename "$REPO")-$(printf %s "$BRANCH" | tr -c 'A-Za-z0-9._-' '-')"
 TITLE='…'
 BODY=$(cat <<'MD'
@@ -30,10 +31,12 @@ FILE=~/.prdesk/trials/$ID.json
 mkdir -p ~/.prdesk/trials
 NEW=$(jq -n --arg id "$ID" --arg repo "$REPO" --arg wt "$WORKTREE" --arg branch "$BRANCH" --arg base "$BASE" \
   --arg title "$TITLE" --arg body "$BODY" --arg session "${CLAUDE_CODE_SESSION_ID:-}" --arg pr "$DRAFT_PR" \
+  --arg prrepo "$DRAFT_REPO" \
   --arg now "$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
   '{id:$id, repoPath:$repo, worktreePath:$wt, branch:$branch, baseRef:$base, title:$title, body:$body,
     sessionId:(if $session == "" then null else $session end),
-    draftPRNumber:(if $pr == "" then null else ($pr | tonumber) end), createdAt:$now}')
+    draftPRNumber:(if $pr == "" then null else ($pr | tonumber) end),
+    draftPRRepo:(if $prrepo == "" then null else $prrepo end), createdAt:$now}')
 # Re-registering keeps createdAt and reviewedHead from the existing record.
 if [ -f "$FILE" ]; then jq --argjson new "$NEW" '. + ($new | del(.createdAt))' "$FILE"; else echo "$NEW"; fi > "$FILE.tmp"
 mv "$FILE.tmp" "$FILE"

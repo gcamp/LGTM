@@ -14,8 +14,15 @@ struct LocalTrial: Codable, Identifiable, Hashable {
     var body: String
     var sessionId: String?      // Claude Code session that produced it
     var draftPRNumber: Int?     // set when the trial mirrors an existing GitHub draft
+    var draftPRRepo: String?    // "owner/name" of that draft; older records lack it
     var reviewedHead: String?   // commit the user last reviewed, for the "since last review" diff
     var createdAt: Date
+
+    /// "owner/name#n" (lowercased) of the mirrored draft, the same form as `RemotePR.draftKey`.
+    var draftKey: String? {
+        guard let draftPRNumber, let draftPRRepo else { return nil }
+        return "\(draftPRRepo.lowercased())#\(draftPRNumber)"
+    }
 }
 
 enum PRSection: String, Codable, CaseIterable {
@@ -39,6 +46,7 @@ enum PRSection: String, Codable, CaseIterable {
 /// An open PR authored by the user, from GitHub.
 struct RemotePR: Codable, Identifiable, Hashable {
     var id: String { "\(repo)#\(number)" }
+    var draftKey: String { "\(repo.lowercased())#\(number)" }
     var repo: String            // "owner/name"
     var number: Int
     var title: String
