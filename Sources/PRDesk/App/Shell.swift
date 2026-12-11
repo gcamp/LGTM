@@ -26,25 +26,22 @@ enum Shell {
         let out = Pipe(), err = Pipe()
         process.standardOutput = out
         process.standardError = err
-        if let stdin {
-            let input = Pipe()
-            process.standardInput = input
+        let input = stdin.map { _ in Pipe() }
+        if let input { process.standardInput = input }
+
+        try process.run()
+        if let input, let stdin {
             input.fileHandleForWriting.write(Data(stdin.utf8))
             try input.fileHandleForWriting.close()
         }
-
-        return try await withCheckedThrowingContinuation { continuation in
-            process.terminationHandler = { process in
-                let stdout = String(decoding: out.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self)
-                let stderr = String(decoding: err.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self)
-                if process.terminationStatus == 0 {
-                    continuation.resume(returning: stdout)
-                } else {
-                    continuation.resume(throwing: Failure(
-                        command: args.joined(separator: " "), status: process.terminationStatus, stderr: stderr))
-                }
-            }
-            do { try process.run() } catch { continuation.resume(throwing: error) }
+        // Drain both pipes while the process runs; reading only at exit deadlocks past the 64 KB pipe buffer.
+        async let stdoutData = Task.detached { out.fileHandleForReading.readDataToEndOfFile() }.value
+        async let stderrData = Task.detached { err.fileHandleForReading.readDataToEndOfFile() }.value
+        let (stdout, stderr) = await (String(decoding: stdoutData, as: UTF8.self), String(decoding: stderrData, as: UTF8.self))
+        await Task.detached { process.waitUntilExit() }.value
+        guard process.terminationStatus == 0 else {
+            throw Failure(command: args.joined(separator: " "), status: process.terminationStatus, stderr: stderr)
         }
+        return stdout
     }
 }
