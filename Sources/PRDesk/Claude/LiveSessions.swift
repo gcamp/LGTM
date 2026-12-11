@@ -14,6 +14,7 @@ struct LiveSession: Decodable, Hashable, Sendable {
     var messagingSocketPath: String?
     var name: String?
     var updatedAt: Double?
+    var jobId: String?              // set for `claude --bg` sessions
 
     var displayName: String { name ?? String(sessionId.prefix(8)) }
 }
@@ -24,7 +25,6 @@ enum LiveSessionError: LocalizedError {
     case noToken
     case socket(String)
 
-    /// Completes "Copied to clipboard — …".
     var errorDescription: String? {
         switch self {
         case .noLiveSession: "no live session"

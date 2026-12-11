@@ -35,7 +35,8 @@ final class ReviewHub {
 
     func model(for target: ReviewTarget) -> ReviewModel {
         if let model = models[target] { return model }
-        let model = ReviewModel(target: target, tipWatcher: store.tipWatcher)
+        let model = ReviewModel(
+            target: target, tipWatcher: store.tipWatcher, replyStore: store.replyStore, runTracker: store.runTracker)
         models[target] = model
         return model
     }
@@ -92,6 +93,19 @@ final class ReviewHub {
         guard let reviewed = reviewedHead(for: target) else { return .unreviewed }
         guard let tip = tips[target] ?? models[target]?.diff?.tip else { return .waiting }
         return tip == reviewed ? .waiting : .newCommits
+    }
+
+    /// Notifies about replies Claude appended to a review's replies file.
+    func repliesArrived(_ storageKey: String, _ replies: [ClaudeReply]) {
+        guard let first = replies.first else { return }
+        let body = String(first.body.prefix(200))
+        if let trial = store.localTrials.first(where: { ReviewTarget.trial($0.id).storageKey == storageKey }) {
+            Notifier.post(title: "Claude replied on \(trial.branch)", body: body, url: nil, kind: .claudeReplied)
+        } else if let pr = store.remotePRs.first(where: {
+            ReviewTarget.pullRequest(repo: $0.repo, number: $0.number).storageKey == storageKey
+        }) {
+            Notifier.post(title: "Claude replied on \(pr.headRef)", body: body, url: pr.url, kind: .claudeReplied)
+        }
     }
 
     func liveSession(for context: ReviewContext) -> LiveSession? {

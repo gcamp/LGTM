@@ -7,9 +7,66 @@ struct DiffDocument: Encodable, Equatable {
     var version: Int
     var patch: String
     var comments: [ReviewComment]
+    var threads: DiffThreads
     var viewState: String?      // opaque JSON the page saved when the user last switched away
 
     var identity: String { "\(key)#\(version)" }
+}
+
+/// Conversation state the page updates in place, without re-rendering the diff.
+struct DiffThreads: Encodable, Equatable {
+    struct Message: Encodable, Equatable {
+        var id: String
+        var author: String          // "claude" or "you"
+        var body: String
+        var time: String
+        var pending: Bool
+        var commits: [String]
+        var at: Date
+
+        enum CodingKeys: String, CodingKey {
+            case id, author, body, time, pending, commits
+        }
+
+        init(reply: ClaudeReply, index: Int) {
+            id = "r\(index)"
+            author = "claude"
+            body = reply.body
+            commits = reply.commits.map { String($0.prefix(8)) }
+            pending = false
+            at = reply.at ?? .distantFuture
+            time = reply.at.map(Self.format) ?? ""
+        }
+
+        init(followUp: FollowUp) {
+            id = followUp.id
+            author = "you"
+            body = followUp.text
+            commits = []
+            pending = followUp.sentAt == nil
+            at = followUp.sentAt ?? followUp.createdAt
+            time = Self.format(at)
+        }
+
+        func prefixed(_ prefix: String) -> Message {
+            var message = self
+            message.body = prefix + body
+            return message
+        }
+
+        static func chronological(_ lhs: Message, _ rhs: Message) -> Bool {
+            lhs.at < rhs.at
+        }
+
+        private static func format(_ date: Date) -> String {
+            date.formatted(date: .abbreviated, time: .shortened)
+        }
+    }
+
+    var key: String
+    var comments: [ReviewComment]
+    var threads: [String: [Message]]    // by ReviewComment.id
+    var overall: [Message]
 }
 
 /// The title, description and metadata shown above the diff.
@@ -47,6 +104,10 @@ struct DiffWebEvent: Decodable {
     var state: String?
     var title: String?
     var body: String?
+    var id: String?
+    var text: String?
+    var send: Bool?
+    var resolved: Bool?
 }
 
 /// Owns the single web view that shows whichever review is selected, and bridges it to Swift.
@@ -59,6 +120,7 @@ final class DiffPage: NSObject, WKScriptMessageHandler, WKNavigationDelegate, WK
     private var pendingHeader: DiffHeader?
     private var renderedIdentity: String?
     private var renderedHeader: DiffHeader?
+    private var renderedThreads: DiffThreads?
 
     func show(_ document: DiffDocument?, header: DiffHeader?) {
         pendingDocument = document
@@ -97,11 +159,15 @@ final class DiffPage: NSObject, WKScriptMessageHandler, WKNavigationDelegate, WK
         if pendingDocument?.identity != renderedIdentity {
             renderedIdentity = pendingDocument?.identity
             renderedHeader = nil
+            renderedThreads = pendingDocument?.threads
             if let pendingDocument, let json = Self.jsonObject(pendingDocument) {
                 call("render", json)
             } else {
                 call("clear")
             }
+        } else if let threads = pendingDocument?.threads, threads != renderedThreads, let json = Self.jsonObject(threads) {
+            renderedThreads = threads
+            call("setThreads", json)
         }
         guard pendingDocument != nil, let pendingHeader, pendingHeader != renderedHeader,
               let json = Self.jsonObject(pendingHeader)
