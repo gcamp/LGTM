@@ -4,7 +4,8 @@ import SwiftUI
 import WebKit
 
 /// PRDESK_DEBUG=review:<target> prints the diff and formatted review; snapshot:<target> renders the main window offscreen
-/// with <target> selected, comments on a trial (PRDESK_DEBUG_SEND=1 also sends) and writes /tmp/prdesk-snapshot-*.png;
+/// with <target> selected, comments on a trial and writes /tmp/prdesk-snapshot-*.png. PRDESK_DEBUG_SEND=1 then prints the
+/// review, =live really delivers it; PRDESK_DEBUG_WAIT=<s> waits for Claude's reply and PRDESK_DEBUG_FOLLOWUP=<text> replies;
 /// watch prints live trials; send:<cwd>:<text> delivers <text> live to the only session in <cwd>; handled-check
 /// exercises the handled-mark rules on synthetic PRs. <target> is trial:<id> or pr:<owner/name>#<n>.
 @MainActor
@@ -49,7 +50,9 @@ enum DebugCommands {
             }
             let draft = ReviewDraft.load(for: target)
             print("----- formatted review -----")
-            print(ReviewFormatter.message(for: context, overall: draft.overallComment, comments: draft.comments))
+            print(ReviewFormatter.message(
+                for: context, overall: draft.overallComment, comments: draft.pendingComments, followUps: draft.pendingFollowUps,
+                threads: draft.comments))
         } catch {
             print("error: \(error)")
         }
@@ -120,7 +123,7 @@ enum DebugCommands {
         function rows() { return document.querySelectorAll(`tr.line[data-f="${longest}"]`); }
         rows()[1].dispatchEvent(new MouseEvent('click', { bubbles: true }));
         rows()[3].dispatchEvent(new MouseEvent('click', { bubbles: true, shiftKey: true }));
-        document.getElementById('new-text').value = 'Simulated comment';
+        document.getElementById('new-text').value = commentText;
         document.querySelector('[data-action="save-new"]').click();
         rows()[0].dispatchEvent(new MouseEvent('click', { bubbles: true }));
         return document.querySelectorAll('.comment').length;
@@ -128,6 +131,7 @@ enum DebugCommands {
 
     private static func snapshot(_ target: ReviewTarget, store: AppStore, poller: PRPoller, hub: ReviewHub) async {
         do {
+            store.replyStore.start()
             store.localTrials = await TrialStore.loadLiveTrials()
             store.remotePRs = (try? await GitHubClient.fetchOpenPRs()) ?? []
             if case .pullRequest(let repo, let number) = target, !store.remotePRs.contains(where: { $0.repo == repo && $0.number == number }) {
@@ -154,23 +158,58 @@ enum DebugCommands {
             await hub.refresh()
             try await Task.sleep(for: .seconds(1.5))
             print("files: \(model.files.count), current file: \(model.currentFileIndex.map(String.init) ?? "-"), status: \(hub.status(for: target))")
+            let environment = ProcessInfo.processInfo.environment
             if case .trial = target {
-                let cards = try await state.page.webView.callAsyncJavaScript(simulatedComment, contentWorld: .page)
+                let text = environment["PRDESK_DEBUG_COMMENT"] ?? "Simulated comment"
+                let cards = try await state.page.webView.callAsyncJavaScript(
+                    simulatedComment, arguments: ["commentText": text], contentWorld: .page)
                 print("comment cards on page: \(cards ?? "nil"), model comments: \(model.comments.map(\.location))")
             }
-            for (name, appearance) in [("light", NSAppearance.Name.aqua), ("dark", .darkAqua)] {
-                window.appearance = NSAppearance(named: appearance)
-                try await Task.sleep(for: .milliseconds(800))
-                try await capture(window, webView: state.page.webView, to: "/tmp/prdesk-snapshot-\(name).png")
-            }
-            print("wrote /tmp/prdesk-snapshot-{light,dark}.png")
-            if ProcessInfo.processInfo.environment["PRDESK_DEBUG_SEND"] != nil {
-                ReviewDeliveries.current = PrintDelivery()
-                print("sent: \(await model.sendReview()), status: \(model.statusMessage ?? "-"), reviewedHead: \(model.context?.reviewedHead ?? "-")")
-            }
+            try await captureBoth(window, state: state, name: "")
+            guard let send = environment["PRDESK_DEBUG_SEND"] else { return }
+            if send != "live" { ReviewDeliveries.current = PrintDelivery() }
+            let sent = await model.sendReview()
+            printDelivery(model, sent: sent)
+            let wait = Double(environment["PRDESK_DEBUG_WAIT"] ?? "") ?? 0
+            guard wait > 0 else { return }
+            await waitForReplies(model, beyond: model.draft.delivery?.replyCountAtSend ?? 0, seconds: wait)
+            try await captureBoth(window, state: state, name: "replied-")
+            guard let followUp = environment["PRDESK_DEBUG_FOLLOWUP"], let thread = model.comments.first(where: \.isSent) else { return }
+            let before = model.replies.count
+            model.addFollowUp(to: thread.id, text: followUp, sendNow: false)
+            await model.sendFollowUps(on: thread.id)
+            printDelivery(model, sent: model.draft.pendingFollowUps.isEmpty)
+            await waitForReplies(model, beyond: before, seconds: wait)
+            try await captureBoth(window, state: state, name: "followup-")
         } catch {
             print("error: \(error)")
         }
+    }
+
+    private static func captureBoth(_ window: NSWindow, state: MainWindowState, name: String) async throws {
+        for (appearanceName, appearance) in [("light", NSAppearance.Name.aqua), ("dark", .darkAqua)] {
+            window.appearance = NSAppearance(named: appearance)
+            try await Task.sleep(for: .milliseconds(800))
+            try await capture(window, webView: state.page.webView, to: "/tmp/prdesk-snapshot-\(name)\(appearanceName).png")
+        }
+        print("wrote /tmp/prdesk-snapshot-\(name){light,dark}.png")
+    }
+
+    private static func printDelivery(_ model: ReviewModel, sent: Bool) {
+        let record = model.draft.delivery
+        print("sent: \(sent), route: \(record?.route.rawValue ?? "-"), session: \(record?.sessionName ?? "-") \(model.deliverySessionId ?? "-"), job: \(record?.run?.jobId ?? "-"), failure: \(record?.failure ?? "-")")
+        fflush(stdout)
+    }
+
+    private static func waitForReplies(_ model: ReviewModel, beyond count: Int, seconds: Double) async {
+        let deadline = Date.now.addingTimeInterval(seconds)
+        while model.replies.count <= count && Date.now < deadline {
+            try? await Task.sleep(for: .seconds(1))
+        }
+        // Claude may append a reply per comment; give the rest a moment.
+        try? await Task.sleep(for: .seconds(3))
+        print("replies: \(model.replies.map { "[\($0.comment ?? "overall")] \($0.body.prefix(120))" }), phase: \(String(describing: model.deliveryPhase))")
+        fflush(stdout)
     }
 
     /// A draft that isn't the user's own, so it can be snapshotted read-only.
@@ -209,6 +248,6 @@ enum DebugCommands {
 private struct PrintDelivery: ReviewDelivery {
     func deliver(_ message: String, to context: ReviewContext) async throws -> DeliveryResult {
         print("----- delivered -----\n\(message)\n---------------------")
-        return .sentToSession(name: "debug", sessionId: context.sessionId ?? "none")
+        return .live(name: "debug", sessionId: context.sessionId ?? "none", jobId: nil)
     }
 }
