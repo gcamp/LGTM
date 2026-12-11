@@ -55,8 +55,8 @@ enum LiveSessionRegistry {
     }
 
     /// The session with the context's id, else the only session working in its directory.
-    static func session(for context: ReviewContext) -> LiveSession? {
-        let sessions = sessions()
+    static func session(for context: ReviewContext, among running: [LiveSession]? = nil) -> LiveSession? {
+        let sessions = running ?? sessions()
         if let sessionId = context.sessionId, let match = sessions.first(where: { $0.sessionId == sessionId }) {
             return match
         }

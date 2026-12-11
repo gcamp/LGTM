@@ -10,5 +10,6 @@ let package = Package(
             path: "Sources/PRDesk",
             resources: [.copy("Review/Web")]
         ),
+        .testTarget(name: "PRDeskTests", dependencies: ["PRDesk"]),
     ]
 )

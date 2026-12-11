@@ -1,14 +1,15 @@
 import AppKit
 import Foundation
+import SwiftUI
 import WebKit
 
-/// PRDESK_DEBUG=review:<target> prints the diff and formatted review; snapshot:<target> renders and comments offscreen
-/// (PRDESK_DEBUG_SEND=1 also sends); watch prints live trials; send:<cwd>:<text> delivers <text> live to the only
-/// session in <cwd>; handled-check exercises the handled-mark rules on synthetic PRs. <target> is trial:<id> or
-/// pr:<owner/name>#<n>.
+/// PRDESK_DEBUG=review:<target> prints the diff and formatted review; snapshot:<target> renders the main window offscreen
+/// with <target> selected, comments on a trial (PRDESK_DEBUG_SEND=1 also sends) and writes /tmp/prdesk-snapshot-*.png;
+/// watch prints live trials; send:<cwd>:<text> delivers <text> live to the only session in <cwd>; handled-check
+/// exercises the handled-mark rules on synthetic PRs. <target> is trial:<id> or pr:<owner/name>#<n>.
 @MainActor
 enum DebugCommands {
-    static func runIfRequested(store: AppStore, trialStore: TrialStore) {
+    static func runIfRequested(store: AppStore, trialStore: TrialStore, poller: PRPoller, hub: ReviewHub) {
         guard let command = ProcessInfo.processInfo.environment["PRDESK_DEBUG"] else { return }
         Task {
             if command == "watch" {
@@ -16,7 +17,7 @@ enum DebugCommands {
             } else if command.hasPrefix("review:"), let target = parseTarget(String(command.dropFirst("review:".count))) {
                 await printReview(for: target)
             } else if command.hasPrefix("snapshot:"), let target = parseTarget(String(command.dropFirst("snapshot:".count))) {
-                await snapshot(target)
+                await snapshot(target, store: store, poller: poller, hub: hub)
             } else if command == "handled-check" {
                 checkHandledRules()
             } else if command.hasPrefix("send:") {
@@ -112,9 +113,11 @@ enum DebugCommands {
         }
     }
 
-    /// Clicks line 2 of the first file, shift-clicks line 4, types a comment and saves it, then snapshots.
+    /// Clicks line 2 of the longest file, shift-clicks line 4, types a comment and saves it, then snapshots.
     private static let simulatedComment = """
-        function rows() { return document.querySelectorAll('tr.line[data-f="0"]'); }
+        const counts = [...document.querySelectorAll('section.file')].map((s) => s.querySelectorAll('tr.line').length);
+        const longest = counts.indexOf(Math.max(...counts));
+        function rows() { return document.querySelectorAll(`tr.line[data-f="${longest}"]`); }
         rows()[1].dispatchEvent(new MouseEvent('click', { bubbles: true }));
         rows()[3].dispatchEvent(new MouseEvent('click', { bubbles: true, shiftKey: true }));
         document.getElementById('new-text').value = 'Simulated comment';
@@ -123,35 +126,42 @@ enum DebugCommands {
         return document.querySelectorAll('.comment').length;
         """
 
-    private static func snapshot(_ target: ReviewTarget) async {
+    private static func snapshot(_ target: ReviewTarget, store: AppStore, poller: PRPoller, hub: ReviewHub) async {
         do {
-            let model = ReviewModel(target: target)
-            await model.load()
-            guard let diff = model.diff else { throw ReviewError.missingTrial(model.errorMessage ?? "no diff") }
-            let coordinator = DiffWebView.Coordinator()
-            coordinator.onEvent = { event in
-                print("event \(event.type): \(event.comments?.map(\.location) ?? [])")
-                if let comments = event.comments { model.updateComments(comments) }
+            store.localTrials = await TrialStore.loadLiveTrials()
+            store.remotePRs = (try? await GitHubClient.fetchOpenPRs()) ?? []
+            if case .pullRequest(let repo, let number) = target, !store.remotePRs.contains(where: { $0.repo == repo && $0.number == number }) {
+                store.remotePRs.append(try await remoteDraft(repo: repo, number: number))
             }
-            let webView = DiffWebView.makeWebView(coordinator: coordinator)
-            let window = NSWindow(contentRect: NSRect(x: -3000, y: 0, width: 1100, height: 700), styleMask: [.borderless], backing: .buffered, defer: false)
-            window.contentView = webView
+            hub.selection = target
+            let state = MainWindowState()
+            let root = MainWindow(state: state).environment(store).environment(poller).environment(hub)
+            let hosting = NSHostingController(rootView: root)
+            hosting.sceneBridgingOptions = .all
+            let window = NSWindow(
+                contentRect: NSRect(x: -4000, y: 0, width: 1500, height: 920),
+                styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView], backing: .buffered, defer: false)
+            window.contentViewController = hosting
+            window.setContentSize(NSSize(width: 1500, height: 920))
             window.orderBack(nil)
-            coordinator.show(DiffDocument(version: 1, patch: diff.patch, comments: ReviewDraft.load(for: target).comments))
+
+            let model = hub.model(for: target)
+            let deadline = Date.now.addingTimeInterval(60)
+            while (model.diff == nil || model.files.isEmpty) && model.errorMessage == nil && Date.now < deadline {
+                try await Task.sleep(for: .milliseconds(200))
+            }
+            guard model.diff != nil else { throw ReviewError.missingTrial(model.errorMessage ?? "no diff") }
+            await hub.refresh()
             try await Task.sleep(for: .seconds(1.5))
-            let probe = try await webView.callAsyncJavaScript(
-                "return [typeof window.prdesk, document.querySelectorAll('tr.line').length, document.getElementById('main').innerHTML.length].join(',')",
-                contentWorld: .page)
-            print("probe: \(probe ?? "nil")")
-            let cards = try await webView.callAsyncJavaScript(simulatedComment, contentWorld: .page)
-            print("comment cards on page: \(cards ?? "nil")")
+            print("files: \(model.files.count), current file: \(model.currentFileIndex.map(String.init) ?? "-"), status: \(hub.status(for: target))")
+            if case .trial = target {
+                let cards = try await state.page.webView.callAsyncJavaScript(simulatedComment, contentWorld: .page)
+                print("comment cards on page: \(cards ?? "nil"), model comments: \(model.comments.map(\.location))")
+            }
             for (name, appearance) in [("light", NSAppearance.Name.aqua), ("dark", .darkAqua)] {
-                webView.appearance = NSAppearance(named: appearance)
-                try await Task.sleep(for: .milliseconds(400))
-                let image = try await webView.takeSnapshot(configuration: nil)
-                if let tiff = image.tiffRepresentation, let png = NSBitmapImageRep(data: tiff)?.representation(using: .png, properties: [:]) {
-                    try png.write(to: URL(fileURLWithPath: "/tmp/prdesk-snapshot-\(name).png"))
-                }
+                window.appearance = NSAppearance(named: appearance)
+                try await Task.sleep(for: .milliseconds(800))
+                try await capture(window, webView: state.page.webView, to: "/tmp/prdesk-snapshot-\(name).png")
             }
             print("wrote /tmp/prdesk-snapshot-{light,dark}.png")
             if ProcessInfo.processInfo.environment["PRDESK_DEBUG_SEND"] != nil {
@@ -161,6 +171,37 @@ enum DebugCommands {
         } catch {
             print("error: \(error)")
         }
+    }
+
+    /// A draft that isn't the user's own, so it can be snapshotted read-only.
+    private static func remoteDraft(repo: String, number: Int) async throws -> RemotePR {
+        struct View: Decodable {
+            var title: String
+            var url: URL
+            var headRefName: String
+            var updatedAt: Date
+        }
+        let json = try await Shell.run(["gh", "pr", "view", "\(number)", "-R", repo, "--json", "title,url,headRefName,updatedAt"])
+        let view = try StateCoding.decoder().decode(View.self, from: Data(json.utf8))
+        return RemotePR(
+            repo: repo, number: number, title: view.title, url: view.url, headRef: view.headRefName, isDraft: true,
+            section: .draft, updatedAt: view.updatedAt)
+    }
+
+    /// The window's own drawing plus the web view, which renders out of process and `cacheDisplay` leaves blank.
+    private static func capture(_ window: NSWindow, webView: WKWebView, to path: String) async throws {
+        guard let frameView = window.contentView?.superview,
+              let bitmap = frameView.bitmapImageRepForCachingDisplay(in: frameView.bounds)
+        else { return }
+        frameView.cacheDisplay(in: frameView.bounds, to: bitmap)
+        let page = try await webView.takeSnapshot(configuration: nil)
+        var rect = webView.convert(webView.bounds, to: frameView)
+        if frameView.isFlipped { rect.origin.y = frameView.bounds.height - rect.maxY }
+        NSGraphicsContext.saveGraphicsState()
+        NSGraphicsContext.current = NSGraphicsContext(bitmapImageRep: bitmap)
+        page.draw(in: rect)
+        NSGraphicsContext.restoreGraphicsState()
+        try bitmap.representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: path))
     }
 }
 
