@@ -8,7 +8,9 @@ APP=build/PRDesk.app
 rm -rf "$APP" && mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
 cp Resources/Info.plist "$APP/Contents/"
 cp "$BIN/PRDesk" "$APP/Contents/MacOS/"
-cp -R "$BIN"/PRDesk_PRDesk.bundle "$APP/Contents/Resources/" 2>/dev/null || true
+# Bundle.module looks in Bundle.main.resourceURL, i.e. Contents/Resources.
+cp -R "$BIN/PRDesk_PRDesk.bundle" "$APP/Contents/Resources/"
+find "$APP/Contents/Resources/PRDesk_PRDesk.bundle" -name diff.html | grep -q . || { echo "diff.html missing from the resource bundle" >&2; exit 1; }
 codesign --force --sign - "$APP"
 mkdir -p ~/Applications && rm -rf ~/Applications/PRDesk.app && cp -R "$APP" ~/Applications/
 echo "Installed ~/Applications/PRDesk.app"
