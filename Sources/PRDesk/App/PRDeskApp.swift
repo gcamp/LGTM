@@ -2,12 +2,23 @@ import SwiftUI
 
 @main
 struct PRDeskApp: App {
-    @State private var store = AppStore()
+    @State private var store: AppStore
+    @State private var poller: PRPoller
+
+    init() {
+        let store = AppStore()
+        let poller = PRPoller(store: store)
+        _store = State(initialValue: store)
+        _poller = State(initialValue: poller)
+        Notifier.configure()
+        poller.start()
+    }
 
     var body: some Scene {
         MenuBarExtra {
             MenuContentView()
                 .environment(store)
+                .environment(poller)
         } label: {
             MenuBarLabel(count: store.attentionCount)
         }
