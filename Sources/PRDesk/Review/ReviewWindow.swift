@@ -86,6 +86,11 @@ private struct ReviewScreen: View {
     private var statusBar: some View {
         HStack {
             Text(model.statusMessage ?? "")
+            if model.offersClaudeApp && !model.isBusy {
+                Button("Open in Claude app") { Task { await model.openInClaudeApp() } }
+                    .buttonStyle(.link)
+                    .help("Resumes the session in the Claude desktop app and sends this review to it")
+            }
             Spacer()
             if model.isBusy || (model.isLoading && model.diff != nil) { ProgressView().controlSize(.small) }
             Text(model.comments.count == 1 ? "1 comment" : "\(model.comments.count) comments")
@@ -202,6 +207,7 @@ private struct SendReviewSheet: View {
     let model: ReviewModel
     @State private var overall = ""
     @State private var showingPreview = false
+    @State private var liveSession: LiveSession?
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
@@ -230,13 +236,17 @@ private struct SendReviewSheet: View {
         }
         .padding(20)
         .frame(width: 640)
-        .onAppear { overall = model.draft.overallComment }
+        .onAppear {
+            overall = model.draft.overallComment
+            liveSession = model.context.flatMap { try? LiveSessionRegistry.deliverableSession(for: $0) }
+        }
     }
 
     private var summary: String {
         let count = model.comments.count
         let comments = count == 1 ? "1 line comment" : "\(count) line comments"
-        let session = model.context?.sessionId.map { "session \($0.prefix(8))" } ?? "no known session"
+        let session = liveSession.map { "goes to live session \($0.displayName)" }
+            ?? "no live session, so it will be copied to the clipboard"
         return "\(comments) · \(session). Overall comment:"
     }
 }

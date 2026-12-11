@@ -3,7 +3,8 @@ import Foundation
 import WebKit
 
 /// PRDESK_DEBUG=review:<target> prints the diff and formatted review; snapshot:<target> renders and comments offscreen
-/// (PRDESK_DEBUG_SEND=1 also sends); watch prints live trials. <target> is trial:<id> or pr:<owner/name>#<n>.
+/// (PRDESK_DEBUG_SEND=1 also sends); watch prints live trials; send:<cwd>:<text> delivers <text> live to the only
+/// session in <cwd>. <target> is trial:<id> or pr:<owner/name>#<n>.
 @MainActor
 enum DebugCommands {
     static func runIfRequested(store: AppStore, trialStore: TrialStore) {
@@ -15,6 +16,8 @@ enum DebugCommands {
                 await printReview(for: target)
             } else if command.hasPrefix("snapshot:"), let target = parseTarget(String(command.dropFirst("snapshot:".count))) {
                 await snapshot(target)
+            } else if command.hasPrefix("send:") {
+                await sendLive(String(command.dropFirst("send:".count)))
             } else {
                 print("Unknown PRDESK_DEBUG command: \(command)")
             }
@@ -45,6 +48,20 @@ enum DebugCommands {
             print(ReviewFormatter.message(for: context, overall: draft.overallComment, comments: draft.comments))
         } catch {
             print("error: \(error)")
+        }
+    }
+
+    private static func sendLive(_ argument: String) async {
+        let parts = argument.split(separator: ":", maxSplits: 1).map(String.init)
+        guard parts.count == 2 else { return print("usage: PRDESK_DEBUG=send:<cwd>:<text>") }
+        let context = ReviewContext(
+            target: .trial("debug"), title: "debug", body: "", branch: "", baseRef: "", repoPath: nil,
+            workingDirectory: parts[0], sessionId: nil, reviewedHead: nil, pullRequest: nil, trial: nil)
+        do {
+            let session = try await LiveSessionDelivery().send(parts[1], to: context)
+            print("sent to \(session.displayName) (pid \(session.pid), session \(session.sessionId))")
+        } catch {
+            print("error: \((error as? LocalizedError)?.errorDescription ?? String(describing: error))")
         }
     }
 
@@ -117,8 +134,8 @@ enum DebugCommands {
 
 /// Prints instead of delivering, so debug runs leave the clipboard and sessions alone.
 private struct PrintDelivery: ReviewDelivery {
-    func deliver(_ message: String, to trial: ReviewContext) async throws -> DeliveryResult {
+    func deliver(_ message: String, to context: ReviewContext) async throws -> DeliveryResult {
         print("----- delivered -----\n\(message)\n---------------------")
-        return .sentToSession(trial.sessionId ?? "none")
+        return .sentToSession(name: "debug", sessionId: context.sessionId ?? "none")
     }
 }

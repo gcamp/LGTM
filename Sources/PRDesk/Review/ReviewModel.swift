@@ -15,6 +15,8 @@ final class ReviewModel {
     var mode: DiffMode = .full
     var errorMessage: String?
     var statusMessage: String?
+    /// Set when a review fell back to the clipboard because its session isn't running.
+    private(set) var offersClaudeApp = false
 
     init(target: ReviewTarget) {
         self.target = target
@@ -81,10 +83,27 @@ final class ReviewModel {
             persistDraft()
             diffVersion += 1
             statusMessage = result.statusText
+            if case .copiedToClipboard = result { offersClaudeApp = ClaudeAppLauncher.canReopen(context) }
             return true
         } catch {
             errorMessage = String(describing: error)
             return false
+        }
+    }
+
+    /// Reopens the review's session in the Claude app and delivers the last sent review to it.
+    func openInClaudeApp() async {
+        guard let context, let message = draft.lastSentMessage else { return }
+        isBusy = true
+        defer { isBusy = false }
+        statusMessage = "Opening the session in the Claude app…"
+        do {
+            let result = try await ClaudeAppLauncher.openAndDeliver(message, to: context)
+            statusMessage = result.statusText
+            if case .sentToSession = result { offersClaudeApp = false }
+        } catch {
+            statusMessage = nil
+            errorMessage = String(describing: error)
         }
     }
 

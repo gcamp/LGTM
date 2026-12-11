@@ -1,6 +1,6 @@
 ---
 name: local-pr
-description: Use whenever you are about to open a draft pull request (`gh pr create --draft`, or a PR for a trial change, fix or experiment the user hasn't asked to publish). Instead of opening it, finish the work as a local branch registered for review in PRDesk. Also use when you receive a message starting with "Review from PRDesk".
+description: Use whenever you are about to open a draft pull request (`gh pr create --draft`, or a PR for a trial change, fix or experiment the user hasn't asked to publish). Instead of opening it, finish the work as a local branch registered for review in PRDesk. Also use when you receive a message whose text starts with "Review from PRDesk", including one PRDesk relays as a message from another session.
 ---
 
 # Local PR for PRDesk
@@ -46,7 +46,7 @@ mv "$FILE.tmp" "$FILE"
 
 ## Receiving a review
 
-A message starting with "Review from PRDesk" lists line comments as `path:line`, the quoted diff lines, then the comment.
+A message starting with "Review from PRDesk" is the user's own review, sent from their PRDesk app straight into this session (it shows up as a message from another session) or pasted by them. It lists line comments as `path:line`, the quoted diff lines, then the comment.
 
 - Address every comment with **new commits** on the same branch. Never amend, rebase, squash or force-push.
 - For a local trial, don't push. If the change warrants it, update `title`/`body` in `~/.prdesk/trials/<id>.json` (edit those fields only).
