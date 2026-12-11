@@ -1,7 +1,7 @@
 import Foundation
 import Observation
 
-/// State behind one review window: the resolved target, its diff, and the in-progress review.
+/// State behind one review: the resolved target, its diff, and the in-progress review. Kept per target across switches.
 @MainActor
 @Observable
 final class ReviewModel {
@@ -17,6 +17,15 @@ final class ReviewModel {
     var statusMessage: String?
     /// Set when a review fell back to the clipboard because its session isn't running.
     private(set) var offersClaudeApp = false
+    /// The diff's files and the comments it no longer contains, as the page reports them.
+    private(set) var files: [DiffFile] = []
+    private(set) var outdatedCommentIDs: Set<String> = []
+    private(set) var currentFileIndex: Int?
+    /// Scroll position and collapsed files the page saved when the user switched to another review.
+    @ObservationIgnored private(set) var pageState: String?
+
+    /// Global so a recreated model never reuses a version the page already rendered for its key.
+    private static var nextDiffVersion = 0
 
     private let tipWatcher: BranchTipWatcher?
 
@@ -28,6 +37,8 @@ final class ReviewModel {
 
     var comments: [ReviewComment] { draft.comments }
 
+    var canToggleSinceLastReview: Bool { diff?.canShowSinceLastReview == true || mode == .sinceLastReview }
+
     func load() async {
         isLoading = true
         defer { isLoading = false }
@@ -37,10 +48,42 @@ final class ReviewModel {
             let diff = try await DiffLoader.load(context, mode: mode)
             self.diff = diff
             mode = diff.mode
-            diffVersion += 1
+            bumpDiffVersion()
             errorMessage = nil
         } catch {
             errorMessage = String(describing: error)
+        }
+    }
+
+    /// Loads on first selection; afterwards only reloads when the branch moved.
+    func loadOrRefresh() async {
+        if diff == nil {
+            guard !isLoading else { return }
+            await load()
+        } else {
+            await reloadIfTipMoved()
+        }
+    }
+
+    var document: DiffDocument? {
+        diff.map { DiffDocument(key: target.storageKey, version: diffVersion, patch: $0.patch, comments: comments, viewState: pageState) }
+    }
+
+    func handle(_ event: DiffWebEvent) {
+        switch event.type {
+        case "comments":
+            if let comments = event.comments { updateComments(comments) }
+        case "outline":
+            files = event.files ?? []
+            outdatedCommentIDs = Set(event.outdated ?? [])
+        case "currentFile":
+            currentFileIndex = event.index.flatMap { $0 >= 0 ? $0 : nil }
+        case "viewState":
+            pageState = event.state
+        case "saveHeader":
+            if let title = event.title, let body = event.body { saveTitleAndBody(title: title, body: body) }
+        default:
+            break
         }
     }
 
@@ -103,7 +146,7 @@ final class ReviewModel {
             if let tip = diff?.tip { try recordReviewedHead(tip, context: context) }
             draft = ReviewDraft(lastSentMessage: message, lastSentAt: .now)
             persistDraft()
-            diffVersion += 1
+            bumpDiffVersion()
             statusMessage = result.statusText
             if case .copiedToClipboard = result { offersClaudeApp = ClaudeAppLauncher.canReopen(context) }
             if let tip = diff?.tip { tipWatcher?.reviewSent(context, tip: tip) }
@@ -188,6 +231,11 @@ final class ReviewModel {
             try state.save(repo: pullRequest.repo, number: pullRequest.number)
             self.context?.reviewedHead = tip
         }
+    }
+
+    private func bumpDiffVersion() {
+        Self.nextDiffVersion += 1
+        diffVersion = Self.nextDiffVersion
     }
 
     private func persistDraft() {

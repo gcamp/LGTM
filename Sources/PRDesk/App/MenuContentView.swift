@@ -4,6 +4,7 @@ import SwiftUI
 struct MenuContentView: View {
     @Environment(AppStore.self) private var store
     @Environment(PRPoller.self) private var poller
+    @Environment(ReviewHub.self) private var hub
     @Environment(\.openWindow) private var openWindow
     @Environment(\.openURL) private var openURL
     @Environment(\.dismiss) private var dismiss
@@ -94,6 +95,8 @@ struct MenuContentView: View {
                 Button("Refresh", systemImage: "arrow.clockwise", action: refresh)
                     .keyboardShortcut("r")
             }
+            Button("Open PRDesk", systemImage: "macwindow") { openMainWindow() }
+                .keyboardShortcut("o")
             SettingsLink {
                 Label("Settings", systemImage: "gearshape")
             }
@@ -113,7 +116,12 @@ struct MenuContentView: View {
     }
 
     private func openReview(_ target: ReviewTarget) {
-        openWindow(id: "review", value: target)
+        hub.selection = target
+        openMainWindow()
+    }
+
+    private func openMainWindow() {
+        openWindow(id: MainWindow.id)
         NSApp.activate()
         dismiss()
     }

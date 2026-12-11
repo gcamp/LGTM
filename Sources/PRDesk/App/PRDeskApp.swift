@@ -4,17 +4,20 @@ import SwiftUI
 struct PRDeskApp: App {
     @State private var store: AppStore
     @State private var poller: PRPoller
+    @State private var hub: ReviewHub
     @State private var dockPresence = DockPresence()
     private let trialStore: TrialStore
 
     init() {
         let store = AppStore()
         let poller = PRPoller(store: store)
+        let hub = ReviewHub(store: store)
         trialStore = TrialStore(store: store)
         _store = State(initialValue: store)
         _poller = State(initialValue: poller)
+        _hub = State(initialValue: hub)
         if ProcessInfo.processInfo.environment["PRDESK_DEBUG"] != nil {
-            DebugCommands.runIfRequested(store: store, trialStore: trialStore)
+            DebugCommands.runIfRequested(store: store, trialStore: trialStore, poller: poller, hub: hub)
             return
         }
         Notifier.configure()
@@ -27,17 +30,24 @@ struct PRDeskApp: App {
             MenuContentView()
                 .environment(store)
                 .environment(poller)
+                .environment(hub)
         } label: {
             MenuBarLabel(count: store.attentionCount)
         }
         .menuBarExtraStyle(.window)
 
-        WindowGroup("Review", id: "review", for: ReviewTarget.self) { $target in
-            ReviewWindow(target: target)
+        Window("PRDesk", id: MainWindow.id) {
+            MainWindow()
                 .environment(store)
-                .onAppear { dockPresence.windowOpened("review-\(target.map(\.storageKey) ?? "")") }
-                .onDisappear { dockPresence.windowClosed("review-\(target.map(\.storageKey) ?? "")") }
+                .environment(poller)
+                .environment(hub)
+                .onAppear { dockPresence.windowOpened(MainWindow.id) }
+                .onDisappear { dockPresence.windowClosed(MainWindow.id) }
         }
+        .defaultSize(width: 1500, height: 920)
+        .defaultLaunchBehavior(.suppressed)
+        .restorationBehavior(.disabled)
+        .commands { PRDeskCommands(hub: hub, poller: poller) }
 
         Settings {
             SettingsView()

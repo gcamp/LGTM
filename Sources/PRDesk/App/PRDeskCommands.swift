@@ -1,0 +1,96 @@
+import SwiftUI
+
+extension FocusedValues {
+    @Entry var mainWindow: MainWindowState?
+}
+
+/// The main menu: opening the window, the View toggles and the Review menu, acting on the selected review.
+struct PRDeskCommands: Commands {
+    let hub: ReviewHub
+    let poller: PRPoller
+    @FocusedValue(\.mainWindow) private var window
+    @Environment(\.openWindow) private var openWindow
+
+    /// The selected review when the main window is focused and nothing modal covers it.
+    private var model: ReviewModel? {
+        guard let window, !window.isPresenting, let model = hub.selectedModel, !model.isBusy else { return nil }
+        return model
+    }
+
+    var body: some Commands {
+        CommandGroup(replacing: .newItem) {
+            Button("Open PRDesk Window") {
+                openWindow(id: MainWindow.id)
+                NSApp.activate()
+            }
+            .keyboardShortcut("0")
+        }
+        SidebarCommands()
+        CommandGroup(after: .sidebar) {
+            Button(window?.showsInspector == false ? "Show Files" : "Hide Files") { window?.showsInspector.toggle() }
+                .keyboardShortcut("0", modifiers: [.command, .option])
+                .disabled(window == nil)
+            Divider()
+            Button("Refresh Pull Requests") {
+                Task {
+                    await poller.refresh()
+                    await hub.refresh()
+                }
+            }
+            .keyboardShortcut("r", modifiers: [.command, .shift])
+        }
+        CommandMenu("Review") {
+            reviewActions
+            Divider()
+            navigation
+        }
+    }
+
+    @ViewBuilder private var reviewActions: some View {
+        let hasContext = model?.context != nil
+        Button("Send Review to Claude…") { window?.sheet = .send }
+            .keyboardShortcut(.return)
+            .disabled(!hasContext)
+        Button("Publish…") { window?.confirmingPublish = true }
+            .keyboardShortcut("p", modifiers: [.command, .shift])
+            .disabled(!hasContext)
+        Button("Discard…") { window?.sheet = .discard }
+            .keyboardShortcut(.delete)
+            .disabled(!hasContext)
+        Divider()
+        Button("Edit Title and Description") { window?.editHeader() }
+            .keyboardShortcut("e", modifiers: [.command, .option])
+            .disabled(model?.diff == nil)
+        Button("Reload Diff") { if let model { window?.reload(model) } }
+            .keyboardShortcut("r")
+            .disabled(model == nil || model?.isLoading == true)
+        Toggle("Show Changes Since Last Review", isOn: sinceLastReviewBinding)
+            .keyboardShortcut("l", modifiers: [.command, .shift])
+            .disabled(model?.canToggleSinceLastReview != true || model?.isLoading == true)
+        Button("Open in Browser") { if let model { window?.openInBrowser(model) } }
+            .keyboardShortcut("o", modifiers: [.command, .shift])
+            .disabled(model?.context?.pullRequest == nil)
+    }
+
+    @ViewBuilder private var navigation: some View {
+        let canNavigate = window != nil && window?.isPresenting == false
+        Button("Next Review") { hub.selectReview(offset: 1) }
+            .keyboardShortcut(.downArrow, modifiers: [.command, .option])
+            .disabled(!canNavigate)
+        Button("Previous Review") { hub.selectReview(offset: -1) }
+            .keyboardShortcut(.upArrow, modifiers: [.command, .option])
+            .disabled(!canNavigate)
+        Button("Next File") { window?.stepFile(1) }
+            .keyboardShortcut("]")
+            .disabled(model?.files.isEmpty != false)
+        Button("Previous File") { window?.stepFile(-1) }
+            .keyboardShortcut("[")
+            .disabled(model?.files.isEmpty != false)
+    }
+
+    private var sinceLastReviewBinding: Binding<Bool> {
+        Binding(get: { model?.mode == .sinceLastReview }, set: { _ in
+            if let model { window?.toggleSinceLastReview(model) }
+        })
+    }
+}

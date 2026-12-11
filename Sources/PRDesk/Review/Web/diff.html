@@ -22,21 +22,9 @@
 * { box-sizing: border-box; }
 html, body { margin: 0; height: 100%; background: var(--bg); color: var(--fg);
   font: 13px -apple-system, BlinkMacSystemFont, sans-serif; }
-body { display: flex; overflow: hidden; }
-#sidebar { width: 290px; flex: none; overflow: auto; background: var(--side); border-right: 1px solid var(--border); }
-#main { flex: 1; overflow: auto; padding: 12px 16px 40px; }
-.side-title { display: flex; align-items: center; justify-content: space-between; padding: 10px 12px 4px;
-  font-weight: 600; color: var(--muted); text-transform: uppercase; font-size: 11px; }
-.side-title button { text-transform: none; }
-.side-item { display: flex; gap: 6px; align-items: baseline; padding: 3px 12px; cursor: pointer; white-space: nowrap; }
-.side-item:hover, .side-comment:hover { background: var(--hunk-bg); }
-.side-item .name { overflow: hidden; text-overflow: ellipsis; flex: 1; }
-.side-item .stat, .muted { color: var(--muted); font-size: 11px; }
-.side-comment { padding: 4px 12px; cursor: pointer; }
-.side-comment .loc { font: 11px ui-monospace, Menlo, monospace; color: var(--accent); overflow: hidden;
-  text-overflow: ellipsis; white-space: nowrap; }
-.side-comment .snippet { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.side-comment.outdated .loc { color: var(--muted); text-decoration: line-through; }
+body { overflow: hidden; }
+#main { height: 100%; overflow: auto; padding: 0 16px 40px; }
+.muted { color: var(--muted); font-size: 11px; }
 .badge { font-size: 10px; padding: 0 6px; border-radius: 8px; border: 1px solid var(--border); color: var(--muted); }
 .status-A { color: var(--added); } .status-D { color: var(--danger); } .status-R { color: var(--type); }
 .status-M { color: var(--accent); }
@@ -78,7 +66,38 @@ button { font: 12px -apple-system, sans-serif; padding: 2px 10px; border-radius:
 button.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
 button.link { border: none; background: none; color: var(--accent); padding: 0 4px; }
 button.link.danger { color: var(--danger); }
-.hint { color: var(--muted); padding: 2px 12px 8px; font-size: 11px; }
+.no-changes { color: var(--muted); padding: 24px 0; text-align: center; }
+#pr-header { padding: 18px 2px 16px; margin-bottom: 14px; border-bottom: 1px solid var(--border); }
+#pr-header:empty { display: none; }
+.h-top { display: flex; gap: 12px; align-items: flex-start; }
+.h-title { flex: 1; margin: 0; font-size: 22px; font-weight: 600; line-height: 1.25; overflow-wrap: anywhere; }
+.h-meta { margin-top: 6px; color: var(--muted); font-size: 12px; }
+.h-meta .sep { margin: 0 6px; }
+.h-meta .live::before { content: ""; display: inline-block; width: 7px; height: 7px; border-radius: 50%;
+  background: var(--added); margin-right: 5px; vertical-align: 1px; }
+.h-body { margin-top: 12px; max-width: 980px; }
+.h-empty { color: var(--muted); font-style: italic; margin-top: 12px; }
+#h-title-input { width: 100%; font: 600 20px -apple-system, sans-serif; padding: 4px 6px; border: 1px solid var(--border);
+  border-radius: 4px; background: var(--bg); color: var(--fg); }
+#h-body-input { margin-top: 8px; min-height: 220px; font: 12px/1.5 ui-monospace, Menlo, monospace; }
+.h-note { color: var(--muted); font-size: 11px; margin-top: 4px; }
+.md { font-size: 14px; line-height: 1.55; overflow-wrap: anywhere; }
+.md > :first-child { margin-top: 0; } .md > :last-child { margin-bottom: 0; }
+.md p, .md ul, .md ol, .md pre, .md table, .md blockquote { margin: 0 0 10px; }
+.md h1, .md h2, .md h3, .md h4, .md h5, .md h6 { margin: 16px 0 8px; line-height: 1.25; font-weight: 600; }
+.md h1 { font-size: 20px; } .md h2 { font-size: 17px; } .md h3 { font-size: 15px; } .md h4, .md h5, .md h6 { font-size: 14px; }
+.md ul, .md ol { padding-left: 24px; } .md li + li { margin-top: 2px; } .md li > ul, .md li > ol { margin: 2px 0 0; }
+.md li.task { list-style: none; margin-left: -20px; }
+.md code { font: 12px ui-monospace, Menlo, monospace; background: var(--side); border: 1px solid var(--border);
+  border-radius: 4px; padding: 0 4px; }
+.md pre { background: var(--side); border: 1px solid var(--border); border-radius: 6px; padding: 8px 12px; overflow: auto; }
+.md pre code { border: none; padding: 0; background: none; white-space: pre; }
+.md blockquote { border-left: 3px solid var(--border); color: var(--muted); padding: 0 12px; }
+.md table { border-collapse: collapse; display: block; overflow: auto; }
+.md th, .md td { border: 1px solid var(--border); padding: 4px 10px; }
+.md th { background: var(--side); font-weight: 600; }
+.md hr { border: none; border-top: 1px solid var(--border); margin: 14px 0; }
+.md a { color: var(--accent); text-decoration: none; } .md a:hover { text-decoration: underline; }
 .kw { color: var(--kw); } .str { color: var(--str); } .com { color: var(--com); font-style: italic; }
 .nu { color: var(--num); } .ty { color: var(--type); }
 @keyframes flash { from { box-shadow: 0 0 0 3px var(--accent); } to { box-shadow: none; } }
@@ -86,8 +105,7 @@ button.link.danger { color: var(--danger); }
 </style>
 </head>
 <body>
-<nav id="sidebar"></nav>
-<main id="main"></main>
+<main id="main"><header id="pr-header"></header><div id="files"></div></main>
 <script>
 "use strict";
 
@@ -96,6 +114,8 @@ const BIG_TOTAL_LINES = 12000;
 const SIGNS = { add: "+", del: "-", ctx: " " };
 
 const state = {
+  key: null,              // review shown; view state is saved per key when switching
+  version: null,
   files: [],
   comments: [],
   collapsed: new Set(),
@@ -103,32 +123,108 @@ const state = {
   selection: null,        // { file, start, end }: line indices within one file
   editingId: null,        // comment being edited in place
   draftText: "",          // new-comment text, kept while the selection moves
+  header: null,
+  editingHeader: false,
+  currentFile: -1,
 };
 
 // MARK: - Bridge
 
 function post(message) {
   const handlers = window.webkit && window.webkit.messageHandlers;
-  if (handlers && handlers.prdesk) handlers.prdesk.postMessage(JSON.stringify(message));
+  if (handlers && handlers.prdesk) handlers.prdesk.postMessage(JSON.stringify(Object.assign({ key: state.key }, message)));
 }
 
 function publishComments() {
   post({ type: "comments", comments: state.comments });
+  publishOutline();
+}
+
+function publishOutline() {
+  const files = state.files.map((f) => ({ path: f.path, oldPath: f.oldPath, status: f.status, adds: f.adds, dels: f.dels }));
+  const outdated = state.comments.filter((c) => fileIndexOf(c) < 0).map((c) => c.id);
+  post({ type: "outline", files, outdated });
+}
+
+function viewState() {
+  return {
+    version: state.version,
+    scrollTop: document.getElementById("main").scrollTop,
+    collapsed: [...state.collapsed],
+    seen: [...state.seenPaths],
+    selection: state.selection,
+    draftText: state.draftText,
+  };
+}
+
+function saveViewState() {
+  if (state.key) post({ type: "viewState", state: JSON.stringify(viewState()) });
+}
+
+function restoreViewState(saved, version) {
+  state.collapsed = new Set(saved ? saved.collapsed : []);
+  state.seenPaths = new Set(saved ? saved.seen : []);
+  // Line indices only mean something in the diff they were taken from.
+  const sameDiff = saved && saved.version === version;
+  state.selection = sameDiff ? saved.selection : null;
+  state.draftText = sameDiff ? saved.draftText || "" : "";
 }
 
 window.prdesk = {
   render(doc) {
     const main = document.getElementById("main");
-    const scroll = main.scrollTop;
+    const switching = doc.key !== state.key;
+    const saved = switching && doc.viewState ? JSON.parse(doc.viewState) : null;
+    if (switching) {
+      saveViewState();
+      restoreViewState(saved, doc.version);
+      state.header = null;
+      state.editingHeader = false;
+      renderHeader();
+    } else {
+      state.selection = null;
+      state.draftText = "";
+    }
+    const scroll = switching ? (saved ? saved.scrollTop : 0) : main.scrollTop;
+    state.key = doc.key;
+    state.version = doc.version;
     state.files = parsePatch(doc.patch || "");
     state.comments = doc.comments || [];
-    state.selection = null;
     state.editingId = null;
-    state.draftText = "";
+    state.currentFile = -1;
+    if (state.selection && !state.files[state.selection.file]) state.selection = null;
     collapseLargeFiles();
     renderAll();
     main.scrollTop = scroll;
+    publishOutline();
+    trackCurrentFile();
   },
+  clear() {
+    saveViewState();
+    Object.assign(state, { key: null, version: null, files: [], comments: [], header: null, editingHeader: false });
+    renderHeader();
+    renderAll();
+  },
+  setHeader(header) {
+    if (header.key !== state.key) return;
+    state.header = header;
+    // Claude may rewrite the record while the user edits; the edit wins until saved or cancelled.
+    if (!state.editingHeader) renderHeader();
+  },
+  editHeader() {
+    if (!state.header) return;
+    document.getElementById("main").scrollTop = 0;
+    startHeaderEdit();
+  },
+  jumpToFile(index) { jumpToFile(index); },
+  jumpToComment(id) { jumpToComment(id); },
+  stepFile(delta) {
+    if (!state.files.length) return;
+    const next = Math.min(state.files.length - 1, Math.max(0, currentFileIndex() + delta));
+    jumpToFile(next);
+  },
+  setAllCollapsed(collapsed) { setAllCollapsed(collapsed); },
+  deleteComment(id) { deleteComment(id); },
 };
 
 // MARK: - Parsing
@@ -296,14 +392,13 @@ function commentFromSelection(text) {
 // MARK: - Rendering
 
 function renderAll() {
-  document.getElementById("main").innerHTML = state.files.map(fileHTML).join("");
-  renderSidebar();
+  const empty = state.key && !state.files.length ? `<div class="no-changes">No changes — the branch matches its base.</div>` : "";
+  document.getElementById("files").innerHTML = state.files.map(fileHTML).join("") + empty;
 }
 
 function rerenderFile(index) {
   const section = document.getElementById("file-" + index);
   if (section) section.outerHTML = fileHTML(state.files[index], index);
-  renderSidebar();
 }
 
 function fileHTML(file, index) {
@@ -377,30 +472,233 @@ function newCommentHTML() {
   </div>`;
 }
 
-function renderSidebar() {
-  const files = state.files.map((file, index) => {
-    const slash = file.path.lastIndexOf("/");
-    return `<div class="side-item" data-action="jump-file" data-f="${index}" title="${escapeHTML(file.path)}">
-      <span class="status-${file.status}">${file.status}</span>
-      <span class="name">${escapeHTML(file.path.slice(slash + 1))} <span class="muted">${escapeHTML(file.path.slice(0, slash + 1))}</span></span>
-      <span class="stat">+${file.adds} −${file.dels}</span></div>`;
-  }).join("");
-  const comments = state.comments.map((comment) => {
-    const outdated = fileIndexOf(comment) < 0;
-    return `<div class="side-comment${outdated ? " outdated" : ""}" data-action="jump-comment" data-id="${comment.id}"
-        title="${outdated ? "Not in this diff" : ""}">
-      <div class="loc">${escapeHTML(commentLocation(comment))}</div>
-      <div class="snippet">${escapeHTML(comment.text.split("\n")[0])}</div>
-      ${outdated ? `<button class="link danger" data-action="delete" data-id="${comment.id}">Delete</button>` : ""}
-    </div>`;
-  }).join("");
-  const hint = `<div class="hint">Click a line to comment; shift-click to extend to a range.</div>`;
-  document.getElementById("sidebar").innerHTML = `
-    <div class="side-title"><span>Files (${state.files.length})</span>
-      <span><button class="link" data-action="expand-all">Expand</button><button class="link" data-action="collapse-all">Collapse</button></span></div>
-    ${files}
-    <div class="side-title"><span>Comments (${state.comments.length})</span></div>
-    ${comments || hint}`;
+// MARK: - Header
+
+function renderHeader() {
+  const element = document.getElementById("pr-header");
+  const header = state.header;
+  if (!header) { element.innerHTML = ""; return; }
+  if (state.editingHeader) {
+    element.innerHTML = `<input id="h-title-input" value="${escapeHTML(header.title)}" placeholder="Title">
+      <textarea id="h-body-input" placeholder="Description (Markdown)">${escapeHTML(header.body)}</textarea>
+      ${header.editNote ? `<div class="h-note">${escapeHTML(header.editNote)}</div>` : ""}
+      <div class="actions"><button data-action="cancel-header">Cancel</button>
+        <button class="primary" data-action="save-header">Save</button></div>`;
+    return;
+  }
+  const meta = header.meta.map((item) => {
+    const cls = item.tone ? ` class="${item.tone}"` : "";
+    const text = escapeHTML(item.text);
+    return item.url && safeURL(item.url) ? `<a${cls} href="${escapeHTML(item.url)}">${text}</a>` : `<span${cls}>${text}</span>`;
+  }).join(`<span class="sep">·</span>`);
+  const body = header.body.trim()
+    ? `<div class="h-body md">${renderMarkdown(header.body)}</div>`
+    : `<div class="h-empty">No description.</div>`;
+  element.innerHTML = `<div class="h-top"><h1 class="h-title">${escapeHTML(header.title)}</h1>
+      <button data-action="edit-header" title="Edit the title and description">Edit</button></div>
+    <div class="h-meta md">${meta}</div>${body}`;
+}
+
+function startHeaderEdit() {
+  state.editingHeader = true;
+  renderHeader();
+  requestAnimationFrame(() => document.getElementById("h-title-input").focus());
+}
+
+function saveHeaderEdit() {
+  const title = document.getElementById("h-title-input").value.trim();
+  const body = document.getElementById("h-body-input").value;
+  if (!title) return;
+  state.editingHeader = false;
+  state.header = Object.assign({}, state.header, { title, body });
+  renderHeader();
+  post({ type: "saveHeader", title, body });
+}
+
+function cancelHeaderEdit() {
+  state.editingHeader = false;
+  renderHeader();
+}
+
+// MARK: - Markdown (a safe subset: everything is escaped, links must be http(s) or mailto)
+
+const LIST_ITEM = /^(\s*)([-*+]|\d{1,9}[.)])\s+(.*)$/;
+const FENCE = /^\s*(```+|~~~+)/;
+const TABLE_RULE = /^\s*\|?\s*:?-+:?\s*(\|\s*:?-+:?\s*)*\|?\s*$/;
+
+function safeURL(url) {
+  return /^(https?:|mailto:)/i.test(url);
+}
+
+function indentOf(line) {
+  return line.length - line.trimStart().length;
+}
+
+function isTableStart(lines, i) {
+  return lines[i].includes("|") && i + 1 < lines.length && lines[i + 1].includes("-") && TABLE_RULE.test(lines[i + 1]);
+}
+
+function isBlockStart(lines, i) {
+  const line = lines[i];
+  return FENCE.test(line) || /^\s{0,3}#{1,6}\s/.test(line) || /^\s{0,3}>/.test(line) || LIST_ITEM.test(line) ||
+    /^\s{0,3}([-*_])(\s*\1){2,}\s*$/.test(line) || isTableStart(lines, i);
+}
+
+function renderMarkdown(source) {
+  return renderBlocks(source.replace(/<!--[\s\S]*?-->/g, "").replace(/\r\n?/g, "\n").split("\n"));
+}
+
+function renderBlocks(lines) {
+  const out = [];
+  let i = 0;
+  while (i < lines.length) {
+    const line = lines[i];
+    let match;
+    if (!line.trim()) {
+      i++;
+    } else if ((match = FENCE.exec(line))) {
+      const body = [];
+      for (i++; i < lines.length && !lines[i].trim().startsWith(match[1]); i++) body.push(lines[i]);
+      i++;
+      out.push(`<pre><code>${escapeHTML(body.join("\n"))}</code></pre>`);
+    } else if ((match = /^\s{0,3}(#{1,6})\s+(.*?)\s*#*\s*$/.exec(line))) {
+      out.push(`<h${match[1].length}>${inline(match[2])}</h${match[1].length}>`);
+      i++;
+    } else if (/^\s{0,3}([-*_])(\s*\1){2,}\s*$/.test(line)) {
+      out.push("<hr>");
+      i++;
+    } else if (/^\s{0,3}>/.test(line)) {
+      const quoted = [];
+      for (; i < lines.length && /^\s{0,3}>/.test(lines[i]); i++) quoted.push(lines[i].replace(/^\s{0,3}> ?/, ""));
+      out.push(`<blockquote>${renderBlocks(quoted)}</blockquote>`);
+    } else if (isTableStart(lines, i)) {
+      i = renderTable(lines, i, out);
+    } else if (LIST_ITEM.test(line)) {
+      i = renderList(lines, i, out);
+    } else {
+      const paragraph = [line.trim()];
+      for (i++; i < lines.length && lines[i].trim() && !isBlockStart(lines, i); i++) paragraph.push(lines[i].trim());
+      out.push(`<p>${inline(paragraph.join("\n"))}</p>`);
+    }
+  }
+  return out.join("");
+}
+
+function tableCells(line) {
+  let row = line.trim();
+  if (row.startsWith("|")) row = row.slice(1);
+  if (row.endsWith("|") && !row.endsWith("\\|")) row = row.slice(0, -1);
+  return row.split(/(?<!\\)\|/).map((cell) => cell.trim().replace(/\\\|/g, "|"));
+}
+
+function tableCellHTML(tag, text, align) {
+  return `<${tag}${align ? ` style="text-align:${align}"` : ""}>${inline(text)}</${tag}>`;
+}
+
+function renderTable(lines, start, out) {
+  const head = tableCells(lines[start]);
+  const aligns = tableCells(lines[start + 1]).map((rule) =>
+    rule.startsWith(":") && rule.endsWith(":") ? "center" : rule.endsWith(":") ? "right" : rule.startsWith(":") ? "left" : "");
+  const rows = [];
+  let i = start + 2;
+  for (; i < lines.length && lines[i].trim() && lines[i].includes("|"); i++) {
+    const cells = tableCells(lines[i]);
+    rows.push(`<tr>${head.map((_, index) => tableCellHTML("td", cells[index] || "", aligns[index])).join("")}</tr>`);
+  }
+  out.push(`<table><thead><tr>${head.map((text, index) => tableCellHTML("th", text, aligns[index])).join("")}</tr></thead>` +
+    `<tbody>${rows.join("")}</tbody></table>`);
+  return i;
+}
+
+function renderList(lines, start, out) {
+  const first = LIST_ITEM.exec(lines[start]);
+  const baseIndent = first[1].length;
+  const ordered = /\d/.test(first[2]);
+  const items = [];
+  let loose = false;
+  let i = start;
+  while (i < lines.length) {
+    const match = LIST_ITEM.exec(lines[i]);
+    if (!match || match[1].length !== baseIndent || /\d/.test(match[2]) !== ordered) break;
+    const contentIndent = baseIndent + match[2].length + 1;
+    const body = [match[3]];
+    for (i++; i < lines.length; i++) {
+      const next = lines[i];
+      if (!next.trim()) {
+        const following = lines.slice(i + 1).find((l) => l.trim());
+        if (following === undefined || indentOf(following) <= baseIndent) break;
+        loose = true;
+        body.push("");
+        continue;
+      }
+      const nested = LIST_ITEM.exec(next);
+      if (nested && nested[1].length <= baseIndent) break;
+      if (!nested && indentOf(next) <= baseIndent && isBlockStart(lines, i)) break;
+      body.push(next.slice(Math.min(indentOf(next), contentIndent)));
+    }
+    items.push(body);
+  }
+  const html = items.map((body) => listItemHTML(body, loose)).join("");
+  const number = parseInt(first[2], 10);
+  out.push(ordered ? `<ol${number !== 1 ? ` start="${number}"` : ""}>${html}</ol>` : `<ul>${html}</ul>`);
+  return i;
+}
+
+function listItemHTML(body, loose) {
+  const task = /^\[([ xX])\]\s+/.exec(body[0]);
+  if (task) body[0] = body[0].slice(task[0].length);
+  let content = renderBlocks(body);
+  if (!loose) content = content.replace(/^<p>([\s\S]*?)<\/p>/, "$1");
+  const box = task ? `<input type="checkbox" disabled${task[1] === " " ? "" : " checked"}> ` : "";
+  return `<li${task ? ` class="task"` : ""}>${box}${content}</li>`;
+}
+
+// Code spans and links are stashed behind \0 markers so emphasis rules can't reach into them.
+function stashHTML(stash, html) {
+  return `\u0000${stash.push(html) - 1}\u0000`;
+}
+
+function inline(text) {
+  const stash = [];
+  let html = text.replace(/(`+)([^`]|[^`][\s\S]*?[^`])\1(?!`)/g,
+    (_, ticks, code) => stashHTML(stash, `<code>${escapeHTML(code.trim())}</code>`));
+  html = escapeHTML(html);
+  html = html.replace(/!?\[([^\]]*)\]\(([^)\s]+)[^)]*\)/g, (whole, label, url) =>
+    safeURL(url) ? stashHTML(stash, `<a href="${url}">${label || "image"}</a>`) : whole);
+  html = html.replace(/(^|[\s(])(https?:\/\/[^\s<)]*[^\s<).,;:!?])/g,
+    (_, before, url) => before + stashHTML(stash, `<a href="${url}">${url}</a>`));
+  html = html.replace(/(\*\*|__)(?=\S)([\s\S]*?\S)\1/g, "<strong>$2</strong>");
+  html = html.replace(/(^|[^\w*])\*(?=\S)([^*]*?\S)\*(?![\w*])/g, "$1<em>$2</em>");
+  html = html.replace(/(^|[^\w])_(?=\S)([^_]*?\S)_(?!\w)/g, "$1<em>$2</em>");
+  html = html.replace(/~~(?=\S)([\s\S]*?\S)~~/g, "<del>$1</del>");
+  html = html.replace(/\n/g, "<br>");
+  return html.replace(/\u0000(\d+)\u0000/g, (_, index) => stash[Number(index)]);
+}
+
+// MARK: - Current file
+
+function currentFileIndex() {
+  const top = document.getElementById("main").getBoundingClientRect().top + 8;
+  let current = 0;
+  for (let index = 0; index < state.files.length; index++) {
+    const section = document.getElementById("file-" + index);
+    if (section && section.getBoundingClientRect().top <= top) current = index; else break;
+  }
+  return state.files.length ? current : -1;
+}
+
+let trackScheduled = false;
+
+function trackCurrentFile() {
+  if (trackScheduled) return;
+  trackScheduled = true;
+  setTimeout(() => {
+    trackScheduled = false;
+    const index = currentFileIndex();
+    if (index === state.currentFile) return;
+    state.currentFile = index;
+    post({ type: "currentFile", index });
+  }, 50);
 }
 
 function focusLater(id) {
@@ -470,7 +768,7 @@ function deleteComment(id) {
   if (!comment || !confirm("Delete this comment?")) return;
   const fileIndex = fileIndexOf(comment);
   state.comments = state.comments.filter((c) => c.id !== id);
-  if (fileIndex >= 0) rerenderFile(fileIndex); else renderSidebar();
+  if (fileIndex >= 0) rerenderFile(fileIndex);
   publishComments();
 }
 
@@ -499,6 +797,7 @@ function expandFile(index) {
 }
 
 function jumpToFile(index) {
+  if (!state.files[index]) return;
   expandFile(index);
   document.getElementById("file-" + index).scrollIntoView({ block: "start" });
 }
@@ -520,10 +819,9 @@ function handleAction(element) {
   const fileIndex = Number(element.dataset.f);
   switch (element.dataset.action) {
     case "toggle-file": toggleFile(fileIndex); break;
-    case "jump-file": jumpToFile(fileIndex); break;
-    case "jump-comment": jumpToComment(id); break;
-    case "expand-all": setAllCollapsed(false); break;
-    case "collapse-all": setAllCollapsed(true); break;
+    case "edit-header": startHeaderEdit(); break;
+    case "save-header": saveHeaderEdit(); break;
+    case "cancel-header": cancelHeaderEdit(); break;
     case "save-new": saveNewComment(); break;
     case "cancel-new": clearSelection(); break;
     case "edit": startEdit(id); break;
@@ -552,6 +850,16 @@ document.addEventListener("mousedown", (event) => {
 
 document.addEventListener("keydown", (event) => {
   const id = event.target.id;
+  if (id === "h-title-input" || id === "h-body-input") {
+    if (event.key === "Enter" && (event.metaKey || id === "h-title-input")) {
+      event.preventDefault();
+      saveHeaderEdit();
+    } else if (event.key === "Escape") {
+      event.preventDefault();
+      cancelHeaderEdit();
+    }
+    return;
+  }
   if (id !== "new-text" && id !== "edit-text") return;
   if (event.key === "Enter" && event.metaKey) {
     event.preventDefault();
@@ -565,6 +873,8 @@ document.addEventListener("keydown", (event) => {
 document.addEventListener("input", (event) => {
   if (event.target.id === "new-text") state.draftText = event.target.value;
 });
+
+document.getElementById("main").addEventListener("scroll", trackCurrentFile, { passive: true });
 
 post({ type: "ready" });
 </script>

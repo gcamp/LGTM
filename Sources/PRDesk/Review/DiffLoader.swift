@@ -72,8 +72,14 @@ enum DiffLoader {
             guard let directory = context.workingDirectory else { return nil }
             return try? await revParse("refs/heads/\(context.branch)", in: directory)
         }
-        if let clone = context.repoPath {
-            let heads = "refs/heads/\(pullRequest.headRefName)", pull = "refs/pull/\(pullRequest.number)/head"
+        return await pullRequestTip(
+            repo: pullRequest.repo, number: pullRequest.number, headRef: pullRequest.headRefName, clone: context.repoPath)
+    }
+
+    /// GitHub's head for a PR: `git ls-remote` in the local clone, else `gh pr view`.
+    static func pullRequestTip(repo: String, number: Int, headRef: String, clone: String?) async -> String? {
+        if let clone {
+            let heads = "refs/heads/\(headRef)", pull = "refs/pull/\(number)/head"
             let output = (try? await Shell.run(["git", "ls-remote", "origin", heads, pull], in: clone)) ?? ""
             var refs: [String: String] = [:]
             for line in output.split(whereSeparator: \.isNewline) {
@@ -82,7 +88,7 @@ enum DiffLoader {
             }
             if let tip = refs[pull] ?? refs[heads] { return tip }
         }
-        let output = try? await Shell.run(["gh", "pr", "view", "\(pullRequest.number)", "-R", pullRequest.repo, "--json", "headRefOid", "-q", ".headRefOid"])
+        let output = try? await Shell.run(["gh", "pr", "view", "\(number)", "-R", repo, "--json", "headRefOid", "-q", ".headRefOid"])
         return output?.trimmingCharacters(in: .whitespacesAndNewlines).nilIfEmpty
     }
 
