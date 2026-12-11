@@ -1,7 +1,7 @@
 import SwiftUI
 
 enum ReviewSheet: String, Identifiable {
-    case send, discard
+    case send, discard, log
     var id: String { rawValue }
 }
 
@@ -51,6 +51,11 @@ struct ReviewDetail: View {
     var body: some View {
         DiffWebView(page: window.page, document: model.document, header: header)
             .overlay { placeholder }
+            .safeAreaInset(edge: .top, spacing: 0) {
+                if let phase = model.deliveryPhase {
+                    DeliveryBanner(model: model, phase: phase) { window.sheet = .log }
+                }
+            }
             .safeAreaInset(edge: .bottom, spacing: 0) { statusBar }
             .navigationSubtitle(model.diff?.source ?? "")
             .toolbar { toolbar }
@@ -62,6 +67,7 @@ struct ReviewDetail: View {
             .onDisappear { store.tipWatcher.windowClosed(model.target) }
             .onChange(of: store.tipWatcher.tips[model.target]) { _, tip in Task { await model.tipMoved(to: tip) } }
             .onChange(of: model.diff?.tip) { _, tip in hub.noteTip(tip, for: model.target) }
+            .onChange(of: model.draft.delivery?.at) { Task { await hub.refresh() } }
             .onChange(of: controlActiveState) { _, state in
                 if state == .key { Task { await model.reloadIfTipMoved() } }
             }
@@ -98,7 +104,10 @@ struct ReviewDetail: View {
         return items
     }
 
+    /// The session the last send reached counts as the review's session, e.g. one PRDesk started.
     private func sessionItem(_ context: ReviewContext) -> DiffHeader.Item {
+        var context = context
+        if let sessionId = model.deliverySessionId { context.sessionId = sessionId }
         if let session = hub.liveSession(for: context) {
             let activity = session.status.map { " (\($0))" } ?? ""
             return .init(text: "Claude session \(session.displayName)\(activity)", tone: "live")
@@ -127,11 +136,6 @@ struct ReviewDetail: View {
     private var statusBar: some View {
         HStack {
             Text(model.statusMessage ?? "")
-            if model.offersClaudeApp && !model.isBusy {
-                Button("Open in Claude app") { Task { await model.openInClaudeApp() } }
-                    .buttonStyle(.link)
-                    .help("Resumes the session in the Claude desktop app and sends this review to it")
-            }
             Spacer()
             if model.isBusy || (model.isLoading && model.diff != nil) { ProgressView().controlSize(.small) }
             if model.canToggleSinceLastReview {
@@ -139,7 +143,7 @@ struct ReviewDetail: View {
                     .toggleStyle(.checkbox)
                     .help("Show only what changed since the review you last sent (⇧⌘L)")
             }
-            Text(model.comments.count == 1 ? "1 comment" : "\(model.comments.count) comments")
+            Text(model.pendingCount == 1 ? "1 pending" : "\(model.pendingCount) pending")
         }
         .font(.callout)
         .foregroundStyle(.secondary)
@@ -180,6 +184,8 @@ struct ReviewDetail: View {
             SendReviewSheet(model: model)
         case .discard:
             if let context = model.context { DiscardSheet(context: context, onDiscard: discard) }
+        case .log:
+            if let sessionId = model.deliverySessionId { SessionLogSheet(sessionId: sessionId) }
         }
     }
 
@@ -247,9 +253,12 @@ private struct SendReviewSheet: View {
             HStack {
                 Spacer()
                 Button("Cancel", role: .cancel) { dismiss() }
-                Button("Send") { Task { if await model.sendReview() { dismiss() } } }
-                    .keyboardShortcut(.defaultAction)
-                    .disabled(model.isBusy)
+                Button("Send") {
+                    dismiss()
+                    Task { await model.sendReview() }
+                }
+                .keyboardShortcut(.defaultAction)
+                .disabled(model.isSending)
             }
         }
         .padding(20)
@@ -261,11 +270,19 @@ private struct SendReviewSheet: View {
     }
 
     private var summary: String {
-        let count = model.comments.count
-        let comments = count == 1 ? "1 line comment" : "\(count) line comments"
-        let session = liveSession.map { "goes to live session \($0.displayName)" }
-            ?? "no live session, so it will be copied to the clipboard"
-        return "\(comments) · \(session). Overall comment:"
+        let comments = model.draft.pendingComments.count
+        let replies = model.draft.pendingFollowUps.count
+        var parts = [comments == 1 ? "1 new comment" : "\(comments) new comments"]
+        if replies > 0 { parts.append(replies == 1 ? "1 reply" : "\(replies) replies") }
+        return "\(parts.joined(separator: ", ")) · \(destination). Overall comment:"
+    }
+
+    private var destination: String {
+        if let liveSession { return "goes to live session \(liveSession.displayName)" }
+        if let sessionId = model.deliverySessionId ?? model.context?.sessionId {
+            return "resumes session \(sessionId.prefix(8)) in the background"
+        }
+        return "starts a new background Claude session"
     }
 }
 

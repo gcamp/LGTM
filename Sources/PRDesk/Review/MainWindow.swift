@@ -136,11 +136,13 @@ private struct ReviewRow: View {
             .foregroundStyle(.secondary)
             HStack(spacing: 8) {
                 statusLabel
-                let pending = hub.model(for: target).comments.count
+                let model = hub.model(for: target)
+                if let phase = model.deliveryPhase { DeliveryLabel(phase: phase) }
+                let pending = model.pendingCount
                 if pending > 0 {
                     Label(pending == 1 ? "1 pending" : "\(pending) pending", systemImage: "text.bubble")
                         .foregroundStyle(.orange)
-                        .help("Comments not sent to Claude yet")
+                        .help("Comments and replies not sent to Claude yet")
                 }
             }
             .font(.caption)
@@ -157,6 +159,31 @@ private struct ReviewRow: View {
             Label("Waiting on Claude", systemImage: "hourglass").foregroundStyle(.blue)
         case .newCommits:
             Label("New commits", systemImage: "arrow.triangle.branch").foregroundStyle(.green)
+        }
+    }
+}
+
+/// The sidebar's short form of the review's delivery banner.
+private struct DeliveryLabel: View {
+    let phase: DeliveryPhase
+
+    var body: some View {
+        switch phase {
+        case .sending:
+            Label("Sending…", systemImage: "paperplane").foregroundStyle(.blue)
+        case .live:
+            Label("Sent", systemImage: "paperplane.fill").foregroundStyle(.blue)
+        case .background(let state):
+            switch state {
+            case nil, .working?: Label("Claude working", systemImage: "gearshape.2").foregroundStyle(.blue)
+            case .blocked?: Label("Needs input", systemImage: "exclamationmark.bubble").foregroundStyle(.orange)
+            case .idle?: Label("Claude done", systemImage: "checkmark.circle").foregroundStyle(.secondary)
+            case .gone?: Label("Session ended", systemImage: "stop.circle").foregroundStyle(.secondary)
+            }
+        case .replied:
+            Label("Claude replied", systemImage: "text.bubble.fill").foregroundStyle(.green)
+        case .failed:
+            Label("Not delivered", systemImage: "exclamationmark.triangle.fill").foregroundStyle(.red)
         }
     }
 }
