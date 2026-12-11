@@ -2,7 +2,15 @@ import SwiftUI
 
 @main
 struct PRDeskApp: App {
-    @State private var store = AppStore()
+    @State private var store: AppStore
+    private let trialStore: TrialStore
+
+    init() {
+        let store = AppStore()
+        trialStore = TrialStore(store: store)
+        _store = State(initialValue: store)
+        trialStore.start()
+    }
 
     var body: some Scene {
         MenuBarExtra {

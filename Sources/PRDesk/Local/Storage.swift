@@ -1,0 +1,56 @@
+import Foundation
+
+/// Locations of PRDesk's on-disk state under ~/.prdesk.
+enum PRDeskPaths {
+    static let root = URL(fileURLWithPath: NSHomeDirectory()).appendingPathComponent(".prdesk")
+    static let trials = root.appendingPathComponent("trials")
+    static let reviews = root.appendingPathComponent("reviews")
+    static let pullRequests = root.appendingPathComponent("prs")
+    static let repoPaths = root.appendingPathComponent("repo-paths.json")
+
+    static func trialRecord(_ id: TrialID) -> URL {
+        trials.appendingPathComponent("\(id).json")
+    }
+
+    /// "owner/name" + number → "owner_name_<n>", the key for per-PR files.
+    static func pullRequestKey(repo: String, number: Int) -> String {
+        "\(repo.replacingOccurrences(of: "/", with: "_"))_\(number)"
+    }
+}
+
+/// JSON coding shared by every ~/.prdesk file: ISO-8601 dates, with or without fractional seconds.
+enum StateCoding {
+    static func decoder() -> JSONDecoder {
+        let decoder = JSONDecoder()
+        decoder.dateDecodingStrategy = .custom(decodeDate)
+        return decoder
+    }
+
+    static func encoder() -> JSONEncoder {
+        let encoder = JSONEncoder()
+        encoder.dateEncodingStrategy = .iso8601
+        encoder.outputFormatting = [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes]
+        return encoder
+    }
+
+    static func load<T: Decodable>(_ type: T.Type, from url: URL) -> T? {
+        guard let data = try? Data(contentsOf: url) else { return nil }
+        return try? decoder().decode(type, from: data)
+    }
+
+    static func save<T: Encodable>(_ value: T, to url: URL) throws {
+        try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try encoder().encode(value).write(to: url, options: .atomic)
+    }
+
+    private static func decodeDate(_ decoder: Decoder) throws -> Date {
+        let string = try decoder.singleValueContainer().decode(String.self)
+        let plain = ISO8601DateFormatter()
+        let fractional = ISO8601DateFormatter()
+        fractional.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+        guard let date = plain.date(from: string) ?? fractional.date(from: string) else {
+            throw DecodingError.dataCorrupted(.init(codingPath: decoder.codingPath, debugDescription: "Not ISO-8601: \(string)"))
+        }
+        return date
+    }
+}
