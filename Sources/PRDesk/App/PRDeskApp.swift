@@ -9,7 +9,11 @@ struct PRDeskApp: App {
         let store = AppStore()
         trialStore = TrialStore(store: store)
         _store = State(initialValue: store)
-        trialStore.start()
+        if ProcessInfo.processInfo.environment["PRDESK_DEBUG"] != nil {
+            DebugCommands.runIfRequested(store: store, trialStore: trialStore)
+        } else {
+            trialStore.start()
+        }
     }
 
     var body: some Scene {

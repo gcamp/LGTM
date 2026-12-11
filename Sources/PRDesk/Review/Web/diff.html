@@ -1,1 +1,572 @@
-<!doctype html><html><body></body></html>
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<meta name="color-scheme" content="light dark">
+<style>
+:root {
+  --bg: #ffffff; --fg: #1f2328; --muted: #656d76; --border: #d0d7de; --side: #f6f8fa;
+  --add-bg: #e6ffec; --add-num: #ccffd8; --del-bg: #ffebe9; --del-num: #ffd7d5; --hunk-bg: #ddf4ff;
+  --selected: #fff3b0; --kw: #cf222e; --str: #0a3069; --com: #6e7781; --num: #0550ae; --type: #8250df;
+  --accent: #0969da; --card: #ffffff; --danger: #cf222e; --added: #1a7f37;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #0d1117; --fg: #e6edf3; --muted: #8d96a0; --border: #30363d; --side: #161b22;
+    --add-bg: rgba(46,160,67,.15); --add-num: rgba(63,185,80,.3); --del-bg: rgba(248,81,73,.15);
+    --del-num: rgba(248,81,73,.3); --hunk-bg: rgba(56,139,253,.15); --selected: rgba(187,128,9,.35);
+    --kw: #ff7b72; --str: #a5d6ff; --com: #8b949e; --num: #79c0ff; --type: #d2a8ff; --accent: #4493f8;
+    --card: #161b22; --danger: #f85149; --added: #3fb950;
+  }
+}
+* { box-sizing: border-box; }
+html, body { margin: 0; height: 100%; background: var(--bg); color: var(--fg);
+  font: 13px -apple-system, BlinkMacSystemFont, sans-serif; }
+body { display: flex; overflow: hidden; }
+#sidebar { width: 290px; flex: none; overflow: auto; background: var(--side); border-right: 1px solid var(--border); }
+#main { flex: 1; overflow: auto; padding: 12px 16px 40px; }
+.side-title { display: flex; align-items: center; justify-content: space-between; padding: 10px 12px 4px;
+  font-weight: 600; color: var(--muted); text-transform: uppercase; font-size: 11px; }
+.side-title button { text-transform: none; }
+.side-item { display: flex; gap: 6px; align-items: baseline; padding: 3px 12px; cursor: pointer; white-space: nowrap; }
+.side-item:hover, .side-comment:hover { background: var(--hunk-bg); }
+.side-item .name { overflow: hidden; text-overflow: ellipsis; flex: 1; }
+.side-item .stat, .muted { color: var(--muted); font-size: 11px; }
+.side-comment { padding: 4px 12px; cursor: pointer; }
+.side-comment .loc { font: 11px ui-monospace, Menlo, monospace; color: var(--accent); overflow: hidden;
+  text-overflow: ellipsis; white-space: nowrap; }
+.side-comment .snippet { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.side-comment.outdated .loc { color: var(--muted); text-decoration: line-through; }
+.badge { font-size: 10px; padding: 0 6px; border-radius: 8px; border: 1px solid var(--border); color: var(--muted); }
+.status-A { color: var(--added); } .status-D { color: var(--danger); } .status-R { color: var(--type); }
+.status-M { color: var(--accent); }
+.file { border: 1px solid var(--border); border-radius: 6px; margin-bottom: 14px; }
+.file-header { position: sticky; top: 0; z-index: 2; display: flex; gap: 8px; align-items: center; padding: 7px 10px;
+  background: var(--side); border-bottom: 1px solid var(--border); border-radius: 6px 6px 0 0; cursor: pointer;
+  font: 12px ui-monospace, Menlo, monospace; }
+.file.collapsed .file-header { border-bottom: none; border-radius: 6px; }
+.chevron { display: inline-block; width: 10px; transition: transform .1s; }
+.file:not(.collapsed) .chevron { transform: rotate(90deg); }
+.file-header .path { flex: 1; overflow-wrap: anywhere; }
+.add-count { color: var(--added); } .del-count { color: var(--danger); }
+table.diff { width: 100%; border-collapse: collapse; table-layout: fixed; font: 12px/1.5 ui-monospace, Menlo, monospace; }
+col.c-num { width: 52px; }
+td { padding: 0 8px; vertical-align: top; }
+td.num { color: var(--muted); text-align: right; user-select: none; cursor: pointer; font-size: 11px; }
+td.code { white-space: pre-wrap; overflow-wrap: anywhere; tab-size: 4; }
+.sign { user-select: none; display: inline-block; width: 1.2em; color: var(--muted); }
+tr.line { cursor: pointer; }
+tr.add td.code { background: var(--add-bg); } tr.add td.num { background: var(--add-num); }
+tr.del td.code { background: var(--del-bg); } tr.del td.num { background: var(--del-num); }
+tr.line:hover td.num { color: var(--fg); }
+tr.selected td { background: var(--selected) !important; }
+tr.hunk td { background: var(--hunk-bg); color: var(--muted); padding-top: 2px; padding-bottom: 2px; }
+tr.note td.code { color: var(--muted); font-style: italic; }
+.empty-file { padding: 8px 12px; color: var(--muted); }
+tr.comment-row > td { padding: 6px 10px 6px 112px; background: var(--side);
+  border-top: 1px solid var(--border); border-bottom: 1px solid var(--border); }
+.comment { background: var(--card); border: 1px solid var(--border); border-radius: 6px; padding: 8px 10px;
+  max-width: 900px; font: 13px -apple-system, sans-serif; white-space: normal; }
+.comment + .comment { margin-top: 6px; }
+.comment .meta { display: flex; justify-content: space-between; color: var(--muted); font-size: 11px; margin-bottom: 4px; }
+.comment .text { white-space: pre-wrap; overflow-wrap: anywhere; }
+textarea { width: 100%; min-height: 70px; resize: vertical; font: 13px -apple-system, sans-serif; padding: 6px;
+  border: 1px solid var(--border); border-radius: 4px; background: var(--bg); color: var(--fg); }
+.actions { display: flex; gap: 6px; justify-content: flex-end; margin-top: 6px; }
+button { font: 12px -apple-system, sans-serif; padding: 2px 10px; border-radius: 5px; border: 1px solid var(--border);
+  background: var(--card); color: var(--fg); cursor: pointer; }
+button.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+button.link { border: none; background: none; color: var(--accent); padding: 0 4px; }
+button.link.danger { color: var(--danger); }
+.hint { color: var(--muted); padding: 2px 12px 8px; font-size: 11px; }
+.kw { color: var(--kw); } .str { color: var(--str); } .com { color: var(--com); font-style: italic; }
+.nu { color: var(--num); } .ty { color: var(--type); }
+@keyframes flash { from { box-shadow: 0 0 0 3px var(--accent); } to { box-shadow: none; } }
+.flash { animation: flash 1.2s ease-out; }
+</style>
+</head>
+<body>
+<nav id="sidebar"></nav>
+<main id="main"></main>
+<script>
+"use strict";
+
+const BIG_FILE_LINES = 1500;
+const BIG_TOTAL_LINES = 12000;
+const SIGNS = { add: "+", del: "-", ctx: " " };
+
+const state = {
+  files: [],
+  comments: [],
+  collapsed: new Set(),
+  seenPaths: new Set(),
+  selection: null,        // { file, start, end }: line indices within one file
+  editingId: null,        // comment being edited in place
+  draftText: "",          // new-comment text, kept while the selection moves
+};
+
+// MARK: - Bridge
+
+function post(message) {
+  const handlers = window.webkit && window.webkit.messageHandlers;
+  if (handlers && handlers.prdesk) handlers.prdesk.postMessage(JSON.stringify(message));
+}
+
+function publishComments() {
+  post({ type: "comments", comments: state.comments });
+}
+
+window.prdesk = {
+  render(doc) {
+    const main = document.getElementById("main");
+    const scroll = main.scrollTop;
+    state.files = parsePatch(doc.patch || "");
+    state.comments = doc.comments || [];
+    state.selection = null;
+    state.editingId = null;
+    state.draftText = "";
+    collapseLargeFiles();
+    renderAll();
+    main.scrollTop = scroll;
+  },
+};
+
+// MARK: - Parsing
+
+function parsePatch(text) {
+  const files = [];
+  let file = null;
+  let oldLine = 0, newLine = 0;
+  for (const raw of text.split("\n")) {
+    if (raw.startsWith("diff --git ")) {
+      const names = /^diff --git a\/(.*) b\/(.*)$/.exec(raw);
+      file = { path: names ? names[2] : raw.slice(11), oldPath: names ? names[1] : null, status: "M", binary: false,
+               lines: [], adds: 0, dels: 0, keyIndex: new Map(), inHunk: false, lang: null };
+      files.push(file);
+      continue;
+    }
+    if (!file) continue;
+    const hunk = /^@@ -(\d+)(?:,\d+)? \+(\d+)(?:,\d+)? @@/.exec(raw);
+    if (hunk) {
+      file.inHunk = true;
+      oldLine = Number(hunk[1]);
+      newLine = Number(hunk[2]);
+      file.lines.push({ kind: "hunk", text: raw });
+    } else if (!file.inHunk) {
+      parseFileHeader(file, raw);
+    } else if (raw[0] === "+") {
+      addLine(file, { kind: "add", text: raw.slice(1), old: null, new: newLine, key: "n" + newLine++ });
+      file.adds++;
+    } else if (raw[0] === "-") {
+      addLine(file, { kind: "del", text: raw.slice(1), old: oldLine, new: null, key: "o" + oldLine++ });
+      file.dels++;
+    } else if (raw[0] === " ") {
+      addLine(file, { kind: "ctx", text: raw.slice(1), old: oldLine++, new: newLine, key: "n" + newLine++ });
+    } else if (raw[0] === "\\") {
+      file.lines.push({ kind: "note", text: raw });
+    }
+  }
+  for (const f of files) f.lang = languageFor(f.path);
+  return files;
+}
+
+function parseFileHeader(file, raw) {
+  if (raw.startsWith("new file mode")) file.status = "A";
+  else if (raw.startsWith("deleted file mode")) file.status = "D";
+  else if (raw.startsWith("rename from ")) { file.status = "R"; file.oldPath = raw.slice(12); }
+  else if (raw.startsWith("rename to ")) file.path = raw.slice(10);
+  else if (raw.startsWith("Binary files")) file.binary = true;
+  else if (raw.startsWith("+++ ") && raw !== "+++ /dev/null") file.path = stripPrefix(raw.slice(4));
+  else if (raw.startsWith("--- ") && raw !== "--- /dev/null") file.oldPath = stripPrefix(raw.slice(4));
+}
+
+function stripPrefix(path) {
+  return /^[ab]\//.test(path) ? path.slice(2) : path;
+}
+
+function addLine(file, line) {
+  file.keyIndex.set(line.key, file.lines.length);
+  file.lines.push(line);
+}
+
+function collapseLargeFiles() {
+  let total = 0;
+  for (const file of state.files) {
+    total += file.lines.length;
+    if (state.seenPaths.has(file.path)) continue;
+    state.seenPaths.add(file.path);
+    if (file.lines.length > BIG_FILE_LINES || total > BIG_TOTAL_LINES) state.collapsed.add(file.path);
+  }
+}
+
+// MARK: - Syntax coloring (keyword level, one line at a time)
+
+const KEYWORDS = {
+  c: "alignas alignof auto bool break case catch char class const constexpr consteval constinit continue co_await co_return co_yield decltype default delete do double else enum explicit export extern false float for friend goto if inline int long mutable namespace new noexcept nullptr operator override final private protected public return short signed sizeof static static_assert static_cast dynamic_cast reinterpret_cast const_cast struct switch template this thread_local throw true try typedef typeid typename union unsigned using virtual void volatile while size_t int8_t int16_t int32_t int64_t uint8_t uint16_t uint32_t uint64_t #include #define #if #ifdef #ifndef #endif #else #elif #pragma #undef",
+  swift: "actor any as associatedtype async await break case catch class continue default defer deinit didSet do else enum extension fallthrough false fileprivate final for func get guard if import in init inout internal is lazy let mutating nil nonisolated open operator override private protocol public repeat rethrows return self Self set some static struct subscript super switch throw throws true try typealias var weak where while willSet",
+  py: "and as assert async await break class continue def del elif else except False finally for from global if import in is lambda None nonlocal not or pass raise return self True try while with yield",
+  ts: "abstract any as async await boolean break case catch class const constructor continue debugger declare default delete do else enum export extends false finally for from function get if implements import in instanceof interface let new null number of private protected public readonly return set static string super switch this throw true try type typeof undefined var void while yield",
+  hash: "",
+};
+const KEYWORD_SETS = Object.fromEntries(Object.entries(KEYWORDS).map(([lang, words]) => [lang, new Set(words.split(" "))]));
+const SLASH_TOKENS = /(\/\/.*$|\/\*.*?(?:\*\/|$)|"(?:[^"\\]|\\.)*"?|'(?:[^'\\]|\\.)*'?|`(?:[^`\\]|\\.)*`?|\b\d[\w.]*|[#@]?[A-Za-z_]\w*)/g;
+const HASH_TOKENS = /(#.*$|"(?:[^"\\]|\\.)*"?|'(?:[^'\\]|\\.)*'?|\b\d[\w.]*|[A-Za-z_]\w*)/g;
+const EXTENSIONS = {
+  c: "c cc cpp cxx h hh hpp hxx ipp inl m mm java kt kts go rs cs djinni",
+  swift: "swift",
+  py: "py pyi",
+  ts: "ts tsx js jsx mjs cjs",
+  hash: "sh zsh bash cmake rb toml yml yaml",
+};
+const LANGUAGE_BY_EXTENSION = new Map(
+  Object.entries(EXTENSIONS).flatMap(([lang, list]) => list.split(" ").map((ext) => [ext, lang])));
+
+function languageFor(path) {
+  const name = path.split("/").pop();
+  if (name === "CMakeLists.txt") return "hash";
+  const dot = name.lastIndexOf(".");
+  return dot < 0 ? null : LANGUAGE_BY_EXTENSION.get(name.slice(dot + 1).toLowerCase()) || null;
+}
+
+function highlight(text, lang) {
+  if (!lang || text.length > 2000) return escapeHTML(text);
+  const pattern = lang === "py" || lang === "hash" ? HASH_TOKENS : SLASH_TOKENS;
+  let html = "", last = 0;
+  pattern.lastIndex = 0;
+  for (let match = pattern.exec(text); match; match = pattern.exec(text)) {
+    html += escapeHTML(text.slice(last, match.index)) + tokenHTML(match[0], lang);
+    last = match.index + match[0].length;
+  }
+  return html + escapeHTML(text.slice(last));
+}
+
+function tokenHTML(token, lang) {
+  const first = token[0];
+  const hashComments = lang === "py" || lang === "hash";
+  let cls = null;
+  if (token.startsWith("//") || token.startsWith("/*") || (first === "#" && hashComments)) cls = "com";
+  else if (first === '"' || first === "'" || first === "`") cls = "str";
+  else if (first >= "0" && first <= "9") cls = "nu";
+  else if (KEYWORD_SETS[lang].has(token)) cls = "kw";
+  else if (first === "@" || (first >= "A" && first <= "Z" && !hashComments)) cls = "ty";
+  return cls ? `<span class="${cls}">${escapeHTML(token)}</span>` : escapeHTML(token);
+}
+
+function escapeHTML(text) {
+  return String(text).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+}
+
+// MARK: - Comments
+
+function location(comment) {
+  if (comment.newStart != null) return `${comment.path}:${range(comment.newStart, comment.newEnd)}`;
+  if (comment.oldStart != null) return `${comment.path}:${range(comment.oldStart, comment.oldEnd)} (removed)`;
+  return comment.path;
+}
+
+function range(start, end) {
+  return end == null || end === start ? String(start) : `${start}-${end}`;
+}
+
+function fileIndexOf(comment) {
+  return state.files.findIndex((file) => file.path === comment.path && file.keyIndex.has(comment.endKey));
+}
+
+function commentFromSelection(text) {
+  const { file: fileIndex, start, end } = state.selection;
+  const file = state.files[fileIndex];
+  const rows = file.lines.slice(start, end + 1).filter((line) => line.key);
+  const newLines = rows.filter((line) => line.new != null).map((line) => line.new);
+  const oldLines = rows.filter((line) => line.old != null).map((line) => line.old);
+  const removedOnly = !newLines.length && oldLines.length > 0;
+  return {
+    id: "c" + Date.now().toString(36) + Math.random().toString(36).slice(2, 8),
+    path: file.path,
+    startKey: rows[0].key,
+    endKey: rows[rows.length - 1].key,
+    newStart: newLines.length ? Math.min(...newLines) : null,
+    newEnd: newLines.length ? Math.max(...newLines) : null,
+    oldStart: removedOnly ? Math.min(...oldLines) : null,
+    oldEnd: removedOnly ? Math.max(...oldLines) : null,
+    lines: rows.map((line) => SIGNS[line.kind] + line.text),
+    text,
+  };
+}
+
+// MARK: - Rendering
+
+function renderAll() {
+  document.getElementById("main").innerHTML = state.files.map(fileHTML).join("");
+  renderSidebar();
+}
+
+function rerenderFile(index) {
+  const section = document.getElementById("file-" + index);
+  if (section) section.outerHTML = fileHTML(state.files[index], index);
+  renderSidebar();
+}
+
+function fileHTML(file, index) {
+  const collapsed = state.collapsed.has(file.path);
+  const commentCount = state.comments.filter((c) => c.path === file.path).length;
+  const renamed = file.status === "R" && file.oldPath ? `<span class="muted">${escapeHTML(file.oldPath)} →</span> ` : "";
+  const badge = commentCount ? `<span class="badge">${commentCount} comment${commentCount > 1 ? "s" : ""}</span>` : "";
+  return `<section class="file${collapsed ? " collapsed" : ""}" id="file-${index}">
+    <div class="file-header" data-action="toggle-file" data-f="${index}">
+      <span class="chevron">▸</span><span class="status-${file.status}">${file.status}</span>
+      <span class="path">${renamed}${escapeHTML(file.path)}</span>${badge}
+      <span class="add-count">+${file.adds}</span><span class="del-count">−${file.dels}</span>
+    </div>
+    ${collapsed ? "" : fileBodyHTML(file, index)}
+  </section>`;
+}
+
+function fileBodyHTML(file, fileIndex) {
+  if (file.binary) return `<div class="empty-file">Binary file not shown</div>`;
+  if (!file.lines.length) return `<div class="empty-file">No content changes</div>`;
+  const commentsByEnd = new Map();
+  for (const comment of state.comments) {
+    if (comment.path !== file.path || !file.keyIndex.has(comment.endKey)) continue;
+    if (!commentsByEnd.has(comment.endKey)) commentsByEnd.set(comment.endKey, []);
+    commentsByEnd.get(comment.endKey).push(comment);
+  }
+  const selection = state.selection && state.selection.file === fileIndex ? state.selection : null;
+  const rows = [];
+  file.lines.forEach((line, lineIndex) => {
+    if (line.kind === "hunk" || line.kind === "note") {
+      rows.push(`<tr class="${line.kind}"><td class="num"></td><td class="num"></td><td class="code">${escapeHTML(line.text)}</td></tr>`);
+      return;
+    }
+    const selected = selection && lineIndex >= selection.start && lineIndex <= selection.end ? " selected" : "";
+    rows.push(`<tr class="line ${line.kind}${selected}" data-f="${fileIndex}" data-l="${lineIndex}">` +
+      `<td class="num">${line.old ?? ""}</td><td class="num">${line.new ?? ""}</td>` +
+      `<td class="code"><span class="sign">${SIGNS[line.kind]}</span>${highlight(line.text, file.lang)}</td></tr>`);
+    const comments = commentsByEnd.get(line.key) || [];
+    const showEditor = selection && lineIndex === selection.end;
+    if (comments.length || showEditor) {
+      const cards = comments.map(commentHTML).join("") + (showEditor ? newCommentHTML() : "");
+      rows.push(`<tr class="comment-row"><td colspan="3">${cards}</td></tr>`);
+    }
+  });
+  return `<table class="diff"><colgroup><col class="c-num"><col class="c-num"><col></colgroup>` +
+    `<tbody>${rows.join("")}</tbody></table>`;
+}
+
+function commentHTML(comment) {
+  if (comment.id === state.editingId) {
+    return `<div class="comment" id="c-${comment.id}">
+      <div class="meta"><span>${escapeHTML(location(comment))}</span></div>
+      <textarea id="edit-text">${escapeHTML(comment.text)}</textarea>
+      <div class="actions"><button data-action="cancel-edit">Cancel</button>
+        <button class="primary" data-action="save-edit" data-id="${comment.id}">Save</button></div>
+    </div>`;
+  }
+  return `<div class="comment" id="c-${comment.id}">
+    <div class="meta"><span>${escapeHTML(location(comment))}</span>
+      <span><button class="link" data-action="edit" data-id="${comment.id}">Edit</button>
+      <button class="link danger" data-action="delete" data-id="${comment.id}">Delete</button></span></div>
+    <div class="text">${escapeHTML(comment.text)}</div>
+  </div>`;
+}
+
+function newCommentHTML() {
+  return `<div class="comment">
+    <textarea id="new-text" placeholder="Comment for Claude (⌘↩ saves; shift-click another line for a range)">${escapeHTML(state.draftText)}</textarea>
+    <div class="actions"><button data-action="cancel-new">Cancel</button>
+      <button class="primary" data-action="save-new">Comment</button></div>
+  </div>`;
+}
+
+function renderSidebar() {
+  const files = state.files.map((file, index) => {
+    const slash = file.path.lastIndexOf("/");
+    return `<div class="side-item" data-action="jump-file" data-f="${index}" title="${escapeHTML(file.path)}">
+      <span class="status-${file.status}">${file.status}</span>
+      <span class="name">${escapeHTML(file.path.slice(slash + 1))} <span class="muted">${escapeHTML(file.path.slice(0, slash + 1))}</span></span>
+      <span class="stat">+${file.adds} −${file.dels}</span></div>`;
+  }).join("");
+  const comments = state.comments.map((comment) => {
+    const outdated = fileIndexOf(comment) < 0;
+    return `<div class="side-comment${outdated ? " outdated" : ""}" data-action="jump-comment" data-id="${comment.id}"
+        title="${outdated ? "Not in this diff" : ""}">
+      <div class="loc">${escapeHTML(location(comment))}</div>
+      <div class="snippet">${escapeHTML(comment.text.split("\n")[0])}</div>
+      ${outdated ? `<button class="link danger" data-action="delete" data-id="${comment.id}">Delete</button>` : ""}
+    </div>`;
+  }).join("");
+  const hint = `<div class="hint">Click a line to comment; shift-click to extend to a range.</div>`;
+  document.getElementById("sidebar").innerHTML = `
+    <div class="side-title"><span>Files (${state.files.length})</span>
+      <span><button class="link" data-action="expand-all">Expand</button><button class="link" data-action="collapse-all">Collapse</button></span></div>
+    ${files}
+    <div class="side-title"><span>Comments (${state.comments.length})</span></div>
+    ${comments || hint}`;
+}
+
+function focusLater(id) {
+  requestAnimationFrame(() => {
+    const element = document.getElementById(id);
+    if (!element) return;
+    element.focus();
+    element.setSelectionRange(element.value.length, element.value.length);
+  });
+}
+
+// MARK: - Actions
+
+function selectLine(fileIndex, lineIndex, extend) {
+  const previous = state.selection;
+  if (extend && previous && previous.file === fileIndex) {
+    state.selection = { file: fileIndex, start: Math.min(previous.start, lineIndex), end: Math.max(previous.end, lineIndex) };
+  } else {
+    state.selection = { file: fileIndex, start: lineIndex, end: lineIndex };
+  }
+  if (previous && previous.file !== fileIndex) rerenderFile(previous.file);
+  rerenderFile(fileIndex);
+  focusLater("new-text");
+}
+
+function clearSelection() {
+  const previous = state.selection;
+  state.selection = null;
+  state.draftText = "";
+  if (previous) rerenderFile(previous.file);
+}
+
+function saveNewComment() {
+  const text = document.getElementById("new-text").value.trim();
+  if (!text || !state.selection) return;
+  state.comments.push(commentFromSelection(text));
+  clearSelection();
+  publishComments();
+}
+
+function startEdit(id) {
+  const previous = state.editingId;
+  state.editingId = id;
+  if (previous) rerenderCommentFile(previous);
+  rerenderCommentFile(id);
+  focusLater("edit-text");
+}
+
+function saveEdit(id) {
+  const text = document.getElementById("edit-text").value.trim();
+  const comment = state.comments.find((c) => c.id === id);
+  if (!comment || !text) return;
+  comment.text = text;
+  state.editingId = null;
+  rerenderCommentFile(id);
+  publishComments();
+}
+
+function cancelEdit() {
+  const id = state.editingId;
+  state.editingId = null;
+  if (id) rerenderCommentFile(id);
+}
+
+function deleteComment(id) {
+  const comment = state.comments.find((c) => c.id === id);
+  if (!comment || !confirm("Delete this comment?")) return;
+  const fileIndex = fileIndexOf(comment);
+  state.comments = state.comments.filter((c) => c.id !== id);
+  if (fileIndex >= 0) rerenderFile(fileIndex); else renderSidebar();
+  publishComments();
+}
+
+function rerenderCommentFile(id) {
+  const comment = state.comments.find((c) => c.id === id);
+  const fileIndex = comment ? fileIndexOf(comment) : -1;
+  if (fileIndex >= 0) rerenderFile(fileIndex);
+}
+
+function toggleFile(index) {
+  const path = state.files[index].path;
+  if (state.collapsed.has(path)) state.collapsed.delete(path); else state.collapsed.add(path);
+  rerenderFile(index);
+}
+
+function setAllCollapsed(collapsed) {
+  for (const file of state.files) {
+    if (collapsed) state.collapsed.add(file.path); else state.collapsed.delete(file.path);
+  }
+  renderAll();
+}
+
+function expandFile(index) {
+  if (!state.collapsed.delete(state.files[index].path)) return;
+  rerenderFile(index);
+}
+
+function jumpToFile(index) {
+  expandFile(index);
+  document.getElementById("file-" + index).scrollIntoView({ block: "start" });
+}
+
+function jumpToComment(id) {
+  const comment = state.comments.find((c) => c.id === id);
+  const fileIndex = comment ? fileIndexOf(comment) : -1;
+  if (fileIndex < 0) return;
+  expandFile(fileIndex);
+  const card = document.getElementById("c-" + id);
+  card.scrollIntoView({ block: "center" });
+  card.classList.remove("flash");
+  void card.offsetWidth;  // restarts the animation
+  card.classList.add("flash");
+}
+
+function handleAction(element) {
+  const id = element.dataset.id;
+  const fileIndex = Number(element.dataset.f);
+  switch (element.dataset.action) {
+    case "toggle-file": toggleFile(fileIndex); break;
+    case "jump-file": jumpToFile(fileIndex); break;
+    case "jump-comment": jumpToComment(id); break;
+    case "expand-all": setAllCollapsed(false); break;
+    case "collapse-all": setAllCollapsed(true); break;
+    case "save-new": saveNewComment(); break;
+    case "cancel-new": clearSelection(); break;
+    case "edit": startEdit(id); break;
+    case "save-edit": saveEdit(id); break;
+    case "cancel-edit": cancelEdit(); break;
+    case "delete": deleteComment(id); break;
+  }
+}
+
+document.addEventListener("click", (event) => {
+  const actionElement = event.target.closest("[data-action]");
+  if (actionElement) {
+    handleAction(actionElement);
+    return;
+  }
+  const row = event.target.closest("tr.line");
+  // A drag that selected text is a copy, not a request to comment.
+  if (!row || (!event.shiftKey && !window.getSelection().isCollapsed)) return;
+  selectLine(Number(row.dataset.f), Number(row.dataset.l), event.shiftKey);
+});
+
+// Shift-click would otherwise extend a text selection across the diff.
+document.addEventListener("mousedown", (event) => {
+  if (event.shiftKey && event.target.closest("tr.line")) event.preventDefault();
+});
+
+document.addEventListener("keydown", (event) => {
+  const id = event.target.id;
+  if (id !== "new-text" && id !== "edit-text") return;
+  if (event.key === "Enter" && event.metaKey) {
+    event.preventDefault();
+    if (id === "new-text") saveNewComment(); else saveEdit(state.editingId);
+  } else if (event.key === "Escape") {
+    event.preventDefault();
+    if (id === "new-text") clearSelection(); else cancelEdit();
+  }
+});
+
+document.addEventListener("input", (event) => {
+  if (event.target.id === "new-text") state.draftText = event.target.value;
+});
+
+post({ type: "ready" });
+</script>
+</body>
+</html>
