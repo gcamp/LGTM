@@ -1,6 +1,216 @@
 import SwiftUI
 
-// Owned by the GitHub/menu work stream.
+/// The menu bar popover: things to review locally, then the user's open PRs grouped by status.
 struct MenuContentView: View {
-    var body: some View { Text("PRDesk").padding() }
+    @Environment(AppStore.self) private var store
+    @Environment(PRPoller.self) private var poller
+    @Environment(\.openWindow) private var openWindow
+    @Environment(\.openURL) private var openURL
+    @Environment(\.dismiss) private var dismiss
+
+    private static let githubSections: [PRSection] = [.ciFailing, .changesRequested, .readyToMerge, .awaitingReview]
+
+    var body: some View {
+        VStack(spacing: 0) {
+            if let error = store.lastError {
+                Label(error, systemImage: "exclamationmark.triangle.fill")
+                    .font(.callout)
+                    .foregroundStyle(.orange)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(10)
+                Divider()
+            }
+            ScrollView {
+                VStack(alignment: .leading, spacing: 8) {
+                    toReviewSection
+                    ForEach(Self.githubSections, id: \.self) { section in
+                        githubSection(section)
+                    }
+                    if isEmpty {
+                        Text(poller.lastRefreshed == nil ? "Loading…" : "Nothing open")
+                            .foregroundStyle(.secondary)
+                            .frame(maxWidth: .infinity)
+                            .padding(.vertical, 20)
+                    }
+                }
+                .padding(6)
+            }
+            .frame(maxHeight: 560)
+            .fixedSize(horizontal: false, vertical: true)
+            Divider()
+            footer
+        }
+        .frame(width: 380)
+    }
+
+    private var isEmpty: Bool { store.localTrials.isEmpty && store.remotePRs.isEmpty }
+
+    @ViewBuilder
+    private var toReviewSection: some View {
+        let drafts = store.draftsToReview
+        if !store.localTrials.isEmpty || !drafts.isEmpty {
+            SectionHeader(title: "To review", count: store.localTrials.count + drafts.count)
+            ForEach(store.localTrials) { trial in
+                PRRow(
+                    glyph: Glyph(symbol: "laptopcomputer", color: .accentColor), title: trial.title,
+                    repo: URL(fileURLWithPath: trial.repoPath).lastPathComponent, branch: trial.branch,
+                    date: trial.createdAt
+                ) { openReview(.trial(trial.id)) }
+            }
+            ForEach(drafts) { pr in
+                PRRow(
+                    glyph: Glyph(section: .draft), title: pr.title, repo: pr.shortRepo, branch: pr.headRef,
+                    date: pr.updatedAt, browserURL: pr.url
+                ) { openReview(.pullRequest(repo: pr.repo, number: pr.number)) }
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func githubSection(_ section: PRSection) -> some View {
+        let prs = store.remotePRs.filter { $0.section == section }
+        if !prs.isEmpty {
+            SectionHeader(title: section.title, count: prs.count)
+            ForEach(prs) { pr in
+                PRRow(
+                    glyph: Glyph(section: section), title: pr.title, repo: pr.shortRepo, branch: pr.headRef,
+                    date: pr.updatedAt, hasConflicts: pr.hasConflicts
+                ) { open(pr.url) }
+            }
+        }
+    }
+
+    private var footer: some View {
+        HStack(spacing: 12) {
+            if let lastRefreshed = poller.lastRefreshed {
+                Text("Updated \(lastRefreshed.formatted(date: .omitted, time: .shortened))")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+            Spacer()
+            if poller.isRefreshing {
+                ProgressView().controlSize(.small)
+            } else {
+                Button("Refresh", systemImage: "arrow.clockwise", action: refresh)
+                    .keyboardShortcut("r")
+            }
+            SettingsLink {
+                Label("Settings", systemImage: "gearshape")
+            }
+            .keyboardShortcut(",")
+            .simultaneousGesture(TapGesture().onEnded { NSApp.activate() })
+            Button("Quit", systemImage: "power") { NSApp.terminate(nil) }
+                .keyboardShortcut("q")
+        }
+        .labelStyle(.iconOnly)
+        .buttonStyle(.borderless)
+        .padding(.horizontal, 12)
+        .padding(.vertical, 8)
+    }
+
+    private func refresh() {
+        Task { await poller.refresh() }
+    }
+
+    private func openReview(_ target: ReviewTarget) {
+        openWindow(id: "review", value: target)
+        NSApp.activate()
+        dismiss()
+    }
+
+    private func open(_ url: URL) {
+        openURL(url)
+        dismiss()
+    }
+}
+
+private struct SectionHeader: View {
+    let title: String
+    let count: Int
+
+    var body: some View {
+        Text("\(title)  \(count)")
+            .font(.caption.weight(.semibold))
+            .foregroundStyle(.secondary)
+            .padding(.horizontal, 8)
+            .padding(.top, 4)
+    }
+}
+
+private struct Glyph {
+    var symbol: String
+    var color: Color
+
+    init(symbol: String, color: Color) {
+        self.symbol = symbol
+        self.color = color
+    }
+
+    init(section: PRSection) {
+        switch section {
+        case .draft: self.init(symbol: "pencil.circle", color: .secondary)
+        case .ciFailing: self.init(symbol: "xmark.circle.fill", color: .red)
+        case .changesRequested: self.init(symbol: "exclamationmark.bubble.fill", color: .orange)
+        case .readyToMerge: self.init(symbol: "checkmark.circle.fill", color: .green)
+        case .awaitingReview: self.init(symbol: "clock", color: .secondary)
+        }
+    }
+}
+
+private struct PRRow: View {
+    let glyph: Glyph
+    let title: String
+    let repo: String
+    let branch: String
+    let date: Date
+    var hasConflicts = false
+    var browserURL: URL?
+    let action: () -> Void
+
+    @Environment(\.openURL) private var openURL
+    @State private var isHovered = false
+
+    var body: some View {
+        HStack(alignment: .firstTextBaseline, spacing: 8) {
+            Image(systemName: glyph.symbol)
+                .foregroundStyle(glyph.color)
+                .frame(width: 16)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(title)
+                    .lineLimit(2)
+                HStack(spacing: 4) {
+                    Text(repo)
+                    Text("·")
+                    Text(branch).lineLimit(1).truncationMode(.middle)
+                    if hasConflicts {
+                        Image(systemName: "arrow.triangle.merge")
+                            .foregroundStyle(.orange)
+                            .help("Merge conflicts")
+                    }
+                    Spacer(minLength: 4)
+                    Text(date.formatted(.relative(presentation: .numeric, unitsStyle: .abbreviated)))
+                }
+                .font(.caption)
+                .foregroundStyle(.secondary)
+            }
+            if let browserURL {
+                Button("Open on GitHub", systemImage: "safari") { openURL(browserURL) }
+                    .labelStyle(.iconOnly)
+                    .buttonStyle(.borderless)
+                    .help("Open on GitHub")
+            }
+        }
+        .padding(.horizontal, 8)
+        .padding(.vertical, 5)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .contentShape(.rect)
+        .background(isHovered ? Color.primary.opacity(0.08) : .clear, in: .rect(cornerRadius: 6))
+        .onHover { isHovered = $0 }
+        .onTapGesture(perform: action)
+    }
+}
+
+extension RemotePR {
+    /// "owner/name" → "name".
+    var shortRepo: String { repo.split(separator: "/").last.map(String.init) ?? repo }
 }

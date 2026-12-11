@@ -9,8 +9,14 @@ final class AppStore {
     var remotePRs: [RemotePR] = []
     var lastError: String?
 
-    /// Local trials awaiting review plus PRs that need the user (CI failing, changes requested, ready to merge).
+    /// GitHub drafts the user reviews locally, minus those a local trial already mirrors.
+    var draftsToReview: [RemotePR] {
+        let mirrored = Set(localTrials.compactMap(\.draftPRNumber))
+        return remotePRs.filter { $0.section == .draft && !mirrored.contains($0.number) }
+    }
+
+    /// Everything under "To review" plus PRs that need the user (CI failing, changes requested, ready to merge).
     var attentionCount: Int {
-        localTrials.count + remotePRs.filter { $0.section.needsAttention }.count
+        localTrials.count + draftsToReview.count + remotePRs.filter { $0.section.needsAttention }.count
     }
 }
