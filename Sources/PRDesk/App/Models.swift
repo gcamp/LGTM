@@ -47,6 +47,7 @@ struct RemotePR: Codable, Identifiable, Hashable {
     var isDraft: Bool
     var section: PRSection
     var updatedAt: Date
+    var hasConflicts = false
 }
 
 /// What a review window shows: a local trial, or a GitHub draft PR reviewed the same way.
