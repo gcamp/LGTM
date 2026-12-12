@@ -83,4 +83,25 @@ extension AppStore {
         guard let index = remotePRs.firstIndex(where: { $0.id == pr.id }) else { return }
         remotePRs[index].handled = handled && remotePRs[index].section == .changesRequested
     }
+
+    /// The listed PR behind a review, when it has changes requested and so can be marked handled.
+    func handleablePR(_ target: ReviewTarget) -> RemotePR? {
+        guard case .pullRequest(let repo, let number) = target else { return nil }
+        return remotePRs.first { $0.repo == repo && $0.number == number && $0.section == .changesRequested }
+    }
+
+    /// Marks them all handled, or unmarks them when every one already is.
+    func toggleHandled(_ prs: [RemotePR]) {
+        let handled = !prs.allSatisfy(\.handled)
+        for pr in prs { setHandled(handled, for: pr) }
+    }
+}
+
+/// The "Mark as Handled" / "Unmark as Handled" action for changes-requested PRs, in title case for menus.
+struct HandledAction {
+    let prs: [RemotePR]
+
+    var unmarks: Bool { prs.allSatisfy(\.handled) }
+    var title: String { unmarks ? "Unmark as Handled" : "Mark as Handled" }
+    var symbol: String { unmarks ? "arrow.uturn.backward.circle" : "checkmark.circle" }
 }

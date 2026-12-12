@@ -10,7 +10,8 @@ import WebKit
 /// exercises the handled-mark rules on synthetic PRs. <target> is trial:<id> or pr:<owner/name>#<n>.
 /// projects prints the sidebar grouping and suggestions; snapshot:project[:<id>] renders a project page (the first
 /// project without an id). PRDESK_DEBUG_ACCEPT=1 accepts every suggestion first, only when PRDESK_HOME points at a copy.
-/// PRDESK_DEBUG_FILTER=needs-me filters the sidebar of a project snapshot.
+/// PRDESK_DEBUG_FILTER=needs-me filters the sidebar of a project snapshot. PRDESK_DEBUG_HANDLE=1 toggles a
+/// changes-requested PR's handled mark after its snapshot and renders it again, only when PRDESK_HOME points at a copy.
 /// inbox prints the GitHub notifications inbox, then the read/done `gh` commands it would run, without running them.
 /// snapshot:inbox renders the inbox, rows with and without hover, and the first thread opened, read-only.
 @MainActor
@@ -283,6 +284,15 @@ enum DebugCommands {
                 print("comment cards on page: \(cards ?? "nil"), model comments: \(model.comments.map(\.location))")
             }
             try await captureBoth(window, state: state, name: "")
+            if environment["PRDESK_DEBUG_HANDLE"] == "1", let pr = store.handleablePR(target) {
+                guard environment["PRDESK_HOME"] != nil else { return print("PRDESK_DEBUG_HANDLE needs PRDESK_HOME, to keep ~/.lgtm untouched") }
+                let before = store.attentionCount(countingInbox: false)
+                store.toggleHandled([pr])
+                let after = store.handleablePR(target)?.handled == true
+                print("toggled handled: \(pr.handled) -> \(after), attention \(before) -> \(store.attentionCount(countingInbox: false))")
+                try await Task.sleep(for: .seconds(1))
+                try await captureBoth(window, state: state, name: "handled-")
+            }
             guard let send = environment["PRDESK_DEBUG_SEND"] else { return }
             if send != "live" { ReviewDeliveries.current = PrintDelivery() }
             let sent = await model.sendReview()

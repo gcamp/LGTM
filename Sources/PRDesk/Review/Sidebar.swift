@@ -115,6 +115,12 @@ struct Sidebar: View {
         if !inboxIds.isEmpty, inboxIds.count == items.count {
             InboxActions(items: store.inboxItems(inboxIds), open: hub.openInbox)
         }
+        let handleable = reviews.compactMap(store.handleablePR)
+        if !handleable.isEmpty, handleable.count == items.count {
+            let action = HandledAction(prs: handleable)
+            Button(action.title, systemImage: action.symbol) { store.toggleHandled(handleable) }
+            Divider()
+        }
         if reviews.count == 1, let target = reviews.first {
             quickActions(for: target)
         }
@@ -315,9 +321,11 @@ private struct SuggestionRow: View {
 
 /// A trial or PR: title, where it lives, and where its review stands.
 struct ItemRow: View {
+    @Environment(AppStore.self) private var store
     @Environment(ReviewHub.self) private var hub
     @Environment(QuickActionRunner.self) private var quickActions
     let item: ProjectItem
+    @State private var isHovered = false
 
     var body: some View {
         HStack(alignment: .firstTextBaseline, spacing: 6) {
@@ -351,9 +359,18 @@ struct ItemRow: View {
                 }
                 .font(.caption)
             }
+            if let pr = store.handleablePR(item.target) {
+                let action = HandledAction(prs: [pr])
+                Button(action.title, systemImage: action.symbol) { store.toggleHandled([pr]) }
+                    .labelStyle(.iconOnly)
+                    .buttonStyle(.borderless)
+                    .help(action.title)
+                    .revealed(isHovered)
+            }
         }
         .padding(.vertical, 3)
         .opacity(isHandled ? 0.6 : 1)
+        .onHover { isHovered = $0 }
     }
 
     private var location: String {

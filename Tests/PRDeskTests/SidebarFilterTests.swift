@@ -48,6 +48,20 @@ struct SidebarFilterTests {
         #expect(counts.needsMe == 2)
     }
 
+    @MainActor @Test func onlyChangesRequestedPRsCanBeMarkedHandled() {
+        let store = AppStore()
+        var handled = pr(.changesRequested, number: 2)
+        handled.handled = true
+        store.remotePRs = [pr(.changesRequested), handled, pr(.ciFailing, number: 3)]
+        #expect(store.handleablePR(.pullRequest(repo: "o/r", number: 1))?.number == 1)
+        #expect(store.handleablePR(.pullRequest(repo: "o/r", number: 3)) == nil)
+        #expect(store.handleablePR(.trial("t")) == nil)
+        #expect(HandledAction(prs: [store.remotePRs[0]]).title == "Mark as Handled")
+        #expect(HandledAction(prs: [handled]).title == "Unmark as Handled")
+        #expect(HandledAction(prs: [store.remotePRs[0], handled]).title == "Mark as Handled")
+        #expect(SidebarStatus.of(.pullRequest(handled), review: .unreviewed, quickActionRunning: false) == [.handled])
+    }
+
     private func pr(_ section: PRSection, number: Int = 1) -> RemotePR {
         RemotePR(
             repo: "o/r", number: number, title: "PR \(number)", url: URL(string: "https://github.com/o/r/pull/\(number)")!,

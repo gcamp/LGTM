@@ -123,6 +123,12 @@ struct PRDeskCommands: Commands {
         Toggle("Show Changes Since Last Review", isOn: sinceLastReviewBinding)
             .keyboardShortcut("l", modifiers: [.command, .shift])
             .disabled(model?.canToggleSinceLastReview != true || model?.isLoading == true)
+        let handleable = window?.isPresenting == false ? model.flatMap { store.handleablePR($0.target) } : nil
+        Button(handleable.map { HandledAction(prs: [$0]).title } ?? "Mark as Handled") {
+            if let handleable { store.toggleHandled([handleable]) }
+        }
+        .keyboardShortcut("h", modifiers: [.command, .shift])
+        .disabled(handleable == nil)
         Button("Open in Browser") { if let model { window?.openInBrowser(model) } }
             .keyboardShortcut(selectedInbox.isEmpty ? Self.openInBrowserShortcut : nil)
             .disabled(model?.context?.pullRequest == nil)

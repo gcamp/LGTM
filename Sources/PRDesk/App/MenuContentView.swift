@@ -102,7 +102,7 @@ struct MenuContentView: View {
 
     private func handledToggle(for pr: RemotePR) -> HandledToggle? {
         guard pr.section == .changesRequested else { return nil }
-        return HandledToggle(isHandled: pr.handled) { store.setHandled(!pr.handled, for: pr) }
+        return HandledToggle(action: HandledAction(prs: [pr])) { store.toggleHandled([pr]) }
     }
 
     private var footer: some View {
@@ -180,13 +180,13 @@ private struct SectionHeader: View {
     }
 }
 
-/// The "Mark as handled" / "Unmark" action on a changes-requested row.
+/// The handled action on a changes-requested row.
 private struct HandledToggle {
-    let isHandled: Bool
+    let action: HandledAction
     let toggle: () -> Void
 
-    var title: String { isHandled ? "Unmark as handled" : "Mark as handled" }
-    var symbol: String { isHandled ? "arrow.uturn.backward.circle" : "checkmark.circle" }
+    var title: String { action.title }
+    var symbol: String { action.symbol }
 }
 
 private struct PRRow: View {

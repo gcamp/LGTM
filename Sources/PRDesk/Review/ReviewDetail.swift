@@ -61,6 +61,7 @@ struct ReviewDetail: View {
                     if let run = quickActions.latestRun(for: model.target) {
                         QuickActionBanner(run: run) { window.sheet = .runLog }
                     }
+                    if let pr = store.handleablePR(model.target) { HandledBanner(pr: pr) }
                 }
             }
             .safeAreaInset(edge: .bottom, spacing: 0) { statusBar }
@@ -330,5 +331,37 @@ private struct DiscardSheet: View {
         }
         .padding(20)
         .frame(width: 520)
+    }
+}
+
+/// Above a changes-requested PR: marks the requested changes as dealt with, which takes it out of the badge.
+private struct HandledBanner: View {
+    @Environment(AppStore.self) private var store
+    let pr: RemotePR
+
+    var body: some View {
+        HStack(spacing: 10) {
+            Image(systemName: pr.handled ? "checkmark.circle.fill" : Glyph(section: pr.section).symbol)
+                .foregroundStyle(pr.handled ? Color.secondary : Glyph(section: pr.section).color)
+                .font(.title3)
+                .frame(width: 22)
+            Text(pr.handled ? "Changes requested, handled" : "Changes requested")
+                .font(.callout.weight(.semibold))
+            Spacer(minLength: 8)
+            if pr.handled {
+                Button("Unmark as Handled") { store.setHandled(false, for: pr) }
+                    .help("Unmark as Handled (⇧⌘H)")
+            } else {
+                Button("Mark as Handled", systemImage: "checkmark.circle") { store.setHandled(true, for: pr) }
+                    .buttonStyle(.borderedProminent)
+                    .help("Mark as Handled (⇧⌘H)")
+            }
+        }
+        .controlSize(.small)
+        .padding(.horizontal, 12)
+        .padding(.vertical, 6)
+        .background((pr.handled ? Color.secondary : Glyph(section: pr.section).color).opacity(0.12))
+        .overlay(alignment: .bottom) { Divider() }
+        .background(.bar)
     }
 }
