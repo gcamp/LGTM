@@ -60,6 +60,10 @@ struct RemotePR: Codable, Identifiable, Hashable {
     var headOid: String?
     var changesRequestedAt: Date?   // newest outstanding CHANGES_REQUESTED review
     var handled = false             // user marked the changes-requested review as dealt with
+    var baseRef: String?            // branch the PR merges into
+    var checksFailed = false        // also set on drafts, whose section hides CI
+    var isBehind = false            // the base has commits the branch lacks
+    var hasReviewFeedback = false   // any review or review thread
 
     var needsAttention: Bool { section.needsAttention && !handled }
 }

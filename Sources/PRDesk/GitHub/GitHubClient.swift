@@ -11,8 +11,10 @@ enum GitHubClient {
             pageInfo { hasNextPage endCursor }
             nodes {
               ... on PullRequest {
-                number title url headRefName headRefOid isDraft reviewDecision mergeable updatedAt
+                number title url headRefName headRefOid baseRefName isDraft reviewDecision mergeable mergeStateStatus updatedAt
                 repository { nameWithOwner }
+                reviews { totalCount }
+                reviewThreads { totalCount }
                 latestOpinionatedReviews(first: 20) { nodes { state submittedAt } }
                 commits(last: 1) { nodes { commit { statusCheckRollup { state } } } }
               }
@@ -90,6 +92,7 @@ private struct Node: Decodable {
         struct Rollup: Decodable { var state: String }
         var nodes: [Entry]
     }
+    struct Count: Decodable { var totalCount: Int }
     struct Reviews: Decodable {
         struct Review: Decodable {
             var state: String
@@ -102,13 +105,17 @@ private struct Node: Decodable {
     var url: URL?
     var headRefName: String?
     var headRefOid: String?
+    var baseRefName: String?
     var isDraft: Bool?
     var reviewDecision: String?
     var mergeable: String?
+    var mergeStateStatus: String?
     var updatedAt: Date?
     var repository: Repository?
     var commits: Commits?
     var latestOpinionatedReviews: Reviews?
+    var reviews: Count?
+    var reviewThreads: Count?
 
     /// Newest outstanding changes-requested review; a reviewer's later approval replaces theirs.
     var changesRequestedAt: Date? {
@@ -124,6 +131,8 @@ private struct Node: Decodable {
             isDraft: isDraft,
             section: GitHubClient.classify(isDraft: isDraft, reviewDecision: reviewDecision, checks: checks),
             updatedAt: updatedAt, hasConflicts: mergeable == "CONFLICTING", headOid: headRefOid,
-            changesRequestedAt: changesRequestedAt)
+            changesRequestedAt: changesRequestedAt, baseRef: baseRefName, checksFailed: checks == "FAILURE" || checks == "ERROR",
+            isBehind: mergeStateStatus == "BEHIND",
+            hasReviewFeedback: (reviews?.totalCount ?? 0) + (reviewThreads?.totalCount ?? 0) > 0)
     }
 }
