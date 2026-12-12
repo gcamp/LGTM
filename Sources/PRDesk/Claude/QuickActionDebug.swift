@@ -30,10 +30,11 @@ enum QuickActionDebug {
             print("available: \(QuickAction.allCases.filter { $0.isAvailable(for: subject, inProject: inProject) }.map(\.rawValue))")
             let plan = try await runner.prepare(action, on: subject)
             print("clone: \(plan.clone)\ndirectory: \(plan.directory)\nproblem: \(plan.problem ?? "-")")
+            print("branch: \(plan.directory.branch)\npush: \(plan.prompt.pushCommand ?? "-")")
             print("----- prompt -----")
             print(plan.prompt.text(instructions: ProcessInfo.processInfo.environment["PRDESK_DEBUG_PROMPT"] ?? ""))
         } catch {
-            print("error: \(QuickActionWindow.describe(error))")
+            print("error: \(QuickActionRunner.describe(error))")
         }
     }
 
@@ -85,7 +86,7 @@ enum QuickActionDebug {
             }
             print("final: \(String(describing: runner.runs.last))")
         } catch {
-            print("error: \(QuickActionWindow.describe(error))")
+            print("error: \(QuickActionRunner.describe(error))")
         }
     }
 }

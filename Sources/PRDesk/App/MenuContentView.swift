@@ -249,6 +249,11 @@ private struct PRRow: View {
                     Label(run.action.runningLabel, systemImage: run.action.symbol)
                         .font(.caption)
                         .foregroundStyle(run.phase == .blocked ? .orange : .blue)
+                } else if let target, let launch = quickActions.launches[target] {
+                    let title = launch.error == nil ? "Starting…" : "\(launch.action.title) didn't start"
+                    Label(title, systemImage: launch.action.symbol)
+                        .font(.caption)
+                        .foregroundStyle(launch.error == nil ? .blue : .red)
                 }
             }
             if let browserURL {

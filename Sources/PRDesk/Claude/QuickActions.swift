@@ -16,8 +16,8 @@ enum QuickAction: String, Codable, CaseIterable, Identifiable, Sendable {
         }
     }
 
-    /// Every action opens a confirmation window first.
-    var menuTitle: String { "\(title)…" }
+    /// Only the actions that take instructions open a window first.
+    var menuTitle: String { takesInstructions ? "\(title)…" : title }
 
     var symbol: String {
         switch self {
@@ -163,6 +163,8 @@ struct QuickActionPrompt: Hashable, Sendable {
     var subject: QuickActionSubject
     var project: ProjectBrief?
     var details: QuickActionDetails = .none
+    /// The branch the session commits on when it isn't the PR's head, e.g. "lgtm/gcamp/fix".
+    var localBranch: String?
 
     func text(instructions: String = "") -> String {
         var sections = [header, rules, "## Task\n\n\(task(instructions))"]
@@ -196,12 +198,31 @@ struct QuickActionPrompt: Hashable, Sendable {
         return lines.joined(separator: "\n")
     }
 
+    /// Whether the session commits on a branch other than the PR's head, so a plain `git push` would go elsewhere.
+    private var pushesToOtherBranch: Bool {
+        guard let pr = subject.pullRequest, let localBranch else { return false }
+        return localBranch != pr.headRef
+    }
+
+    /// nil for a trial, which never pushes.
+    var pushCommand: String? {
+        guard let pr = subject.pullRequest else { return nil }
+        return pushesToOtherBranch ? "git push origin HEAD:\(pr.headRef)" : "git push"
+    }
+
     private var rules: String {
         var text = "The local-pr skill applies: add new commits on this branch only; never amend, rebase, squash or force-push."
         switch subject {
         case .pullRequest(let pr):
             text += " Start by bringing the branch up to date: `git fetch origin && git merge --ff-only origin/\(pr.headRef)`."
-            text += " Push your commits with a plain `git push`."
+            if pushesToOtherBranch, let localBranch, let pushCommand {
+                text += " This worktree is on `\(localBranch)`, \(AppName.display)'s own branch tracking `origin/\(pr.headRef)`:"
+                text += " push with `\(pushCommand)`, never a plain `git push`."
+                text += " Another session may also be working on this PR: if the push is rejected, run"
+                text += " `git fetch origin && git merge origin/\(pr.headRef)` and push again."
+            } else {
+                text += " Push your commits with a plain `git push`."
+            }
         case .trial:
             text += " This is a local trial: don't push and don't open a PR."
         }
@@ -232,8 +253,8 @@ struct QuickActionPrompt: Hashable, Sendable {
             return """
                 Bring this branch up to date with `\(subject.base)` by merging, never rebasing: \
                 `git fetch origin && git merge origin/\(subject.base)`. Resolve conflicts keeping the intent of both \
-                sides, build and run the tests around the conflicted code, commit the merge, and push with a plain \
-                `git push`. Never force-push.
+                sides, build and run the tests around the conflicted code, commit the merge, and push as described \
+                above. Never force-push.
                 """
         case .continueProject:
             return "Continue this project's work, starting from its notes. The user's instructions:\n\n\(instructions)"
