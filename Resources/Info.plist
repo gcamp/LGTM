@@ -3,8 +3,9 @@
 <plist version="1.0">
 <dict>
     <key>CFBundleIdentifier</key><string>me.gcamp.PRDesk</string>
-    <key>CFBundleName</key><string>PRDesk</string>
-    <key>CFBundleExecutable</key><string>PRDesk</string>
+    <key>CFBundleName</key><string>LGTM</string>
+    <key>CFBundleDisplayName</key><string>LGTM</string>
+    <key>CFBundleExecutable</key><string>LGTM</string>
     <key>CFBundleIconFile</key><string>AppIcon</string>
     <key>CFBundlePackageType</key><string>APPL</string>
     <key>CFBundleShortVersionString</key><string>0.1</string>

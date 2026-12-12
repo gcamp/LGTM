@@ -81,7 +81,7 @@ struct LiveSessionDelivery: ReviewDelivery {
         let text = message + "\n\n" + ReviewFormatter.newSessionNote(for: context)
         return try await BackgroundSessions.start(
             message: text, worktree: directory, branch: context.branch, clone: context.repoPath ?? directory,
-            name: "PRDesk review of \(context.branch)")
+            name: "\(AppName.display) review of \(context.branch)")
     }
 
     private func fallBack(_ message: String, reason: String) async -> DeliveryResult {

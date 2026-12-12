@@ -28,6 +28,7 @@ struct PRDeskApp: App {
             return
         }
         Notifier.configure()
+        LaunchAtLogin.restore()
         poller.start()
         trialStore.start()
         projects.start()

@@ -1,10 +1,9 @@
-import ServiceManagement
 import SwiftUI
 
 struct SettingsView: View {
     @AppStorage(Preferences.notificationsEnabledKey) private var notificationsEnabled = false
     @AppStorage(Preferences.pollIntervalKey) private var pollInterval = Preferences.defaultPollInterval
-    @State private var launchAtLogin = SMAppService.mainApp.status == .enabled
+    @State private var launchAtLogin = LaunchAtLogin.isEnabled
     @State private var launchError: String?
 
     private static let intervals: [Double] = [60, 120, 300, 600, 900]
@@ -52,11 +51,7 @@ struct SettingsView: View {
 
     private func updateLaunchAtLogin(_ enabled: Bool) {
         do {
-            if enabled {
-                try SMAppService.mainApp.register()
-            } else {
-                try SMAppService.mainApp.unregister()
-            }
+            try LaunchAtLogin.set(enabled)
             launchError = nil
         } catch {
             launchError = error.localizedDescription
