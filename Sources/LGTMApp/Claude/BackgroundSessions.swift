@@ -77,14 +77,9 @@ enum BackgroundSessions {
 
     /// `message` led by the instruction to stay in `worktree`, unless that is the clone itself.
     static func confining(_ message: String, to worktree: String, branch: String, clone: String) -> String {
-        guard canonical(worktree) != canonical(clone) else { return message }
+        guard FilePaths.canonical(worktree) != FilePaths.canonical(clone) else { return message }
         return "Work only in the worktree at \(worktree) (branch \(branch)); `cd` there before running any command and keep "
             + "all edits inside it.\n\n\(message)"
-    }
-
-    /// git prints resolved paths (/private/tmp), the registry may not.
-    static func canonical(_ path: String) -> String {
-        URL(fileURLWithPath: path).resolvingSymlinksInPath().path
     }
 
     /// The id after "backgrounded · ", e.g. "backgrounded · 1b1e92f5".

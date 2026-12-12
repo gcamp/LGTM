@@ -60,9 +60,9 @@ enum LiveSessionRegistry {
         if let sessionId = context.sessionId, let match = sessions.first(where: { $0.sessionId == sessionId }) {
             return match
         }
-        guard let directory = context.workingDirectory.map(canonicalPath) else { return nil }
+        guard let directory = context.workingDirectory.map(FilePaths.canonical) else { return nil }
         // An ambiguous match could hand the review to an unrelated session in the same checkout.
-        let matches = sessions.filter { canonicalPath($0.cwd) == directory }
+        let matches = sessions.filter { FilePaths.canonical($0.cwd) == directory }
         return matches.count == 1 ? matches[0] : nil
     }
 
@@ -91,10 +91,6 @@ enum LiveSessionRegistry {
 
     static func isRunning(_ pid: Int32) -> Bool {
         pid > 0 && (kill(pid, 0) == 0 || errno == EPERM)
-    }
-
-    static func canonicalPath(_ path: String) -> String {
-        URL(fileURLWithPath: path).resolvingSymlinksInPath().standardizedFileURL.path
     }
 }
 

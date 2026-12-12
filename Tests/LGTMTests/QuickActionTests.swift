@@ -229,7 +229,7 @@ struct QuickActionTests {
         let root = FileManager.default.temporaryDirectory.appendingPathComponent("prdesk-plan-\(UUID().uuidString)")
         defer { try? FileManager.default.removeItem(at: root) }
         let origin = root.appendingPathComponent("origin.git").path
-        let clone = BackgroundSessions.canonical(root.appendingPathComponent("clone").path)
+        let clone = FilePaths.canonical(root.appendingPathComponent("clone").path)
         try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
         try await Shell.run(["git", "init", "-q", "--bare", "-b", "main", origin])
         try await Shell.run(["git", "clone", "-q", origin, clone])

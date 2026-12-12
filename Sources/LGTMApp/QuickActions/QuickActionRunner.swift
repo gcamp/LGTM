@@ -294,9 +294,9 @@ final class QuickActionRunner {
         switch subject {
         case .pullRequest(let pr):
             guard let found = RepoLocator.clone(of: pr.repo) else { throw QuickActionError.noClone(pr.repo) }
-            clone = BackgroundSessions.canonical(found)
+            clone = FilePaths.canonical(found)
         case .trial(let trial):
-            clone = BackgroundSessions.canonical(trial.repoPath)
+            clone = FilePaths.canonical(trial.repoPath)
         }
         let pushesToOrigin = subject.pullRequest != nil
         let directory = try await resolveDirectory(branch: subject.branch, clone: clone, pushesToOrigin: pushesToOrigin)
@@ -352,7 +352,7 @@ final class QuickActionRunner {
         var state = CloneState()
         let porcelain = try await Shell.run(["git", "worktree", "list", "--porcelain"], in: clone)
         state.worktrees = WorktreePlanner.parse(porcelain: porcelain).map {
-            WorktreeEntry(path: BackgroundSessions.canonical($0.path), branch: $0.branch, locked: $0.locked)
+            WorktreeEntry(path: FilePaths.canonical($0.path), branch: $0.branch, locked: $0.locked)
         }
         let refs = try await Shell.run(
             ["git", "for-each-ref", "--format=%(refname:short)%09%(upstream:short)", "refs/heads/"], in: clone)

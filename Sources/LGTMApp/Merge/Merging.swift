@@ -50,10 +50,10 @@ struct LocalCleanup: Hashable, Sendable {
     /// The candidate for `repo`'s `branch` when its worktree is clean and holds nothing the PR lacks.
     @concurrent static func find(repo: String, branch: String, headOid: String) async -> LocalCleanup? {
         guard let found = RepoLocator.clone(of: repo) else { return nil }
-        let clone = BackgroundSessions.canonical(found)
+        let clone = FilePaths.canonical(found)
         guard let porcelain = try? await Shell.run(["git", "worktree", "list", "--porcelain"], in: clone) else { return nil }
         let worktrees = WorktreePlanner.parse(porcelain: porcelain).map {
-            WorktreeEntry(path: BackgroundSessions.canonical($0.path), branch: $0.branch)
+            WorktreeEntry(path: FilePaths.canonical($0.path), branch: $0.branch)
         }
         guard let cleanup = candidate(branch: branch, clone: clone, worktrees: worktrees),
               await cleanup.isSafe(headOid: headOid) else { return nil }
