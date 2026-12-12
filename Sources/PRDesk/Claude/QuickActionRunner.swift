@@ -92,6 +92,8 @@ struct QuickActionRun: Codable, Hashable, Identifiable, Sendable {
     var title: String
     var url: URL?
     var directory: String
+    /// The clone root the session started in; nil for runs recorded before sessions started there.
+    var sessionDirectory: String?
     var projectId: ProjectID?
     var startedAt: Date
     var phase: Phase
@@ -186,9 +188,9 @@ final class QuickActionRunner {
         switch subject {
         case .pullRequest(let pr):
             guard let found = RepoLocator.clone(of: pr.repo) else { throw QuickActionError.noClone(pr.repo) }
-            clone = found
+            clone = BackgroundSessions.canonical(found)
         case .trial(let trial):
-            clone = trial.repoPath
+            clone = BackgroundSessions.canonical(trial.repoPath)
         }
         let directory = try await resolveDirectory(branch: subject.branch, clone: clone)
         var problem: String?
@@ -207,14 +209,16 @@ final class QuickActionRunner {
         if let running = activeRun(for: target) { throw QuickActionError.alreadyRunning(running.action.runningLabel) }
         let directory = try await Self.materialize(plan.directory, clone: plan.clone)
         let name = "\(plan.action.title): \(plan.subject.title)"
-        let started = try await BackgroundSessions.start(message: prompt, in: directory, name: name, model: model)
+        let started = try await BackgroundSessions.start(
+            message: prompt, worktree: directory, branch: plan.subject.branch, clone: plan.clone, name: name, model: model)
         let project = project(for: plan.subject)
         if let project, let sessionId = started.sessionId {
             projects.addSession(sessionId, to: project.id)
         }
         let run = QuickActionRun(
             jobId: started.jobId, sessionId: started.sessionId, action: plan.action, target: target, title: plan.subject.title,
-            url: plan.subject.url, directory: directory, projectId: project?.id, startedAt: .now, phase: .working)
+            url: plan.subject.url, directory: directory, sessionDirectory: started.directory, projectId: project?.id,
+            startedAt: .now, phase: .working)
         runs = Array((runs + [run]).suffix(Self.keptRuns))
         save()
         startPolling()
@@ -230,9 +234,10 @@ final class QuickActionRunner {
     // MARK: - Working directory
 
     private static func resolveDirectory(branch: String, clone: String) async throws -> WorkingDirectory {
-        let clone = canonical(clone)
         let porcelain = try await Shell.run(["git", "worktree", "list", "--porcelain"], in: clone)
-        let worktrees = WorktreePlanner.parse(porcelain: porcelain).map { WorktreeEntry(path: canonical($0.path), branch: $0.branch) }
+        let worktrees = WorktreePlanner.parse(porcelain: porcelain).map {
+            WorktreeEntry(path: BackgroundSessions.canonical($0.path), branch: $0.branch)
+        }
         let localBranchExists = (try? await Shell.run(
             ["git", "rev-parse", "--verify", "--quiet", "refs/heads/\(branch)"], in: clone)) != nil
         let parent = URL(fileURLWithPath: clone).appendingPathComponent(".claude/worktrees")
@@ -240,11 +245,6 @@ final class QuickActionRunner {
         let occupied = Set(existing.map { parent.appendingPathComponent($0).path })
         return WorktreePlanner.plan(
             branch: branch, clone: clone, worktrees: worktrees, localBranchExists: localBranchExists, occupied: occupied)
-    }
-
-    /// git prints resolved paths (/private/tmp), the registry may not.
-    private static func canonical(_ path: String) -> String {
-        URL(fileURLWithPath: path).resolvingSymlinksInPath().path
     }
 
     /// Untracked files don't count: they are often build output a session can work around.

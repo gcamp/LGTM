@@ -176,4 +176,13 @@ struct QuickActionTests {
         let twice = ProjectMembership.adding(session: "s1", to: "get-only", in: once)
         #expect(twice.map(\.sessionIds) == [["s1"], []])
     }
+
+    @Test func confinesASessionStartedAtTheCloneToItsWorktree() {
+        let clone = "/r"
+        let worktree = "/r/.claude/worktrees/prdesk-fix"
+        let text = BackgroundSessions.confining("Fix it.", to: worktree, branch: "gcamp/fix", clone: clone)
+        #expect(text.hasPrefix("Work only in the worktree at \(worktree) (branch gcamp/fix); `cd` there"))
+        #expect(text.hasSuffix("\n\nFix it."))
+        #expect(BackgroundSessions.confining("Fix it.", to: clone, branch: "gcamp/fix", clone: clone) == "Fix it.")
+    }
 }

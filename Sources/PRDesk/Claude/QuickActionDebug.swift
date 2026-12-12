@@ -1,8 +1,8 @@
 import Foundation
 
 /// PRDESK_DEBUG=quick-action:<action>:<target> prints the plan and prompt without starting anything.
-/// quick-action-e2e:<repo>:<branch> starts a custom action on a throwaway prdesk-e2e* repo, with runs kept in
-/// /tmp/prdesk-e2e, and waits for it to finish; PRDESK_DEBUG_PROMPT is the instruction, PRDESK_DEBUG_MODEL the model.
+/// quick-action-e2e:<repo>:<branch> starts a custom action on a throwaway prdesk-* repo, with runs kept in /tmp/prdesk-e2e,
+/// and waits for it to finish; PRDESK_DEBUG_PROMPT is the instruction, PRDESK_DEBUG_MODEL the model.
 @MainActor
 enum QuickActionDebug {
     static let e2eRoot = URL(fileURLWithPath: "/tmp/prdesk-e2e")
@@ -54,9 +54,9 @@ enum QuickActionDebug {
     /// `projects` is never loaded here, so the throwaway trial joins no project and none is written.
     private static func endToEnd(_ argument: String, projects: ProjectStore) async {
         let parts = argument.split(separator: ":", maxSplits: 1).map(String.init)
-        // `claude --bg` needs a trusted workspace, so the throwaway repo may live under a trusted folder like ~/Dev.
-        guard parts.count == 2, URL(fileURLWithPath: parts[0]).lastPathComponent.hasPrefix("prdesk-e2e") else {
-            return print("usage: PRDESK_DEBUG=quick-action-e2e:<path ending in prdesk-e2e…>:<branch>")
+        // `claude --bg` starts in the repo itself, so it must be a folder Claude Code trusts.
+        guard parts.count == 2, URL(fileURLWithPath: parts[0]).lastPathComponent.hasPrefix("prdesk-") else {
+            return print("usage: PRDESK_DEBUG=quick-action-e2e:<path ending in prdesk-…>:<branch>")
         }
         let environment = ProcessInfo.processInfo.environment
         let trial = LocalTrial(
@@ -69,7 +69,7 @@ enum QuickActionDebug {
             print("directory: \(plan.directory) project: \(plan.prompt.project?.id ?? "-") problem: \(plan.problem ?? "-")")
             let prompt = plan.prompt.text(instructions: environment["PRDESK_DEBUG_PROMPT"] ?? "Reply with one word.")
             let run = try await runner.start(plan, prompt: prompt)
-            print("started job \(run.jobId) session \(run.sessionId ?? "-") in \(run.directory)")
+            print("started job \(run.jobId) session \(run.sessionId ?? "-") at \(run.sessionDirectory ?? "-") for \(run.directory)")
             fflush(stdout)
             var phase = run.phase
             let deadline = Date.now.addingTimeInterval(Double(environment["PRDESK_DEBUG_WAIT"] ?? "") ?? 300)

@@ -91,7 +91,7 @@ struct QuickActionWindow: View {
                 .frame(minHeight: 320, maxHeight: 460)
                 .border(.separator)
             VStack(alignment: .leading, spacing: 3) {
-                Text(directoryNote(plan.directory))
+                Text(directoryNote(plan.directory, clone: plan.clone))
                 Text(plan.prompt.project.map { "Joins project “\($0.name)”; its notes are in the prompt." }
                     ?? "Not in a project: the run is tracked in PRDesk only.")
             }
@@ -133,12 +133,14 @@ struct QuickActionWindow: View {
         }
     }
 
-    private func directoryNote(_ directory: WorkingDirectory) -> String {
-        switch directory {
+    private func directoryNote(_ directory: WorkingDirectory, clone: String) -> String {
+        let note = switch directory {
         case .existing(let path): "Works in \(path)"
         case .create(let path, let branch, let fromRemote):
             "Creates a worktree at \(path) \(fromRemote ? "tracking origin/\(branch)" : "on \(branch)")"
         }
+        guard directory.path != clone else { return note }
+        return "\(note). Claude starts in \(clone), which it trusts, and is told to work only there."
     }
 
     private func prepare() async {
@@ -238,7 +240,7 @@ struct QuickActionBanner: View {
 
     private func showInClaudeApp(_ sessionId: String) async {
         do {
-            try await BackgroundSessions.showInClaudeApp(sessionId: sessionId, directory: run.directory)
+            try await BackgroundSessions.showInClaudeApp(sessionId: sessionId, directory: run.sessionDirectory ?? run.directory)
             openError = nil
         } catch {
             openError = QuickActionWindow.describe(error)

@@ -79,7 +79,9 @@ struct LiveSessionDelivery: ReviewDelivery {
     private func startNew(_ message: String, context: ReviewContext) async throws -> BackgroundRun {
         guard let directory = context.workingDirectory else { throw BackgroundSessionError.noDirectory }
         let text = message + "\n\n" + ReviewFormatter.newSessionNote(for: context)
-        return try await BackgroundSessions.start(message: text, in: directory, name: "PRDesk review of \(context.branch)")
+        return try await BackgroundSessions.start(
+            message: text, worktree: directory, branch: context.branch, clone: context.repoPath ?? directory,
+            name: "PRDesk review of \(context.branch)")
     }
 
     private func fallBack(_ message: String, reason: String) async -> DeliveryResult {

@@ -30,10 +30,13 @@ struct AgentEntry: Decodable, Hashable, Sendable {
 enum BackgroundSessionError: LocalizedError {
     case noDirectory
     case noJobId(String)
+    case notTrusted(String)
 
     var errorDescription: String? {
         switch self {
         case .noDirectory: "no checkout to start Claude in"
+        case .notTrusted(let directory):
+            "Claude Code doesn't trust \(directory) yet. Open a Claude session in \(directory) once to trust it."
         case .noJobId(let output): "claude --bg printed no session id (\(output.prefix(200)))"
         }
     }
@@ -53,14 +56,35 @@ enum BackgroundSessions {
             jobId: jobId, sessionId: copied ? await lookUpSessionId(ofJob: jobId) : sessionId, directory: directory, resumed: true)
     }
 
-    /// Starts a new background session in `directory` whose first turn is `message`.
-    static func start(message: String, in directory: String, name: String, model: String? = nil) async throws -> BackgroundRun {
+    /// Starts a new background session whose first turn is `message`, working in `worktree` of `clone`.
+    /// It starts at the clone root because `claude --bg` refuses folders Claude Code hasn't trusted, like a new worktree.
+    static func start(
+        message: String, worktree: String, branch: String, clone: String, name: String, model: String? = nil
+    ) async throws -> BackgroundRun {
         let modelFlags = model.map { ["--model", $0] } ?? []
-        let output = try await Shell.run(
-            ["claude", "--bg", "--permission-mode", "auto", "--name", name] + modelFlags + [message], in: directory,
-            environment: .withoutClaudeSession)
+        let text = confining(message, to: worktree, branch: branch, clone: clone)
+        let output: String
+        do {
+            output = try await Shell.run(
+                ["claude", "--bg", "--permission-mode", "auto", "--name", name] + modelFlags + [text], in: clone,
+                environment: .withoutClaudeSession)
+        } catch let failure as Shell.Failure where failure.message.contains("not trusted") {
+            throw BackgroundSessionError.notTrusted(clone)
+        }
         let jobId = try jobId(in: output)
-        return BackgroundRun(jobId: jobId, sessionId: await lookUpSessionId(ofJob: jobId), directory: directory, resumed: false)
+        return BackgroundRun(jobId: jobId, sessionId: await lookUpSessionId(ofJob: jobId), directory: clone, resumed: false)
+    }
+
+    /// `message` led by the instruction to stay in `worktree`, unless that is the clone itself.
+    static func confining(_ message: String, to worktree: String, branch: String, clone: String) -> String {
+        guard canonical(worktree) != canonical(clone) else { return message }
+        return "Work only in the worktree at \(worktree) (branch \(branch)); `cd` there before running any command and keep "
+            + "all edits inside it.\n\n\(message)"
+    }
+
+    /// git prints resolved paths (/private/tmp), the registry may not.
+    static func canonical(_ path: String) -> String {
+        URL(fileURLWithPath: path).resolvingSymlinksInPath().path
     }
 
     /// The id after "backgrounded · ", e.g. "backgrounded · 1b1e92f5".
