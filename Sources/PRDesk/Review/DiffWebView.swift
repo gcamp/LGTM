@@ -122,6 +122,8 @@ struct DiffWebEvent: Decodable {
 @MainActor
 final class DiffPage: NSObject, WKScriptMessageHandler, WKNavigationDelegate, WKUIDelegate {
     var onEvent: (@MainActor (DiffWebEvent) -> Void)?
+    /// A followed link, and whether it was ⌘-clicked.
+    var onOpenLink: (@MainActor (URL, Bool) -> Void)?
     private(set) lazy var webView: WKWebView = makeWebView()
     private(set) var isReady = false
     private var pendingDocument: DiffDocument?
@@ -225,10 +227,14 @@ final class DiffPage: NSObject, WKScriptMessageHandler, WKNavigationDelegate, WK
         onEvent?(event)
     }
 
-    /// Links in the description open in the browser instead of replacing the diff.
+    /// Links never replace the diff: the window decides where they open.
     func webView(_ webView: WKWebView, decidePolicyFor action: WKNavigationAction) async -> WKNavigationActionPolicy {
         guard action.navigationType == .linkActivated, let url = action.request.url else { return .allow }
-        NSWorkspace.shared.open(url)
+        if let onOpenLink {
+            onOpenLink(url, action.modifierFlags.contains(.command))
+        } else {
+            NSWorkspace.shared.open(url)
+        }
         return .cancel
     }
 

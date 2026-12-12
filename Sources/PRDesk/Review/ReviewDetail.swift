@@ -11,6 +11,9 @@ enum ReviewSheet: String, Identifiable {
 final class MainWindowState {
     let page = DiffPage()
     let inboxBrowser = InboxBrowser()
+    /// GitHub pages opened from a review's links, shown in place of that review until Back to Review.
+    let reviewBrowser = InboxBrowser()
+    private(set) var webPageTarget: ReviewTarget?
     var showsInspector = true
     var sheet: ReviewSheet?
     var confirmingPublish = false
@@ -27,6 +30,25 @@ final class MainWindowState {
 
     func show(_ pane: ReviewPane, for model: ReviewModel) {
         chosenPanes[model.target] = pane
+        if webPageTarget == model.target { webPageTarget = nil }
+    }
+
+    func isShowingWebPage(of model: ReviewModel) -> Bool {
+        webPageTarget == model.target
+    }
+
+    /// GitHub links open in the window over the selected review; others, and ⌘-clicks, in the browser.
+    func openLink(_ url: URL, hub: ReviewHub, inBrowser: Bool = false) {
+        guard !inBrowser, InboxBrowser.staysInView(url), let target = hub.selection else {
+            NSWorkspace.shared.open(url)
+            return
+        }
+        webPageTarget = target
+        reviewBrowser.show(url)
+    }
+
+    func closeWebPage() {
+        webPageTarget = nil
     }
 
     /// The page switches to Changes itself when a thread's file is clicked; the rest is the review's.
@@ -62,8 +84,10 @@ final class MainWindowState {
         page.call("stepFile", delta)
     }
 
+    /// The GitHub page shown over the review, else the PR.
     func openInBrowser(_ model: ReviewModel) {
-        if let url = model.context?.pullRequest?.url { NSWorkspace.shared.open(url) }
+        let page = isShowingWebPage(of: model) ? reviewBrowser.currentURL : nil
+        if let url = page ?? model.context?.pullRequest?.url { NSWorkspace.shared.open(url) }
     }
 }
 
@@ -80,27 +104,7 @@ struct ReviewDetail: View {
     var body: some View {
         let pane = window.pane(for: model)
         let ref = model.pullRequestRef
-        DiffWebView(
-            page: window.page, document: model.document(for: pane), header: header,
-            timeline: ref == nil ? nil : model.conversation.document(key: model.target.storageKey), pane: pane)
-            .overlay { placeholder(pane) }
-            .safeAreaInset(edge: .top, spacing: 0) {
-                VStack(spacing: 0) {
-                    if let phase = model.deliveryPhase {
-                        DeliveryBanner(model: model, phase: phase) { window.sheet = .log }
-                    }
-                    if let launch = quickActions.launches[model.target] {
-                        QuickActionLaunchBanner(target: model.target, launch: launch)
-                    } else if let run = quickActions.latestRun(for: model.target) {
-                        QuickActionBanner(run: run) { window.sheet = .runLog }
-                    }
-                    if pane == .conversation {
-                        ConversationActionBar(model: model)
-                    } else if let pr = store.handleablePR(model.target) {
-                        HandledBanner(pr: pr)
-                    }
-                }
-            }
+        content(pane)
             .task(id: ref) {
                 if let ref { await model.conversation.loadIfStale(ref, updatedAt: remotePR?.updatedAt) }
             }
@@ -140,6 +144,35 @@ struct ReviewDetail: View {
             } message: {
                 Text(model.errorMessage ?? "")
             }
+    }
+
+    /// The review's page under its banners, or a GitHub page opened from one of its links.
+    @ViewBuilder private func content(_ pane: ReviewPane) -> some View {
+        if window.isShowingWebPage(of: model) {
+            ReviewWebPane(browser: window.reviewBrowser, close: window.closeWebPage)
+        } else {
+            DiffWebView(
+                page: window.page, document: model.document(for: pane), header: header,
+                timeline: model.pullRequestRef == nil ? nil : model.conversation.document(key: model.target.storageKey), pane: pane)
+                .overlay { placeholder(pane) }
+                .safeAreaInset(edge: .top, spacing: 0) {
+                    VStack(spacing: 0) {
+                        if let phase = model.deliveryPhase {
+                            DeliveryBanner(model: model, phase: phase) { window.sheet = .log }
+                        }
+                        if let launch = quickActions.launches[model.target] {
+                            QuickActionLaunchBanner(target: model.target, launch: launch)
+                        } else if let run = quickActions.latestRun(for: model.target) {
+                            QuickActionBanner(run: run) { window.sheet = .runLog }
+                        }
+                        if pane == .conversation {
+                            ConversationActionBar(model: model)
+                        } else if let pr = store.handleablePR(model.target) {
+                            HandledBanner(pr: pr)
+                        }
+                    }
+                }
+        }
     }
 
     private var header: DiffHeader? {

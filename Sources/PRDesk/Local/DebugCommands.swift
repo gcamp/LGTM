@@ -422,9 +422,30 @@ enum DebugCommands {
                 "document.getElementById('main').scrollTop = Number(scroll)", arguments: ["scroll": scroll], contentWorld: .page)
         }
         try await captureBoth(window, state: state, name: "conversation-")
+        if ProcessInfo.processInfo.environment["PRDESK_DEBUG_WEBPANE"] == "1" {
+            try await snapshotWebPane(model, window: window, state: state)
+        }
         state.show(.changes, for: model)
         try await Task.sleep(for: .seconds(1))
         try await captureBoth(window, state: state, name: "changes-")
+    }
+
+    /// Clicks the timeline's first "Open on GitHub" and snapshots the page it opens over the review.
+    private static func snapshotWebPane(_ model: ReviewModel, window: NSWindow, state: MainWindowState) async throws {
+        let clicked = try await state.page.webView.callAsyncJavaScript(
+            "const link = document.querySelector('a.gh'); if (link) link.click(); return link ? link.href : null",
+            arguments: [:], contentWorld: .page)
+        print("clicked: \(clicked ?? "no link")")
+        let deadline = Date.now.addingTimeInterval(20)
+        while (!state.isShowingWebPage(of: model) || state.reviewBrowser.isLoading) && Date.now < deadline {
+            try await Task.sleep(for: .milliseconds(200))
+        }
+        print("web page: \(state.reviewBrowser.currentURL?.absoluteString ?? "-"), shown: \(state.isShowingWebPage(of: model))")
+        try await Task.sleep(for: .seconds(1))
+        try await captureBoth(window, state: state, name: "webpane-", webView: state.reviewBrowser.webView)
+        state.closeWebPage()
+        try await Task.sleep(for: .seconds(1))
+        print("back to review: \(!state.isShowingWebPage(of: model))")
     }
 
     /// Each click re-renders its section, so find the next folded body every time.
