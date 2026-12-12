@@ -43,6 +43,7 @@ final class TrialStore {
             let trials = await Self.loadLiveTrials()
             guard !Task.isCancelled, let self else { return }
             if self.store.localTrials != trials { self.store.localTrials = trials }
+            self.store.pruneSnoozes(trials: trials)
         }
     }
 

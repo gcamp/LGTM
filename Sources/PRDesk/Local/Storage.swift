@@ -9,6 +9,7 @@ enum PRDeskPaths {
     static let pullRequests = root.appendingPathComponent("prs")
     static let repoPaths = root.appendingPathComponent("repo-paths.json")
     static let handledReviews = root.appendingPathComponent("handled.json")
+    static let snoozed = root.appendingPathComponent("snoozed.json")
     static let replies = root.appendingPathComponent("replies")
     static let projects = root.appendingPathComponent("projects")
     /// Sessions whose "Suggested project" the user dismissed.

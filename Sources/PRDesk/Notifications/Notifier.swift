@@ -4,7 +4,7 @@ import UserNotifications
 /// Posts user notifications; clicking one opens its URL. A no-op outside a bundled .app (e.g. `swift run`).
 enum Notifier {
     enum Kind: String, CaseIterable {
-        case ciFailed, changesRequested, readyToMerge, claudeReplied, quickActionFinished, githubNotification
+        case ciFailed, changesRequested, readyToMerge, claudeReplied, quickActionFinished, githubNotification, snoozeEnded
 
         var preferenceKey: String { "notify.\(rawValue)" }
 
@@ -16,6 +16,7 @@ enum Notifier {
             case .claudeReplied: "Claude replied"
             case .quickActionFinished: "Quick action finished"
             case .githubNotification: "GitHub notifications"
+            case .snoozeEnded: "Snoozed PR is back"
             }
         }
 
@@ -27,6 +28,8 @@ enum Notifier {
 
     /// Called with the thread id when the user clicks a GitHub notification banner; false opens its page in the browser.
     @MainActor static var onThreadOpened: ((String) -> Bool)?
+    /// Called with `ReviewTarget.snoozeKey` when the user clicks a banner about a review; false falls back to its URL.
+    @MainActor static var onReviewOpened: ((String) -> Bool)?
 
     /// UNUserNotificationCenter traps without a bundle identifier.
     static var isAvailable: Bool { Bundle.main.bundleIdentifier != nil }
@@ -43,7 +46,9 @@ enum Notifier {
         return (try? await UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound])) ?? false
     }
 
-    static func post(title: String, body: String, url: URL?, kind: Kind = .claudeReplied, threadId: String? = nil) {
+    static func post(
+        title: String, body: String, url: URL?, kind: Kind = .claudeReplied, threadId: String? = nil, reviewKey: String? = nil
+    ) {
         guard isAvailable, Preferences.isEnabled(kind) else { return }
         let content = UNMutableNotificationContent()
         content.title = title
@@ -52,6 +57,7 @@ enum Notifier {
         var info: [String: String] = [:]
         if let url { info["url"] = url.absoluteString }
         if let threadId { info["thread"] = threadId }
+        if let reviewKey { info["review"] = reviewKey }
         content.userInfo = info
         let request = UNNotificationRequest(identifier: UUID().uuidString, content: content, trigger: nil)
         Task { await deliver(request) }
@@ -68,11 +74,13 @@ private final class NotificationDelegate: NSObject, UNUserNotificationCenterDele
         _ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse
     ) async {
         let info = response.notification.request.content.userInfo
-        guard let string = info["url"] as? String, let url = URL(string: string) else { return }
+        let url = (info["url"] as? String).flatMap(URL.init(string:))
         let thread = info["thread"] as? String
+        let review = info["review"] as? String
         await MainActor.run {
             if let thread, Notifier.onThreadOpened?(thread) == true { return }
-            _ = NSWorkspace.shared.open(url)
+            if let review, Notifier.onReviewOpened?(review) == true { return }
+            if let url { _ = NSWorkspace.shared.open(url) }
         }
     }
 
