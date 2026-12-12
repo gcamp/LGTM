@@ -1,0 +1,104 @@
+/// `--help` for each command.
+enum Help {
+    static let main = """
+        lgtm: registers Claude's local trials, projects and review replies with the LGTM app.
+
+        Usage:
+          lgtm trial register      Register the current branch as a trial for review
+          lgtm trial update <id>   Change a trial's title or body
+          lgtm trial list          List registered trials
+          lgtm project find        Find the project of a session or PR
+          lgtm project create      Start a project
+          lgtm project join <id>   Add sessions, trials and PRs to a project
+          lgtm project notes <id>  Print the path of a project's NOTES.md
+          lgtm reply <review-key>  Answer a comment of a review sent from LGTM
+
+        Every command prints JSON (except `project notes`) and exits non-zero with a message on stderr when it fails.
+        Run `lgtm <command> --help` for its options. State lives in ~/Library/Application Support/LGTM ($LGTM_HOME overrides).
+        """
+
+    static let trial = """
+        Usage: lgtm trial <register|update|list> [options]
+        Run `lgtm trial <command> --help` for each command's options.
+        """
+
+    static let trialRegister = """
+        Usage: lgtm trial register --title <title> --body-file <path|-> [options]
+
+        Registers the branch checked out in the current directory as a trial and prints it. Rerunning it updates the
+        record but keeps its creation date, reviewed commit, project and the reviewers the user picked. The trial then
+        joins the project of its session, else the project of the PR given with --follows.
+
+          --title <title>            The PR title (required the first time)
+          --body-file <path|->       The PR body, from a file or stdin; --body <text> passes it inline
+          --base <ref>               What the PR would merge into (default: origin's default branch, e.g. origin/main)
+          --draft-pr <n|owner/name#n>  The GitHub draft this branch already has
+          --follows <owner/name#n>   The PR this branch follows up, to join its project
+          --suggest <login[: reason]>…  Reviewers to suggest, each with a one-line reason
+          --session <id>             The Claude Code session (default: $CLAUDE_CODE_SESSION_ID)
+          --worktree <path>          The checkout to register (default: the current directory)
+          --branch <name>            The branch (default: the one checked out)
+          --json <path|->            The same fields as a JSON object (title, body, base, draftPR, follows,
+                                     suggestedReviewers [{login, reason}], session, worktree, branch); options win
+        """
+
+    static let trialUpdate = """
+        Usage: lgtm trial update <id> [--title <title>] [--body-file <path|-> | --body <text>]
+
+        Changes the trial's title and/or body and prints it.
+        """
+
+    static let trialList = """
+        Usage: lgtm trial list [--session <id>] [--loose]
+
+        Prints the registered trials, newest first.
+          --session <id>   Only the trials this Claude Code session registered
+          --loose          Only the trials in no project
+        """
+
+    static let project = """
+        Usage: lgtm project <find|create|join|notes> [options]
+        Run `lgtm project <command> --help` for each command's options.
+        """
+
+    static let projectFind = """
+        Usage: lgtm project find [--session <id>] [--pr <owner/name#n>]
+
+        Prints the project the session works in, else the one holding the PR, else null.
+          --session <id>   The Claude Code session (default: $CLAUDE_CODE_SESSION_ID)
+          --pr <key>       A PR as owner/name#n
+        """
+
+    static let projectCreate = """
+        Usage: lgtm project create --name <name> [--id <slug>]
+
+        Creates the project with a NOTES.md holding its name as a heading, and prints it. The id defaults to a slug of
+        the name; an --id that is taken is an error. Add members with `lgtm project join`.
+        """
+
+    static let projectJoin = """
+        Usage: lgtm project join <id> [--session <id>…] [--trial <id>…] [--pr <owner/name#n>…]
+
+        Adds the sessions, trials and PRs to the project and prints it; joined trials are tagged with it. Safe to rerun.
+          --session <id>…  Sessions (default: $CLAUDE_CODE_SESSION_ID)
+          --trial <id>…    Registered trials
+          --pr <key>…      PRs as owner/name#n
+        """
+
+    static let projectNotes = """
+        Usage: lgtm project notes <id>
+
+        Prints the path of the project's NOTES.md, which sessions read first and update before they finish.
+        """
+
+    static let reply = """
+        Usage: lgtm reply <review-key> (--comment <id> | --overall) (--body-file <path|-> | --body <text>) [--commit <sha>…]
+
+        Answers one comment of a review sent from LGTM; the app shows the answer under it. <review-key> and the comment
+        ids (c1, c2…) are in the review message.
+          --comment <id>    The comment answered, e.g. c1
+          --overall         An answer to the review as a whole
+          --body-file <path|->  The answer in markdown, from a file or stdin; --body <text> passes it inline
+          --commit <sha>…   Commits that address it
+        """
+}

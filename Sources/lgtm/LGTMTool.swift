@@ -1,0 +1,350 @@
+import Foundation
+import LGTMCore
+
+@main
+enum LGTMTool {
+    static func main() async {
+        let tool = Tool(
+            environment: ProcessInfo.processInfo.environment, directory: FileManager.default.currentDirectoryPath, input: .standard)
+        let result = await tool.run(Array(CommandLine.arguments.dropFirst()))
+        if !result.output.isEmpty { print(result.output) }
+        if let error = result.error { FileHandle.standardError.write(Data("lgtm: \(error)\n".utf8)) }
+        exit(result.status)
+    }
+}
+
+/// Where `--body-file -` and `--json -` read from.
+enum Input {
+    case standard
+    case text(String)
+
+    func read() -> String {
+        switch self {
+        case .standard: String(decoding: FileHandle.standardInput.readDataToEndOfFile(), as: UTF8.self)
+        case .text(let text): text
+        }
+    }
+}
+
+/// What a run prints and its exit status: 0, 1 when the command failed, 2 when it was called wrong.
+struct ToolResult: Equatable {
+    var output = ""
+    var error: String?
+    var status: Int32 = 0
+}
+
+/// Parses and runs one `lgtm` command line against a database.
+struct Tool {
+    var environment: [String: String]
+    var directory: String
+    var input: Input
+    /// Opened on first use, so `--help` works without one.
+    var database: Database?
+
+    private var session: String? {
+        environment["CLAUDE_CODE_SESSION_ID"].flatMap { $0.isEmpty ? nil : $0 }
+    }
+
+    func run(_ args: [String]) async -> ToolResult {
+        do {
+            return ToolResult(output: try await dispatch(args))
+        } catch let error as UsageError {
+            return ToolResult(error: "\(error.message)\nSee `lgtm --help`.", status: 2)
+        } catch {
+            return ToolResult(error: String(describing: error), status: 1)
+        }
+    }
+
+    private func dispatch(_ args: [String]) async throws -> String {
+        let wantsHelp = args.contains("--help") || args.contains("-h")
+        let words = args.prefix { !$0.hasPrefix("-") }
+        switch (words.first, words.dropFirst().first) {
+        case (nil, _), ("help", _): return Help.main
+        case ("trial", nil): return Help.trial
+        case ("project", nil): return Help.project
+        case ("trial", "register"): return wantsHelp ? Help.trialRegister : try await register(Array(args.dropFirst(2)))
+        case ("trial", "update"): return wantsHelp ? Help.trialUpdate : try updateTrial(Array(args.dropFirst(2)))
+        case ("trial", "list"): return wantsHelp ? Help.trialList : try listTrials(Array(args.dropFirst(2)))
+        case ("project", "find"): return wantsHelp ? Help.projectFind : try findProject(Array(args.dropFirst(2)))
+        case ("project", "create"): return wantsHelp ? Help.projectCreate : try createProject(Array(args.dropFirst(2)))
+        case ("project", "join"): return wantsHelp ? Help.projectJoin : try joinProject(Array(args.dropFirst(2)))
+        case ("project", "notes"): return wantsHelp ? Help.projectNotes : try projectNotes(Array(args.dropFirst(2)))
+        case ("reply", _): return wantsHelp ? Help.reply : try reply(Array(args.dropFirst()))
+        default: throw UsageError("Unknown command `lgtm \(words.joined(separator: " "))`")
+        }
+    }
+
+    private func openDatabase() throws -> Database {
+        try database ?? Database.open()
+    }
+
+    // MARK: - Trials
+
+    /// The fields `--json` accepts, named like the options.
+    struct RegisterInput: Decodable {
+        var title: String?
+        var body: String?
+        var base: String?
+        var draftPR: String?
+        var follows: String?
+        var suggestedReviewers: [SuggestedReviewer]?
+        var session: String?
+        var worktree: String?
+        var branch: String?
+
+        private enum CodingKeys: String, CodingKey {
+            case title, body, base, draftPR, follows, suggestedReviewers, session, worktree, branch
+        }
+
+        init() {}
+
+        init(from decoder: Decoder) throws {
+            let container = try decoder.container(keyedBy: CodingKeys.self)
+            title = try container.decodeIfPresent(String.self, forKey: .title)
+            body = try container.decodeIfPresent(String.self, forKey: .body)
+            base = try container.decodeIfPresent(String.self, forKey: .base)
+            // A number or "owner/name#n".
+            if let number = try? container.decode(Int.self, forKey: .draftPR) {
+                draftPR = String(number)
+            } else {
+                draftPR = try container.decodeIfPresent(String.self, forKey: .draftPR)
+            }
+            follows = try container.decodeIfPresent(String.self, forKey: .follows)
+            suggestedReviewers = try container.decodeIfPresent([SuggestedReviewer].self, forKey: .suggestedReviewers)
+            session = try container.decodeIfPresent(String.self, forKey: .session)
+            worktree = try container.decodeIfPresent(String.self, forKey: .worktree)
+            branch = try container.decodeIfPresent(String.self, forKey: .branch)
+        }
+    }
+
+    private func register(_ args: [String]) async throws -> String {
+        let command = "trial register"
+        let arguments = try Arguments(
+            args, command: command,
+            options: ["title", "body", "body-file", "base", "draft-pr", "follows", "session", "worktree", "branch", "json"],
+            lists: ["suggest"])
+        try arguments.noOperands(command: command)
+        var input = RegisterInput()
+        if let source = arguments.value("json") {
+            guard source != "-" || arguments.value("body-file") != "-" else { throw UsageError("--json - and --body-file - can't both read stdin") }
+            do {
+                input = try JSONDecoder().decode(RegisterInput.self, from: Data(try read(source).utf8))
+            } catch let error as DecodingError {
+                throw UsageError("--json isn't a valid registration: \(error)")
+            }
+        }
+        let worktreeArgument = arguments.value("worktree") ?? input.worktree ?? directory
+        let checkout = try await Checkout.resolve(worktreeArgument)
+        var branch = arguments.value("branch") ?? input.branch
+        if branch == nil { branch = try await checkout.currentBranch() }
+        var base = arguments.value("base") ?? input.base
+        if base == nil { base = await checkout.defaultBase() }
+        let draft = try (arguments.value("draft-pr") ?? input.draftPR).map(Self.draftPR)
+        let suggested = try arguments.list("suggest").map { try $0.map(Self.suggestedReviewer) } ?? input.suggestedReviewers
+        let registration = TrialRegistration(
+            repoPath: checkout.repoPath, worktreePath: checkout.worktreePath, branch: branch ?? "", baseRef: base ?? "origin/main",
+            title: arguments.value("title") ?? input.title, body: try body(arguments) ?? input.body,
+            sessionId: arguments.value("session") ?? input.session ?? session, draftPRNumber: draft?.number,
+            draftPRRepo: draft?.repo, suggestedReviewers: suggested)
+        let follows = arguments.value("follows") ?? input.follows
+        if let follows, Project.pullRequestKey(follows) == nil { throw UsageError("--follows takes owner/name#n, not \(follows)") }
+        let db = try openDatabase()
+        var trial = try TrialRecords.register(registration, in: db)
+        if trial.projectId == nil, let project = try ProjectRecords.find(session: trial.sessionId, pullRequest: follows, in: db) {
+            try ProjectRecords.join(project.id, trials: [trial.id], in: db)
+            trial = try TrialRecords.record(trial.id, in: db) ?? trial
+        }
+        return try Self.json(trial)
+    }
+
+    private func updateTrial(_ args: [String]) throws -> String {
+        let command = "trial update"
+        let arguments = try Arguments(args, command: command, options: ["title", "body", "body-file"])
+        let id = try arguments.operand("id", command: command)
+        let title = arguments.value("title")
+        let body = try body(arguments)
+        guard title != nil || body != nil else { throw UsageError("Nothing to update: pass --title, --body-file or --body") }
+        return try Self.json(TrialRecords.update(id, title: title, body: body, in: openDatabase()))
+    }
+
+    private func listTrials(_ args: [String]) throws -> String {
+        let command = "trial list"
+        let arguments = try Arguments(args, command: command, options: ["session"], switches: ["loose"])
+        try arguments.noOperands(command: command)
+        var trials = try TrialRecords.list(session: arguments.value("session"), in: openDatabase())
+        if arguments.isSet("loose") { trials.removeAll { $0.projectId != nil } }
+        return try Self.json(trials)
+    }
+
+    // MARK: - Projects
+
+    private func findProject(_ args: [String]) throws -> String {
+        let command = "project find"
+        let arguments = try Arguments(args, command: command, options: ["session", "pr"])
+        try arguments.noOperands(command: command)
+        let pullRequest = arguments.value("pr")
+        if let pullRequest, Project.pullRequestKey(pullRequest) == nil { throw UsageError("--pr takes owner/name#n, not \(pullRequest)") }
+        let db = try openDatabase()
+        let project = try ProjectRecords.find(session: arguments.value("session") ?? session, pullRequest: pullRequest, in: db)
+        return try project.map { try Self.json(ProjectOutput(project: $0, db: db)) } ?? "null"
+    }
+
+    private func createProject(_ args: [String]) throws -> String {
+        let command = "project create"
+        let arguments = try Arguments(args, command: command, options: ["name", "id"])
+        try arguments.noOperands(command: command)
+        guard let name = arguments.value("name"), !name.trimmingCharacters(in: .whitespaces).isEmpty else {
+            throw UsageError("`lgtm project create` needs --name")
+        }
+        let db = try openDatabase()
+        return try Self.json(ProjectOutput(project: ProjectRecords.create(name: name, id: arguments.value("id"), in: db), db: db))
+    }
+
+    private func joinProject(_ args: [String]) throws -> String {
+        let command = "project join"
+        let arguments = try Arguments(args, command: command, lists: ["session", "trial", "pr"])
+        let id = try arguments.operand("id", command: command)
+        let db = try openDatabase()
+        let project = try ProjectRecords.join(
+            id, sessions: arguments.list("session") ?? session.map { [$0] } ?? [], trials: arguments.list("trial") ?? [],
+            pullRequests: arguments.list("pr") ?? [], in: db)
+        return try Self.json(ProjectOutput(project: project, db: db))
+    }
+
+    private func projectNotes(_ args: [String]) throws -> String {
+        let command = "project notes"
+        let id = try Arguments(args, command: command).operand("id", command: command)
+        let db = try openDatabase()
+        guard try ProjectRecords.record(id, in: db) != nil else { throw ProjectError.notFound(id) }
+        return ProjectRecords.notesURL(id, in: db).path
+    }
+
+    /// A project as `lgtm` prints it: its record plus where its notes are.
+    struct ProjectOutput: Encodable {
+        var project: Project
+        var notesPath: String
+
+        init(project: Project, db: Database) {
+            self.project = project
+            notesPath = ProjectRecords.notesURL(project.id, in: db).path
+        }
+
+        private enum CodingKeys: String, CodingKey {
+            case notesPath
+        }
+
+        func encode(to encoder: Encoder) throws {
+            try project.encode(to: encoder)
+            var container = encoder.container(keyedBy: CodingKeys.self)
+            try container.encode(notesPath, forKey: .notesPath)
+        }
+    }
+
+    // MARK: - Replies
+
+    private func reply(_ args: [String]) throws -> String {
+        let command = "reply"
+        let arguments = try Arguments(args, command: command, options: ["comment", "body", "body-file"], lists: ["commit"], switches: ["overall"])
+        let key = try arguments.operand("review-key", command: command)
+        let comment = arguments.value("comment")
+        guard (comment == nil) == arguments.isSet("overall") else { throw UsageError("Pass either --comment <id> or --overall") }
+        guard let body = try body(arguments) else { throw UsageError("Pass the answer with --body-file <path|-> or --body <text>") }
+        let reply = try ReplyRecords.add(to: key, comment: comment, body: body, commits: arguments.list("commit") ?? [], in: openDatabase())
+        return try Self.json(ReplyOutput(reply))
+    }
+
+    struct ReplyOutput: Encodable {
+        var id: Int64
+        var review: String
+        var comment: String?
+        var body: String
+        var commits: [String]
+
+        init(_ reply: ClaudeReply) {
+            id = reply.id
+            review = reply.reviewKey
+            comment = reply.comment
+            body = reply.body
+            commits = reply.commits
+        }
+    }
+
+    // MARK: - Helpers
+
+    /// `--body <text>`, or `--body-file <path|->`.
+    private func body(_ arguments: Arguments) throws -> String? {
+        if let text = arguments.value("body") {
+            guard arguments.value("body-file") == nil else { throw UsageError("Pass --body or --body-file, not both") }
+            return text
+        }
+        return try arguments.value("body-file").map(read)
+    }
+
+    private func read(_ source: String) throws -> String {
+        if source == "-" { return input.read() }
+        let url = URL(fileURLWithPath: source, relativeTo: URL(fileURLWithPath: directory, isDirectory: true))
+        do {
+            return try String(contentsOf: url, encoding: .utf8)
+        } catch {
+            throw UsageError("Can't read \(source): \(error.localizedDescription)")
+        }
+    }
+
+    /// "12" or "owner/name#12".
+    static func draftPR(_ text: String) throws -> (number: Int, repo: String?) {
+        if let number = Int(text), number > 0 { return (number, nil) }
+        guard let key = Project.pullRequestKey(text), let hash = key.lastIndex(of: "#"), let number = Int(key[key.index(after: hash)...]) else {
+            throw UsageError("--draft-pr takes a PR number or owner/name#n, not \(text)")
+        }
+        let original = text.trimmingCharacters(in: .whitespaces)
+        return (number, String(original[..<(original.lastIndex(of: "#") ?? original.endIndex)]))
+    }
+
+    /// "login: why", or a bare login.
+    static func suggestedReviewer(_ text: String) throws -> SuggestedReviewer {
+        let parts = text.split(separator: ":", maxSplits: 1).map { $0.trimmingCharacters(in: .whitespaces) }
+        guard let login = parts.first, !login.isEmpty, !login.contains(" ") else {
+            throw UsageError("--suggest takes \"login: reason\", not \(text)")
+        }
+        let reason = parts.count > 1 && !parts[1].isEmpty ? parts[1] : nil
+        return SuggestedReviewer(login: login, reason: reason)
+    }
+
+    static func json<T: Encodable>(_ value: T) throws -> String {
+        String(decoding: try StateCoding.encoder().encode(value), as: UTF8.self)
+    }
+}
+
+/// The checkout a trial is registered from, found with git like the skill used to.
+struct Checkout {
+    var worktreePath: String
+    /// The main checkout, the parent of the git common dir.
+    var repoPath: String
+
+    static func resolve(_ path: String) async throws -> Checkout {
+        let worktree = try await git(["rev-parse", "--show-toplevel"], in: path)
+        let common = try await git(["rev-parse", "--path-format=absolute", "--git-common-dir"], in: worktree)
+        // git prints a canonical path; URL and standardizingPath would turn /private/var into /var.
+        let repo = (common as NSString).deletingLastPathComponent
+        return Checkout(worktreePath: worktree, repoPath: repo)
+    }
+
+    func currentBranch() async throws -> String {
+        let branch = try await Self.git(["rev-parse", "--abbrev-ref", "HEAD"], in: worktreePath)
+        guard branch != "HEAD" else { throw UsageError("\(worktreePath) is on a detached HEAD; check out the trial's branch or pass --branch") }
+        return branch
+    }
+
+    /// origin's default branch, e.g. "origin/main", or "origin/main" when origin/HEAD isn't set.
+    func defaultBase() async -> String {
+        (try? await Self.git(["symbolic-ref", "--short", "refs/remotes/origin/HEAD"], in: worktreePath)) ?? "origin/main"
+    }
+
+    private static func git(_ args: [String], in directory: String) async throws -> String {
+        do {
+            return try await Shell.run(["git"] + args, in: directory).trimmingCharacters(in: .whitespacesAndNewlines)
+        } catch let failure as Shell.Failure {
+            throw UsageError("\(directory) isn't a usable git checkout: \(failure.message)")
+        }
+    }
+}

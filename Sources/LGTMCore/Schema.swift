@@ -1,0 +1,132 @@
+import Foundation
+
+/// The database schema, versioned by `PRAGMA user_version`: migration N moves version N to N + 1.
+/// Forward-only, so never edit one that shipped; add the next.
+enum Schema {
+    static let migrations: [String] = [version1]
+
+    static func migrate(_ db: Database) throws {
+        // Read the version inside the write transaction, so the app and the CLI opening a new file can't both migrate it.
+        try db.transaction {
+            let current = try db.userVersion
+            guard current <= migrations.count else {
+                throw DatabaseError(code: 0, message: "\(db.path) has schema version \(current), newer than this build knows (\(migrations.count))")
+            }
+            for version in current..<migrations.count {
+                try db.executeScript(migrations[version])
+                try db.executeScript("PRAGMA user_version = \(version + 1)")
+            }
+        }
+    }
+
+    private static let version1 = """
+        CREATE TABLE projects (
+            id TEXT PRIMARY KEY,
+            name TEXT NOT NULL,
+            created_at REAL NOT NULL,
+            archived INTEGER NOT NULL DEFAULT 0
+        );
+        -- Sessions, trial ids, PR keys ("owner/name#n", lowercased) and keys moved out, in the order they joined.
+        CREATE TABLE project_members (
+            project_id TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+            kind TEXT NOT NULL CHECK (kind IN ('session', 'trial', 'pullRequest', 'detached')),
+            member TEXT NOT NULL,
+            UNIQUE (project_id, kind, member)
+        );
+        CREATE INDEX project_members_by_member ON project_members(kind, member);
+
+        CREATE TABLE trials (
+            id TEXT PRIMARY KEY,
+            repo_path TEXT NOT NULL,
+            worktree_path TEXT NOT NULL,
+            branch TEXT NOT NULL,
+            base_ref TEXT NOT NULL,
+            title TEXT NOT NULL,
+            body TEXT NOT NULL,
+            session_id TEXT,
+            draft_pr_number INTEGER,
+            draft_pr_repo TEXT,
+            reviewed_head TEXT,
+            project_id TEXT REFERENCES projects(id) ON DELETE SET NULL,
+            created_at REAL NOT NULL,
+            reviewers TEXT,
+            suggested_reviewers TEXT
+        );
+        CREATE INDEX trials_by_session ON trials(session_id);
+
+        -- Keyed like the old files ("trial_<id>", "owner_name_<n>"), case-insensitively as they were on disk.
+        CREATE TABLE reviews (
+            review_key TEXT PRIMARY KEY COLLATE NOCASE,
+            comments TEXT NOT NULL DEFAULT '[]',
+            overall_comment TEXT NOT NULL DEFAULT '',
+            follow_ups TEXT NOT NULL DEFAULT '[]',
+            next_comment_number INTEGER NOT NULL DEFAULT 1,
+            delivery TEXT,
+            last_sent_message TEXT,
+            last_sent_at REAL
+        );
+        CREATE TABLE replies (
+            id INTEGER PRIMARY KEY,
+            review_key TEXT NOT NULL COLLATE NOCASE REFERENCES reviews(review_key) ON DELETE CASCADE,
+            comment_id TEXT,
+            body TEXT NOT NULL,
+            commits TEXT NOT NULL DEFAULT '[]',
+            created_at REAL
+        );
+        CREATE INDEX replies_by_review ON replies(review_key);
+
+        CREATE TABLE pull_requests (
+            repo TEXT NOT NULL COLLATE NOCASE,
+            number INTEGER NOT NULL,
+            reviewed_head TEXT,
+            title TEXT,
+            body TEXT,
+            conversation_seen_at REAL,
+            reviewers TEXT,
+            PRIMARY KEY (repo, number)
+        );
+        CREATE TABLE handled_reviews (
+            pull_request TEXT PRIMARY KEY,
+            review_submitted_at REAL,
+            head_oid TEXT,
+            handled_at REAL NOT NULL
+        );
+        CREATE TABLE snoozes (
+            item_key TEXT PRIMARY KEY,
+            wake_at REAL,
+            blocker_repo TEXT,
+            blocker_number INTEGER,
+            note TEXT,
+            snoozed_at REAL NOT NULL,
+            seen_updated_at REAL,
+            seen_checks_failed INTEGER,
+            woke_at REAL
+        );
+        CREATE TABLE inbox_done (
+            thread_id TEXT PRIMARY KEY,
+            updated_at REAL NOT NULL
+        );
+        CREATE TABLE quick_action_runs (
+            job_id TEXT PRIMARY KEY,
+            session_id TEXT,
+            action TEXT NOT NULL,
+            target TEXT NOT NULL,
+            title TEXT NOT NULL,
+            url TEXT,
+            directory TEXT NOT NULL,
+            session_directory TEXT,
+            project_id TEXT,
+            started_at REAL NOT NULL,
+            phase TEXT NOT NULL,
+            finished_at REAL,
+            dismissed INTEGER
+        );
+        CREATE TABLE repo_paths (
+            repo TEXT PRIMARY KEY,
+            path TEXT NOT NULL
+        );
+        CREATE TABLE dismissed_suggestions (
+            session_id TEXT PRIMARY KEY
+        );
+        """
+}
