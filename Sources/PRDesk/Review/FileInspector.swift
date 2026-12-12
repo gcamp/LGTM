@@ -81,7 +81,7 @@ struct FileInspector: View {
     }
 }
 
-/// The project's NOTES.md, re-read whenever anything under ~/.prdesk/projects changes.
+/// The project's NOTES.md, re-read whenever anything under ~/.lgtm/projects changes.
 private struct ProjectNotesPreview: View {
     @Environment(ProjectStore.self) private var projects
     let project: Project

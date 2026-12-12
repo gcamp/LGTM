@@ -162,7 +162,7 @@ enum DebugCommands {
         print("indexed transcripts in \(String(format: "%.1f", Date.now.timeIntervalSince(start)))s")
         let environment = ProcessInfo.processInfo.environment
         guard environment["PRDESK_DEBUG_ACCEPT"] == "1" else { return }
-        guard environment["PRDESK_HOME"] != nil else { return print("PRDESK_DEBUG_ACCEPT needs PRDESK_HOME, to keep ~/.prdesk untouched") }
+        guard environment["PRDESK_HOME"] != nil else { return print("PRDESK_DEBUG_ACCEPT needs PRDESK_HOME, to keep ~/.lgtm untouched") }
         for suggestion in projects.suggestions {
             print("accepting “\(suggestion.name)” (\(suggestion.members.count) items)")
             _ = projects.accept(suggestion, name: suggestion.name)

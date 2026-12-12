@@ -1,9 +1,9 @@
 import Foundation
 
-/// Locations of PRDesk's on-disk state under ~/.prdesk, or under $PRDESK_HOME for debug runs on a copy.
+/// Locations of LGTM's on-disk state under ~/.lgtm, or under $PRDESK_HOME for debug runs on a copy.
 enum PRDeskPaths {
     static let root = ProcessInfo.processInfo.environment["PRDESK_HOME"].map { URL(fileURLWithPath: $0) }
-        ?? URL(fileURLWithPath: NSHomeDirectory()).appendingPathComponent(".prdesk")
+        ?? DataFolderMigration.migratedDefaultRoot()
     static let trials = root.appendingPathComponent("trials")
     static let reviews = root.appendingPathComponent("reviews")
     static let pullRequests = root.appendingPathComponent("prs")
@@ -38,7 +38,39 @@ enum PRDeskPaths {
     }
 }
 
-/// JSON coding shared by every ~/.prdesk file: ISO-8601 dates, with or without fractional seconds.
+/// Moves the data folder from its PRDesk-era name, ~/.lgtm, to ~/.lgtm.
+enum DataFolderMigration {
+    enum Outcome: Equatable {
+        case nothingToMigrate, alreadyMigrated, moved, bothExist, failed
+    }
+
+    static func migratedDefaultRoot() -> URL {
+        let home = URL(fileURLWithPath: NSHomeDirectory())
+        let legacy = home.appendingPathComponent(".prdesk")
+        let root = home.appendingPathComponent(".lgtm")
+        // If the move failed, keep reading the old folder rather than starting empty.
+        return migrate(from: legacy, to: root) == .failed ? legacy : root
+    }
+
+    /// Leaves a symlink at the old path: sessions that loaded the old skill or prompts still write there.
+    static func migrate(from legacy: URL, to root: URL, fileManager: FileManager = .default) -> Outcome {
+        let legacyIsLink = (try? fileManager.destinationOfSymbolicLink(atPath: legacy.path)) != nil
+        if legacyIsLink { return .alreadyMigrated }
+        guard fileManager.fileExists(atPath: legacy.path) else { return .nothingToMigrate }
+        // Never merge two real folders automatically; the app keeps using the new one.
+        guard !fileManager.fileExists(atPath: root.path) else { return .bothExist }
+        do {
+            try fileManager.moveItem(at: legacy, to: root)
+            try fileManager.createSymbolicLink(at: legacy, withDestinationURL: root)
+            return .moved
+        } catch {
+            NSLog("LGTM: could not move \(legacy.path) to \(root.path): \(error)")
+            return fileManager.fileExists(atPath: root.path) ? .moved : .failed
+        }
+    }
+}
+
+/// JSON coding shared by every ~/.lgtm file: ISO-8601 dates, with or without fractional seconds.
 enum StateCoding {
     static func decoder() -> JSONDecoder {
         let decoder = JSONDecoder()

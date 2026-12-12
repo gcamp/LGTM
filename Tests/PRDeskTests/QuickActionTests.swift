@@ -13,7 +13,7 @@ struct QuickActionTests {
         branch: "gcamp/lint", baseRef: "origin/main", title: "Lint null compares", body: "", createdAt: .now)
 
     private let project = ProjectBrief(
-        id: "get-only", name: "GET-only recipes", notesPath: "/Users/me/.prdesk/projects/get-only/NOTES.md",
+        id: "get-only", name: "GET-only recipes", notesPath: "/Users/me/.lgtm/projects/get-only/NOTES.md",
         notes: "Legacy endpoints never ship in prod.")
 
     @Test func availabilityFollowsThePRState() {
@@ -46,8 +46,8 @@ struct QuickActionTests {
         #expect(text.contains("plain `git push`"))
         #expect(text.contains("### Tests / build-and-test — FAILURE\nhttps://github.com/Acme/widgetLib/actions/runs/1/job/42 (job 42)"))
         #expect(text.contains("```text\n[  FAILED  ] Walk\n```"))
-        #expect(text.contains("Its notes are in /Users/me/.prdesk/projects/get-only/NOTES.md"))
-        #expect(text.hasSuffix("## Project notes (/Users/me/.prdesk/projects/get-only/NOTES.md)\n\nLegacy endpoints never ship in prod."))
+        #expect(text.contains("Its notes are in /Users/me/.lgtm/projects/get-only/NOTES.md"))
+        #expect(text.hasSuffix("## Project notes (/Users/me/.lgtm/projects/get-only/NOTES.md)\n\nLegacy endpoints never ship in prod."))
     }
 
     @Test func promptWithoutProjectLeavesNotesOut() {

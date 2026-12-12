@@ -2,12 +2,12 @@ import CoreServices
 import Foundation
 import Observation
 
-/// Mirrors ~/.prdesk/projects/*/project.json into AppStore.projects, keeps it live with FSEvents, and makes every edit.
+/// Mirrors ~/.lgtm/projects/*/project.json into AppStore.projects, keeps it live with FSEvents, and makes every edit.
 /// Edits write the files atomically and never touch git.
 @MainActor
 @Observable
 final class ProjectStore {
-    /// Bumped on every change under ~/.prdesk/projects, so an open project page re-reads its NOTES.md.
+    /// Bumped on every change under ~/.lgtm/projects, so an open project page re-reads its NOTES.md.
     private(set) var notesRevision = 0
     /// Projects whose NOTES.md has more than the heading `create` writes.
     private(set) var projectsWithNotes: Set<ProjectID> = []

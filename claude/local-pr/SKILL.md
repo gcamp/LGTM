@@ -28,8 +28,8 @@ BODY=$(cat <<'MD'
 …
 MD
 )
-FILE=~/.prdesk/trials/$ID.json
-mkdir -p ~/.prdesk/trials ~/.prdesk/projects
+FILE=~/.lgtm/trials/$ID.json
+mkdir -p ~/.lgtm/trials ~/.lgtm/projects
 NEW=$(jq -n --arg id "$ID" --arg repo "$REPO" --arg wt "$WORKTREE" --arg branch "$BRANCH" --arg base "$BASE" \
   --arg title "$TITLE" --arg body "$BODY" --arg session "${CLAUDE_CODE_SESSION_ID:-}" --arg pr "$DRAFT_PR" \
   --arg prrepo "$DRAFT_REPO" \
@@ -45,7 +45,7 @@ mv "$FILE.tmp" "$FILE"
 # join_project <id> [trial id…]: creates the project if new (named $NAME), adds this session, the trials and
 # the space-separated "owner/name#n" keys in $PRS, and tags the trials. Atomic and safe to rerun.
 join_project() {
-  local id=$1 dir=~/.prdesk/projects/$1; shift
+  local id=$1 dir=~/.lgtm/projects/$1; shift
   mkdir -p "$dir"
   [ -f "$dir/NOTES.md" ] || printf '# %s\n' "${NAME:-$id}" > "$dir/NOTES.md"
   [ -f "$dir/project.json" ] || echo '{}' > "$dir/project.json"
@@ -58,19 +58,19 @@ join_project() {
     "$@" < "$dir/project.json" > "$dir/project.json.tmp" && mv "$dir/project.json.tmp" "$dir/project.json"
   local t f
   for t in "$@"; do
-    f=~/.prdesk/trials/$t.json
+    f=~/.lgtm/trials/$t.json
     jq --arg p "$id" '.projectId = $p' "$f" > "$f.tmp" && mv "$f.tmp" "$f"
   done
 }
 
 # Join this session's project, else the project of the PR this branch follows up.
-PROJECT=$(find ~/.prdesk/projects -maxdepth 2 -name project.json -exec cat {} + 2>/dev/null \
+PROJECT=$(find ~/.lgtm/projects -maxdepth 2 -name project.json -exec cat {} + 2>/dev/null \
   | jq -rs --arg s "${CLAUDE_CODE_SESSION_ID:-}" --arg pr "$(printf %s "$FOLLOWS" | tr A-Z a-z)" \
     '(map(select($s != "" and ((.sessionIds // []) | index($s)))) + map(select($pr != "" and ((.pullRequests // []) | index($pr)))))[0].id // empty')
 if [ -n "$PROJECT" ]; then
   join_project "$PROJECT" "$ID" && echo "project: $PROJECT"
 else  # this session's other trials that are in no project
-  find ~/.prdesk/trials -name '*.json' -exec cat {} + | jq -r --arg s "${CLAUDE_CODE_SESSION_ID:-}" --arg id "$ID" \
+  find ~/.lgtm/trials -name '*.json' -exec cat {} + | jq -r --arg s "${CLAUDE_CODE_SESSION_ID:-}" --arg id "$ID" \
     'select($s != "" and .sessionId == $s and .id != $id and .projectId == null) | "other trial: \(.id)\t\(.title)"'
 fi
 ```
@@ -86,8 +86,8 @@ A project groups one body of work's trials and PRs in PRDesk, with a shared `NOT
 NAME='…'                                                  # the name they agreed to
 PRS='owner/name#12 owner/name#13'                         # PRs this session opened, if any
 PROJECT=$(printf %s "$NAME" | tr A-Z a-z | tr -cs 'a-z0-9' '-' | sed 's/^-//; s/-$//')
-[ -d ~/.prdesk/projects/$PROJECT ] && PROJECT="$PROJECT-$(date +%s)"
-join_project "$PROJECT" $(find ~/.prdesk/trials -name '*.json' -exec cat {} + \
+[ -d ~/.lgtm/projects/$PROJECT ] && PROJECT="$PROJECT-$(date +%s)"
+join_project "$PROJECT" $(find ~/.lgtm/trials -name '*.json' -exec cat {} + \
   | jq -r --arg s "$CLAUDE_CODE_SESSION_ID" 'select(.sessionId == $s and .projectId == null) | .id')
 ```
 
@@ -95,21 +95,21 @@ Then write the notes (below).
 
 ## Project notes
 
-Whenever you work in a project (you joined one above, or a "Review from PRDesk" message or a prompt from PRDesk names one), read its `~/.prdesk/projects/<id>/NOTES.md` first. Before you finish, update it with what a future session needs: decisions and why, measurements, gotchas, open questions, and one line per PR or trial on what it does. It is not a log of the conversation: keep it tidy by rewriting sections rather than appending forever.
+Whenever you work in a project (you joined one above, or a "Review from PRDesk" message or a prompt from PRDesk names one), read its `~/.lgtm/projects/<id>/NOTES.md` first. Before you finish, update it with what a future session needs: decisions and why, measurements, gotchas, open questions, and one line per PR or trial on what it does. It is not a log of the conversation: keep it tidy by rewriting sections rather than appending forever.
 
 ## Receiving a review
 
 A message starting with "Review from PRDesk" is the user's own review, sent from their PRDesk app straight into this session (it shows up as a message from another session), pasted by them, or the first message of a background session PRDesk started for the branch. Each line comment is `[c1] path:line`, the quoted diff lines, then the comment; a follow-up quotes the earlier comment it replies to.
 
 - Address every comment with **new commits** on the same branch. Never amend, rebase, squash or force-push.
-- For a local trial, don't push. If the change warrants it, update `title`/`body` in `~/.prdesk/trials/<id>.json` (edit those fields only).
+- For a local trial, don't push. If the change warrants it, update `title`/`body` in `~/.lgtm/trials/<id>.json` (edit those fields only).
 - For a GitHub PR, push the new commits with a plain `git push` and update the title/body with `gh pr edit` if warranted.
 - If the message names a PRDesk project, read and update its notes as **Project notes** says.
 - Then answer **every** comment in the replies file the message names, one line per comment id. Answer questions directly even when no code changes; when you changed code, say what and list the commits. PRDesk shows each answer under its comment:
 
 ```bash
-REPLIES=~/.prdesk/replies/KEY.jsonl   # the exact path from the review message
-mkdir -p ~/.prdesk/replies
+REPLIES=~/.lgtm/replies/KEY.jsonl   # the exact path from the review message
+mkdir -p ~/.lgtm/replies
 reply() {  # reply <comment id, or "" for an overall reply> <markdown body> [commit sha…]
   jq -nc --arg c "$1" --arg body "$2" --args '{comment:(if $c == "" then null else $c end), body:$body,
     commits:$ARGS.positional, at:(now | todate)}' "${@:3}" >> "$REPLIES"

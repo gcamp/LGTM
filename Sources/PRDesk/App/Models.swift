@@ -3,7 +3,7 @@ import Foundation
 typealias TrialID = String
 
 /// A branch Claude finished locally that has not been published as a ready PR.
-/// Persisted as JSON in ~/.prdesk/trials/<id>.json; see claude/local-pr/SKILL.md.
+/// Persisted as JSON in ~/.lgtm/trials/<id>.json; see claude/local-pr/SKILL.md.
 struct LocalTrial: Codable, Identifiable, Hashable {
     var id: TrialID
     var repoPath: String        // main checkout of the repo
@@ -77,7 +77,7 @@ enum ReviewTarget: Codable, Hashable {
 typealias ProjectID = String
 
 /// A body of work, usually one session's batch of PRs plus their follow-ups.
-/// Persisted at ~/.prdesk/projects/<id>/project.json, with its shared notes in NOTES.md beside it.
+/// Persisted at ~/.lgtm/projects/<id>/project.json, with its shared notes in NOTES.md beside it.
 struct Project: Codable, Identifiable, Hashable {
     var id: ProjectID               // slug, also the directory name
     var name: String

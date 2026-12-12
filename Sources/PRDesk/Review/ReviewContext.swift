@@ -96,7 +96,7 @@ enum ReviewError: LocalizedError {
 
     var errorDescription: String? {
         switch self {
-        case .missingTrial(let id): "No registry record for \(id) in ~/.prdesk/trials."
+        case .missingTrial(let id): "No registry record for \(id) in ~/.lgtm/trials."
         case .nothingToSend: "Add a comment or an overall note before sending."
         case .noSession: "No Claude session is known for this branch."
         }

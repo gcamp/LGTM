@@ -29,7 +29,7 @@ final class ReviewHub {
     /// Latest known branch tip per review, for the status badges.
     private(set) var tips: [ReviewTarget: String] = [:]
     private(set) var liveSessions: [LiveSession] = []
-    /// `reviewedHead` of listed GitHub PRs whose model hasn't loaded, read from ~/.prdesk/prs.
+    /// `reviewedHead` of listed GitHub PRs whose model hasn't loaded, read from ~/.lgtm/prs.
     private(set) var draftReviewedHeads: [ReviewTarget: String] = [:]
     private(set) var inboxOpening: InboxOpening?
     /// The main window's "Mark all as done?" dialog, asked from the sidebar or the Inbox menu.

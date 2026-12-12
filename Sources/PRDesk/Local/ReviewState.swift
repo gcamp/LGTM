@@ -67,7 +67,7 @@ struct DeliveryRecord: Codable, Hashable, Sendable {
     var dismissed: Bool?
 }
 
-/// The review for a target, kept in ~/.prdesk/reviews: pending and sent comments (threads), follow-ups and delivery.
+/// The review for a target, kept in ~/.lgtm/reviews: pending and sent comments (threads), follow-ups and delivery.
 struct ReviewDraft: Codable, Hashable, Sendable {
     var comments: [ReviewComment] = []
     var overallComment: String = ""

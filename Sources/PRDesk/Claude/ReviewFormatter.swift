@@ -45,7 +45,7 @@ enum ReviewFormatter {
     /// Appended when PRDesk has to start a new session, which knows nothing about the branch.
     static func newSessionNote(for context: ReviewContext) -> String {
         let origin = context.pullRequest.map { "PR #\($0.number) in \($0.repo)" }
-            ?? "a local trial registered in \(context.registryPath ?? "~/.prdesk/trials")"
+            ?? "a local trial registered in \(context.registryPath ?? "~/.lgtm/trials")"
         return "PRDesk started this session because no Claude session was running for this branch. "
             + "The work is on `\(context.branch)` (\(origin)), against `\(context.baseRef)`; check the branch out here "
             + "if it isn't already, read its commits for context, and follow the local-pr skill."

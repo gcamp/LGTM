@@ -14,7 +14,7 @@ struct HandledRecord: Codable, Hashable {
     }
 }
 
-/// Handled marks for "Changes requested" PRs, persisted in ~/.prdesk/handled.json keyed by "owner/name#n".
+/// Handled marks for "Changes requested" PRs, persisted in ~/.lgtm/handled.json keyed by "owner/name#n".
 enum HandledReviews {
     struct Reconciliation {
         var prs: [RemotePR] = []

@@ -2,7 +2,7 @@ import CoreServices
 import Foundation
 import Observation
 
-/// One line Claude appended to ~/.prdesk/replies/<target key>.jsonl; `comment` nil is an overall reply.
+/// One line Claude appended to ~/.lgtm/replies/<target key>.jsonl; `comment` nil is an overall reply.
 struct ClaudeReply: Hashable, Sendable {
     var comment: String?
     var body: String
@@ -39,7 +39,7 @@ struct ClaudeReply: Hashable, Sendable {
     }
 }
 
-/// Mirrors ~/.prdesk/replies into `replies` and keeps it live with FSEvents.
+/// Mirrors ~/.lgtm/replies into `replies` and keeps it live with FSEvents.
 @MainActor
 @Observable
 final class ReplyStore {

@@ -1,6 +1,6 @@
 import Foundation
 
-/// Finds the local clone of a GitHub repo by scanning ~/Dev two levels deep; the mapping is cached in ~/.prdesk.
+/// Finds the local clone of a GitHub repo by scanning ~/Dev two levels deep; the mapping is cached in ~/.lgtm.
 enum RepoLocator {
     static let scanRoot = URL(fileURLWithPath: NSHomeDirectory()).appendingPathComponent("Dev")
 

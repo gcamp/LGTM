@@ -80,7 +80,7 @@ struct QuickActionPlan: Hashable, Sendable {
     var subject: QuickActionSubject { prompt.subject }
 }
 
-/// A quick action's background session, persisted in ~/.prdesk/runs.json.
+/// A quick action's background session, persisted in ~/.lgtm/runs.json.
 struct QuickActionRun: Codable, Hashable, Identifiable, Sendable {
     enum Phase: String, Codable, Sendable { case working, blocked, finished, ended }
 

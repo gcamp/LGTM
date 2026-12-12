@@ -1,7 +1,7 @@
 import CoreServices
 import Foundation
 
-/// Mirrors ~/.prdesk/trials/*.json into AppStore.localTrials and keeps it live with FSEvents.
+/// Mirrors ~/.lgtm/trials/*.json into AppStore.localTrials and keeps it live with FSEvents.
 @MainActor
 final class TrialStore {
     private let store: AppStore
