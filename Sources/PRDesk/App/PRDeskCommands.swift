@@ -6,8 +6,10 @@ extension FocusedValues {
 
 /// The main menu: opening the window, the View toggles and the Review menu, acting on the selected review.
 struct PRDeskCommands: Commands {
+    let store: AppStore
     let hub: ReviewHub
     let poller: PRPoller
+    let projects: ProjectStore
     @FocusedValue(\.mainWindow) private var window
     @Environment(\.openWindow) private var openWindow
 
@@ -38,6 +40,10 @@ struct PRDeskCommands: Commands {
                 }
             }
             .keyboardShortcut("r", modifiers: [.command, .shift])
+            Divider()
+            Toggle("Show Archived Projects", isOn: showsArchivedBinding)
+            Button("Suggest Projects Again") { Task { await projects.resuggest() } }
+                .help("Brings back dismissed suggestions and looks again for sessions that made several PRs")
         }
         CommandMenu("Review") {
             reviewActions
@@ -53,7 +59,7 @@ struct PRDeskCommands: Commands {
             .disabled(!hasContext)
         Button("Publish…") { window?.confirmingPublish = true }
             .keyboardShortcut("p", modifiers: [.command, .shift])
-            .disabled(!hasContext)
+            .disabled(!hasContext || model?.canPublish != true)
         Button("Discard…") { window?.sheet = .discard }
             .keyboardShortcut(.delete)
             .disabled(!hasContext)
@@ -86,6 +92,10 @@ struct PRDeskCommands: Commands {
         Button("Previous File") { window?.stepFile(-1) }
             .keyboardShortcut("[")
             .disabled(model?.files.isEmpty != false)
+    }
+
+    private var showsArchivedBinding: Binding<Bool> {
+        Binding(get: { store.showsArchivedProjects }, set: { store.showsArchivedProjects = $0 })
     }
 
     private var sinceLastReviewBinding: Binding<Bool> {

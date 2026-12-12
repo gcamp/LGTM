@@ -8,17 +8,24 @@ import WebKit
 /// review, =live really delivers it; PRDESK_DEBUG_WAIT=<s> waits for Claude's reply and PRDESK_DEBUG_FOLLOWUP=<text> replies;
 /// watch prints live trials; send:<cwd>:<text> delivers <text> live to the only session in <cwd>; handled-check
 /// exercises the handled-mark rules on synthetic PRs. <target> is trial:<id> or pr:<owner/name>#<n>.
+/// projects prints the sidebar grouping and suggestions; snapshot:project[:<id>] renders a project page (the first
+/// project without an id). PRDESK_DEBUG_ACCEPT=1 accepts every suggestion first, only when PRDESK_HOME points at a copy.
 @MainActor
 enum DebugCommands {
-    static func runIfRequested(store: AppStore, trialStore: TrialStore, poller: PRPoller, hub: ReviewHub) {
+    static func runIfRequested(store: AppStore, trialStore: TrialStore, poller: PRPoller, hub: ReviewHub, projects: ProjectStore) {
         guard let command = ProcessInfo.processInfo.environment["PRDESK_DEBUG"] else { return }
         Task {
-            if command == "watch" {
+            if command == "projects" {
+                await loadProjectState(store: store, projects: projects)
+                printGrouping(store: store, projects: projects)
+            } else if command == "snapshot:project" || command.hasPrefix("snapshot:project:") {
+                await snapshotProject(String(command.dropFirst("snapshot:project".count).drop { $0 == ":" }), store: store, poller: poller, hub: hub, projects: projects)
+            } else if command == "watch" {
                 await watch(store: store, trialStore: trialStore)
             } else if command.hasPrefix("review:"), let target = parseTarget(String(command.dropFirst("review:".count))) {
                 await printReview(for: target)
             } else if command.hasPrefix("snapshot:"), let target = parseTarget(String(command.dropFirst("snapshot:".count))) {
-                await snapshot(target, store: store, poller: poller, hub: hub)
+                await snapshot(target, store: store, poller: poller, hub: hub, projects: projects)
             } else if command == "handled-check" {
                 checkHandledRules()
             } else if command.hasPrefix("send:") {
@@ -129,25 +136,78 @@ enum DebugCommands {
         return document.querySelectorAll('.comment').length;
         """
 
-    private static func snapshot(_ target: ReviewTarget, store: AppStore, poller: PRPoller, hub: ReviewHub) async {
+    /// Real trials, PRs and projects, read-only unless PRDESK_DEBUG_ACCEPT=1 on a PRDESK_HOME copy.
+    private static func loadProjectState(store: AppStore, projects: ProjectStore) async {
+        store.localTrials = await TrialStore.loadLiveTrials()
+        let fetched = (try? await GitHubClient.fetchOpenPRs()) ?? []
+        store.remotePRs = HandledReviews.reconcile(fetched, records: HandledReviews.load()).prs
+        projects.reload()
+        let start = Date.now
+        await projects.refreshIndex()
+        print("indexed transcripts in \(String(format: "%.1f", Date.now.timeIntervalSince(start)))s")
+        let environment = ProcessInfo.processInfo.environment
+        guard environment["PRDESK_DEBUG_ACCEPT"] == "1" else { return }
+        guard environment["PRDESK_HOME"] != nil else { return print("PRDESK_DEBUG_ACCEPT needs PRDESK_HOME, to keep ~/.prdesk untouched") }
+        for suggestion in projects.suggestions {
+            print("accepting “\(suggestion.name)” (\(suggestion.members.count) items)")
+            _ = projects.accept(suggestion, name: suggestion.name)
+        }
+    }
+
+    private static func printGrouping(store: AppStore, projects: ProjectStore) {
+        for suggestion in projects.suggestions {
+            print("suggested “\(suggestion.name)” from \(suggestion.sessionId.prefix(8)): \(suggestion.members.map(\.key).joined(separator: ", "))")
+        }
+        let sidebar = store.sidebar
+        for group in sidebar.groups {
+            print("project “\(group.project.name)” [\(group.id)] \(group.items.count) items")
+            for item in group.items { print("  \(item.member.key)  \(item.title)") }
+        }
+        print("PRs (no project): \(sidebar.loose.count)")
+        for item in sidebar.loose { print("  \(item.member.key)  \(item.title)") }
+    }
+
+    private static func snapshotProject(_ id: String, store: AppStore, poller: PRPoller, hub: ReviewHub, projects: ProjectStore) async {
+        do {
+            await loadProjectState(store: store, projects: projects)
+            printGrouping(store: store, projects: projects)
+            guard let projectId = id.isEmpty ? store.sidebar.groups.first?.id : id else { return print("no project to show") }
+            store.replyStore.start()
+            hub.selectedProject = projectId
+            let state = MainWindowState()
+            let root = MainWindow(state: state).environment(store).environment(poller).environment(hub).environment(projects)
+            let window = offscreenWindow(root)
+            await hub.refresh()
+            try await Task.sleep(for: .seconds(2))
+            try await captureBoth(window, state: state, name: "project-")
+        } catch {
+            print("error: \(error)")
+        }
+    }
+
+    private static func offscreenWindow(_ root: some View) -> NSWindow {
+        let hosting = NSHostingController(rootView: root)
+        hosting.sceneBridgingOptions = .all
+        let window = NSWindow(
+            contentRect: NSRect(x: -4000, y: 0, width: 1500, height: 920),
+            styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView], backing: .buffered, defer: false)
+        window.contentViewController = hosting
+        window.setContentSize(NSSize(width: 1500, height: 920))
+        window.orderBack(nil)
+        return window
+    }
+
+    private static func snapshot(_ target: ReviewTarget, store: AppStore, poller: PRPoller, hub: ReviewHub, projects: ProjectStore) async {
         do {
             store.replyStore.start()
-            store.localTrials = await TrialStore.loadLiveTrials()
-            store.remotePRs = (try? await GitHubClient.fetchOpenPRs()) ?? []
+            await loadProjectState(store: store, projects: projects)
             if case .pullRequest(let repo, let number) = target, !store.remotePRs.contains(where: { $0.repo == repo && $0.number == number }) {
                 store.remotePRs.append(try await remoteDraft(repo: repo, number: number))
             }
             hub.selection = target
             let state = MainWindowState()
-            let root = MainWindow(state: state).environment(store).environment(poller).environment(hub)
-            let hosting = NSHostingController(rootView: root)
-            hosting.sceneBridgingOptions = .all
-            let window = NSWindow(
-                contentRect: NSRect(x: -4000, y: 0, width: 1500, height: 920),
-                styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView], backing: .buffered, defer: false)
-            window.contentViewController = hosting
-            window.setContentSize(NSSize(width: 1500, height: 920))
-            window.orderBack(nil)
+            let root = MainWindow(state: state).environment(store).environment(poller).environment(hub).environment(projects)
+            let window = offscreenWindow(root)
 
             let model = hub.model(for: target)
             let deadline = Date.now.addingTimeInterval(60)
@@ -233,6 +293,11 @@ enum DebugCommands {
               let bitmap = frameView.bitmapImageRepForCachingDisplay(in: frameView.bounds)
         else { return }
         frameView.cacheDisplay(in: frameView.bounds, to: bitmap)
+        // A project page has no diff, so the web view isn't in the window.
+        guard webView.window != nil else {
+            try bitmap.representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: path))
+            return
+        }
         let page = try await webView.takeSnapshot(configuration: nil)
         var rect = webView.convert(webView.bounds, to: frameView)
         if frameView.isFlipped { rect.origin.y = frameView.bounds.height - rect.maxY }

@@ -53,14 +53,16 @@ struct MenuContentView: View {
             SectionHeader(title: "To review", count: store.localTrials.count + drafts.count)
             ForEach(store.localTrials) { trial in
                 PRRow(
-                    glyph: Glyph(symbol: "laptopcomputer", color: .accentColor), title: trial.title,
+                    glyph: .trial, title: trial.title, project: store.project(for: .trial(trial.id))?.name,
                     repo: URL(fileURLWithPath: trial.repoPath).lastPathComponent, branch: trial.branch,
                     date: trial.createdAt
                 ) { openReview(.trial(trial.id)) }
             }
             ForEach(drafts) { pr in
                 PRRow(
-                    glyph: Glyph(section: .draft), title: pr.title, repo: pr.shortRepo, branch: pr.headRef,
+                    glyph: Glyph(section: .draft), title: pr.title,
+                    project: store.project(for: .pullRequest(repo: pr.repo, number: pr.number))?.name, repo: pr.shortRepo,
+                    branch: pr.headRef,
                     date: pr.updatedAt, browserURL: pr.url
                 ) { openReview(.pullRequest(repo: pr.repo, number: pr.number)) }
             }
@@ -163,26 +165,6 @@ private struct SectionHeader: View {
     }
 }
 
-private struct Glyph {
-    var symbol: String
-    var color: Color
-
-    init(symbol: String, color: Color) {
-        self.symbol = symbol
-        self.color = color
-    }
-
-    init(section: PRSection) {
-        switch section {
-        case .draft: self.init(symbol: "pencil.circle", color: .secondary)
-        case .ciFailing: self.init(symbol: "xmark.circle.fill", color: .red)
-        case .changesRequested: self.init(symbol: "exclamationmark.bubble.fill", color: .orange)
-        case .readyToMerge: self.init(symbol: "checkmark.circle.fill", color: .green)
-        case .awaitingReview: self.init(symbol: "clock", color: .secondary)
-        }
-    }
-}
-
 /// The "Mark as handled" / "Unmark" action on a changes-requested row.
 private struct HandledToggle {
     let isHandled: Bool
@@ -195,6 +177,7 @@ private struct HandledToggle {
 private struct PRRow: View {
     let glyph: Glyph
     let title: String
+    var project: String?
     let repo: String
     let branch: String
     let date: Date
@@ -216,6 +199,10 @@ private struct PRRow: View {
                 Text(title)
                     .lineLimit(2)
                 HStack(spacing: 4) {
+                    if let project {
+                        Text(project).fontWeight(.medium).lineLimit(1)
+                        Text("·")
+                    }
                     Text(repo)
                     Text("·")
                     Text(branch).lineLimit(1).truncationMode(.middle)

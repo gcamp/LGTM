@@ -17,11 +17,11 @@ struct MainWindow: View {
     var body: some View {
         @Bindable var hub = hub
         NavigationSplitView {
-            ReviewList(selection: $hub.selection)
+            Sidebar(selection: $hub.selectedItems)
                 .navigationSplitViewColumnWidth(min: 230, ideal: 290, max: 420)
         } detail: {
             detail
-                .inspector(isPresented: $window.showsInspector) {
+                .inspector(isPresented: inspectorBinding) {
                     inspector
                         .inspectorColumnWidth(min: 220, ideal: 290, max: 460)
                 }
@@ -33,8 +33,8 @@ struct MainWindow: View {
             window.page.onEvent = hub.handle
             hub.reviewsChanged()
         }
-        .onChange(of: store.localTrials) { hub.reviewsChanged() }
-        .onChange(of: store.draftsToReview) { hub.reviewsChanged() }
+        .onChange(of: hub.targets) { hub.reviewsChanged() }
+        .onChange(of: store.projects) { hub.reviewsChanged() }
         .onChange(of: store.tipWatcher.tips) { _, tips in
             for (target, tip) in tips { hub.noteTip(tip, for: target) }
         }
@@ -58,6 +58,10 @@ struct MainWindow: View {
     @ViewBuilder private var detail: some View {
         if let model = hub.selectedModel {
             ReviewDetail(model: model, window: window)
+        } else if let projectId = hub.selectedProject {
+            ProjectPage(projectId: projectId).id(projectId)
+        } else if hub.selectedItems.count > 1 {
+            SelectionSummary(selection: hub.selectedItems)
         } else {
             ContentUnavailableView(
                 "Nothing to review", systemImage: "arrow.triangle.pull",
@@ -73,117 +77,40 @@ struct MainWindow: View {
         }
     }
 
+    /// Only a review has files to list; a project page gets the full width.
+    private var inspectorBinding: Binding<Bool> {
+        Binding(get: { window.showsInspector && hub.selectedModel != nil }, set: { shown in
+            if hub.selectedModel != nil { window.showsInspector = shown }
+        })
+    }
+
     private var publishedBinding: Binding<Bool> {
         Binding(get: { window.publishedURL != nil }, set: { if !$0 { window.publishedURL = nil } })
     }
 }
 
-/// Every review, grouped by where it lives, with where it stands.
-private struct ReviewList: View {
+/// Several rows selected: offer to group them.
+private struct SelectionSummary: View {
     @Environment(AppStore.self) private var store
-    @Binding var selection: ReviewTarget?
-
-    var body: some View {
-        List(selection: $selection) {
-            if !store.localTrials.isEmpty {
-                Section("Local") {
-                    ForEach(store.localTrials) { trial in
-                        ReviewRow(
-                            target: .trial(trial.id), title: trial.title,
-                            repo: URL(fileURLWithPath: trial.repoPath).lastPathComponent, branch: trial.branch, date: trial.createdAt)
-                    }
-                }
-            }
-            let drafts = store.draftsToReview
-            if !drafts.isEmpty {
-                Section("GitHub Drafts") {
-                    ForEach(drafts) { pr in
-                        ReviewRow(
-                            target: .pullRequest(repo: pr.repo, number: pr.number), title: pr.title,
-                            repo: "\(pr.shortRepo)#\(pr.number)", branch: pr.headRef, date: pr.updatedAt)
-                    }
-                }
-            }
-        }
-        .overlay {
-            if store.localTrials.isEmpty && store.draftsToReview.isEmpty {
-                Text("No reviews").foregroundStyle(.secondary)
-            }
-        }
-    }
-}
-
-private struct ReviewRow: View {
+    @Environment(ProjectStore.self) private var projects
     @Environment(ReviewHub.self) private var hub
-    let target: ReviewTarget
-    let title: String
-    let repo: String
-    let branch: String
-    let date: Date
+    let selection: Set<SidebarSelection>
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 3) {
-            Text(title)
-                .lineLimit(2)
-            HStack(spacing: 4) {
-                Text(repo)
-                Text("·")
-                Text(branch).lineLimit(1).truncationMode(.middle)
-                Spacer(minLength: 4)
-                Text(date.formatted(.relative(presentation: .numeric, unitsStyle: .abbreviated)))
-            }
-            .font(.caption)
-            .foregroundStyle(.secondary)
-            HStack(spacing: 8) {
-                statusLabel
-                let model = hub.model(for: target)
-                if let phase = model.deliveryPhase { DeliveryLabel(phase: phase) }
-                let pending = model.pendingCount
-                if pending > 0 {
-                    Label(pending == 1 ? "1 pending" : "\(pending) pending", systemImage: "text.bubble")
-                        .foregroundStyle(.orange)
-                        .help("Comments and replies not sent to Claude yet")
-                }
-            }
-            .font(.caption)
+        let items = selection.compactMap { item -> ProjectItem? in
+            guard case .review(let target) = item else { return nil }
+            return store.sidebarItem(target)
         }
-        .padding(.vertical, 3)
-        .tag(target)
-    }
-
-    @ViewBuilder private var statusLabel: some View {
-        switch hub.status(for: target) {
-        case .unreviewed:
-            Label("Not reviewed", systemImage: "circle.dashed").foregroundStyle(.secondary)
-        case .waiting:
-            Label("Waiting on Claude", systemImage: "hourglass").foregroundStyle(.blue)
-        case .newCommits:
-            Label("New commits", systemImage: "arrow.triangle.branch").foregroundStyle(.green)
-        }
-    }
-}
-
-/// The sidebar's short form of the review's delivery banner.
-private struct DeliveryLabel: View {
-    let phase: DeliveryPhase
-
-    var body: some View {
-        switch phase {
-        case .sending:
-            Label("Sending…", systemImage: "paperplane").foregroundStyle(.blue)
-        case .live:
-            Label("Sent", systemImage: "paperplane.fill").foregroundStyle(.blue)
-        case .background(let state):
-            switch state {
-            case nil, .working?: Label("Claude working", systemImage: "gearshape.2").foregroundStyle(.blue)
-            case .blocked?: Label("Needs input", systemImage: "exclamationmark.bubble").foregroundStyle(.orange)
-            case .idle?: Label("Claude done", systemImage: "checkmark.circle").foregroundStyle(.secondary)
-            case .gone?: Label("Session ended", systemImage: "stop.circle").foregroundStyle(.secondary)
+        ContentUnavailableView {
+            Label("\(items.count) items selected", systemImage: "square.stack")
+        } description: {
+            Text("Group them into a project, or right-click to move them into an existing one.")
+        } actions: {
+            Button("New Project from Selection") {
+                let name = ProjectMembership.suggestedName(titles: items.map(\.title), sessionTitle: nil, firstPrompt: nil)
+                if let id = projects.create(name: name, members: items.map(\.member)) { hub.selectedProject = id }
             }
-        case .replied:
-            Label("Claude replied", systemImage: "text.bubble.fill").foregroundStyle(.green)
-        case .failed:
-            Label("Not delivered", systemImage: "exclamationmark.triangle.fill").foregroundStyle(.red)
+            .disabled(items.isEmpty)
         }
     }
 }

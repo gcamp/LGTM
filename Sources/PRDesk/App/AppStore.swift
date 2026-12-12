@@ -7,6 +7,9 @@ import Observation
 final class AppStore {
     var localTrials: [LocalTrial] = []
     var remotePRs: [RemotePR] = []
+    var projects: [Project] = []
+    var sessionIndex = SessionIndex()
+    var showsArchivedProjects = false
     var lastError: String?
     @ObservationIgnored let tipWatcher = BranchTipWatcher()
     @ObservationIgnored let replyStore = ReplyStore()
@@ -16,6 +19,25 @@ final class AppStore {
     var draftsToReview: [RemotePR] {
         let mirrored = Set(localTrials.compactMap(\.draftKey))
         return remotePRs.filter { $0.section == .draft && !mirrored.contains($0.draftKey) }
+    }
+
+    /// The main window's sidebar: every trial and open PR, grouped by project.
+    var sidebar: SidebarGrouping {
+        ProjectMembership.grouping(
+            projects: projects, trials: localTrials, pullRequests: remotePRs, index: sessionIndex,
+            includeArchived: showsArchivedProjects)
+    }
+
+    /// The project holding a review, archived ones included.
+    func project(for target: ReviewTarget) -> Project? {
+        switch target {
+        case .trial(let id):
+            return localTrials.first { $0.id == id }.flatMap { ProjectMembership.project(for: $0, in: projects) }
+        case .pullRequest(let repo, let number):
+            let key = "\(repo.lowercased())#\(number)"
+            let pr = remotePRs.first { $0.draftKey == key }
+            return ProjectMembership.project(forPullRequest: key, creator: pr.flatMap(sessionIndex.creator), in: projects)
+        }
     }
 
     /// Everything under "To review" plus PRs that need the user (CI failing, changes requested, ready to merge).

@@ -5,6 +5,7 @@ struct PRDeskApp: App {
     @State private var store: AppStore
     @State private var poller: PRPoller
     @State private var hub: ReviewHub
+    @State private var projects: ProjectStore
     @State private var dockPresence = DockPresence()
     private let trialStore: TrialStore
 
@@ -13,16 +14,20 @@ struct PRDeskApp: App {
         let poller = PRPoller(store: store)
         let hub = ReviewHub(store: store)
         trialStore = TrialStore(store: store)
+        let projects = ProjectStore(store: store)
+        _projects = State(initialValue: projects)
         _store = State(initialValue: store)
         _poller = State(initialValue: poller)
         _hub = State(initialValue: hub)
         if ProcessInfo.processInfo.environment["PRDESK_DEBUG"] != nil {
-            DebugCommands.runIfRequested(store: store, trialStore: trialStore, poller: poller, hub: hub)
+            DebugCommands.runIfRequested(store: store, trialStore: trialStore, poller: poller, hub: hub, projects: projects)
             return
         }
         Notifier.configure()
         poller.start()
         trialStore.start()
+        projects.start()
+        poller.onRefreshed = { Task { await projects.refreshIndex() } }
         store.replyStore.onNewReplies = hub.repliesArrived
         store.replyStore.start()
     }
@@ -33,6 +38,7 @@ struct PRDeskApp: App {
                 .environment(store)
                 .environment(poller)
                 .environment(hub)
+                .environment(projects)
         } label: {
             MenuBarLabel(count: store.attentionCount)
         }
@@ -43,13 +49,14 @@ struct PRDeskApp: App {
                 .environment(store)
                 .environment(poller)
                 .environment(hub)
+                .environment(projects)
                 .onAppear { dockPresence.windowOpened(MainWindow.id) }
                 .onDisappear { dockPresence.windowClosed(MainWindow.id) }
         }
         .defaultSize(width: 1500, height: 920)
         .defaultLaunchBehavior(.suppressed)
         .restorationBehavior(.disabled)
-        .commands { PRDeskCommands(hub: hub, poller: poller) }
+        .commands { PRDeskCommands(store: store, hub: hub, poller: poller, projects: projects) }
 
         Settings {
             SettingsView()

@@ -15,6 +15,7 @@ enum ReviewFormatter {
             "\(prefix) of `\(context.branch)` — \(context.title)\n"
                 + "This is \(reviewer)'s own review, sent from their PRDesk review app. Please address it.",
         ]
+        if let note = projectNote(for: context) { sections.append(note) }
         let overallText = overall.trimmingCharacters(in: .whitespacesAndNewlines)
         if !overallText.isEmpty { sections.append(overallText) }
         for comment in comments {
@@ -48,6 +49,14 @@ enum ReviewFormatter {
         return "PRDesk started this session because no Claude session was running for this branch. "
             + "The work is on `\(context.branch)` (\(origin)), against `\(context.baseRef)`; check the branch out here "
             + "if it isn't already, read its commits for context, and follow the local-pr skill."
+    }
+
+    /// Points the session at the project's shared notes, which it reads first and updates before finishing.
+    static func projectNote(for context: ReviewContext) -> String? {
+        guard let projectId = context.projectId else { return nil }
+        let name = context.projectName.map { "“\($0)” " } ?? ""
+        return "This branch is part of the PRDesk project \(name)(`\(projectId)`). Read its notes at "
+            + "`\(PRDeskPaths.projectNotes(projectId).path)` first, and update them before you finish as the local-pr skill describes."
     }
 
     private static var reviewer: String {
