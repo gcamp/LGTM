@@ -144,6 +144,8 @@ button.link.danger { color: var(--danger); }
 #conversation .conv-title { font-weight: 600; }
 body.view-conversation #conversation, body.view-conversation #files { display: none; }
 body:not(.view-conversation) #timeline { display: none; }
+/* Changes keeps the title row; the description belongs to Conversation. */
+body:not(.view-conversation) #pr-header .h-desc { display: none; }
 #timeline { max-width: 980px; --unseen: #0969da; --purple: #8250df; }
 @media (prefers-color-scheme: dark) { #timeline { --unseen: #4493f8; --purple: #a371f7; } }
 .tl-title { display: flex; align-items: baseline; gap: 8px; font-weight: 600; font-size: 14px; margin: 2px 0 12px; }
