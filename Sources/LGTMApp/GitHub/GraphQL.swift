@@ -1,5 +1,4 @@
 import Foundation
-import LGTMCore
 
 /// Queries through `gh api graphql`.
 enum GraphQL {

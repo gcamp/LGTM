@@ -25,15 +25,7 @@ struct MergeRequest: Hashable, Sendable {
         return args
     }
 
-    /// The command as a shell line, for dry runs.
-    var display: String {
-        arguments.map(Self.quoted).joined(separator: " ")
-    }
-
-    private static func quoted(_ argument: String) -> String {
-        guard argument.isEmpty || argument.contains(where: { " \n'\"#()$`&;|<>*?".contains($0) }) else { return argument }
-        return "'\(argument.replacingOccurrences(of: "'", with: "'\\''"))'"
-    }
+    var display: String { Shell.displayLine(arguments) }
 }
 
 /// A worktree a quick action created for the PR's branch, which can go once the PR merges.

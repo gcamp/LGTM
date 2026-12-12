@@ -195,7 +195,7 @@ struct ReviewerCommandTests {
     }
 
     @Test func displayQuotesWhatTheShellWouldSplit() {
-        #expect(ReviewerCommands.display(["gh", "api", "graphql", "-f", "query=mutation($a: ID!) {\n  x\n}"])
+        #expect(Shell.displayLine(["gh", "api", "graphql", "-f", "query=mutation($a: ID!) {\n  x\n}"])
             == "gh api graphql -f 'query=mutation($a: ID!) { x }'")
     }
 }

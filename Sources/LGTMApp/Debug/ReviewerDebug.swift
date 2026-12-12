@@ -65,7 +65,7 @@ enum ReviewerDebug {
             await reviewers.rerequest(reviewed.actor.login, on: ref, conversation: model.conversation)
         }
         if let error = reviewers.errorMessage { print("error: \(error)") }
-        print("publish with picks would run: \(ReviewerCommands.display(ReviewerCommands.add(["alice", "org/team"], number: ref.number, repo: ref.repo)))")
+        print("publish with picks would run: \(Shell.displayLine(ReviewerCommands.add(["alice", "org/team"], number: ref.number, repo: ref.repo)))")
     }
 
     private static func load(_ model: ReviewModel, context: ReviewContext) async {

@@ -73,6 +73,17 @@ public enum Shell {
         }
         return stdout
     }
+
+    /// `args` as one shell line for a dry run, each multi-line argument folded onto it.
+    public static func displayLine(_ args: [String]) -> String {
+        args.map(quoted).joined(separator: " ")
+    }
+
+    private static func quoted(_ arg: String) -> String {
+        let flat = arg.split(whereSeparator: \.isNewline).map { $0.trimmingCharacters(in: .whitespaces) }.joined(separator: " ")
+        guard flat.isEmpty || flat.contains(where: { " '\"#()$`&;|<>*?{}[]!".contains($0) }) else { return flat }
+        return "'" + flat.replacingOccurrences(of: "'", with: "'\\''") + "'"
+    }
 }
 
 /// Resumes once the process has exited. Unlike an AsyncStream it ignores task cancellation: reading

@@ -299,7 +299,7 @@ final class ReviewersModel {
             args = ReviewerCommands.rerequest(pullRequestId: ids.pullRequest, userId: ids.user)
         }
         if dryRun {
-            print("dry run: \(ReviewerCommands.display(args))")
+            print("dry run: \(Shell.displayLine(args))")
         } else {
             try await Shell.run(args)
         }

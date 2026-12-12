@@ -53,14 +53,14 @@ enum Publishing {
         var failure: String?
         if let number = trial.draftPRNumber {
             try await edit(number: number, repo: repo, title: trial.title, body: trial.body, in: trial.repoPath)
-            try await Shell.run(["gh", "pr", "ready", "\(number)"] + repoFlag(repo), in: trial.repoPath)
+            try await Shell.run(["gh", "pr", "ready", "\(number)"] + GitHubRepo.flag(repo), in: trial.repoPath)
             url = try await pullRequestURL(String(number), repo: repo, in: trial.repoPath)
             failure = await requestReviewers(reviewers, number: number, repo: repo, in: trial.repoPath)
         } else {
             let create = ["gh", "pr", "create", "--head", trial.branch, "--base", context.baseBranch, "--title", trial.title, "--body-file", "-"]
             do {
                 let output = try await Shell.run(
-                    create + ReviewerCommands.createFlags(reviewers) + repoFlag(repo), in: trial.repoPath, stdin: trial.body)
+                    create + ReviewerCommands.createFlags(reviewers) + GitHubRepo.flag(repo), in: trial.repoPath, stdin: trial.body)
                 url = output.split(whereSeparator: \.isNewline).last.flatMap { URL(string: String($0)) }
             } catch where !reviewers.isEmpty {
                 // gh opens the PR before requesting reviewers, so a failed request can leave it open.
@@ -78,7 +78,7 @@ enum Publishing {
 
     /// The PR for a number or branch.
     private static func pullRequestURL(_ selector: String, repo: String?, in directory: String) async throws -> URL? {
-        let view = try await Shell.run(["gh", "pr", "view", selector, "--json", "url", "-q", ".url"] + repoFlag(repo), in: directory)
+        let view = try await Shell.run(["gh", "pr", "view", selector, "--json", "url", "-q", ".url"] + GitHubRepo.flag(repo), in: directory)
         return URL(string: view.trimmingCharacters(in: .whitespacesAndNewlines))
     }
 
@@ -112,11 +112,7 @@ enum Publishing {
 
     private static func edit(number: Int, repo: String?, title: String, body: String, in directory: String?) async throws {
         try await Shell.run(
-            ["gh", "pr", "edit", "\(number)", "--title", title, "--body-file", "-"] + repoFlag(repo), in: directory, stdin: body)
-    }
-
-    private static func repoFlag(_ repo: String?) -> [String] {
-        repo.map { ["-R", $0] } ?? []
+            ["gh", "pr", "edit", "\(number)", "--title", title, "--body-file", "-"] + GitHubRepo.flag(repo), in: directory, stdin: body)
     }
 }
 

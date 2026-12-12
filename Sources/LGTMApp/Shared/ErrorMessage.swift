@@ -1,5 +1,4 @@
 import Foundation
-import LGTMCore
 
 extension Error {
     /// What to show for a failed command or operation: a command's own message, else the error's description.

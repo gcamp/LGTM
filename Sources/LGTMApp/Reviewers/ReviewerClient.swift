@@ -3,11 +3,11 @@ import Foundation
 /// The `gh` invocations that change a PR's reviewers, kept pure so they can be checked without running them.
 enum ReviewerCommands {
     static func add(_ logins: [String], number: Int, repo: String?) -> [String] {
-        ["gh", "pr", "edit", "\(number)", "--add-reviewer", logins.joined(separator: ",")] + repoFlag(repo)
+        ["gh", "pr", "edit", "\(number)", "--add-reviewer", logins.joined(separator: ",")] + GitHubRepo.flag(repo)
     }
 
     static func remove(_ logins: [String], number: Int, repo: String?) -> [String] {
-        ["gh", "pr", "edit", "\(number)", "--remove-reviewer", logins.joined(separator: ",")] + repoFlag(repo)
+        ["gh", "pr", "edit", "\(number)", "--remove-reviewer", logins.joined(separator: ",")] + GitHubRepo.flag(repo)
     }
 
     /// Extra `gh pr create` arguments; none when nobody was chosen.
@@ -36,21 +36,6 @@ enum ReviewerCommands {
     static func idLookup(_ ref: PullRequestRef, login: String) -> [String]? {
         guard let (owner, name) = GitHubRepo.split(ref.repo) else { return nil }
         return GraphQL.arguments(idLookup, ["owner": owner, "name": name, "number": ref.number, "login": login])
-    }
-
-    /// The command as one shell line, for dry runs.
-    static func display(_ args: [String]) -> String {
-        args.map(quoted).joined(separator: " ")
-    }
-
-    private static func quoted(_ arg: String) -> String {
-        let flat = arg.split(whereSeparator: \.isNewline).map { $0.trimmingCharacters(in: .whitespaces) }.joined(separator: " ")
-        guard flat.contains(where: { " '\"$(){}[]!".contains($0) }) else { return flat }
-        return "'" + flat.replacingOccurrences(of: "'", with: "'\\''") + "'"
-    }
-
-    private static func repoFlag(_ repo: String?) -> [String] {
-        repo.map { ["-R", $0] } ?? []
     }
 }
 

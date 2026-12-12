@@ -9,4 +9,9 @@ enum GitHubRepo {
     static func shortName(_ repo: String) -> String {
         repo.split(separator: "/").last.map(String.init) ?? repo
     }
+
+    /// `gh`'s `-R <repo>`, or nothing to let it use the current directory's.
+    static func flag(_ repo: String?) -> [String] {
+        repo.map { ["-R", $0] } ?? []
+    }
 }
