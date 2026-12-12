@@ -21,7 +21,7 @@ struct SettingsView: View {
             Section("Notifications") {
                 Toggle("Show notifications", isOn: $notificationsEnabled)
                 if !Notifier.isAvailable {
-                    Text("Unavailable when not running as PRDesk.app.")
+                    Text("Unavailable when not running as \(AppName.display).app.")
                         .font(.caption)
                         .foregroundStyle(.secondary)
                 }

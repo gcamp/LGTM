@@ -93,7 +93,7 @@ struct QuickActionWindow: View {
             VStack(alignment: .leading, spacing: 3) {
                 Text(directoryNote(plan.directory, clone: plan.clone))
                 Text(plan.prompt.project.map { "Joins project “\($0.name)”; its notes are in the prompt." }
-                    ?? "Not in a project: the run is tracked in PRDesk only.")
+                    ?? "Not in a project: the run is tracked in \(AppName.display) only.")
             }
             .font(.caption)
             .foregroundStyle(.secondary)

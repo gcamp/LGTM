@@ -83,7 +83,7 @@ struct ReviewDetail: View {
             } message: {
                 Text(publishExplanation)
             }
-            .alert("PRDesk", isPresented: errorBinding) {
+            .alert(AppName.display, isPresented: errorBinding) {
                 Button("OK") { model.errorMessage = nil }
             } message: {
                 Text(model.errorMessage ?? "")
@@ -94,7 +94,7 @@ struct ReviewDetail: View {
         guard let context = model.context else { return nil }
         return DiffHeader(
             key: model.target.storageKey, title: context.title, body: context.body, meta: metadata(context),
-            editNote: context.trial == nil ? "Kept in PRDesk and applied to the PR when you publish." : nil)
+            editNote: context.trial == nil ? "Kept in \(AppName.display) and applied to the PR when you publish." : nil)
     }
 
     private func metadata(_ context: ReviewContext) -> [DiffHeader.Item] {
@@ -310,7 +310,7 @@ private struct DiscardSheet: View {
         VStack(alignment: .leading, spacing: 12) {
             Text("Discard “\(context.title)”?").font(.headline)
             if let trial = context.trial {
-                Text("Removes the PRDesk record and your unsent comments.").foregroundStyle(.secondary)
+                Text("Removes the \(AppName.display) record and your unsent comments.").foregroundStyle(.secondary)
                 if Publishing.hasSeparateWorktree(trial) {
                     Toggle("Remove the worktree at \(trial.worktreePath)", isOn: $options.removeWorktree)
                 }

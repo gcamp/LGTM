@@ -26,7 +26,7 @@ struct MainWindow: View {
                         .inspectorColumnWidth(min: 220, ideal: 290, max: 460)
                 }
         }
-        .navigationTitle("PRDesk")
+        .navigationTitle(AppName.display)
         .frame(minWidth: 1000, minHeight: 560)
         .focusedSceneValue(\.mainWindow, window)
         .onAppear {

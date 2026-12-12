@@ -32,7 +32,7 @@ struct ProjectPage: View {
             }
             .onChange(of: group.project.name) { _, new in name = new }
             .onChange(of: projects.notesRevision) { notes = ProjectStore.notes(projectId) }
-            .alert("PRDesk", isPresented: errorBinding) {
+            .alert(AppName.display, isPresented: errorBinding) {
                 Button("OK") { sessionError = nil }
             } message: {
                 Text(sessionError ?? "")

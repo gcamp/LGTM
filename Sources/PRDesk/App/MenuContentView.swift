@@ -116,7 +116,7 @@ struct MenuContentView: View {
                 Button("Refresh", systemImage: "arrow.clockwise", action: refresh)
                     .keyboardShortcut("r")
             }
-            Button("Open PRDesk", systemImage: "macwindow") { openMainWindow() }
+            Button("Open \(AppName.display)", systemImage: "macwindow") { openMainWindow() }
                 .keyboardShortcut("o")
             SettingsLink {
                 Label("Settings", systemImage: "gearshape")

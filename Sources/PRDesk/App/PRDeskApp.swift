@@ -50,7 +50,7 @@ struct PRDeskApp: App {
         }
         .menuBarExtraStyle(.window)
 
-        Window("PRDesk", id: MainWindow.id) {
+        Window(AppName.display, id: MainWindow.id) {
             MainWindow()
                 .environment(store)
                 .environment(poller)

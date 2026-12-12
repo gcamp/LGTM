@@ -1,10 +1,11 @@
 #!/bin/zsh
-# Builds PRDesk.app into ./build and installs it in ~/Applications.
+# Builds the app into ./build and installs it in ~/Applications, named after Info.plist's CFBundleName.
 set -euo pipefail
 cd "$(dirname "$0")/.."
+NAME=$(/usr/libexec/PlistBuddy -c "Print :CFBundleName" Resources/Info.plist)
 swift build -c release
 BIN=$(swift build -c release --show-bin-path)
-APP=build/PRDesk.app
+APP="build/$NAME.app"
 rm -rf "$APP" && mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
 cp Resources/Info.plist "$APP/Contents/"
 cp Resources/AppIcon.icns "$APP/Contents/Resources/"
@@ -13,5 +14,5 @@ cp "$BIN/PRDesk" "$APP/Contents/MacOS/"
 cp -R "$BIN/PRDesk_PRDesk.bundle" "$APP/Contents/Resources/"
 find "$APP/Contents/Resources/PRDesk_PRDesk.bundle" -name diff.html | grep -q . || { echo "diff.html missing from the resource bundle" >&2; exit 1; }
 codesign --force --sign - "$APP"
-mkdir -p ~/Applications && rm -rf ~/Applications/PRDesk.app && cp -R "$APP" ~/Applications/
-echo "Installed ~/Applications/PRDesk.app"
+mkdir -p ~/Applications && rm -rf ~/Applications/"$NAME.app" && cp -R "$APP" ~/Applications/
+echo "Installed ~/Applications/$NAME.app"
