@@ -1,0 +1,291 @@
+import Foundation
+
+/// A one-click job that starts a new background Claude session on a PR or trial.
+enum QuickAction: String, Codable, CaseIterable, Identifiable, Sendable {
+    case fixCI, addressReviews, updateBase, continueProject, custom
+
+    var id: String { rawValue }
+
+    var title: String {
+        switch self {
+        case .fixCI: "Fix CI"
+        case .addressReviews: "Address Review Comments"
+        case .updateBase: "Update with Base Branch"
+        case .continueProject: "Continue Project"
+        case .custom: "Custom Prompt"
+        }
+    }
+
+    /// Every action opens a confirmation window first.
+    var menuTitle: String { "\(title)…" }
+
+    var symbol: String {
+        switch self {
+        case .fixCI: "wrench.and.screwdriver"
+        case .addressReviews: "text.bubble"
+        case .updateBase: "arrow.triangle.merge"
+        case .continueProject: "folder"
+        case .custom: "text.cursor"
+        }
+    }
+
+    var runningLabel: String {
+        switch self {
+        case .fixCI: "Fixing CI…"
+        case .addressReviews: "Addressing comments…"
+        case .updateBase: "Merging the base branch…"
+        case .continueProject: "Continuing the project…"
+        case .custom: "Running a custom prompt…"
+        }
+    }
+
+    /// Whether the user types what Claude should do.
+    var takesInstructions: Bool { self == .continueProject || self == .custom }
+
+    func isAvailable(for subject: QuickActionSubject, inProject: Bool) -> Bool {
+        switch self {
+        case .fixCI: subject.pullRequest.map { $0.section == .ciFailing || $0.checksFailed } ?? false
+        case .addressReviews: subject.pullRequest.map { $0.section == .changesRequested || $0.hasReviewFeedback } ?? false
+        case .updateBase: subject.pullRequest.map { $0.hasConflicts || $0.isBehind } ?? false
+        case .continueProject: inProject
+        case .custom: true
+        }
+    }
+}
+
+/// What a quick action works on.
+enum QuickActionSubject: Hashable, Sendable {
+    case pullRequest(RemotePR)
+    case trial(LocalTrial)
+
+    var reviewTarget: ReviewTarget {
+        switch self {
+        case .pullRequest(let pr): .pullRequest(repo: pr.repo, number: pr.number)
+        case .trial(let trial): .trial(trial.id)
+        }
+    }
+
+    var pullRequest: RemotePR? {
+        if case .pullRequest(let pr) = self { return pr }
+        return nil
+    }
+
+    var title: String {
+        switch self {
+        case .pullRequest(let pr): pr.title
+        case .trial(let trial): trial.title
+        }
+    }
+
+    var branch: String {
+        switch self {
+        case .pullRequest(let pr): pr.headRef
+        case .trial(let trial): trial.branch
+        }
+    }
+
+    /// The base as the prompt names it: a branch name for a PR, the trial's ref (e.g. "origin/main") for a trial.
+    var base: String {
+        switch self {
+        case .pullRequest(let pr): pr.baseRef ?? "main"
+        case .trial(let trial): trial.baseRef
+        }
+    }
+
+    var url: URL? { pullRequest?.url }
+
+    /// "widgetLib#16317" or the trial's checkout name, for window titles and rows.
+    var shortName: String {
+        switch self {
+        case .pullRequest(let pr): "\(pr.shortRepo)#\(pr.number)"
+        case .trial(let trial): URL(fileURLWithPath: trial.repoPath).lastPathComponent
+        }
+    }
+}
+
+/// A failing CI check, with the condensed tail of its log for GitHub Actions jobs.
+struct FailingCheck: Hashable, Sendable {
+    var name: String
+    var workflow: String
+    var state: String
+    var link: String?
+    var jobId: String?
+    var log: String?
+}
+
+struct FeedbackComment: Hashable, Sendable {
+    var author: String
+    var isBot: Bool
+    var body: String
+    var url: String?
+}
+
+struct ReviewThread: Hashable, Sendable {
+    var path: String
+    var line: Int?
+    var isOutdated: Bool
+    var comments: [FeedbackComment]
+}
+
+/// Unresolved threads, reviews with a body, and conversation comments on a PR.
+struct ReviewFeedback: Hashable, Sendable {
+    struct Review: Hashable, Sendable {
+        var state: String
+        var comment: FeedbackComment
+    }
+
+    var threads: [ReviewThread] = []
+    var reviews: [Review] = []
+    var comments: [FeedbackComment] = []
+
+    var isEmpty: Bool { threads.isEmpty && reviews.isEmpty && comments.isEmpty }
+}
+
+enum QuickActionDetails: Hashable, Sendable {
+    case none
+    case failingChecks([FailingCheck])
+    case feedback(ReviewFeedback)
+}
+
+/// The project a run joins, with its notes as they were when the prompt was built.
+struct ProjectBrief: Hashable, Sendable {
+    var id: ProjectID
+    var name: String
+    var notesPath: String
+    var notes: String
+}
+
+/// Builds the first message of a quick action's session.
+struct QuickActionPrompt: Hashable, Sendable {
+    static let maxBodyLength = 4000
+
+    var action: QuickAction
+    var subject: QuickActionSubject
+    var project: ProjectBrief?
+    var details: QuickActionDetails = .none
+
+    func text(instructions: String = "") -> String {
+        var sections = [header, rules, "## Task\n\n\(task(instructions))"]
+        if let detailSection { sections.append(detailSection) }
+        if let project {
+            let notes = project.notes.trimmingCharacters(in: .whitespacesAndNewlines)
+            sections.append("## Project notes (\(project.notesPath))\n\n\(notes.isEmpty ? "(empty so far)" : notes)")
+        }
+        return sections.joined(separator: "\n\n")
+    }
+
+    private var header: String {
+        var lines = ["Quick action from PRDesk: \(action.title)."]
+        lines.append("")
+        switch subject {
+        case .pullRequest(let pr):
+            lines.append("- Repo: \(pr.repo)")
+            lines.append("- PR: #\(pr.number) \(pr.url.absoluteString) “\(pr.title)”")
+            lines.append("- Branch: `\(pr.headRef)`, base `\(subject.base)`")
+        case .trial(let trial):
+            lines.append("- Repo: \(trial.repoPath)")
+            lines.append("- Trial: `\(trial.id)` “\(trial.title)”, registered in \(PRDeskPaths.trialRecord(trial.id).path)")
+            lines.append("- Branch: `\(trial.branch)`, base `\(trial.baseRef)`")
+        }
+        if let project {
+            lines.append(
+                "- Project: `\(project.id)` (\(project.name)). Its notes are in \(project.notesPath), copied at the end: "
+                    + "read them first, and before finishing update that file with durable facts a later session needs "
+                    + "(decisions, gotchas, what is left), not a log of this run.")
+        }
+        return lines.joined(separator: "\n")
+    }
+
+    private var rules: String {
+        var text = "The local-pr skill applies: add new commits on this branch only; never amend, rebase, squash or force-push."
+        switch subject {
+        case .pullRequest(let pr):
+            text += " Start by bringing the branch up to date: `git fetch origin && git merge --ff-only origin/\(pr.headRef)`."
+            text += " Push your commits with a plain `git push`."
+        case .trial:
+            text += " This is a local trial: don't push and don't open a PR."
+        }
+        return text + " End with a short summary of what you changed and the commits."
+    }
+
+    private func task(_ instructions: String) -> String {
+        let instructions = instructions.trimmingCharacters(in: .whitespacesAndNewlines)
+        switch action {
+        case .fixCI:
+            let repo = subject.pullRequest?.repo ?? ""
+            return """
+                CI is failing on this PR. Diagnose each failing check below from its log (more with \
+                `gh run view --job <job id> -R \(repo) --log-failed`), reproduce it locally where practical, and fix the \
+                cause with new commits. Build and run the affected tests before pushing. If a failure is flaky or unrelated \
+                to this branch, don't paper over it: say so in your final message.
+                """
+        case .addressReviews:
+            return """
+                Address the unresolved review feedback below with new commits, then push. A comment you disagree with \
+                is a question to answer, not an order.
+
+                Replies on GitHub: you may reply to bot comments (CI and review bots). Never post a reply, comment or \
+                review addressed to a human. Instead, end your final message with a draft reply for each human comment, \
+                under its URL, for the user to post.
+                """
+        case .updateBase:
+            return """
+                Bring this branch up to date with `\(subject.base)` by merging, never rebasing: \
+                `git fetch origin && git merge origin/\(subject.base)`. Resolve conflicts keeping the intent of both \
+                sides, build and run the tests around the conflicted code, commit the merge, and push with a plain \
+                `git push`. Never force-push.
+                """
+        case .continueProject:
+            return "Continue this project's work, starting from its notes. The user's instructions:\n\n\(instructions)"
+        case .custom:
+            return instructions
+        }
+    }
+
+    private var detailSection: String? {
+        switch details {
+        case .none:
+            return nil
+        case .failingChecks(let checks):
+            guard !checks.isEmpty else { return "## Failing checks\n\nNo failing check was found; look at `gh pr checks`." }
+            return "## Failing checks\n\n" + checks.map(Self.format).joined(separator: "\n\n")
+        case .feedback(let feedback):
+            guard !feedback.isEmpty else { return "## Review feedback\n\nNo unresolved feedback was found." }
+            var parts: [String] = []
+            if !feedback.threads.isEmpty {
+                parts.append("## Unresolved review threads\n\n" + feedback.threads.map(Self.format).joined(separator: "\n\n"))
+            }
+            if !feedback.reviews.isEmpty {
+                let reviews = feedback.reviews.map { "- \(Self.format($0.comment, note: $0.state))" }
+                parts.append("## Reviews\n\n" + reviews.joined(separator: "\n"))
+            }
+            if !feedback.comments.isEmpty {
+                let comments = feedback.comments.map { "- \(Self.format($0, note: nil))" }
+                parts.append("## Conversation comments\n\n" + comments.joined(separator: "\n"))
+            }
+            return parts.joined(separator: "\n\n")
+        }
+    }
+
+    private static func format(_ check: FailingCheck) -> String {
+        var lines = ["### \(check.workflow.isEmpty ? check.name : "\(check.workflow) / \(check.name)") — \(check.state)"]
+        if let link = check.link { lines.append(check.jobId.map { "\(link) (job \($0))" } ?? link) }
+        if let log = check.log { lines.append("```text\n\(log)\n```") }
+        return lines.joined(separator: "\n")
+    }
+
+    private static func format(_ thread: ReviewThread) -> String {
+        let location = thread.line.map { "\(thread.path):\($0)" } ?? thread.path
+        let heading = "### \(location)\(thread.isOutdated ? " (outdated)" : "")"
+        return ([heading] + thread.comments.map { "- \(format($0, note: nil))" }).joined(separator: "\n")
+    }
+
+    /// "@login (bot, COMMENTED) <url>" then the body as a quote.
+    private static func format(_ comment: FeedbackComment, note: String?) -> String {
+        let tags = [comment.isBot ? "bot" : "human", note].compactMap { $0 }.joined(separator: ", ")
+        var body = comment.body.trimmingCharacters(in: .whitespacesAndNewlines)
+        if body.count > maxBodyLength { body = String(body.prefix(maxBodyLength)) + "…" }
+        let quoted = body.split(separator: "\n", omittingEmptySubsequences: false).map { "  > \($0)" }.joined(separator: "\n")
+        return "@\(comment.author) (\(tags))\(comment.url.map { " \($0)" } ?? "")\n\(quoted)"
+    }
+}
