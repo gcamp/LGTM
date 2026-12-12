@@ -12,6 +12,7 @@ import WebKit
 /// project without an id). PRDESK_DEBUG_ACCEPT=1 accepts every suggestion first, only when PRDESK_HOME points at a copy.
 /// PRDESK_DEBUG_FILTER=needs-me filters the sidebar of a project snapshot.
 /// inbox prints the GitHub notifications inbox, then the read/done `gh` commands it would run, without running them.
+/// snapshot:inbox renders the inbox, rows with and without hover, and the first thread opened, read-only.
 @MainActor
 enum DebugCommands {
     static func runIfRequested(
@@ -25,6 +26,9 @@ enum DebugCommands {
             } else if command == "projects" {
                 await loadProjectState(store: store, projects: projects, inbox: inbox)
                 printGrouping(store: store, projects: projects)
+            } else if command == "snapshot:inbox" {
+                await InboxSnapshot.run(
+                    store: store, poller: poller, inbox: inbox, hub: hub, projects: projects, quickActions: quickActions)
             } else if command == "snapshot:project" || command.hasPrefix("snapshot:project:") {
                 await snapshotProject(String(command.dropFirst("snapshot:project".count).drop { $0 == ":" }), store: store, poller: poller, inbox: inbox, hub: hub, projects: projects, quickActions: quickActions)
             } else if command == "watch" {
@@ -147,7 +151,7 @@ enum DebugCommands {
         """
 
     /// Real trials, PRs and projects, read-only unless PRDESK_DEBUG_ACCEPT=1 on a PRDESK_HOME copy.
-    private static func loadProjectState(store: AppStore, projects: ProjectStore, inbox: InboxPoller) async {
+    static func loadProjectState(store: AppStore, projects: ProjectStore, inbox: InboxPoller) async {
         store.localTrials = await TrialStore.loadLiveTrials()
         await inbox.refresh()
         let fetched = (try? await GitHubClient.fetchOpenPRs()) ?? []
@@ -234,14 +238,14 @@ enum DebugCommands {
         }
     }
 
-    private static func offscreenWindow(_ root: some View) -> NSWindow {
+    static func offscreenWindow(_ root: some View, size: NSSize = NSSize(width: 1500, height: 920)) -> NSWindow {
         let hosting = NSHostingController(rootView: root)
         hosting.sceneBridgingOptions = .all
         let window = NSWindow(
-            contentRect: NSRect(x: -4000, y: 0, width: 1500, height: 920),
+            contentRect: NSRect(origin: NSPoint(x: -4000, y: 0), size: size),
             styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView], backing: .buffered, defer: false)
         window.contentViewController = hosting
-        window.setContentSize(NSSize(width: 1500, height: 920))
+        window.setContentSize(size)
         window.orderBack(nil)
         return window
     }
@@ -299,11 +303,11 @@ enum DebugCommands {
         }
     }
 
-    private static func captureBoth(_ window: NSWindow, state: MainWindowState, name: String) async throws {
+    static func captureBoth(_ window: NSWindow, state: MainWindowState, name: String, webView: WKWebView? = nil) async throws {
         for (appearanceName, appearance) in [("light", NSAppearance.Name.aqua), ("dark", .darkAqua)] {
             window.appearance = NSAppearance(named: appearance)
             try await Task.sleep(for: .milliseconds(800))
-            try await capture(window, webView: state.page.webView, to: "/tmp/prdesk-snapshot-\(name)\(appearanceName).png")
+            try await capture(window, webView: webView ?? state.page.webView, to: "/tmp/prdesk-snapshot-\(name)\(appearanceName).png")
         }
         print("wrote /tmp/prdesk-snapshot-\(name){light,dark}.png")
     }
@@ -342,15 +346,17 @@ enum DebugCommands {
 
     /// The window's own drawing plus the web view, which renders out of process and `cacheDisplay` leaves blank.
     private static func capture(_ window: NSWindow, webView: WKWebView, to path: String) async throws {
+        try await bitmap(of: window, webView: webView)?.representation(using: .png, properties: [:])?
+            .write(to: URL(fileURLWithPath: path))
+    }
+
+    static func bitmap(of window: NSWindow, webView: WKWebView?) async throws -> NSBitmapImageRep? {
         guard let frameView = window.contentView?.superview,
               let bitmap = frameView.bitmapImageRepForCachingDisplay(in: frameView.bounds)
-        else { return }
+        else { return nil }
         frameView.cacheDisplay(in: frameView.bounds, to: bitmap)
         // A project page has no diff, so the web view isn't in the window.
-        guard webView.window != nil else {
-            try bitmap.representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: path))
-            return
-        }
+        guard let webView, webView.window != nil else { return bitmap }
         let page = try await webView.takeSnapshot(configuration: nil)
         var rect = webView.convert(webView.bounds, to: frameView)
         if frameView.isFlipped { rect.origin.y = frameView.bounds.height - rect.maxY }
@@ -358,7 +364,7 @@ enum DebugCommands {
         NSGraphicsContext.current = NSGraphicsContext(bitmapImageRep: bitmap)
         page.draw(in: rect)
         NSGraphicsContext.restoreGraphicsState()
-        try bitmap.representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: path))
+        return bitmap
     }
 }
 
