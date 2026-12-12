@@ -19,8 +19,8 @@ final class ProjectStore {
     @ObservationIgnored private let store: AppStore
     @ObservationIgnored private let db: Database
     @ObservationIgnored private var stream: FSEventStreamRef?
-    @ObservationIgnored private var reloadTask: Task<Void, Never>?
-    @ObservationIgnored private var notesTask: Task<Void, Never>?
+    @ObservationIgnored private let reloads = Debouncer()
+    @ObservationIgnored private let notesChanges = Debouncer()
 
     init(store: AppStore, db: Database = .shared) {
         self.store = store
@@ -49,12 +49,7 @@ final class ProjectStore {
     }
 
     func scheduleReload() {
-        reloadTask?.cancel()
-        reloadTask = Task { [weak self] in
-            try? await Task.sleep(for: .milliseconds(150))
-            guard !Task.isCancelled else { return }
-            self?.reload()
-        }
+        reloads.schedule { [weak self] in self?.reload() }
     }
 
     private func notesChanged() {
@@ -252,12 +247,7 @@ final class ProjectStore {
     }
 
     private func scheduleNotesChanged() {
-        notesTask?.cancel()
-        notesTask = Task { [weak self] in
-            try? await Task.sleep(for: .milliseconds(150))
-            guard !Task.isCancelled else { return }
-            self?.notesChanged()
-        }
+        notesChanges.schedule { [weak self] in self?.notesChanged() }
     }
 
     // MARK: - Database

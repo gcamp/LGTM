@@ -4,7 +4,7 @@ import Foundation
 @MainActor
 final class TrialStore {
     private let store: AppStore
-    private var reloadTask: Task<Void, Never>?
+    private let reloads = Debouncer()
     private var pruneTimer: Timer?
 
     init(store: AppStore) {
@@ -21,10 +21,7 @@ final class TrialStore {
     }
 
     func scheduleReload() {
-        reloadTask?.cancel()
-        reloadTask = Task { [weak self] in
-            try? await Task.sleep(for: .milliseconds(150))
-            guard !Task.isCancelled else { return }
+        reloads.schedule { [weak self] in
             let trials = await Self.loadLiveTrials()
             guard !Task.isCancelled, let self else { return }
             if self.store.localTrials != trials { self.store.localTrials = trials }

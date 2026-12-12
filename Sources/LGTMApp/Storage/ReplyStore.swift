@@ -11,7 +11,7 @@ final class ReplyStore {
     @ObservationIgnored var onNewReplies: (@MainActor (String, [ClaudeReply]) -> Void)?
 
     @ObservationIgnored private let db: Database
-    @ObservationIgnored private var reloadTask: Task<Void, Never>?
+    @ObservationIgnored private let reloads = Debouncer()
     /// The newest reply id read so far; nil until the first read.
     @ObservationIgnored private var lastSeenId: Int64?
 
@@ -28,12 +28,7 @@ final class ReplyStore {
     }
 
     func scheduleReload() {
-        reloadTask?.cancel()
-        reloadTask = Task { [weak self] in
-            try? await Task.sleep(for: .milliseconds(150))
-            guard !Task.isCancelled else { return }
-            self?.reload()
-        }
+        reloads.schedule { [weak self] in self?.reload() }
     }
 
     func reload() {
