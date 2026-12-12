@@ -8,6 +8,7 @@ extension FocusedValues {
 struct PRDeskCommands: Commands {
     let hub: ReviewHub
     let poller: PRPoller
+    let store: AppStore
     @FocusedValue(\.mainWindow) private var window
     @Environment(\.openWindow) private var openWindow
 
@@ -41,6 +42,11 @@ struct PRDeskCommands: Commands {
         }
         CommandMenu("Review") {
             reviewActions
+            Divider()
+            Menu("Quick Actions") {
+                if let target = model?.target { QuickActionMenu(target: target).environment(store) }
+            }
+            .disabled(model == nil)
             Divider()
             navigation
         }

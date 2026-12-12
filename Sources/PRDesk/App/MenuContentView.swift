@@ -55,13 +55,13 @@ struct MenuContentView: View {
                 PRRow(
                     glyph: Glyph(symbol: "laptopcomputer", color: .accentColor), title: trial.title,
                     repo: URL(fileURLWithPath: trial.repoPath).lastPathComponent, branch: trial.branch,
-                    date: trial.createdAt
+                    date: trial.createdAt, target: .trial(trial.id)
                 ) { openReview(.trial(trial.id)) }
             }
             ForEach(drafts) { pr in
                 PRRow(
                     glyph: Glyph(section: .draft), title: pr.title, repo: pr.shortRepo, branch: pr.headRef,
-                    date: pr.updatedAt, browserURL: pr.url
+                    date: pr.updatedAt, browserURL: pr.url, target: .pullRequest(repo: pr.repo, number: pr.number)
                 ) { openReview(.pullRequest(repo: pr.repo, number: pr.number)) }
             }
         }
@@ -90,7 +90,8 @@ struct MenuContentView: View {
     private func githubRow(_ pr: RemotePR) -> some View {
         PRRow(
             glyph: Glyph(section: pr.section), title: pr.title, repo: pr.shortRepo, branch: pr.headRef,
-            date: pr.updatedAt, hasConflicts: pr.hasConflicts, isDimmed: pr.handled, handledToggle: handledToggle(for: pr)
+            date: pr.updatedAt, hasConflicts: pr.hasConflicts, isDimmed: pr.handled, handledToggle: handledToggle(for: pr),
+            target: .pullRequest(repo: pr.repo, number: pr.number)
         ) { open(pr.url) }
     }
 
@@ -202,8 +203,10 @@ private struct PRRow: View {
     var browserURL: URL?
     var isDimmed = false
     var handledToggle: HandledToggle?
+    var target: ReviewTarget?
     let action: () -> Void
 
+    @Environment(AppStore.self) private var store
     @Environment(\.openURL) private var openURL
     @State private var isHovered = false
 
@@ -229,6 +232,11 @@ private struct PRRow: View {
                 }
                 .font(.caption)
                 .foregroundStyle(.secondary)
+                if let target, let run = store.quickActions.activeRun(for: target) {
+                    Label(run.action.runningLabel, systemImage: run.action.symbol)
+                        .font(.caption)
+                        .foregroundStyle(run.phase == .blocked ? .orange : .blue)
+                }
             }
             if let browserURL {
                 Button("Open on GitHub", systemImage: "safari") { openURL(browserURL) }
@@ -254,6 +262,10 @@ private struct PRRow: View {
         .contextMenu {
             if let handledToggle {
                 Button(handledToggle.title, systemImage: handledToggle.symbol, action: handledToggle.toggle)
+            }
+            if let target {
+                Divider()
+                QuickActionMenu(target: target)
             }
         }
     }

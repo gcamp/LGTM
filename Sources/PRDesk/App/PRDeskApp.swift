@@ -23,6 +23,7 @@ struct PRDeskApp: App {
         Notifier.configure()
         poller.start()
         trialStore.start()
+        store.quickActions.resumeTracking()
         store.replyStore.onNewReplies = hub.repliesArrived
         store.replyStore.start()
     }
@@ -49,7 +50,19 @@ struct PRDeskApp: App {
         .defaultSize(width: 1500, height: 920)
         .defaultLaunchBehavior(.suppressed)
         .restorationBehavior(.disabled)
-        .commands { PRDeskCommands(hub: hub, poller: poller) }
+        .commands { PRDeskCommands(hub: hub, poller: poller, store: store) }
+
+        WindowGroup("Quick Action", id: QuickActionWindow.id, for: QuickActionRequest.self) { $request in
+            if let request {
+                QuickActionWindow(request: request)
+                    .environment(store)
+                    .onAppear { dockPresence.windowOpened(request.id) }
+                    .onDisappear { dockPresence.windowClosed(request.id) }
+            }
+        }
+        .windowResizability(.contentSize)
+        .defaultLaunchBehavior(.suppressed)
+        .restorationBehavior(.disabled)
 
         Settings {
             SettingsView()
