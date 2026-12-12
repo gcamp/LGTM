@@ -9,7 +9,7 @@ struct DeliveryBanner: View {
 
     var body: some View {
         HStack(spacing: 10) {
-            icon.font(.title3).frame(width: 22)
+            icon.bannerIcon()
             VStack(alignment: .leading, spacing: 1) {
                 Text(title).font(.callout.weight(.semibold))
                 if let detail { Text(detail).font(.caption).foregroundStyle(.secondary).lineLimit(3) }
@@ -24,11 +24,7 @@ struct DeliveryBanner: View {
             Spacer(minLength: 8)
             actions
         }
-        .padding(.horizontal, 12)
-        .padding(.vertical, 8)
-        .background(tint.opacity(0.14))
-        .overlay(alignment: .bottom) { Divider() }
-        .background(.bar)
+        .bannerStrip(tint)
     }
 
     @ViewBuilder private var icon: some View {

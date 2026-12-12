@@ -219,8 +219,7 @@ struct QuickActionLaunchBanner: View {
                     Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(.red)
                 }
             }
-            .font(.title3)
-            .frame(width: 22)
+            .bannerIcon()
             VStack(alignment: .leading, spacing: 1) {
                 Text(launch.error == nil ? "Starting \(launch.action.title)…" : "\(launch.action.title) didn't start")
                     .font(.callout.weight(.semibold))
@@ -236,11 +235,7 @@ struct QuickActionLaunchBanner: View {
                     .controlSize(.small)
             }
         }
-        .padding(.horizontal, 12)
-        .padding(.vertical, 8)
-        .background((launch.error == nil ? Color.accentColor : .red).opacity(0.14))
-        .overlay(alignment: .bottom) { Divider() }
-        .background(.bar)
+        .bannerStrip(launch.error == nil ? Color.accentColor : .red)
     }
 }
 
@@ -253,7 +248,7 @@ struct QuickActionBanner: View {
 
     var body: some View {
         HStack(spacing: 10) {
-            icon.font(.title3).frame(width: 22)
+            icon.bannerIcon()
             VStack(alignment: .leading, spacing: 1) {
                 Text(run.statusTitle).font(.callout.weight(.semibold))
                 Text(openError ?? detail).font(.caption).foregroundStyle(.secondary).lineLimit(2)
@@ -274,11 +269,7 @@ struct QuickActionBanner: View {
             }
             .controlSize(.small)
         }
-        .padding(.horizontal, 12)
-        .padding(.vertical, 8)
-        .background(tint.opacity(0.14))
-        .overlay(alignment: .bottom) { Divider() }
-        .background(.bar)
+        .bannerStrip(tint)
     }
 
     @ViewBuilder private var icon: some View {

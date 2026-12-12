@@ -3,10 +3,8 @@ import SwiftUI
 /// The selected review's files and comments, clicking one scrolls the diff to it; then its project's notes.
 struct FileInspector: View {
     @Environment(AppStore.self) private var store
-    @Environment(ReviewHub.self) private var hub
     let model: ReviewModel
     let page: DiffPage
-    @AppStorage("inspectorShowsProjectNotes") private var showsProjectNotes = true
 
     private enum Item: Hashable {
         case file(Int)
@@ -47,28 +45,9 @@ struct FileInspector: View {
                 }
             }
             if let project = store.project(for: model.target) {
-                Section {
-                    if showsProjectNotes { ProjectNotesPreview(project: project) }
-                } header: {
-                    projectNotesHeader
-                }
+                ProjectNotesSection(project: project, target: model.target)
             }
         }
-    }
-
-    private var projectNotesHeader: some View {
-        HStack {
-            Button {
-                showsProjectNotes.toggle()
-            } label: {
-                Label("Project notes", systemImage: showsProjectNotes ? "chevron.down" : "chevron.right")
-            }
-            .help(showsProjectNotes ? "Hide the project's notes" : "Show the project's notes")
-            Spacer()
-            Button("Open Project") { hub.showProject(of: model.target) }
-                .help("Show the project page (⇧⌘N)")
-        }
-        .buttonStyle(.borderless)
     }
 
     /// Follows the file scrolled into view; picking a row scrolls the diff instead of just highlighting it.
@@ -80,6 +59,33 @@ struct FileInspector: View {
             case nil: break
             }
         })
+    }
+}
+
+/// An inspector section with the review's project notes, folded or not across reviews.
+struct ProjectNotesSection: View {
+    @Environment(ReviewHub.self) private var hub
+    @AppStorage("inspectorShowsProjectNotes") private var showsProjectNotes = true
+    let project: Project
+    let target: ReviewTarget
+
+    var body: some View {
+        Section {
+            if showsProjectNotes { ProjectNotesPreview(project: project) }
+        } header: {
+            HStack {
+                Button {
+                    showsProjectNotes.toggle()
+                } label: {
+                    Label("Project notes", systemImage: showsProjectNotes ? "chevron.down" : "chevron.right")
+                }
+                .help(showsProjectNotes ? "Hide the project's notes" : "Show the project's notes")
+                Spacer()
+                Button("Open Project") { hub.showProject(of: target) }
+                    .help("Show the project page (⇧⌘N)")
+            }
+            .buttonStyle(.borderless)
+        }
     }
 }
 

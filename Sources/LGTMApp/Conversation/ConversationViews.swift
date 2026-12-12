@@ -22,8 +22,7 @@ struct ConversationActionBar: View {
                 Image(systemName: mergeOnly.map { $0.ready ? "checkmark.circle.fill" : "arrow.triangle.merge" }
                     ?? icon(handled: handleable?.handled == true, ciFailing: ciFailing))
                     .foregroundStyle(mergeOnly.map(mergeTint) ?? tint(handled: handleable?.handled == true, ciFailing: ciFailing))
-                    .font(.title3)
-                    .frame(width: 22)
+                    .bannerIcon()
                 Text(mergeOnly?.summary ?? summary(conversation, handled: handleable?.handled == true, ciFailing: ciFailing))
                     .font(.callout.weight(.semibold))
                     .lineLimit(1)
@@ -38,15 +37,11 @@ struct ConversationActionBar: View {
                     if needsReviewWork { quickActionButton(.addressReviews, title: "Address Review Comments with Claude") }
                     if ciFailing { quickActionButton(.fixCI, title: "Fix CI with Claude") }
                 }
-                if let handleable { handledButton(handleable) }
+                if let handleable { HandledButton(pr: handleable) }
                 if let mergeable, let merge { mergeButton(mergeable, offer: merge) }
             }
             .controlSize(.small)
-            .padding(.horizontal, 12)
-            .padding(.vertical, 6)
-            .background((mergeOnly.map(mergeTint) ?? tint(handled: handleable?.handled == true, ciFailing: ciFailing)).opacity(0.12))
-            .overlay(alignment: .bottom) { Divider() }
-            .background(.bar)
+            .bannerStrip(mergeOnly.map(mergeTint) ?? tint(handled: handleable?.handled == true, ciFailing: ciFailing), dense: true)
         }
     }
 
@@ -57,17 +52,6 @@ struct ConversationActionBar: View {
                 quickActions.trigger(action, on: model.target, store: store, editsPrompt: editsPrompt, openWindow: openWindow)
             }
             .help("Start a background Claude session; Option-click to edit the prompt first")
-        }
-    }
-
-    @ViewBuilder private func handledButton(_ pr: RemotePR) -> some View {
-        if pr.handled {
-            Button("Unmark as Handled") { store.setHandled(false, for: pr) }
-                .help("Unmark as Handled (⇧⌘H)")
-        } else {
-            Button("Mark as Handled", systemImage: "checkmark.circle") { store.setHandled(true, for: pr) }
-                .buttonStyle(.borderedProminent)
-                .help("Mark as Handled (⇧⌘H)")
         }
     }
 
@@ -112,9 +96,7 @@ struct ConversationActionBar: View {
 /// The Conversation view's inspector: merge state, checks, reviewers, labels and the project's notes.
 struct ConversationInspector: View {
     @Environment(AppStore.self) private var store
-    @Environment(ReviewHub.self) private var hub
     let model: ReviewModel
-    @AppStorage("inspectorShowsProjectNotes") private var showsProjectNotes = true
     @State private var showsPassedChecks = false
 
     var body: some View {
@@ -140,21 +122,7 @@ struct ConversationInspector: View {
                 ProgressView().controlSize(.small).frame(maxWidth: .infinity)
             }
             if let project = store.project(for: model.target) {
-                Section {
-                    if showsProjectNotes { ProjectNotesPreview(project: project) }
-                } header: {
-                    HStack {
-                        Button {
-                            showsProjectNotes.toggle()
-                        } label: {
-                            Label("Project notes", systemImage: showsProjectNotes ? "chevron.down" : "chevron.right")
-                        }
-                        Spacer()
-                        Button("Open Project") { hub.showProject(of: model.target) }
-                            .help("Show the project page (⇧⌘N)")
-                    }
-                    .buttonStyle(.borderless)
-                }
+                ProjectNotesSection(project: project, target: model.target)
             }
         }
     }
