@@ -77,6 +77,9 @@ struct DiffHeader: Encodable, Equatable {
         var tone: String?       // "live" adds a green dot
         var linkTitle: String?  // a link after the text, posting `linkAction`
         var linkAction: String?
+        var copy: String?       // clicking copies it, e.g. the branch in "branch → base"
+        var avatar: String?     // an image before the text, e.g. the author's
+        var minor: Bool?        // truncated first when the row runs out of room
     }
 
     var key: String
@@ -84,6 +87,8 @@ struct DiffHeader: Encodable, Equatable {
     var body: String
     var meta: [Item]
     var editNote: String?
+    var number: String?         // "#16315", muted after the title
+    var state: String?          // the pill before the metadata: open, draft, merged, closed or trial
 }
 
 /// One file of the rendered diff, as the page reports it.

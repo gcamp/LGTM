@@ -146,6 +146,7 @@ struct PRConversation: Encodable, Hashable, Sendable {
     var mergeable: String           // MERGEABLE, CONFLICTING or UNKNOWN
     var mergeStateStatus: String?
     var reviewDecision: String?
+    var author: GitHubActor?
     var labels: [PRLabel] = []
     var reviewers: [ReviewerVerdict] = []
     var checksState: String?

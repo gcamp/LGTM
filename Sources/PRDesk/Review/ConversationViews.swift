@@ -152,8 +152,8 @@ struct ConversationInspector: View {
                     Label(
                         [passed > 0 ? "\(passed) passed" : nil, skipped > 0 ? "\(skipped) skipped" : nil]
                             .compactMap { $0 }.joined(separator: ", "),
-                        systemImage: "checkmark.circle.fill")
-                    .foregroundStyle(.green)
+                        systemImage: passed > 0 ? "checkmark.circle.fill" : "minus.circle")
+                    .foregroundStyle(passed > 0 ? Color.green : Color.secondary)
                 }
             }
         }

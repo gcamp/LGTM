@@ -9,6 +9,7 @@
   --add-bg: #e6ffec; --add-num: #ccffd8; --del-bg: #ffebe9; --del-num: #ffd7d5; --hunk-bg: #ddf4ff;
   --selected: #fff3b0; --kw: #cf222e; --str: #0a3069; --com: #6e7781; --num: #0550ae; --type: #8250df;
   --accent: #0969da; --card: #ffffff; --danger: #cf222e; --added: #1a7f37;
+  --chip-bg: rgba(175,184,193,.2); --zebra: #f6f8fa;
 }
 @media (prefers-color-scheme: dark) {
   :root {
@@ -17,8 +18,10 @@
     --del-num: rgba(248,81,73,.3); --hunk-bg: rgba(56,139,253,.15); --selected: rgba(187,128,9,.35);
     --kw: #ff7b72; --str: #a5d6ff; --com: #8b949e; --num: #79c0ff; --type: #d2a8ff; --accent: #4493f8;
     --card: #161b22; --danger: #f85149; --added: #3fb950;
+    --chip-bg: rgba(110,118,129,.4); --zebra: rgba(110,118,129,.1);
   }
 }
+@supports (color: -apple-system-control-accent) { :root { --accent: -apple-system-control-accent; } }
 * { box-sizing: border-box; }
 html, body { margin: 0; height: 100%; background: var(--bg); color: var(--fg);
   font: 13px -apple-system, BlinkMacSystemFont, sans-serif; }
@@ -67,36 +70,60 @@ button.primary { background: var(--accent); border-color: var(--accent); color: 
 button.link { border: none; background: none; color: var(--accent); padding: 0 4px; }
 button.link.danger { color: var(--danger); }
 .no-changes { color: var(--muted); padding: 24px 0; text-align: center; }
-#pr-header { padding: 18px 2px 16px; margin-bottom: 14px; border-bottom: 1px solid var(--border); }
+#pr-header { padding: 22px 2px 20px; margin-bottom: 18px; border-bottom: 1px solid var(--border); }
 #pr-header:empty { display: none; }
-.h-top { display: flex; gap: 12px; align-items: flex-start; }
-.h-title { flex: 1; margin: 0; font-size: 22px; font-weight: 600; line-height: 1.25; overflow-wrap: anywhere; }
-.h-meta { margin-top: 6px; color: var(--muted); font-size: 12px; }
-.h-meta .sep { margin: 0 6px; }
+.h-top { display: flex; gap: 12px; align-items: flex-start; max-width: 980px; }
+.h-title { flex: 1; margin: 0; font-size: 24px; font-weight: 600; line-height: 1.25; letter-spacing: -0.01em;
+  overflow-wrap: anywhere; }
+.h-number { color: var(--muted); font-weight: 300; margin-left: 4px; }
+.h-meta { display: flex; align-items: center; margin-top: 10px; min-width: 0; max-width: 980px; white-space: nowrap; overflow: hidden;
+  color: var(--muted); font-size: 12.5px; }
+.h-meta > * { flex: none; }
+.h-meta .sep { margin: 0 7px; opacity: .6; }
+.h-meta a { color: var(--accent); text-decoration: none; } .h-meta a:hover { text-decoration: underline; }
+.h-meta .shrink { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .h-meta .live::before { content: ""; display: inline-block; width: 7px; height: 7px; border-radius: 50%;
   background: var(--added); margin-right: 5px; vertical-align: 1px; }
-.h-body { margin-top: 12px; max-width: 980px; }
-.h-empty { color: var(--muted); font-style: italic; margin-top: 12px; }
+.h-meta .link { font-size: 12.5px; padding: 0 0 0 5px; }
+.h-avatar { width: 16px; height: 16px; border-radius: 50%; vertical-align: -3px; margin-right: 5px; }
+.pill { display: inline-flex; align-items: center; padding: 2px 10px; margin-right: 10px; border-radius: 999px;
+  font-size: 12px; font-weight: 600; color: #fff; background: var(--muted); }
+.pill.open { background: #1f883d; } .pill.merged { background: #8250df; } .pill.closed { background: #cf222e; }
+.pill.draft { background: #59636e; }
+.pill.trial { background: transparent; color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); }
+.branch { font: 11.5px ui-monospace, Menlo, monospace; color: var(--accent); background: var(--chip-bg);
+  padding: 2px 6px; border-radius: 5px; cursor: copy; }
+.branch.base { cursor: default; }
+.branch.copied { color: var(--added); }
+.arrow { margin: 0 5px; }
+.h-desc { position: relative; margin-top: 18px; max-width: 980px; padding: 16px 20px; border: 1px solid var(--border);
+  border-radius: 8px; background: var(--card); }
+.h-desc .more { margin: 6px 0 0 -4px; }
+.h-empty { color: var(--muted); font-style: italic; }
 #h-title-input { width: 100%; font: 600 20px -apple-system, sans-serif; padding: 4px 6px; border: 1px solid var(--border);
   border-radius: 4px; background: var(--bg); color: var(--fg); }
 #h-body-input { margin-top: 8px; min-height: 220px; font: 12px/1.5 ui-monospace, Menlo, monospace; }
 .h-note { color: var(--muted); font-size: 11px; margin-top: 4px; }
-.md { font-size: 14px; line-height: 1.55; overflow-wrap: anywhere; }
+.md { font-size: 14px; line-height: 1.6; overflow-wrap: anywhere; }
 .md > :first-child { margin-top: 0; } .md > :last-child { margin-bottom: 0; }
-.md p, .md ul, .md ol, .md pre, .md table, .md blockquote { margin: 0 0 10px; }
-.md h1, .md h2, .md h3, .md h4, .md h5, .md h6 { margin: 16px 0 8px; line-height: 1.25; font-weight: 600; }
-.md h1 { font-size: 20px; } .md h2 { font-size: 17px; } .md h3 { font-size: 15px; } .md h4, .md h5, .md h6 { font-size: 14px; }
-.md ul, .md ol { padding-left: 24px; } .md li + li { margin-top: 2px; } .md li > ul, .md li > ol { margin: 2px 0 0; }
+.md p, .md li, .md blockquote, .md h1, .md h2, .md h3, .md h4, .md h5, .md h6 { max-width: 76ch; }
+.md p, .md ul, .md ol, .md pre, .md table, .md blockquote { margin: 0 0 12px; }
+.md h1, .md h2, .md h3, .md h4, .md h5, .md h6 { margin: 20px 0 8px; line-height: 1.3; font-weight: 600; }
+.md h1 { font-size: 20px; } .md h2 { font-size: 17px; } .md h3 { font-size: 15px; }
+.md h4, .md h5, .md h6 { font-size: 14px; } .md h6 { color: var(--muted); }
+.md h1, .md h2 { padding-bottom: 5px; border-bottom: 1px solid var(--border); max-width: none; }
+.md ul, .md ol { padding-left: 24px; } .md li + li { margin-top: 3px; } .md li > ul, .md li > ol { margin: 3px 0 0; }
 .md li.task { list-style: none; margin-left: -20px; }
-.md code { font: 12px ui-monospace, Menlo, monospace; background: var(--side); border: 1px solid var(--border);
-  border-radius: 4px; padding: 0 4px; }
-.md pre { background: var(--side); border: 1px solid var(--border); border-radius: 6px; padding: 8px 12px; overflow: auto; }
-.md pre code { border: none; padding: 0; background: none; white-space: pre; }
-.md blockquote { border-left: 3px solid var(--border); color: var(--muted); padding: 0 12px; }
-.md table { border-collapse: collapse; display: block; overflow: auto; }
-.md th, .md td { border: 1px solid var(--border); padding: 4px 10px; }
+.md code { font: 0.86em ui-monospace, Menlo, monospace; background: var(--chip-bg); border-radius: 5px; padding: 1px 5px; }
+.md pre { background: var(--side); border: 1px solid var(--border); border-radius: 6px; padding: 10px 14px; overflow: auto;
+  line-height: 1.45; }
+.md pre code { font-size: 12px; border: none; padding: 0; background: none; white-space: pre; }
+.md blockquote { border-left: 3px solid var(--border); color: var(--muted); padding: 0 14px; }
+.md table { border-collapse: collapse; display: block; overflow: auto; width: max-content; max-width: 100%; font-size: 13px; }
+.md th, .md td { border: 1px solid var(--border); padding: 5px 12px; }
 .md th { background: var(--side); font-weight: 600; }
-.md hr { border: none; border-top: 1px solid var(--border); margin: 14px 0; }
+.md tbody tr:nth-child(2n) td { background: var(--zebra); }
+.md hr { border: none; border-top: 1px solid var(--border); margin: 16px 0; }
 .md a { color: var(--accent); text-decoration: none; } .md a:hover { text-decoration: underline; }
 .kw { color: var(--kw); } .str { color: var(--str); } .com { color: var(--com); font-style: italic; }
 .nu { color: var(--num); } .ty { color: var(--type); }
@@ -707,7 +734,7 @@ function showPath(path) {
 
 function toggleTimelineOpen(id) {
   if (state.timelineOpen.has(id)) state.timelineOpen.delete(id); else state.timelineOpen.add(id);
-  renderTimeline();
+  if (id.startsWith("desc-")) { if (!state.editingHeader) renderHeader(); } else renderTimeline();
 }
 
 const RELATIVE_TIME = new Intl.RelativeTimeFormat(undefined, { numeric: "auto" });
@@ -920,19 +947,50 @@ function renderHeader() {
         <button class="primary" data-action="save-header">Save</button></div>`;
     return;
   }
-  const meta = header.meta.map((item) => {
-    const cls = item.tone ? ` class="${item.tone}"` : "";
-    const text = escapeHTML(item.text);
-    const link = item.linkTitle && item.linkAction
-      ? ` <button class="link" data-action="${escapeHTML(item.linkAction)}">${escapeHTML(item.linkTitle)}</button>` : "";
-    return (item.url && safeURL(item.url) ? `<a${cls} href="${escapeHTML(item.url)}">${text}</a>` : `<span${cls}>${text}</span>`) + link;
-  }).join(`<span class="sep">·</span>`);
+  const items = header.meta.map(metaItemHTML).join(`<span class="sep">·</span>`);
+  const pill = header.state ? `<span class="pill ${escapeHTML(header.state)}">${escapeHTML(STATE_LABELS[header.state] || header.state)}</span>` : "";
+  const number = header.number ? `<span class="h-number">${escapeHTML(header.number)}</span>` : "";
+  const descId = "desc-" + header.key;
   const body = header.body.trim()
-    ? `<div class="h-body md">${renderMarkdown(header.body)}</div>`
+    ? `<div class="md clamp" data-clamp="${escapeHTML(descId)}" style="--clamp: 420px"${state.timelineOpen.has(descId) ? ` data-open="1"` : ""}>` +
+      `${renderMarkdown(githubMarkdown(header.body))}</div>`
     : `<div class="h-empty">No description.</div>`;
-  element.innerHTML = `<div class="h-top"><h1 class="h-title">${escapeHTML(header.title)}</h1>
+  element.innerHTML = `<div class="h-top"><h1 class="h-title">${escapeHTML(header.title)}${number}</h1>
       <button data-action="edit-header" title="Edit the title and description">Edit</button></div>
-    <div class="h-meta md">${meta}</div>${body}`;
+    <div class="h-meta">${pill}${items}</div><div class="h-desc">${body}</div>`;
+  clampBodies(element);
+}
+
+const STATE_LABELS = { open: "Open", draft: "Draft", merged: "Merged", closed: "Closed", trial: "Local trial" };
+
+function middleTruncate(text, max) {
+  if (text.length <= max) return text;
+  const head = Math.ceil((max - 1) * 0.6);
+  return text.slice(0, head) + "…" + text.slice(text.length - (max - 1 - head));
+}
+
+// "branch → base" shows as two chips; clicking the branch copies its full name.
+function branchHTML(item) {
+  const base = item.text.slice(item.copy.length).replace(/^\s*→\s*/, "");
+  return `<span class="branch" data-action="copy" data-copy="${escapeHTML(item.copy)}" title="${escapeHTML(item.copy)} — click to copy">` +
+    `${escapeHTML(middleTruncate(item.copy, 48))}</span><span class="arrow">→</span><span class="branch base">${escapeHTML(base)}</span>`;
+}
+
+function metaItemHTML(item) {
+  if (item.copy && item.text.startsWith(item.copy)) return `<span>${branchHTML(item)}</span>`;
+  const classes = [item.minor ? "shrink" : "", item.tone].filter(Boolean).join(" ");
+  const avatar = item.avatar && safeURL(item.avatar) ? `<img class="h-avatar" src="${escapeHTML(item.avatar)}" alt="">` : "";
+  const text = avatar + escapeHTML(item.text);
+  const link = item.linkTitle && item.linkAction
+    ? `<button class="link" data-action="${escapeHTML(item.linkAction)}">${escapeHTML(item.linkTitle)}</button>` : "";
+  const content = item.url && safeURL(item.url) ? `<a href="${escapeHTML(item.url)}">${text}</a>` : text;
+  return `<span class="${classes}" title="${escapeHTML(item.text)}">${content}${link}</span>`;
+}
+
+function copyText(element) {
+  post({ type: "copy", text: element.dataset.copy });
+  element.classList.add("copied");
+  setTimeout(() => element.classList.remove("copied"), 900);
 }
 
 function startHeaderEdit() {
@@ -1108,7 +1166,9 @@ function inline(text) {
   html = html.replace(/(^|[^\w])_(?=\S)([^_]*?\S)_(?!\w)/g, "$1<em>$2</em>");
   html = html.replace(/~~(?=\S)([\s\S]*?\S)~~/g, "<del>$1</del>");
   html = html.replace(/\n/g, "<br>");
-  return html.replace(/\u0000(\d+)\u0000/g, (_, index) => stash[Number(index)]);
+  // A link label may hold a stashed code span, so expand until no marker is left.
+  for (let pass = 0; pass < 3 && /\u0000\d+\u0000/.test(html); pass++) html = html.replace(/\u0000(\d+)\u0000/g, (_, index) => stash[Number(index)]);
+  return html;
 }
 
 // MARK: - Current file
@@ -1313,6 +1373,7 @@ function handleAction(element) {
     case "collapse": setExpanded(id, false); break;
     case "show-path": showPath(element.dataset.path); break;
     case "timeline-toggle": toggleTimelineOpen(id); break;
+    case "copy": copyText(element); break;
   }
 }
 

@@ -12,7 +12,7 @@ enum ConversationClient {
           viewer { login }
           repository(owner: $owner, name: $name) {
             pullRequest(number: $number) {
-              url updatedAt state isDraft mergeable mergeStateStatus reviewDecision
+              url updatedAt state isDraft mergeable mergeStateStatus reviewDecision author { \(actorFields) }
               labels(first: 20) { nodes { name color } }
               reviewRequests(first: 20) { nodes { requestedReviewer { \(reviewerFields) } } }
               latestReviews(first: 30) { nodes { author { \(actorFields) } state } }
@@ -70,6 +70,7 @@ enum ConversationClient {
             url: pr.url, updatedAt: pr.updatedAt, viewer: response.data?.viewer?.login ?? "", state: pr.state,
             isDraft: pr.isDraft, mergeable: pr.mergeable, mergeStateStatus: pr.mergeStateStatus,
             reviewDecision: pr.reviewDecision)
+        conversation.author = pr.author?.actor
         conversation.labels = pr.labels.nodes.map { PRLabel(name: $0.name, color: $0.color) }
         conversation.reviewers = reviewers(pr)
         let rollup = pr.commits.nodes.first?.commit.statusCheckRollup
@@ -375,6 +376,7 @@ struct ConversationResponse: Decodable {
         var mergeable: String
         var mergeStateStatus: String?
         var reviewDecision: String?
+        var author: Actor?
         var labels: Connection<Node.Label>
         var reviewRequests: Connection<Request>
         var latestReviews: Connection<LatestReview>

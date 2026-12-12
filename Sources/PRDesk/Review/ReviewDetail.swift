@@ -33,6 +33,9 @@ final class MainWindowState {
     func handle(_ event: DiffWebEvent, hub: ReviewHub) {
         if event.type == "view", let pane = event.view.flatMap(ReviewPane.init(rawValue:)), let target = hub.selection {
             chosenPanes[target] = pane
+        } else if event.type == "copy", let text = event.text {
+            NSPasteboard.general.clearContents()
+            NSPasteboard.general.setString(text, forType: .string)
         } else {
             hub.handle(event)
         }
@@ -141,22 +144,36 @@ struct ReviewDetail: View {
         guard let context = model.context else { return nil }
         return DiffHeader(
             key: model.target.storageKey, title: context.title, body: context.body, meta: metadata(context),
-            editNote: context.trial == nil ? "Kept in \(AppName.display) and applied to the PR when you publish." : nil)
+            editNote: context.trial == nil ? "Kept in \(AppName.display) and applied to the PR when you publish." : nil,
+            number: context.pullRequest.map { "#\($0.number)" }, state: headerState(context))
+    }
+
+    /// The conversation knows merged and closed; before it loads, the context's draft flag decides.
+    private func headerState(_ context: ReviewContext) -> String {
+        guard let pullRequest = context.pullRequest else { return "trial" }
+        switch model.conversation.conversation?.state {
+        case "MERGED": return "merged"
+        case "CLOSED": return "closed"
+        default: return (model.conversation.conversation?.isDraft ?? pullRequest.isDraft) ? "draft" : "open"
+        }
     }
 
     private func metadata(_ context: ReviewContext) -> [DiffHeader.Item] {
         var items: [DiffHeader.Item] = []
         if let pullRequest = context.pullRequest {
-            items.append(.init(text: "\(pullRequest.repo)#\(pullRequest.number)", url: pullRequest.url.absoluteString))
+            items.append(.init(text: pullRequest.repo, url: pullRequest.url.absoluteString))
         } else if let repoPath = context.repoPath {
             items.append(.init(text: URL(fileURLWithPath: repoPath).lastPathComponent))
         }
-        items.append(.init(text: "\(context.branch) → \(context.baseBranch)"))
+        items.append(.init(text: "\(context.branch) → \(context.baseBranch)", copy: context.branch))
+        if let author = model.conversation.conversation?.author {
+            items.append(.init(text: author.login, avatar: author.avatarURL))
+        }
+        if let age = age(of: context) { items.append(.init(text: age)) }
         if let project = store.project(for: model.target) {
-            items.append(.init(text: "Project: \(project.name)", linkTitle: "Notes", linkAction: "open-project"))
+            items.append(.init(text: "Project: \(project.name)", linkTitle: "Notes", linkAction: "open-project", minor: true))
         }
         items.append(sessionItem(context))
-        if let age = age(of: context) { items.append(.init(text: age)) }
         return items
     }
 
@@ -166,9 +183,9 @@ struct ReviewDetail: View {
         if let sessionId = model.deliverySessionId { context.sessionId = sessionId }
         if let session = hub.liveSession(for: context) {
             let activity = session.status.map { " (\($0))" } ?? ""
-            return .init(text: "Claude session \(session.displayName)\(activity)", tone: "live")
+            return .init(text: "Claude session \(session.displayName)\(activity)", tone: "live", minor: true)
         }
-        return .init(text: context.sessionId == nil ? "No Claude session" : "Claude session not running")
+        return .init(text: context.sessionId == nil ? "No Claude session" : "Claude session not running", minor: true)
     }
 
     private func age(of context: ReviewContext) -> String? {
