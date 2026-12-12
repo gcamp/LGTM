@@ -153,8 +153,10 @@ body:not(.view-conversation) #pr-header .h-desc { display: none; }
 .tl-list::before { content: ""; position: absolute; left: 13px; top: 6px; bottom: 0; width: 2px; background: var(--border); }
 .tl-item { position: relative; margin: 0 0 14px 42px; }
 .tl-card { border: 1px solid var(--border); border-radius: 6px; background: var(--card); }
-.tl-head { display: flex; align-items: center; gap: 6px; padding: 6px 10px; background: var(--side); color: var(--muted);
-  font-size: 12px; border-radius: 6px 6px 0 0; }
+/* Wraps rather than pushing "Open on GitHub" past the card's edge when the card is narrow. */
+.tl-head { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 6px; padding: 6px 10px; background: var(--side);
+  color: var(--muted); font-size: 12px; border-radius: 6px 6px 0 0; }
+.tl-head > .gh, .tc-meta > .gh { margin-left: auto; }
 .tl-card > .tl-head:last-child { border-radius: 6px; }
 .tl-card > .tl-head:not(:last-child) { border-bottom: 1px solid var(--border); }
 .tl-head b, .tl-event b { color: var(--fg); font-weight: 600; }
@@ -206,7 +208,7 @@ time { white-space: nowrap; }
 .hunk div { padding: 0 8px; white-space: pre; overflow: hidden; text-overflow: ellipsis; }
 .hunk .add { background: var(--add-bg); } .hunk .del { background: var(--del-bg); }
 .tc { margin-top: 8px; }
-.tc-meta { display: flex; align-items: center; gap: 6px; color: var(--muted); font-size: 12px; margin-bottom: 3px; }
+.tc-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 6px; color: var(--muted); font-size: 12px; margin-bottom: 3px; }
 .tc .md { font-size: 13px; line-height: 1.5; margin-left: 26px; }
 .clamp { position: relative; }
 .clamp.clamped { max-height: var(--clamp, 400px); overflow: hidden; }
