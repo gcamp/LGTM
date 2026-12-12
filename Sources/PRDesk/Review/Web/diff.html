@@ -612,7 +612,9 @@ function renderHeader() {
   const meta = header.meta.map((item) => {
     const cls = item.tone ? ` class="${item.tone}"` : "";
     const text = escapeHTML(item.text);
-    return item.url && safeURL(item.url) ? `<a${cls} href="${escapeHTML(item.url)}">${text}</a>` : `<span${cls}>${text}</span>`;
+    const link = item.linkTitle && item.linkAction
+      ? ` <button class="link" data-action="${escapeHTML(item.linkAction)}">${escapeHTML(item.linkTitle)}</button>` : "";
+    return (item.url && safeURL(item.url) ? `<a${cls} href="${escapeHTML(item.url)}">${text}</a>` : `<span${cls}>${text}</span>`) + link;
   }).join(`<span class="sep">·</span>`);
   const body = header.body.trim()
     ? `<div class="h-body md">${renderMarkdown(header.body)}</div>`
@@ -979,6 +981,7 @@ function handleAction(element) {
   switch (element.dataset.action) {
     case "toggle-file": toggleFile(fileIndex); break;
     case "edit-header": startHeaderEdit(); break;
+    case "open-project": post({ type: "openProject" }); break;
     case "save-header": saveHeaderEdit(); break;
     case "cancel-header": cancelHeaderEdit(); break;
     case "save-new": saveNewComment(); break;

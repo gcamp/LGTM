@@ -78,7 +78,20 @@ final class ReviewHub {
     /// Routes a page event to the review it came from, which may no longer be the selected one.
     func handle(_ event: DiffWebEvent) {
         guard let key = event.key, let model = models.values.first(where: { $0.target.storageKey == key }) else { return }
-        model.handle(event)
+        if event.type == "openProject" {
+            showProject(of: model.target)
+        } else {
+            model.handle(event)
+        }
+    }
+
+    /// The project holding the selected review, for the header link, the inspector and "Show Project Notes".
+    var selectedReviewProject: Project? {
+        selection.flatMap(store.project(for:))
+    }
+
+    func showProject(of target: ReviewTarget) {
+        if let id = store.project(for: target)?.id { selectedProject = id }
     }
 
     /// Call when trials or drafts change: drops models of reviews that are gone and picks up record edits.

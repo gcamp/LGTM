@@ -75,6 +75,8 @@ struct DiffHeader: Encodable, Equatable {
         var text: String
         var url: String?
         var tone: String?       // "live" adds a green dot
+        var linkTitle: String?  // a link after the text, posting `linkAction`
+        var linkAction: String?
     }
 
     var key: String

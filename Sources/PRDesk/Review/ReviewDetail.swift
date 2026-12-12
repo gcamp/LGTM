@@ -105,6 +105,9 @@ struct ReviewDetail: View {
             items.append(.init(text: URL(fileURLWithPath: repoPath).lastPathComponent))
         }
         items.append(.init(text: "\(context.branch) → \(context.baseBranch)"))
+        if let project = store.project(for: model.target) {
+            items.append(.init(text: "Project: \(project.name)", linkTitle: "Notes", linkAction: "open-project"))
+        }
         items.append(sessionItem(context))
         if let age = age(of: context) { items.append(.init(text: age)) }
         return items
