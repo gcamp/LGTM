@@ -10,6 +10,7 @@ import WebKit
 /// exercises the handled-mark rules on synthetic PRs. <target> is trial:<id> or pr:<owner/name>#<n>.
 /// projects prints the sidebar grouping and suggestions; snapshot:project[:<id>] renders a project page (the first
 /// project without an id). PRDESK_DEBUG_ACCEPT=1 accepts every suggestion first, only when PRDESK_HOME points at a copy.
+/// PRDESK_DEBUG_FILTER=needs-me filters the sidebar of a project snapshot.
 /// inbox prints the GitHub notifications inbox, then the read/done `gh` commands it would run, without running them.
 @MainActor
 enum DebugCommands {
@@ -212,6 +213,13 @@ enum DebugCommands {
             await loadProjectState(store: store, projects: projects, inbox: inbox)
             printGrouping(store: store, projects: projects)
             guard let projectId = id.isEmpty ? store.sidebar.groups.first?.id : id else { return print("no project to show") }
+            // PRDESK_DEBUG_FILTER=needs-me (or comma-separated statuses) snapshots the sidebar filtered.
+            if let filter = ProcessInfo.processInfo.environment["PRDESK_DEBUG_FILTER"] {
+                let value = filter == "needs-me" ? SidebarFilter(statuses: SidebarStatus.needsMe) : SidebarFilter(rawValue: filter)
+                UserDefaults.standard.set(value.rawValue, forKey: SidebarFilter.storageKey)
+                print("filter: \(value.summary)")
+            }
+            defer { UserDefaults.standard.removeObject(forKey: SidebarFilter.storageKey) }
             store.replyStore.start()
             hub.selectedProject = projectId
             let state = MainWindowState()

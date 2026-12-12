@@ -13,6 +13,7 @@ struct PRDeskCommands: Commands {
     let projects: ProjectStore
     let quickActions: QuickActionRunner
     @FocusedValue(\.mainWindow) private var window
+    @AppStorage(SidebarFilter.storageKey) private var filter = SidebarFilter()
     @Environment(\.openWindow) private var openWindow
 
     /// The selected review when the main window is focused and nothing modal covers it.
@@ -43,6 +44,11 @@ struct PRDeskCommands: Commands {
                 }
             }
             .keyboardShortcut("r", modifiers: [.command, .shift])
+            Divider()
+            Toggle("Filter: Needs Me", isOn: needsMeBinding)
+                .keyboardShortcut("f", modifiers: [.command, .option])
+            Button("Clear Filter") { filter = SidebarFilter() }
+                .disabled(!filter.isActive)
             Divider()
             Toggle("Show Archived Projects", isOn: showsArchivedBinding)
             Button("Suggest Projects Again") { Task { await projects.resuggest() } }
@@ -122,6 +128,10 @@ struct PRDeskCommands: Commands {
         Button("Previous File") { window?.stepFile(-1) }
             .keyboardShortcut("[")
             .disabled(model?.files.isEmpty != false)
+    }
+
+    private var needsMeBinding: Binding<Bool> {
+        Binding(get: { filter.isNeedsMe }, set: { filter = SidebarFilter(statuses: $0 ? SidebarStatus.needsMe : []) })
     }
 
     private var showsArchivedBinding: Binding<Bool> {

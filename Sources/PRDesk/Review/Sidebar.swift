@@ -1,12 +1,15 @@
 import SwiftUI
 
 /// GitHub notifications on top, then suggested projects, every trial and open PR grouped by project, and the ones in none.
+/// The status filter at the bottom applies to reviews and PRs only, never to the inbox.
 struct Sidebar: View {
     @Environment(AppStore.self) private var store
     @Environment(ProjectStore.self) private var projects
     @Environment(ReviewHub.self) private var hub
     @Environment(InboxPoller.self) private var inbox
+    @Environment(QuickActionRunner.self) private var quickActions
     @Binding var selection: Set<SidebarSelection>
+    @AppStorage(SidebarFilter.storageKey) private var filter = SidebarFilter()
     @AppStorage("collapsedProjects") private var collapsedList = ""
     @State private var renaming: Project?
     @State private var newName = ""
@@ -14,7 +17,9 @@ struct Sidebar: View {
     @State private var confirmingAllDone = false
 
     var body: some View {
-        let sidebar = store.sidebar
+        let full = store.sidebar
+        let statuses = hub.sidebarStatuses(full, quickActions: quickActions)
+        let sidebar = filter.apply(to: full, statuses: statuses, keeping: selection)
         List(selection: $selection) {
             if !store.inbox.isEmpty {
                 Section {
@@ -69,8 +74,11 @@ struct Sidebar: View {
         }
         .overlay {
             if sidebar.groups.isEmpty && sidebar.loose.isEmpty && projects.suggestions.isEmpty && store.inbox.isEmpty {
-                Text("No reviews").foregroundStyle(.secondary)
+                Text(filter.isActive ? "Nothing matches the filter" : "No reviews").foregroundStyle(.secondary)
             }
+        }
+        .safeAreaInset(edge: .bottom, spacing: 0) {
+            SidebarFilterBar(filter: $filter, counts: SidebarStatusCounts(statuses.values))
         }
         .alert("Rename Project", isPresented: renamingBinding, presenting: renaming) { project in
             TextField("Name", text: $newName)
