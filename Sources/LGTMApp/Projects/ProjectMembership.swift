@@ -136,20 +136,6 @@ enum ProjectMembership {
 
     // MARK: - Edits
 
-    /// A directory-safe id from `name`, unique among `taken`.
-    static func slug(for name: String, taken: Set<ProjectID>) -> ProjectID {
-        let lowered = name.lowercased().map { $0.isASCII && ($0.isLetter || $0.isNumber) ? $0 : "-" }
-        let base = String(lowered).split(separator: "-").joined(separator: "-").prefix(40)
-        let stem = base.isEmpty ? "project" : String(base)
-        var candidate = stem
-        var suffix = 2
-        while taken.contains(candidate) {
-            candidate = "\(stem)-\(suffix)"
-            suffix += 1
-        }
-        return candidate
-    }
-
     /// Moves `member` into `target` (nil: out of every project); projects its session is in stop claiming it.
     static func move(_ member: ProjectMember, session: String?, to target: ProjectID?, in projects: [Project]) -> [Project] {
         projects.map { original in
