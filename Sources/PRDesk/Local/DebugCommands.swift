@@ -51,6 +51,8 @@ enum DebugCommands {
                 checkHandledRules()
             } else if command.hasPrefix("send:") {
                 await sendLive(String(command.dropFirst("send:".count)))
+            } else if await MergeDebugCommands.run(command, store: store, poller: poller) {
+                // Handled there.
             } else if await QuickActionDebug.run(command, projects: projects) {
                 // Handled there.
             } else if await ReviewerDebugCommands.run(
