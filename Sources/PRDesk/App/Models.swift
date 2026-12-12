@@ -18,12 +18,20 @@ struct LocalTrial: Codable, Identifiable, Hashable {
     var reviewedHead: String?   // commit the user last reviewed, for the "since last review" diff
     var projectId: ProjectID?   // project this trial belongs to; nil for records written before projects
     var createdAt: Date
+    var reviewers: [String]? = nil                      // logins or "org/team", requested on Publish
+    var suggestedReviewers: [SuggestedReviewer]? = nil  // Claude's picks, written with the record
 
     /// "owner/name#n" (lowercased) of the mirrored draft, the same form as `RemotePR.draftKey`.
     var draftKey: String? {
         guard let draftPRNumber, let draftPRRepo else { return nil }
         return "\(draftPRRepo.lowercased())#\(draftPRNumber)"
     }
+}
+
+/// A reviewer Claude proposes for a trial, with why in one line.
+struct SuggestedReviewer: Codable, Hashable, Sendable {
+    var login: String
+    var reason: String?
 }
 
 enum PRSection: String, Codable, CaseIterable {
