@@ -82,4 +82,94 @@ struct Project: Codable, Identifiable, Hashable {
     var trialIds: [TrialID] = []
     var pullRequests: [String] = [] // "owner/name#n", lowercased like RemotePR.draftKey
     var archived: Bool = false
+    /// Trial ids and PR keys moved out, so its sessions no longer pull them back in.
+    var detached: [String] = []
+}
+
+extension Project {
+    /// Sessions write project.json with jq, so every list may be missing.
+    init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        id = try container.decode(ProjectID.self, forKey: .id)
+        name = try container.decodeIfPresent(String.self, forKey: .name) ?? id
+        createdAt = try container.decodeIfPresent(Date.self, forKey: .createdAt) ?? .distantPast
+        sessionIds = try container.decodeIfPresent([String].self, forKey: .sessionIds) ?? []
+        trialIds = try container.decodeIfPresent([TrialID].self, forKey: .trialIds) ?? []
+        pullRequests = (try container.decodeIfPresent([String].self, forKey: .pullRequests) ?? []).map { $0.lowercased() }
+        archived = try container.decodeIfPresent(Bool.self, forKey: .archived) ?? false
+        detached = try container.decodeIfPresent([String].self, forKey: .detached) ?? []
+    }
+}
+
+/// Something a project groups: a local trial or a GitHub PR, by trial id or "owner/name#n" key.
+enum ProjectMember: Hashable, Sendable {
+    case trial(TrialID)
+    case pullRequest(String)
+
+    var key: String {
+        switch self {
+        case .trial(let id): id
+        case .pullRequest(let key): key
+        }
+    }
+}
+
+/// A sidebar row: a local trial or one of the user's open PRs.
+enum ProjectItem: Hashable, Identifiable {
+    case trial(LocalTrial)
+    case pullRequest(RemotePR)
+
+    var id: ReviewTarget { target }
+
+    var target: ReviewTarget {
+        switch self {
+        case .trial(let trial): .trial(trial.id)
+        case .pullRequest(let pr): .pullRequest(repo: pr.repo, number: pr.number)
+        }
+    }
+
+    var member: ProjectMember {
+        switch self {
+        case .trial(let trial): .trial(trial.id)
+        case .pullRequest(let pr): .pullRequest(pr.draftKey)
+        }
+    }
+
+    var title: String {
+        switch self {
+        case .trial(let trial): trial.title
+        case .pullRequest(let pr): pr.title
+        }
+    }
+
+    /// When it last moved: a trial's registration, a PR's last update.
+    var date: Date {
+        switch self {
+        case .trial(let trial): trial.createdAt
+        case .pullRequest(let pr): pr.updatedAt
+        }
+    }
+}
+
+/// A project and the items it holds right now, for the sidebar and the project page.
+struct ProjectGroup: Hashable, Identifiable {
+    var project: Project
+    var items: [ProjectItem]
+    var id: ProjectID { project.id }
+
+    var lastActivity: Date { items.map(\.date).max().map { max($0, project.createdAt) } ?? project.createdAt }
+}
+
+/// The sidebar's layout: projects, most recently active first, then the items in none.
+struct SidebarGrouping: Hashable {
+    var groups: [ProjectGroup] = []
+    var loose: [ProjectItem] = []
+}
+
+/// Items one session made that are in no project, offered as a project the user can accept or dismiss.
+struct ProjectSuggestion: Hashable, Identifiable {
+    var sessionId: String
+    var name: String
+    var members: [ProjectMember]
+    var id: String { sessionId }
 }

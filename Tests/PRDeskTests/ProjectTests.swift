@@ -1,0 +1,131 @@
+import Foundation
+import Testing
+@testable import PRDesk
+
+struct ProjectTests {
+    private let day = Date(timeIntervalSince1970: 1_800_000_000)
+
+    private func trial(_ id: String, session: String? = nil, project: ProjectID? = nil, draft: Int? = nil, age: Double = 0) -> LocalTrial {
+        LocalTrial(
+            id: id, repoPath: "/r", worktreePath: "/r", branch: "b-\(id)", baseRef: "origin/main", title: "Trial \(id)", body: "",
+            sessionId: session, draftPRNumber: draft, draftPRRepo: draft == nil ? nil : "O/R", projectId: project,
+            createdAt: day.addingTimeInterval(-age))
+    }
+
+    private func pr(_ number: Int, branch: String? = nil, title: String? = nil, age: Double = 0) -> RemotePR {
+        RemotePR(
+            repo: "O/R", number: number, title: title ?? "PR \(number)", url: URL(string: "https://github.com/O/R/pull/\(number)")!,
+            headRef: branch ?? "b\(number)", isDraft: true, section: .draft, updatedAt: day.addingTimeInterval(-age))
+    }
+
+    private func project(_ id: String, sessions: [String] = [], trials: [String] = [], prs: [String] = [], detached: [String] = []) -> Project {
+        Project(id: id, name: id, createdAt: day.addingTimeInterval(-86400), sessionIds: sessions, trialIds: trials, pullRequests: prs, detached: detached)
+    }
+
+    @Test func trialMembershipPrefersItsOwnProjectThenListThenSession() {
+        let projects = [project("a", sessions: ["s1"]), project("b", trials: ["t2"]), project("c")]
+        #expect(ProjectMembership.project(for: trial("t1", session: "s1", project: "c"), in: projects)?.id == "c")
+        #expect(ProjectMembership.project(for: trial("t2", session: "s1"), in: projects)?.id == "b")
+        #expect(ProjectMembership.project(for: trial("t3", session: "s1"), in: projects)?.id == "a")
+        #expect(ProjectMembership.project(for: trial("t4", session: "s9"), in: projects) == nil)
+        #expect(ProjectMembership.project(for: trial("t5", session: "s1", project: "gone"), in: projects)?.id == "a")
+    }
+
+    @Test func pullRequestJoinsTheProjectOfTheSessionThatMadeIt() {
+        let projects = [project("a", sessions: ["s1"], detached: ["o/r#3"]), project("b", prs: ["o/r#2"])]
+        var index = SessionIndex()
+        index.creatorByPullRequest = ["o/r#1": "s1", "o/r#2": "s1", "o/r#3": "s1"]
+        index.sessionByBranch = ["b4": "s1", "main": "s1"]
+        #expect(ProjectMembership.project(forPullRequest: "o/r#1", creator: index.creator(of: pr(1)), in: projects)?.id == "a")
+        #expect(ProjectMembership.project(forPullRequest: "o/r#2", creator: index.creator(of: pr(2)), in: projects)?.id == "b")
+        #expect(ProjectMembership.project(forPullRequest: "o/r#3", creator: index.creator(of: pr(3)), in: projects) == nil)
+        #expect(index.creator(of: pr(4)) == "s1")
+        #expect(index.creator(of: pr(5, branch: "main")) == nil)
+    }
+
+    @Test func groupsByProjectNewestFirstAndKeepsTheRestLoose() {
+        let projects = [project("old", trials: ["t1"]), project("new", prs: ["o/r#2"]), Project(id: "arch", name: "arch", createdAt: day, trialIds: ["t3"], archived: true)]
+        let trials = [trial("t1", age: 500), trial("t3"), trial("t4", draft: 9)]
+        let prs = [pr(2, age: 10), pr(9), pr(5, age: 100), pr(6, age: 50)]
+        let grouping = ProjectMembership.grouping(projects: projects, trials: trials, pullRequests: prs, index: SessionIndex(), includeArchived: false)
+        #expect(grouping.groups.map(\.id) == ["new", "old"])
+        #expect(grouping.groups[0].items.map(\.target) == [.pullRequest(repo: "O/R", number: 2)])
+        // t3 sits in an archived project, so it stays hidden; #9 is mirrored by t4.
+        #expect(grouping.loose.map(\.target) == [.trial("t4"), .pullRequest(repo: "O/R", number: 6), .pullRequest(repo: "O/R", number: 5)])
+        let all = ProjectMembership.grouping(projects: projects, trials: trials, pullRequests: prs, index: SessionIndex(), includeArchived: true)
+        #expect(all.groups.map(\.id) == ["arch", "new", "old"])
+    }
+
+    @Test func suggestsOnlySessionsThatMadeSeveralLooseItems() {
+        var index = SessionIndex()
+        index.creatorByPullRequest = ["o/r#1": "s1", "o/r#2": "s1", "o/r#3": "s2", "o/r#4": "s3", "o/r#5": "s3"]
+        index.titles = ["s1": "widgetLib bug hunt"]
+        let loose: [ProjectItem] = [.pullRequest(pr(1)), .pullRequest(pr(2)), .pullRequest(pr(3)), .pullRequest(pr(4)), .pullRequest(pr(5)),
+                                    .trial(trial("t1", session: "s2"))]
+        let suggestions = ProjectMembership.suggestions(loose: loose, index: index, dismissed: ["s3"])
+        #expect(suggestions.map(\.sessionId) == ["s1", "s2"])
+        #expect(suggestions[0].name == "widgetLib bug hunt")
+        #expect(Set(suggestions[1].members) == [.pullRequest("o/r#3"), .trial("t1")])
+    }
+
+    @Test func namesSuggestionsShortly() {
+        let plan = ["namedstruct 3.1 item 2: remove v2", "namedstruct 3.1 item 5: declare features"]
+        #expect(ProjectMembership.suggestedName(titles: plan, sessionTitle: "something else", firstPrompt: nil) == "namedstruct 3.1")
+        #expect(ProjectMembership.suggestedName(titles: ["a: x", "b: y"], sessionTitle: "USD subcomponent bug hunt", firstPrompt: nil) == "USD subcomponent bug hunt")
+        let cluster = ["Read the data bucket from GCS instead of through Cloudflare", "Read bgtfs and feeds in-cluster instead of through the public hosts",
+                       "USDD: point USD runners at in-cluster detours and RT-data APIs"]
+        let longTitle = "Add a public download node pool and tinyproxy downtime alerts to staging"
+        #expect(ProjectMembership.suggestedName(titles: cluster, sessionTitle: longTitle, firstPrompt: nil) == "In-cluster")
+        #expect(ProjectMembership.suggestedName(titles: ["One", "Two"], sessionTitle: nil, firstPrompt: "let's start work on the big refactor now") == "let's start work on the…")
+    }
+
+    @Test func movingOutDetachesFromTheSessionsProject() {
+        let projects = [project("a", sessions: ["s1"]), project("b")]
+        let moved = ProjectMembership.move(.pullRequest("o/r#1"), session: "s1", to: "b", in: projects)
+        #expect(moved[0].detached == ["o/r#1"] && moved[1].pullRequests == ["o/r#1"])
+        #expect(ProjectMembership.project(forPullRequest: "o/r#1", creator: "s1", in: moved)?.id == "b")
+        let back = ProjectMembership.move(.pullRequest("o/r#1"), session: "s1", to: "a", in: moved)
+        #expect(back[0].detached.isEmpty && back[0].pullRequests == ["o/r#1"] && back[1].pullRequests.isEmpty)
+        let loose = ProjectMembership.move(.trial("t1"), session: "s1", to: nil, in: [project("a", sessions: ["s1"], trials: ["t1"])])
+        #expect(loose[0].trialIds.isEmpty && loose[0].detached == ["t1"])
+        #expect(ProjectMembership.project(for: trial("t1", session: "s1"), in: loose) == nil)
+    }
+
+    @Test func mergeFoldsEverythingIntoTheTarget() {
+        let projects = [project("a", sessions: ["s1"], trials: ["t1"], prs: ["o/r#1"]), project("b", sessions: ["s2", "s1"], prs: ["o/r#2"], detached: ["t1"])]
+        let merged = ProjectMembership.merge("b", into: "a", in: projects)
+        #expect(merged.map(\.id) == ["a"])
+        #expect(merged[0].sessionIds == ["s1", "s2"] && merged[0].pullRequests == ["o/r#1", "o/r#2"] && merged[0].detached.isEmpty)
+    }
+
+    @Test func slugsAreUniqueAndDirectorySafe() {
+        #expect(ProjectMembership.slug(for: "namedstruct 3.1", taken: []) == "namedstruct-3-1")
+        #expect(ProjectMembership.slug(for: "Bug hunt!", taken: ["bug-hunt"]) == "bug-hunt-2")
+        #expect(ProjectMembership.slug(for: "???", taken: []) == "project")
+    }
+
+    @Test func decodesAProjectWithMissingLists() throws {
+        let json = #"{"id":"x","name":"X","createdAt":"2026-12-11T10:00:00Z","pullRequests":["O/R#4"]}"#
+        let project = try StateCoding.decoder().decode(Project.self, from: Data(json.utf8))
+        #expect(project.sessionIds.isEmpty && project.pullRequests == ["o/r#4"] && !project.archived)
+    }
+
+    @Test func readsPullRequestLinksBranchesAndTitlesFromATranscript() {
+        let text = """
+            {"type":"user","gitBranch":"main","sessionId":"s1","message":{"content":"hi"}}
+            {"type":"user","gitBranch":"gcamp/a","sessionId":"s1"}
+            {"type":"pr-link","sessionId":"s1","prNumber":7,"prRepository":"O/R","timestamp":"2026-12-05T03:19:52.862Z"}
+            {"type":"custom-title","customTitle":"Old","sessionId":"s1"}
+            {"type":"custom-title","customTitle":"Bug hunt","sessionId":"s1"}
+            """
+        let facts = SessionIndexer.facts(in: Data(text.utf8), sessionId: "s1", created: day)
+        #expect(facts.branches == ["main", "gcamp/a"])
+        #expect(facts.links.map(\.key) == ["o/r#7"])
+        #expect(facts.title == "Bug hunt")
+        let later = TranscriptFacts(
+            sessionId: "s2", created: day.addingTimeInterval(60),
+            links: [.init(key: "o/r#7", sessionId: "s2", at: "2026-12-06T00:00:00Z")], branches: ["gcamp/a"])
+        let index = SessionIndexer.merge([later, facts])
+        #expect(index.creatorByPullRequest["o/r#7"] == "s1" && index.sessionByBranch["gcamp/a"] == "s1")
+    }
+}
