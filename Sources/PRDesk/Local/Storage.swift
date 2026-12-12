@@ -11,6 +11,8 @@ enum PRDeskPaths {
     static let handledReviews = root.appendingPathComponent("handled.json")
     static let replies = root.appendingPathComponent("replies")
     static let projects = root.appendingPathComponent("projects")
+    /// Inbox threads marked done here: GitHub's API keeps listing them, so LGTM has to remember.
+    static let inboxDone = root.appendingPathComponent("inbox-done.json")
     /// Sessions whose "Suggested project" the user dismissed.
     static let dismissedSuggestions = root.appendingPathComponent("dismissed-project-suggestions.json")
 

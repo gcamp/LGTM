@@ -27,7 +27,7 @@ final class InboxPoller {
     /// What GitHub last listed, before the user's local marks.
     @ObservationIgnored private var fetched: [InboxItem] = []
     @ObservationIgnored private var detailsCache: [String: InboxDetails] = [:]
-    @ObservationIgnored private var overrides = InboxOverrides()
+    @ObservationIgnored private var overrides = InboxOverrides(done: StateCoding.load([InboxItem.ID: Date].self, from: PRDeskPaths.inboxDone) ?? [:])
     /// Threads selected in the main window, which stay listed when GitHub drops them.
     @ObservationIgnored private var held: Set<InboxItem.ID> = []
     /// Thread updates seen by the previous poll; nil until the first one, so launch doesn't notify.
@@ -64,7 +64,7 @@ final class InboxPoller {
             lastFullFetch = nil
             lastRequest = nil
             seen = nil
-            overrides = InboxOverrides()
+            overrides.read = [:]
             detailsCache = [:]
             lastError = nil
             lastRefreshed = nil
@@ -114,6 +114,7 @@ final class InboxPoller {
                 lastFullFetch = .now
                 pollInterval = interval
                 overrides.prune(keeping: items)
+                saveDone()
             }
             await enrich()
             guard Preferences.showsInbox else { return }
@@ -221,13 +222,20 @@ final class InboxPoller {
     @discardableResult
     func markDone(_ items: [InboxItem]) -> Task<Void, Never> {
         for item in items { overrides.done[item.id] = item.updatedAt }
+        saveDone()
         publish()
         return Task {
             for item in items {
                 if await !send(NotificationsClient.markDoneCommand(item.id)) { overrides.done[item.id] = nil }
             }
+            saveDone()
             publish()
         }
+    }
+
+    private func saveDone() {
+        guard !dryRun else { return }
+        try? StateCoding.save(overrides.done, to: PRDeskPaths.inboxDone)
     }
 
     /// The user pressed Done in the notification bar of the thread's page in the main window.
