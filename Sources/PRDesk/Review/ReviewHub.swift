@@ -8,15 +8,21 @@ enum ReviewStatus: Equatable {
     case newCommits     // Claude committed after the last review
 }
 
+/// A sidebar row: a review, or a project's header, which shows the project page.
+enum SidebarSelection: Hashable {
+    case review(ReviewTarget)
+    case project(ProjectID)
+}
+
 /// The reviews the main window lists, which one is selected, and a model per review so switching keeps its state.
 @MainActor
 @Observable
 final class ReviewHub {
-    var selection: ReviewTarget?
+    var selectedItems: Set<SidebarSelection> = []
     /// Latest known branch tip per review, for the status badges.
     private(set) var tips: [ReviewTarget: String] = [:]
     private(set) var liveSessions: [LiveSession] = []
-    /// `reviewedHead` of GitHub drafts whose model hasn't loaded, read from ~/.prdesk/prs.
+    /// `reviewedHead` of listed GitHub PRs whose model hasn't loaded, read from ~/.prdesk/prs.
     private(set) var draftReviewedHeads: [ReviewTarget: String] = [:]
 
     @ObservationIgnored private var models: [ReviewTarget: ReviewModel] = [:]
@@ -27,9 +33,37 @@ final class ReviewHub {
         self.store = store
     }
 
-    var localTargets: [ReviewTarget] { store.localTrials.map { .trial($0.id) } }
-    var draftTargets: [ReviewTarget] { store.draftsToReview.map { .pullRequest(repo: $0.repo, number: $0.number) } }
-    var targets: [ReviewTarget] { localTargets + draftTargets }
+    /// The selected review when exactly one row is selected and it is a review.
+    var selection: ReviewTarget? {
+        get {
+            guard selectedItems.count == 1, case .review(let target)? = selectedItems.first else { return nil }
+            return target
+        }
+        set { selectedItems = newValue.map { [.review($0)] } ?? [] }
+    }
+
+    var selectedProject: ProjectID? {
+        get {
+            guard selectedItems.count == 1, case .project(let id)? = selectedItems.first else { return nil }
+            return id
+        }
+        set { selectedItems = newValue.map { [.project($0)] } ?? [] }
+    }
+
+    /// Every review in sidebar order, collapsed projects included.
+    var targets: [ReviewTarget] {
+        let sidebar = store.sidebar
+        return (sidebar.groups.flatMap(\.items) + sidebar.loose).map(\.target)
+    }
+
+    /// The GitHub PRs the sidebar lists, which can be reviewed like drafts.
+    private var listedPullRequests: [RemotePR] {
+        let sidebar = store.sidebar
+        return (sidebar.groups.flatMap(\.items) + sidebar.loose).compactMap { item in
+            if case .pullRequest(let pr) = item { return pr }
+            return nil
+        }
+    }
 
     var selectedModel: ReviewModel? { selection.map(model(for:)) }
 
@@ -52,8 +86,14 @@ final class ReviewHub {
         let current = Set(targets)
         models = models.filter { current.contains($0.key) }
         for model in models.values { model.refreshTrial(from: store.localTrials) }
-        if let selection, !current.contains(selection) { self.selection = nil }
-        if selection == nil { selection = targets.first }
+        let projects = Set(store.projects.map(\.id))
+        selectedItems = selectedItems.filter { item in
+            switch item {
+            case .review(let target): current.contains(target)
+            case .project(let id): projects.contains(id)
+            }
+        }
+        if selectedItems.isEmpty { selection = targets.first }
     }
 
     /// Forgets a published or discarded review and selects its neighbour.
@@ -118,14 +158,15 @@ final class ReviewHub {
         isRefreshing = true
         defer { isRefreshing = false }
         liveSessions = LiveSessionRegistry.sessions()
-        for pr in store.draftsToReview {
+        let pullRequests = listedPullRequests
+        for pr in pullRequests {
             let target = ReviewTarget.pullRequest(repo: pr.repo, number: pr.number)
             draftReviewedHeads[target] = PullRequestState.load(repo: pr.repo, number: pr.number).reviewedHead
         }
         for trial in store.localTrials where trial.reviewedHead != nil {
             noteTip(await DiffLoader.currentTip(of: ReviewContext.forTrial(trial)), for: .trial(trial.id))
         }
-        for pr in store.draftsToReview {
+        for pr in pullRequests {
             let target = ReviewTarget.pullRequest(repo: pr.repo, number: pr.number)
             guard reviewedHead(for: target) != nil else { continue }
             noteTip(await Self.pullRequestTip(pr), for: target)

@@ -158,6 +158,7 @@ struct ReviewDetail: View {
                 .help("Send your comments to the Claude session (⌘↩)")
             Button("Publish", systemImage: "checkmark.seal") { window.confirmingPublish = true }
                 .help(publishExplanation)
+                .disabled(!model.canPublish)
             Button("Discard", systemImage: "trash") { window.sheet = .discard }
                 .help("Discard this review (⌘⌫)")
             Menu("More", systemImage: "ellipsis.circle") {

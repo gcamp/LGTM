@@ -53,7 +53,7 @@ struct MenuContentView: View {
             SectionHeader(title: "To review", count: store.localTrials.count + drafts.count)
             ForEach(store.localTrials) { trial in
                 PRRow(
-                    glyph: Glyph(symbol: "laptopcomputer", color: .accentColor), title: trial.title,
+                    glyph: .trial, title: trial.title,
                     repo: URL(fileURLWithPath: trial.repoPath).lastPathComponent, branch: trial.branch,
                     date: trial.createdAt
                 ) { openReview(.trial(trial.id)) }
@@ -160,26 +160,6 @@ private struct SectionHeader: View {
             .foregroundStyle(.secondary)
             .padding(.horizontal, 8)
             .padding(.top, 4)
-    }
-}
-
-private struct Glyph {
-    var symbol: String
-    var color: Color
-
-    init(symbol: String, color: Color) {
-        self.symbol = symbol
-        self.color = color
-    }
-
-    init(section: PRSection) {
-        switch section {
-        case .draft: self.init(symbol: "pencil.circle", color: .secondary)
-        case .ciFailing: self.init(symbol: "xmark.circle.fill", color: .red)
-        case .changesRequested: self.init(symbol: "exclamationmark.bubble.fill", color: .orange)
-        case .readyToMerge: self.init(symbol: "checkmark.circle.fill", color: .green)
-        case .awaitingReview: self.init(symbol: "clock", color: .secondary)
-        }
     }
 }
 

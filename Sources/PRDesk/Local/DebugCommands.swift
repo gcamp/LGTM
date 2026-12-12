@@ -10,7 +10,7 @@ import WebKit
 /// exercises the handled-mark rules on synthetic PRs. <target> is trial:<id> or pr:<owner/name>#<n>.
 @MainActor
 enum DebugCommands {
-    static func runIfRequested(store: AppStore, trialStore: TrialStore, poller: PRPoller, hub: ReviewHub) {
+    static func runIfRequested(store: AppStore, trialStore: TrialStore, poller: PRPoller, hub: ReviewHub, projects: ProjectStore) {
         guard let command = ProcessInfo.processInfo.environment["PRDESK_DEBUG"] else { return }
         Task {
             if command == "watch" {
@@ -18,7 +18,7 @@ enum DebugCommands {
             } else if command.hasPrefix("review:"), let target = parseTarget(String(command.dropFirst("review:".count))) {
                 await printReview(for: target)
             } else if command.hasPrefix("snapshot:"), let target = parseTarget(String(command.dropFirst("snapshot:".count))) {
-                await snapshot(target, store: store, poller: poller, hub: hub)
+                await snapshot(target, store: store, poller: poller, hub: hub, projects: projects)
             } else if command == "handled-check" {
                 checkHandledRules()
             } else if command.hasPrefix("send:") {
@@ -129,7 +129,7 @@ enum DebugCommands {
         return document.querySelectorAll('.comment').length;
         """
 
-    private static func snapshot(_ target: ReviewTarget, store: AppStore, poller: PRPoller, hub: ReviewHub) async {
+    private static func snapshot(_ target: ReviewTarget, store: AppStore, poller: PRPoller, hub: ReviewHub, projects: ProjectStore) async {
         do {
             store.replyStore.start()
             store.localTrials = await TrialStore.loadLiveTrials()
@@ -139,7 +139,7 @@ enum DebugCommands {
             }
             hub.selection = target
             let state = MainWindowState()
-            let root = MainWindow(state: state).environment(store).environment(poller).environment(hub)
+            let root = MainWindow(state: state).environment(store).environment(poller).environment(hub).environment(projects)
             let hosting = NSHostingController(rootView: root)
             hosting.sceneBridgingOptions = .all
             let window = NSWindow(

@@ -8,6 +8,8 @@ final class PRPoller {
     private(set) var lastRefreshed: Date?
     private(set) var isRefreshing = false
 
+    /// Called after each successful poll, e.g. to look up the sessions behind new PRs.
+    @ObservationIgnored var onRefreshed: (@MainActor () -> Void)?
     @ObservationIgnored private let store: AppStore
     @ObservationIgnored private var loop: Task<Void, Never>?
     /// Sections from the previous successful poll; nil until the first one, so launch doesn't notify.
@@ -37,6 +39,7 @@ final class PRPoller {
             store.remotePRs = handled.prs
             store.lastError = nil
             lastRefreshed = .now
+            onRefreshed?()
         } catch {
             store.lastError = GitHubClient.describe(error)
         }

@@ -76,6 +76,9 @@ final class ReviewModel {
 
     var backgroundState: BackgroundState? { deliveryJobId.flatMap { runTracker?.states[$0] } }
 
+    /// A trial or a draft; an open, ready PR has nothing left to publish.
+    var canPublish: Bool { context.map { $0.pullRequest?.isDraft != false } ?? false }
+
     var canToggleSinceLastReview: Bool { diff?.canShowSinceLastReview == true || mode == .sinceLastReview }
 
     func load() async {
