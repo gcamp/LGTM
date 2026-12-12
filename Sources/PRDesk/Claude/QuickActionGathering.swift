@@ -138,13 +138,16 @@ enum JobLog {
         if columns.count == 3 { line = columns[2] }
         var text = String(line)
         if let stamp = text.prefixMatch(of: /\d{4}-\d\d-\d\dT[\d:.]+Z ?/) { text.removeSubrange(stamp.range) }
-        text = text.replacing(/\x{1B}\[[0-9;]*[A-Za-z]/, with: "")
+        // gh prints the escape character as a literal "^[".
+        text = text.replacing(/(?:\x{1B}|\^\[)\[[0-9;]*[A-Za-z]/, with: "")
         if text.hasSuffix("\r") { text.removeLast() }
         return text.count > maxLineLength ? String(text.prefix(maxLineLength)) + "…" : text
     }
 
+    /// Skips "##[group]Run" lines, which echo the step's script rather than its output.
     static func looksLikeError(_ line: String) -> Bool {
-        line.contains("##[error]") || line.contains("FAILED") || line.contains("error:") || line.contains("Error:")
+        guard !line.hasPrefix("##[group]Run") else { return false }
+        return line.contains("##[error]") || line.contains(/\bFAILED\b/) || line.contains("error:") || line.contains("Error:")
             || line.contains("error[")
     }
 }

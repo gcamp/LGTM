@@ -117,6 +117,9 @@ struct QuickActionTests {
         #expect(lines[4] == "line 0")
         #expect(lines.last == "line 299")
         #expect(JobLog.condense("a\tb\t2026-12-05T04:31:25Z \u{1B}[36;1mhello\u{1B}[0m") == "hello")
+        #expect(JobLog.condense("a\tb\t2026-12-05T04:31:25Z ^[[36;1mgh^[[0m") == "gh")
+        #expect(!JobLog.looksLikeError("  LOG_FAILED_ASSERTS_TO: /tmp/x.log"))
+        #expect(!JobLog.looksLikeError("##[group]Run echo error: no"))
     }
 
     @Test func parsesPorcelainWorktrees() {
