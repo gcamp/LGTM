@@ -100,6 +100,16 @@ struct SidebarFilterTests {
         #expect(SidebarStatus.of(.pullRequest(handled), review: .unreviewed, quickActionRunning: false) == [.handled])
     }
 
+    /// Activity, even Claude replying, doesn't pull a snoozed item out of the tail or into Needs Me.
+    @Test func snoozedItemsGoToTheTail() {
+        let item = ProjectItem.pullRequest(pr(.changesRequested))
+        let statuses = SidebarStatus.of(item, review: .unreviewed, quickActionRunning: false, snoozed: true)
+        #expect(statuses == [.snoozed])
+        #expect(!SidebarFilter(statuses: SidebarStatus.needsMe).matches(statuses))
+        let tail = SidebarTail([item], statuses: [item.target: statuses], needsUser: [item.target], filtering: false)
+        #expect(tail.waiting == [item] && tail.actionable.isEmpty)
+    }
+
     private func pr(_ section: PRSection, number: Int = 1) -> RemotePR {
         RemotePR(
             repo: "o/r", number: number, title: "PR \(number)", url: URL(string: "https://github.com/o/r/pull/\(number)")!,

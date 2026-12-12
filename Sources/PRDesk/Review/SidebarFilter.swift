@@ -3,7 +3,7 @@ import SwiftUI
 /// A status the sidebar can filter reviews and PRs by.
 enum SidebarStatus: String, CaseIterable, Hashable {
     case notReviewed, waitingOnClaude, newCommits, quickActionRunning, draft, ciFailing, changesRequested, handled,
-         awaitingReview, readyToMerge
+         awaitingReview, readyToMerge, snoozed
 
     var title: String {
         switch self {
@@ -17,15 +17,19 @@ enum SidebarStatus: String, CaseIterable, Hashable {
         case .handled: "Handled"
         case .awaitingReview: "Awaiting Review"
         case .readyToMerge: "Ready to Merge"
+        case .snoozed: "Snoozed"
         }
     }
 
     /// What `ReviewHub.needsAttention` counts: reviews to do and PRs waiting on the user.
     static let needsMe: Set<SidebarStatus> = [.notReviewed, .newCommits, .ciFailing, .changesRequested, .readyToMerge]
 
-    /// Every status an item has; a draft PR carries both `.draft` and its review status.
-    static func of(_ item: ProjectItem, review: ReviewStatus, quickActionRunning: Bool) -> Set<SidebarStatus> {
+    /// Every status an item has; a draft PR carries both `.draft` and its review status. A snoozed item is only snoozed.
+    static func of(
+        _ item: ProjectItem, review: ReviewStatus, quickActionRunning: Bool, snoozed: Bool = false
+    ) -> Set<SidebarStatus> {
         var statuses: Set<SidebarStatus> = quickActionRunning ? [.quickActionRunning] : []
+        if snoozed { return statuses.union([.snoozed]) }
         if case .pullRequest(let pr) = item, pr.section != .draft {
             if pr.handled {
                 statuses.insert(.handled)
@@ -116,11 +120,14 @@ struct SidebarStatusCounts: Equatable {
 
 extension ReviewHub {
     /// Every sidebar item's statuses, by review.
-    func sidebarStatuses(_ sidebar: SidebarGrouping, quickActions: QuickActionRunner) -> [ReviewTarget: Set<SidebarStatus>] {
+    func sidebarStatuses(
+        _ sidebar: SidebarGrouping, quickActions: QuickActionRunner, snoozed: Set<ReviewTarget> = []
+    ) -> [ReviewTarget: Set<SidebarStatus>] {
         var result: [ReviewTarget: Set<SidebarStatus>] = [:]
         for item in sidebar.groups.flatMap(\.items) + sidebar.loose {
             result[item.target] = SidebarStatus.of(
-                item, review: status(for: item.target), quickActionRunning: quickActions.activeRun(for: item.target) != nil)
+                item, review: status(for: item.target), quickActionRunning: quickActions.activeRun(for: item.target) != nil,
+                snoozed: snoozed.contains(item.target))
         }
         return result
     }
@@ -254,7 +261,7 @@ struct SidebarFilterPopover: View {
     private static let clusters: [(title: String, statuses: [SidebarStatus])] = [
         ("You", [.notReviewed, .newCommits, .ciFailing, .changesRequested, .readyToMerge]),
         ("Claude", [.waitingOnClaude, .quickActionRunning]),
-        ("Others", [.draft, .awaitingReview, .handled]),
+        ("Others", [.draft, .awaitingReview, .handled, .snoozed]),
     ]
 
     var body: some View {

@@ -21,6 +21,7 @@ struct Glyph {
     }
 
     static let trial = Glyph(symbol: "laptopcomputer", color: .accentColor)
+    static let snoozed = Glyph(symbol: "moon.zzz", color: .indigo)
 
     init(item: ProjectItem) {
         switch item {
@@ -44,6 +45,7 @@ extension Glyph {
         case .handled: self.init(symbol: "checkmark.circle", color: .secondary)
         case .awaitingReview: self.init(section: .awaitingReview)
         case .readyToMerge: self.init(section: .readyToMerge)
+        case .snoozed: self = .snoozed
         }
     }
 }

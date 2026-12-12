@@ -55,31 +55,34 @@ struct MenuContentView: View {
         if !store.localTrials.isEmpty || !drafts.isEmpty {
             SectionHeader(title: "To review", count: store.localTrials.count + drafts.count)
             ForEach(store.localTrials) { trial in
+                let snoozed = store.isSnoozed(.trial(trial.id))
                 PRRow(
-                    glyph: .trial, title: trial.title, project: store.project(for: .trial(trial.id)), openProject: openProject,
-                    repo: URL(fileURLWithPath: trial.repoPath).lastPathComponent, branch: trial.branch,
-                    date: trial.createdAt, target: .trial(trial.id)
+                    glyph: snoozed ? .snoozed : .trial, title: trial.title, project: store.project(for: .trial(trial.id)),
+                    openProject: openProject, repo: URL(fileURLWithPath: trial.repoPath).lastPathComponent, branch: trial.branch,
+                    date: trial.createdAt, isDimmed: snoozed, target: .trial(trial.id)
                 ) { openReview(.trial(trial.id)) }
             }
             ForEach(drafts) { pr in
+                let snoozed = store.isSnoozed(pr.target)
                 PRRow(
-                    glyph: Glyph(section: .draft), title: pr.title,
+                    glyph: snoozed ? .snoozed : Glyph(section: .draft), title: pr.title,
                     project: store.project(for: .pullRequest(repo: pr.repo, number: pr.number)), openProject: openProject,
                     repo: pr.shortRepo, branch: pr.headRef,
-                    date: pr.updatedAt, browserURL: pr.url, target: .pullRequest(repo: pr.repo, number: pr.number)
+                    date: pr.updatedAt, browserURL: pr.url, isDimmed: snoozed, target: .pullRequest(repo: pr.repo, number: pr.number)
                 ) { openReview(.pullRequest(repo: pr.repo, number: pr.number)) }
             }
         }
     }
 
-    /// Handled changes-requested PRs sit dimmed under their own sub-header at the bottom of the section.
+    /// Handled changes-requested PRs, then snoozed ones, sit dimmed under their own sub-headers at the bottom of the section.
     @ViewBuilder
     private func githubSection(_ section: PRSection) -> some View {
         let prs = store.remotePRs.filter { $0.section == section }
-        let handled = prs.filter(\.handled)
+        let snoozed = prs.filter { store.isSnoozed($0.target) }
+        let handled = prs.filter { $0.handled && !store.isSnoozed($0.target) }
         if !prs.isEmpty {
             SectionHeader(title: section.title, count: prs.count)
-            ForEach(prs.filter { !$0.handled }) { pr in
+            ForEach(prs.filter { !$0.handled && !store.isSnoozed($0.target) }) { pr in
                 githubRow(pr)
             }
             if !handled.isEmpty {
@@ -89,13 +92,21 @@ struct MenuContentView: View {
                     githubRow(pr)
                 }
             }
+            if !snoozed.isEmpty {
+                SectionHeader(title: "Snoozed", count: snoozed.count)
+                    .padding(.leading, 24)
+                ForEach(snoozed) { pr in
+                    githubRow(pr)
+                }
+            }
         }
     }
 
     private func githubRow(_ pr: RemotePR) -> some View {
         PRRow(
-            glyph: Glyph(section: pr.section), title: pr.title, repo: pr.shortRepo, branch: pr.headRef,
-            date: pr.updatedAt, hasConflicts: pr.hasConflicts, isDimmed: pr.handled, handledToggle: handledToggle(for: pr),
+            glyph: store.isSnoozed(pr.target) ? .snoozed : Glyph(section: pr.section), title: pr.title, repo: pr.shortRepo,
+            branch: pr.headRef, date: pr.updatedAt, hasConflicts: pr.hasConflicts,
+            isDimmed: pr.handled || store.isSnoozed(pr.target), handledToggle: handledToggle(for: pr),
             target: .pullRequest(repo: pr.repo, number: pr.number)
         ) { open(pr.url) }
     }
