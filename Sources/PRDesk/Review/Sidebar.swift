@@ -19,7 +19,7 @@ struct Sidebar: View {
 
     var body: some View {
         let full = store.sidebar
-        let statuses = hub.sidebarStatuses(full, quickActions: quickActions)
+        let statuses = hub.sidebarStatuses(full, quickActions: quickActions, snoozed: store.snoozedTargets)
         let sidebar = filter.apply(to: full, statuses: statuses, keeping: selection)
         let needsUser = hub.needsUser(statuses, quickActions: quickActions)
         List(selection: $selection) {
@@ -91,6 +91,10 @@ struct Sidebar: View {
         .safeAreaInset(edge: .bottom, spacing: 0) {
             SidebarFilterBar(filter: $filter, counts: SidebarStatusCounts(statuses.values))
         }
+        .sheet(item: snoozePromptBinding) { prompt in SnoozeSheet(prompt: prompt) }
+        .onChange(of: selection) { old, new in
+            for case .review(let target) in old.union(new) { store.markSnoozeSeen(target) }
+        }
         .alert("Rename Project", isPresented: renamingBinding, presenting: renaming) { project in
             TextField("Name", text: $newName)
             Button("Rename") { projects.rename(project.id, to: newName) }
@@ -133,6 +137,10 @@ struct Sidebar: View {
         if !handleable.isEmpty, handleable.count == items.count {
             let action = HandledAction(prs: handleable)
             Button(action.title, systemImage: action.symbol) { store.toggleHandled(handleable) }
+            Divider()
+        }
+        if !reviews.isEmpty, reviews.count == items.count {
+            SnoozeMenu(targets: reviews)
             Divider()
         }
         if reviews.count == 1, let target = reviews.first {
@@ -257,6 +265,10 @@ struct Sidebar: View {
     private var deletingBinding: Binding<Bool> {
         Binding(get: { deleting != nil }, set: { if !$0 { deleting = nil } })
     }
+
+    private var snoozePromptBinding: Binding<SnoozePrompt?> {
+        Binding(get: { store.snoozePrompt }, set: { store.snoozePrompt = $0 })
+    }
 }
 
 extension AppStore {
@@ -273,6 +285,7 @@ extension AppStore {
 
 /// A project's row: name, whether it has notes, how many items the user can act on and whether any needs them.
 private struct ProjectHeader: View {
+    @Environment(AppStore.self) private var store
     @Environment(ReviewHub.self) private var hub
     @Environment(ProjectStore.self) private var projects
     let group: ProjectGroup
@@ -292,7 +305,7 @@ private struct ProjectHeader: View {
                     .foregroundStyle(.secondary)
             }
             Spacer(minLength: 4)
-            if hub.needsAttention(tail.actionable) {
+            if hub.needsAttention(tail.actionable.filter { !store.isSnoozed($0.target) }) {
                 Circle().fill(.orange).frame(width: 7, height: 7)
                     .help("Something here needs you")
             }
@@ -362,7 +375,7 @@ private struct WaitingTailToggle: View {
         }
         .buttonStyle(.plain)
         .onHover { isHovered = $0 }
-        .help(expanded ? "Hide items waiting on a reviewer or Claude" : "Show items waiting on a reviewer or Claude")
+        .help(expanded ? "Hide items waiting on a reviewer or Claude, or snoozed" : "Show items waiting on a reviewer or Claude, or snoozed")
     }
 }
 
@@ -409,7 +422,7 @@ struct ItemRow: View {
 
     var body: some View {
         HStack(alignment: .firstTextBaseline, spacing: 6) {
-            let glyph = Glyph(item: item)
+            let glyph = snooze == nil ? Glyph(item: item) : .snoozed
             Image(systemName: glyph.symbol)
                 .foregroundStyle(glyph.color)
                 .frame(width: 14)
@@ -427,7 +440,13 @@ struct ItemRow: View {
                 .foregroundStyle(.secondary)
                 if let run = quickActions.activeRun(for: item.target) { RunningLabel(run: run) }
                 HStack(spacing: 8) {
-                    statusLabel
+                    if let snooze {
+                        SnoozeStatusLabel(
+                            record: snooze, hasActivity: store.hasActivityWhileSnoozed(item.target), detail: sectionTitle)
+                    } else {
+                        statusLabel
+                    }
+                    if store.isBackFromSnooze(item.target) { BackFromSnoozeLabel() }
                     let model = hub.model(for: item.target)
                     if let phase = model.deliveryPhase { DeliveryLabel(phase: phase) }
                     let pending = model.pendingCount
@@ -447,9 +466,10 @@ struct ItemRow: View {
                     .help(action.title)
                     .revealed(isHovered)
             }
+            SnoozeHoverButton(target: item.target, isHovered: isHovered)
         }
         .padding(.vertical, 3)
-        .opacity(isHandled ? 0.6 : 1)
+        .opacity(isHandled ? 0.6 : snooze != nil ? 0.7 : 1)
         .onHover { isHovered = $0 }
     }
 
@@ -465,6 +485,13 @@ struct ItemRow: View {
         case .trial(let trial): trial.branch
         case .pullRequest(let pr): pr.headRef
         }
+    }
+
+    private var snooze: SnoozeRecord? { store.snooze(for: item.target) }
+
+    private var sectionTitle: String? {
+        if case .pullRequest(let pr) = item, pr.section != .draft { return pr.section.title }
+        return nil
     }
 
     private var isHandled: Bool {

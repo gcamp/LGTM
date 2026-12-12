@@ -982,6 +982,7 @@ function handleAction(element) {
     case "toggle-file": toggleFile(fileIndex); break;
     case "edit-header": startHeaderEdit(); break;
     case "open-project": post({ type: "openProject" }); break;
+    case "snooze": post({ type: "snooze" }); break;
     case "save-header": saveHeaderEdit(); break;
     case "cancel-header": cancelHeaderEdit(); break;
     case "save-new": saveNewComment(); break;

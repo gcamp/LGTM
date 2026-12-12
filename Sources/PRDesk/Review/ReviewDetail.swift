@@ -112,6 +112,7 @@ struct ReviewDetail: View {
         }
         items.append(sessionItem(context))
         if let age = age(of: context) { items.append(.init(text: age)) }
+        items.append(store.snoozeHeaderItem(for: model.target))
         return items
     }
 

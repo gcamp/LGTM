@@ -107,6 +107,8 @@ final class ReviewHub {
         guard let key = event.key, let model = models.values.first(where: { $0.target.storageKey == key }) else { return }
         if event.type == "openProject" {
             showProject(of: model.target)
+        } else if event.type == "snooze" {
+            store.snoozePrompt = SnoozePrompt(targets: [model.target])
         } else {
             model.handle(event)
         }
