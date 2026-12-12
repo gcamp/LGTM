@@ -146,6 +146,11 @@ struct InboxPane: View {
                 .foregroundStyle(.secondary)
                 .lineLimit(1)
                 .fixedSize()
+            if item.doneOnGitHub {
+                Label("Done on GitHub", systemImage: "checkmark.circle")
+                    .foregroundStyle(.secondary)
+                    .fixedSize()
+            }
             Spacer(minLength: 8)
             Button("Open in Browser", systemImage: "safari") { inbox.openInBrowser(item, at: browser.currentURL) }
                 .help("Open in Browser (⇧⌘O)")

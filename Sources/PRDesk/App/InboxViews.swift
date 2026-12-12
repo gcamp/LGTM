@@ -25,6 +25,11 @@ extension InboxItem {
         }
     }
 
+    /// Read threads recede, as on github.com; one done there fades further.
+    var rowOpacity: Double {
+        doneOnGitHub ? 0.4 : unread ? 1 : 0.6
+    }
+
     /// CI only matters while the PR can still change.
     var visibleCI: CIState? {
         guard let details, details.state == .open || details.state == .draft else { return nil }
@@ -87,6 +92,39 @@ struct InboxCaption: View {
     }
 }
 
+/// The leading blue dot of an unread row; read rows keep its space so titles line up.
+struct InboxUnreadDot: View {
+    let item: InboxItem
+
+    var body: some View {
+        Circle()
+            .fill(Color.accentColor)
+            .frame(width: 7, height: 7)
+            .opacity(item.unread ? 1 : 0)
+            .accessibilityLabel(item.unread ? "Unread" : "")
+    }
+}
+
+/// The title, bold while unread, with a note under it once the thread was done on GitHub.
+struct InboxRowText: View {
+    let item: InboxItem
+    let spacing: CGFloat
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: spacing) {
+            Text(item.title)
+                .fontWeight(item.unread ? .semibold : .regular)
+                .lineLimit(2)
+            InboxCaption(item: item)
+            if item.doneOnGitHub {
+                Label("Done on GitHub", systemImage: "checkmark.circle")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+        }
+    }
+}
+
 /// Open / Open in Browser / Mark as Read / Mark as Done, for context menus. `open` shows a thread in the main window.
 struct InboxActions: View {
     @Environment(InboxPoller.self) private var inbox
@@ -133,7 +171,8 @@ struct InboxDoneButton: View {
     }
 }
 
-/// The popover's Inbox, ending with "Mark all as done", confirmed inline since the popover can't host a dialog.
+/// The popover's unread threads, ending with "Mark all as done", confirmed inline since the popover can't host a dialog.
+/// Read ones stay in the main window only, so they don't push the PRs out of the popover.
 struct InboxMenuSection: View {
     @Environment(AppStore.self) private var store
     @Environment(InboxPoller.self) private var inbox
@@ -141,8 +180,9 @@ struct InboxMenuSection: View {
     @State private var confirmingAllDone = false
 
     var body: some View {
-        if !store.inbox.isEmpty || inbox.lastError != nil {
-            Text("Inbox  \(store.inbox.count)")
+        let items = store.unreadInbox
+        if !items.isEmpty || inbox.lastError != nil {
+            Text("Inbox  \(items.count)")
                 .font(.caption.weight(.semibold))
                 .foregroundStyle(.secondary)
                 .padding(.horizontal, 8)
@@ -153,11 +193,11 @@ struct InboxMenuSection: View {
                     .foregroundStyle(.orange)
                     .padding(.horizontal, 8)
             }
-            ForEach(store.inbox) { item in
+            ForEach(items) { item in
                 InboxMenuRow(item: item, open: open)
             }
-            if !store.inbox.isEmpty {
-                markAllDone
+            if !items.isEmpty {
+                markAllDone(items)
                     .controlSize(.large)
                     .padding(.horizontal, 8)
                     .padding(.vertical, 4)
@@ -165,14 +205,14 @@ struct InboxMenuSection: View {
         }
     }
 
-    @ViewBuilder private var markAllDone: some View {
+    @ViewBuilder private func markAllDone(_ items: [InboxItem]) -> some View {
         if confirmingAllDone {
             HStack {
                 Button {
-                    inbox.markAllDone()
+                    inbox.markDone(items)
                     confirmingAllDone = false
                 } label: {
-                    Text("Mark \(store.inbox.count) as done on GitHub").frame(maxWidth: .infinity)
+                    Text("Mark \(items.count) as done on GitHub").frame(maxWidth: .infinity)
                 }
                 .buttonStyle(.borderedProminent)
                 .tint(.red)
@@ -183,7 +223,7 @@ struct InboxMenuSection: View {
             Button {
                 confirmingAllDone = true
             } label: {
-                Text("Mark all \(store.inbox.count) as done").frame(maxWidth: .infinity)
+                Text("Mark all \(items.count) as done").frame(maxWidth: .infinity)
             }
             .buttonStyle(.bordered)
         }
@@ -196,18 +236,15 @@ private struct InboxMenuRow: View {
     @State private var isHovered = false
 
     var body: some View {
-        HStack(alignment: .firstTextBaseline, spacing: 8) {
+        HStack(alignment: .firstTextBaseline, spacing: 6) {
+            InboxUnreadDot(item: item)
             Image(systemName: item.glyph.symbol)
                 .foregroundStyle(item.glyph.color)
                 .frame(width: 16)
-            VStack(alignment: .leading, spacing: 2) {
-                Text(item.title)
-                    .lineLimit(2)
-                InboxCaption(item: item)
-            }
+            InboxRowText(item: item, spacing: 2)
             InboxDoneButton(item: item).revealed(isHovered)
         }
-        .opacity(item.unread ? 1 : 0.55)
+        .opacity(item.rowOpacity)
         .padding(.horizontal, 8)
         .padding(.vertical, 5)
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -227,18 +264,15 @@ struct InboxSidebarRow: View {
 
     var body: some View {
         HStack(alignment: .firstTextBaseline, spacing: 6) {
+            InboxUnreadDot(item: item)
             Image(systemName: item.glyph.symbol)
                 .foregroundStyle(item.glyph.color)
                 .frame(width: 14)
-            VStack(alignment: .leading, spacing: 3) {
-                Text(item.title)
-                    .lineLimit(2)
-                InboxCaption(item: item)
-            }
+            InboxRowText(item: item, spacing: 3)
             InboxDoneButton(item: item).revealed(isHovered)
         }
         .padding(.vertical, 3)
-        .opacity(item.unread ? 1 : 0.55)
+        .opacity(item.rowOpacity)
         .onHover { isHovered = $0 }
         .simultaneousGesture(TapGesture().onEnded(openUnlessExtendingSelection))
     }
@@ -290,6 +324,7 @@ struct InboxDetail: View {
 
     private func summary(of item: InboxItem) -> String {
         var parts = ["\(item.repo)\(item.number.map { "#\($0)" } ?? "")", item.reasonLabel]
+        if item.doneOnGitHub { parts.append("Done on GitHub") }
         if let author = item.details?.author { parts.append("by \(author)") }
         if let state = item.details?.state { parts.append(state.label) }
         if let ci = item.visibleCI { parts.append(ci.label) }

@@ -2,7 +2,8 @@ import AppKit
 import SwiftUI
 
 /// PRDESK_DEBUG=snapshot:inbox: the main window with the inbox, the sidebar and popover with and without every hover
-/// control shown, and the first thread opened in the pane. Read and done only print their `gh` commands.
+/// control shown, and the second thread opened in the pane, then dropped as if done on github.com. Read and done only
+/// print their `gh` commands; with fewer than two unread threads, every third one is shown unread.
 @MainActor
 enum InboxSnapshot {
     static func run(
@@ -12,8 +13,11 @@ enum InboxSnapshot {
         inbox.dryRun = true
         do {
             await DebugCommands.loadProjectState(store: store, projects: projects, inbox: inbox)
-            print("\(store.inbox.count) in the inbox, \(store.remotePRs.count) PRs")
+            print("\(store.inbox.count) in the inbox, \(store.unreadInbox.count) unread, \(store.remotePRs.count) PRs")
             hub.selectedItems = []
+            if store.unreadInbox.count < 2 {
+                inbox.simulate(unread: Set(store.inbox.enumerated().filter { $0.offset % 3 == 0 }.map(\.element.id)), done: [])
+            }
 
             let plain = try await render(hovered: false) {
                 mainWindow(MainWindowState(), store, poller, inbox, hub, projects, quickActions)
@@ -30,7 +34,8 @@ enum InboxSnapshot {
             let window = mainWindow(state, store, poller, inbox, hub, projects, quickActions)
             try await Task.sleep(for: .seconds(1.5))
             try await DebugCommands.captureBoth(window, state: state, name: "inbox-")
-            guard let first = store.inbox.first else { return print("inbox is empty, no thread to open") }
+            guard store.inbox.count >= 2 else { return print("fewer than two threads, none to open") }
+            let first = store.inbox[1]
             hub.openInbox(first.id)
             print("opening \(inbox.pageURL(for: first))")
             let deadline = Date.now.addingTimeInterval(20)
@@ -41,6 +46,10 @@ enum InboxSnapshot {
             try await Task.sleep(for: .seconds(2))
             print("pane shows \(state.inboxBrowser.currentURL?.absoluteString ?? "nothing")")
             try await DebugCommands.captureBoth(window, state: state, name: "inbox-pane-", webView: state.inboxBrowser.webView)
+            inbox.simulate(unread: [], done: [first.id])
+            try await Task.sleep(for: .seconds(1))
+            print("after done on GitHub: \(inbox.item(first.id).map { "kept, doneOnGitHub=\($0.doneOnGitHub)" } ?? "removed")")
+            try await DebugCommands.captureBoth(window, state: state, name: "inbox-gone-", webView: state.inboxBrowser.webView)
         } catch {
             print("error: \(error)")
         }

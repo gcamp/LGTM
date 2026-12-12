@@ -37,7 +37,8 @@ struct Sidebar: View {
                 } header: {
                     HStack {
                         Text("Inbox")
-                        Text("\(store.inbox.count)").monospacedDigit()
+                        let unread = store.unreadInbox.count
+                        if unread > 0 { Text("\(unread)").monospacedDigit().help("\(unread) unread") }
                     }
                 }
             }
