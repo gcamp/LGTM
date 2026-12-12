@@ -49,8 +49,8 @@ enum Shell {
         if let input { process.standardInput = input }
 
         // waitUntilExit() off the main thread can miss the exit and hang; the handler can't.
-        let (exited, exitContinuation) = AsyncStream<Void>.makeStream()
-        process.terminationHandler = { _ in exitContinuation.finish() }
+        let exit = ExitGate()
+        process.terminationHandler = { _ in exit.open() }
         try process.run()
         if let input, let stdin {
             input.fileHandleForWriting.write(Data(stdin.utf8))
@@ -60,10 +60,37 @@ enum Shell {
         async let stdoutData = Task.detached { out.fileHandleForReading.readDataToEndOfFile() }.value
         async let stderrData = Task.detached { err.fileHandleForReading.readDataToEndOfFile() }.value
         let (stdout, stderr) = await (String(decoding: stdoutData, as: UTF8.self), String(decoding: stderrData, as: UTF8.self))
-        for await _ in exited {}
+        await exit.wait()
         guard process.terminationStatus == 0 else {
             throw Failure(command: args.joined(separator: " "), status: process.terminationStatus, stderr: stderr, stdout: stdout)
         }
         return stdout
+    }
+}
+
+/// Resumes once the process has exited. Unlike an AsyncStream it ignores task cancellation: reading
+/// `terminationStatus` before exit throws an Objective-C exception and aborts the app.
+private final class ExitGate: @unchecked Sendable {
+    private let lock = NSLock()
+    private var exited = false
+    private var waiter: CheckedContinuation<Void, Never>?
+
+    func open() {
+        let waiter = lock.withLock {
+            exited = true
+            defer { self.waiter = nil }
+            return self.waiter
+        }
+        waiter?.resume()
+    }
+
+    func wait() async {
+        await withCheckedContinuation { continuation in
+            let alreadyExited = lock.withLock {
+                if !exited { waiter = continuation }
+                return exited
+            }
+            if alreadyExited { continuation.resume() }
+        }
     }
 }
