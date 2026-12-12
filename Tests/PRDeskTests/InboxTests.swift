@@ -1,0 +1,156 @@
+import Foundation
+import Testing
+@testable import PRDesk
+
+struct InboxTests {
+    static let threadJSON = """
+        [{
+          "id": "28052002817", "unread": true, "reason": "review_requested", "updated_at": "2026-12-10T19:06:10Z",
+          "last_read_at": null,
+          "subject": {
+            "title": "import existing secrets into terraform",
+            "url": "https://api.github.com/repos/Acme/Cloud-Infra/pulls/105",
+            "latest_comment_url": "https://api.github.com/repos/Acme/Cloud-Infra/issues/comments/7597249705",
+            "type": "PullRequest"
+          },
+          "repository": { "full_name": "Acme/Cloud-Infra", "html_url": "https://github.com/Acme/Cloud-Infra" },
+          "url": "https://api.github.com/notifications/threads/28052002817"
+        }, {
+          "id": "1", "unread": true, "reason": "subscribed", "updated_at": "2026-12-09T10:00:00Z",
+          "subject": { "title": "v2.0", "url": "https://api.github.com/repos/o/r/releases/123", "latest_comment_url": null, "type": "Release" },
+          "repository": { "full_name": "o/r", "html_url": "https://github.com/o/r" }
+        }]
+        """
+
+    @Test func mapsAThreadToAnInboxItem() throws {
+        let items = try NotificationThread.decodeList(Data(Self.threadJSON.utf8)).map(\.item)
+        let pr = try #require(items.first)
+        #expect(pr.id == "28052002817")
+        #expect(pr.kind == .pullRequest)
+        #expect(pr.number == 105)
+        #expect(pr.repo == "Acme/Cloud-Infra")
+        #expect(pr.location == "Cloud-Infra#105")
+        #expect(pr.reasonLabel == "Review requested")
+        #expect(pr.url.absoluteString == "https://github.com/Acme/Cloud-Infra/pull/105#issuecomment-7597249705")
+        #expect(pr.updatedAt == ISO8601DateFormatter().date(from: "2026-12-10T19:06:10Z"))
+        let release = items[1]
+        #expect(release.kind == .release)
+        #expect(release.number == nil)
+        #expect(release.detailsKey == nil)
+        #expect(release.url.absoluteString == "https://github.com/o/r/releases")
+    }
+
+    @Test func convertsAPIURLsToPages() {
+        let repo = URL(string: "https://github.com/o/r")!
+        func html(_ api: String?, _ kind: InboxSubjectKind, comment: String? = nil) -> String {
+            GitHubURL.html(subjectURL: api, latestCommentURL: comment, kind: kind, repository: repo).absoluteString
+        }
+        #expect(html("https://api.github.com/repos/o/r/pulls/7", .pullRequest) == "https://github.com/o/r/pull/7")
+        #expect(html("https://api.github.com/repos/o/r/issues/7", .issue) == "https://github.com/o/r/issues/7")
+        #expect(html("https://api.github.com/repos/o/r/commits/abc", .commit) == "https://github.com/o/r/commit/abc")
+        #expect(html(nil, .discussion) == "https://github.com/o/r/discussions")
+        #expect(html(nil, .checkSuite) == "https://github.com/o/r/actions")
+        #expect(html(nil, .other) == "https://github.com/o/r")
+        #expect(html(
+            "https://api.github.com/repos/o/r/pulls/7", .pullRequest,
+            comment: "https://api.github.com/repos/o/r/pulls/comments/99") == "https://github.com/o/r/pull/7#discussion_r99")
+        // The latest comment url equals the subject's when the activity isn't a comment.
+        #expect(html(
+            "https://api.github.com/repos/o/r/pulls/7", .pullRequest,
+            comment: "https://api.github.com/repos/o/r/pulls/7") == "https://github.com/o/r/pull/7")
+    }
+
+    @Test func labelsReasons() {
+        #expect(InboxReason.label("review_requested") == "Review requested")
+        #expect(InboxReason.label("mention") == "Mentioned")
+        #expect(InboxReason.label("team_mention") == "Team mentioned")
+        #expect(InboxReason.label("comment") == "Comment")
+        #expect(InboxReason.label("ci_activity") == "CI")
+        #expect(InboxReason.label("assign") == "Assigned")
+        #expect(InboxReason.label("member_feature_requested") == "Member feature requested")
+    }
+
+    @Test func parsesGhIncludeOutput() throws {
+        let text = "HTTP/2.0 304 Not Modified\nEtag: \"abc\"\r\nX-Poll-Interval: 60\r\n"
+            + "Link: <https://api.github.com/notifications?all=false&per_page=50&page=2>; rel=\"next\", "
+            + "<https://api.github.com/notifications?page=3>; rel=\"last\"\r\n\r\n[]"
+        let response = try #require(HTTPResponse.parse(text))
+        #expect(response.status == 304)
+        #expect(response.headers["etag"] == "\"abc\"")
+        #expect(response.headers["x-poll-interval"] == "60")
+        #expect(response.body == "[]")
+        #expect(HTTPResponse.nextPagePath(response.headers["link"]) == "notifications?all=false&per_page=50&page=2")
+        #expect(HTTPResponse.nextPagePath("<https://api.github.com/notifications?page=1>; rel=\"prev\"") == nil)
+        #expect(HTTPResponse.parse("not http") == nil)
+    }
+
+    @Test func sendsValidatorsAndHonorsThePollInterval() {
+        let validators = InboxValidators(etag: "W/\"e\"", lastModified: "Thu, 10 Dec 2026 20:52:33 GMT")
+        #expect(NotificationsClient.requestArguments(path: "notifications", validators: validators) == [
+            "gh", "api", "-i", "notifications",
+            "-H", "If-None-Match: W/\"e\"", "-H", "If-Modified-Since: Thu, 10 Dec 2026 20:52:33 GMT",
+        ])
+        #expect(NotificationsClient.requestArguments(path: "notifications", validators: nil) == ["gh", "api", "-i", "notifications"])
+        #expect(InboxPolling.interval(header: "120") == 120)
+        #expect(InboxPolling.interval(header: nil) == 60)
+        #expect(InboxPolling.interval(header: "5") == 30)
+        #expect(InboxPolling.interval(header: "soon") == 60)
+    }
+
+    @Test func readAndDoneCommandsTargetTheThread() {
+        #expect(NotificationsClient.markReadCommand("42") == ["gh", "api", "--method", "PATCH", "notifications/threads/42"])
+        #expect(NotificationsClient.markDoneCommand("42") == ["gh", "api", "--method", "DELETE", "notifications/threads/42"])
+        #expect(NotificationsClient.markDoneCommand("../user").last == "notifications/threads/invalid")
+    }
+
+    @Test func localMarksHoldUntilTheThreadMoves() {
+        let now = Date(timeIntervalSince1970: 1_800_000_000)
+        let a = item("1", at: now), b = item("2", at: now)
+        var overrides = InboxOverrides()
+        overrides.done["1"] = now
+        overrides.read["2"] = now
+        #expect(overrides.apply(to: [a, b]).map(\.id) == ["2"])
+        #expect(overrides.apply(to: [a, b]).first?.unread == false)
+        let moved = [item("1", at: now.addingTimeInterval(60)), item("2", at: now.addingTimeInterval(60))]
+        #expect(overrides.apply(to: moved).map(\.unread) == [true, true])
+        overrides.prune(keeping: [b])
+        #expect(overrides.done.isEmpty && overrides.read.keys.sorted() == ["2"])
+    }
+
+    @Test func announcesOnlyNewOrUpdatedThreads() {
+        let now = Date(timeIntervalSince1970: 1_800_000_000)
+        let items = [item("1", at: now), item("2", at: now.addingTimeInterval(60)), item("3", at: now)]
+        let previous = ["1": now, "2": now]
+        #expect(InboxOverrides.newThreads(in: items, previous: previous).map(\.id) == ["2", "3"])
+    }
+
+    @Test func buildsOneAliasedQueryAndReadsPartialResults() throws {
+        let now = Date.now
+        var issue = item("2", at: now)
+        issue.kind = .issue
+        var release = item("3", at: now)
+        release.kind = .release
+        release.number = nil
+        let batch = [item("1", at: now), issue, release]
+        let query = try #require(NotificationsClient.enrichmentQuery(for: batch))
+        #expect(query.contains(#"n0: repository(owner: "o", name: "r") { pullRequest(number: 1)"#))
+        #expect(query.contains(#"n1: repository(owner: "o", name: "r") { issue(number: 1)"#))
+        #expect(!query.contains("n2:"))
+        let json = """
+            {"data": {
+              "n0": {"pullRequest": {"state": "OPEN", "isDraft": false, "author": {"login": "a"},
+                     "commits": {"nodes": [{"commit": {"statusCheckRollup": {"state": "FAILURE"}}}]}}},
+              "n1": null
+            }, "errors": [{"message": "Could not resolve to a Repository"}]}
+            """
+        let details = NotificationsClient.parseDetails(Data(json.utf8), batch: batch)
+        #expect(details["1"] == InboxDetails(state: .open, ci: .failing, author: "a"))
+        #expect(details["2"] == nil)
+    }
+
+    private func item(_ id: String, at date: Date) -> InboxItem {
+        InboxItem(
+            id: id, reason: "mention", kind: .pullRequest, title: "T\(id)", repo: "o/r", number: 1,
+            url: URL(string: "https://github.com/o/r/pull/1")!, updatedAt: date, unread: true)
+    }
+}
