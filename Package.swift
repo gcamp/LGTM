@@ -11,7 +11,7 @@ let package = Package(
             name: "LGTMApp",
             dependencies: ["LGTMCore"],
             path: "Sources/LGTMApp",
-            resources: [.copy("Review/Web")]
+            resources: [.copy("Web")]
         ),
         .executableTarget(name: "lgtm", dependencies: ["LGTMCore"], path: "Sources/lgtm"),
         .testTarget(name: "LGTMTests", dependencies: ["LGTMApp", "LGTMCore", "lgtm"]),
