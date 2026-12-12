@@ -53,6 +53,10 @@ enum DebugCommands {
                 await sendLive(String(command.dropFirst("send:".count)))
             } else if await QuickActionDebug.run(command, projects: projects) {
                 // Handled there.
+            } else if await ReviewerDebugCommands.run(
+                command, store: store, poller: poller, inbox: inbox, hub: hub, projects: projects, quickActions: quickActions)
+            {
+                // Handled there.
             } else {
                 print("Unknown PRDESK_DEBUG command: \(command)")
             }

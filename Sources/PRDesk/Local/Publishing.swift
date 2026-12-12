@@ -17,8 +17,11 @@ enum Publishing {
             try await edit(number: pullRequest.number, repo: pullRequest.repo, title: context.title, body: context.body, in: nil)
         }
         try await Shell.run(["gh", "pr", "ready", "\(pullRequest.number)", "-R", pullRequest.repo])
+        let reviewers = state.reviewers ?? []
+        let failure = await requestReviewers(reviewers, number: pullRequest.number, repo: pullRequest.repo, in: nil)
         ReviewDraft.delete(for: context.target)
         PullRequestState.delete(repo: pullRequest.repo, number: pullRequest.number)
+        if let failure { throw PublishingError.reviewersNotRequested(reviewers, url: pullRequest.url, failure) }
         return pullRequest.url
     }
 
@@ -43,24 +46,51 @@ enum Publishing {
 
     private static func publishTrial(_ trial: LocalTrial, context: ReviewContext) async throws -> URL? {
         let repo = trial.draftPRRepo ?? RepoLocator.originSlug(ofCheckout: trial.repoPath)
+        // Picked in the inspector after the context was resolved, so read from the record.
+        let reviewers = TrialStore.record(trial.id)?.reviewers ?? trial.reviewers ?? []
         try await Shell.run(["git", "push", "-u", "origin", trial.branch], in: trial.repoPath)
         var url: URL?
+        var failure: String?
         if let number = trial.draftPRNumber {
             try await edit(number: number, repo: repo, title: trial.title, body: trial.body, in: trial.repoPath)
             try await Shell.run(["gh", "pr", "ready", "\(number)"] + repoFlag(repo), in: trial.repoPath)
-            let view = try await Shell.run(["gh", "pr", "view", "\(number)", "--json", "url", "-q", ".url"] + repoFlag(repo), in: trial.repoPath)
-            url = URL(string: view.trimmingCharacters(in: .whitespacesAndNewlines))
+            url = try await pullRequestURL(String(number), repo: repo, in: trial.repoPath)
+            failure = await requestReviewers(reviewers, number: number, repo: repo, in: trial.repoPath)
         } else {
-            let output = try await Shell.run(
-                ["gh", "pr", "create", "--head", trial.branch, "--base", context.baseBranch, "--title", trial.title, "--body-file", "-"]
-                    + repoFlag(repo),
-                in: trial.repoPath, stdin: trial.body)
-            url = output.split(whereSeparator: \.isNewline).last.flatMap { URL(string: String($0)) }
+            let create = ["gh", "pr", "create", "--head", trial.branch, "--base", context.baseBranch, "--title", trial.title, "--body-file", "-"]
+            do {
+                let output = try await Shell.run(
+                    create + ReviewerCommands.createFlags(reviewers) + repoFlag(repo), in: trial.repoPath, stdin: trial.body)
+                url = output.split(whereSeparator: \.isNewline).last.flatMap { URL(string: String($0)) }
+            } catch where !reviewers.isEmpty {
+                // gh opens the PR before requesting reviewers, so a failed request can leave it open.
+                guard let opened = try? await pullRequestURL(trial.branch, repo: repo, in: trial.repoPath) else { throw error }
+                url = opened
+                failure = GitHubClient.describe(error)
+            }
         }
         if let key = url.flatMap(pullRequestKey) { ProjectStore.recordPublished(trial, pullRequest: key) }
         try TrialStore.delete(trial.id)
         ReviewDraft.delete(for: context.target)
+        if let failure { throw PublishingError.reviewersNotRequested(reviewers, url: url, failure) }
         return url
+    }
+
+    /// The PR for a number or branch.
+    private static func pullRequestURL(_ selector: String, repo: String?, in directory: String) async throws -> URL? {
+        let view = try await Shell.run(["gh", "pr", "view", selector, "--json", "url", "-q", ".url"] + repoFlag(repo), in: directory)
+        return URL(string: view.trimmingCharacters(in: .whitespacesAndNewlines))
+    }
+
+    /// Runs after `gh pr ready`, so GitHub notifies them; returns why it failed, if it did.
+    private static func requestReviewers(_ logins: [String], number: Int, repo: String?, in directory: String?) async -> String? {
+        guard !logins.isEmpty else { return nil }
+        do {
+            try await Shell.run(ReviewerCommands.add(logins, number: number, repo: repo), in: directory)
+            return nil
+        } catch {
+            return GitHubClient.describe(error)
+        }
     }
 
     /// "https://github.com/Owner/Name/pull/12" → "owner/name#12".
@@ -87,5 +117,17 @@ enum Publishing {
 
     private static func repoFlag(_ repo: String?) -> [String] {
         repo.map { ["-R", $0] } ?? []
+    }
+}
+
+/// Shown through `String(describing:)`, like the other publish errors.
+enum PublishingError: Error, CustomStringConvertible {
+    case reviewersNotRequested([String], url: URL?, String)
+
+    var description: String {
+        switch self {
+        case .reviewersNotRequested(let logins, let url, let message):
+            "Published \(url?.absoluteString ?? "the PR"), but couldn't request \(logins.joined(separator: ", ")): \(message)"
+        }
     }
 }

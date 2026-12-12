@@ -16,6 +16,8 @@ struct FileInspector: View {
     var body: some View {
         let commentCounts = Dictionary(grouping: model.comments, by: \.path).mapValues(\.count)
         List(selection: selection) {
+            // A trial has no Conversation view, so its reviewers are picked here.
+            if model.context?.trial != nil { ReviewersSection(model: model) }
             Section {
                 ForEach(Array(model.files.enumerated()), id: \.offset) { index, file in
                     FileRow(file: file, commentCount: commentCounts[file.path] ?? 0)

@@ -33,6 +33,7 @@ final class ReviewModel {
     @ObservationIgnored private(set) var pageState: String?
     /// The PR's GitHub timeline, for the Conversation view.
     let conversation = ConversationModel()
+    let reviewers = ReviewersModel()
 
     /// Global so a recreated model never reuses a version the page already rendered for its key.
     private static var nextDiffVersion = 0

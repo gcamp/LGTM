@@ -97,7 +97,7 @@ struct ConversationInspector: View {
             if let conversation = model.conversation.conversation {
                 Section("Status") { StatusRows(conversation: conversation) }
                 checks(conversation)
-                reviewers(conversation)
+                ReviewersSection(model: model)
                 if !conversation.labels.isEmpty {
                     Section("Labels") {
                         ForEach(conversation.labels, id: \.name) { label in
@@ -154,26 +154,6 @@ struct ConversationInspector: View {
                             .compactMap { $0 }.joined(separator: ", "),
                         systemImage: passed > 0 ? "checkmark.circle.fill" : "minus.circle")
                     .foregroundStyle(passed > 0 ? Color.green : Color.secondary)
-                }
-            }
-        }
-    }
-
-    @ViewBuilder private func reviewers(_ conversation: PRConversation) -> some View {
-        Section("Reviewers") {
-            if conversation.reviewers.isEmpty {
-                Text("No reviewers").font(.caption).foregroundStyle(.secondary)
-            }
-            ForEach(conversation.reviewers, id: \.reviewer.login) { entry in
-                HStack(spacing: 6) {
-                    Text(entry.reviewer.login).lineLimit(1)
-                    if entry.reviewer.isBot { Text("bot").font(.caption2).foregroundStyle(.secondary) }
-                    Spacer(minLength: 4)
-                    let verdict = Verdict(entry.verdict)
-                    Label(verdict.title, systemImage: verdict.symbol)
-                        .labelStyle(.titleAndIcon)
-                        .font(.caption)
-                        .foregroundStyle(verdict.color)
                 }
             }
         }
@@ -283,23 +263,6 @@ private struct CheckRow: View {
         case .pending: .orange
         case .passed: .green
         case .skipped: .secondary
-        }
-    }
-}
-
-/// A review state as the inspector shows it.
-private struct Verdict {
-    let title: String
-    let symbol: String
-    let color: Color
-
-    init(_ state: String) {
-        switch state {
-        case "APPROVED": (title, symbol, color) = ("Approved", "checkmark", .green)
-        case "CHANGES_REQUESTED": (title, symbol, color) = ("Changes requested", "exclamationmark.bubble", .red)
-        case "REQUESTED": (title, symbol, color) = ("Requested", "clock", .orange)
-        case "DISMISSED": (title, symbol, color) = ("Dismissed", "minus.circle", .secondary)
-        default: (title, symbol, color) = ("Commented", "text.bubble", .secondary)
         }
     }
 }

@@ -121,6 +121,7 @@ struct PullRequestState: Codable, Hashable, Sendable {
     var title: String?
     var body: String?
     var conversationSeenAt: Date?   // when the user last looked at the PR's conversation
+    var reviewers: [String]?        // chosen while a draft, requested when it is marked ready
 
     static func load(repo: String, number: Int) -> PullRequestState {
         StateCoding.load(PullRequestState.self, from: url(repo: repo, number: number)) ?? PullRequestState()
