@@ -44,6 +44,8 @@ struct LGTM: App {
         if let command = DebugEnvironment.command {
             let app = DebugApp(
                 store: store, trialStore: trialStore, poller: poller, inbox: inbox, hub: hub, projects: projects, quickActions: quickActions)
+            // Debug runs wait on replies the CLI writes, so they listen for its changes like the app does.
+            storeChanges.start()
             DebugCommands.run(command, app: app)
             return
         }
