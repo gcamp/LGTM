@@ -8,6 +8,7 @@ struct SettingsView: View {
     @AppStorage(Preferences.showsMenuBarKey) private var showsMenuBar = false
     @AppStorage(Preferences.dockModeKey) private var dockMode = DockMode.always
     @AppStorage(Preferences.badgesDockKey) private var badgesDock = true
+    @State private var badgeBlocked = false
     @State private var launchAtLogin = LaunchAtLogin.isEnabled
     @State private var launchError: String?
 
@@ -51,6 +52,16 @@ struct SettingsView: View {
                         .foregroundStyle(.secondary)
                 }
                 Toggle("Badge the Dock icon", isOn: $badgesDock)
+                    .onChange(of: badgesDock) { refreshBadgePermission() }
+                if badgesDock && badgeBlocked {
+                    HStack {
+                        Text("macOS is hiding the badge. Turn on Badges for \(AppName.display) in Notifications settings.")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                        Button("Open Settings", action: openNotificationSettings)
+                            .controlSize(.small)
+                    }
+                }
                 Toggle("Launch at login", isOn: $launchAtLogin)
                 if let launchError {
                     Text(launchError)
@@ -60,6 +71,7 @@ struct SettingsView: View {
             }
         }
         .formStyle(.grouped)
+        .onAppear(perform: refreshBadgePermission)
         .frame(width: 420)
         .fixedSize(horizontal: false, vertical: true)
         .onChange(of: notificationsEnabled) { _, enabled in
@@ -79,6 +91,20 @@ struct SettingsView: View {
             launchError = nil
         } catch {
             launchError = error.localizedDescription
+        }
+    }
+
+    private func refreshBadgePermission() {
+        Task {
+            if badgesDock { await Notifier.requestAuthorization() }
+            badgeBlocked = await Notifier.badgeAllowed() == false
+        }
+    }
+
+    private func openNotificationSettings() {
+        let id = Bundle.main.bundleIdentifier ?? ""
+        if let url = URL(string: "x-apple.systempreferences:com.apple.Notifications-Settings.extension?id=\(id)") {
+            NSWorkspace.shared.open(url)
         }
     }
 }

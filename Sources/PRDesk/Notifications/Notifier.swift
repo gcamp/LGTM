@@ -40,7 +40,16 @@ enum Notifier {
     @discardableResult
     static func requestAuthorization() async -> Bool {
         guard isAvailable else { return false }
-        return (try? await UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound])) ?? false
+        // Badge is asked for too: macOS hides the Dock badge unless the app may badge.
+        return (try? await UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound, .badge])) ?? false
+    }
+
+    /// Whether macOS lets LGTM badge its Dock icon; nil until the user has been asked.
+    static func badgeAllowed() async -> Bool? {
+        guard isAvailable else { return nil }
+        let settings = await UNUserNotificationCenter.current().notificationSettings()
+        guard settings.authorizationStatus != .notDetermined else { return nil }
+        return settings.badgeSetting == .enabled
     }
 
     static func post(title: String, body: String, url: URL?, kind: Kind = .claudeReplied, threadId: String? = nil) {

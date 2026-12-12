@@ -79,6 +79,7 @@ final class DockBadge {
             MainActor.assumeIsolated { self?.update() }
         }
         update()
+        if Preferences.badgesDock { Task { await Notifier.requestAuthorization() } }
     }
 
     private func update() {
