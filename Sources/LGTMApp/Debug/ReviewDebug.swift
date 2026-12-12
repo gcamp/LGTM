@@ -158,13 +158,14 @@ enum ReviewDebug {
         print("back to review: \(!state.isShowingWebPage(of: model))")
     }
 
-    /// Clicks line 2 of the longest file, shift-clicks line 4, types a comment and saves it.
+    /// Clicks line 2 of the longest file, shift-clicks line 4 (or its last line), types a comment and saves it.
     private static let simulatedComment = """
         const counts = [...document.querySelectorAll('section.file')].map((s) => s.querySelectorAll('tr.line').length);
         const longest = counts.indexOf(Math.max(...counts));
         function rows() { return document.querySelectorAll(`tr.line[data-f="${longest}"]`); }
-        rows()[1].dispatchEvent(new MouseEvent('click', { bubbles: true }));
-        rows()[3].dispatchEvent(new MouseEvent('click', { bubbles: true, shiftKey: true }));
+        const last = counts[longest] - 1;
+        rows()[Math.min(1, last)].dispatchEvent(new MouseEvent('click', { bubbles: true }));
+        rows()[Math.min(3, last)].dispatchEvent(new MouseEvent('click', { bubbles: true, shiftKey: true }));
         document.getElementById('new-text').value = commentText;
         document.querySelector('[data-action="save-new"]').click();
         rows()[0].dispatchEvent(new MouseEvent('click', { bubbles: true }));
