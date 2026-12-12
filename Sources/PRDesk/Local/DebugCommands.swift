@@ -23,6 +23,8 @@ enum DebugCommands {
                 checkHandledRules()
             } else if command.hasPrefix("send:") {
                 await sendLive(String(command.dropFirst("send:".count)))
+            } else if await QuickActionDebug.run(command) {
+                // Handled there.
             } else {
                 print("Unknown PRDESK_DEBUG command: \(command)")
             }
@@ -30,7 +32,7 @@ enum DebugCommands {
         }
     }
 
-    private static func parseTarget(_ string: String) -> ReviewTarget? {
+    static func parseTarget(_ string: String) -> ReviewTarget? {
         if string.hasPrefix("trial:") { return .trial(String(string.dropFirst("trial:".count))) }
         guard string.hasPrefix("pr:") else { return nil }
         let parts = string.dropFirst("pr:".count).split(separator: "#")
