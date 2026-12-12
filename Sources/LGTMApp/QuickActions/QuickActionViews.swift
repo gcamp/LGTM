@@ -297,7 +297,7 @@ struct QuickActionBanner: View {
 
     private func showInClaudeApp(_ sessionId: String) async {
         do {
-            try await BackgroundSessions.showInClaudeApp(sessionId: sessionId, directory: run.sessionDirectory ?? run.directory)
+            try await ClaudeAppLauncher.open(sessionId: sessionId)
             openError = nil
         } catch {
             openError = error.userMessage

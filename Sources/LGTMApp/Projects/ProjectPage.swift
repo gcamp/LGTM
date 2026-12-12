@@ -154,7 +154,7 @@ struct ProjectPage: View {
 
     private func showInClaudeApp(_ sessionId: String) async {
         do {
-            try await BackgroundSessions.showInClaudeApp(sessionId: sessionId, directory: SessionLocator.workingDirectory(of: sessionId))
+            try await ClaudeAppLauncher.open(sessionId: sessionId)
         } catch {
             sessionError = String(describing: error)
         }

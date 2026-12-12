@@ -110,11 +110,6 @@ enum BackgroundSessions {
         }
         return nil
     }
-
-    /// Opens the session in the Claude desktop app.
-    static func showInClaudeApp(sessionId: String, directory: String?) async throws {
-        try await Shell.run(["claude", "--desktop", "--resume", sessionId], in: directory, environment: .withoutClaudeSession)
-    }
 }
 
 /// Polls `claude agents --json` for the background runs reviews are waiting on.

@@ -404,8 +404,7 @@ final class ReviewModel {
     func showInClaudeApp() async {
         guard let sessionId = deliverySessionId else { return }
         do {
-            try await BackgroundSessions.showInClaudeApp(
-                sessionId: sessionId, directory: draft.delivery?.run?.directory ?? context?.workingDirectory)
+            try await ClaudeAppLauncher.open(sessionId: sessionId)
         } catch {
             errorMessage = String(describing: error)
         }
