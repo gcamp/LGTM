@@ -110,6 +110,42 @@ struct SidebarFilterTests {
         #expect(tail.waiting == [item] && tail.actionable.isEmpty)
     }
 
+    /// Next/Previous Review walks the rows as drawn: collapsed projects and tails skipped, the filter applied.
+    @Test func reviewOrderFollowsTheVisibleRows() {
+        let failing = ProjectItem.pullRequest(pr(.ciFailing, number: 1))
+        let awaiting = ProjectItem.pullRequest(pr(.awaitingReview, number: 2))
+        let hidden = ProjectItem.pullRequest(pr(.readyToMerge, number: 3))
+        let ready = ProjectItem.pullRequest(pr(.readyToMerge, number: 4))
+        let handled = ProjectItem.pullRequest(pr(.changesRequested, number: 5))
+        let draft = ProjectItem.pullRequest(pr(.draft, number: 6))
+        let sidebar = SidebarGrouping(
+            groups: [group("a", [awaiting, failing]), group("b", [hidden]), group("c", [draft])], loose: [handled, ready])
+        let statuses: [ReviewTarget: Set<SidebarStatus>] = [
+            failing.target: [.ciFailing], awaiting.target: [.awaitingReview], hidden.target: [.readyToMerge],
+            ready.target: [.readyToMerge], handled.target: [.handled], draft.target: [.draft, .notReviewed],
+        ]
+        #expect(order(sidebar, statuses) == [failing, draft, ready].map(\.target))
+        #expect(order(sidebar, statuses, expanded: ["a", SidebarLayout.looseKey]) == [failing, awaiting, draft, ready, handled].map(\.target))
+        #expect(order(sidebar, statuses, selection: [.review(awaiting.target)]) == [failing, awaiting, draft, ready].map(\.target))
+        let needsMe = SidebarFilter(statuses: SidebarStatus.needsMe)
+        #expect(order(sidebar, statuses, filter: needsMe) == [failing, draft, ready].map(\.target))
+        #expect(order(sidebar, statuses, filter: SidebarFilter(statuses: [.awaitingReview, .handled])) == [awaiting, handled].map(\.target))
+
+        let layout = SidebarLayout(
+            sidebar, statuses: statuses, needsUser: [], filter: needsMe, selection: [], collapsed: ["b"], expandedTails: [])
+        #expect(layout.groups.map(\.id) == ["a", "b", "c"] && layout.groups[1].isCollapsed)
+        #expect(layout.loose?.tail.actionable == [ready])
+    }
+
+    private func order(
+        _ sidebar: SidebarGrouping, _ statuses: [ReviewTarget: Set<SidebarStatus>], filter: SidebarFilter = SidebarFilter(),
+        selection: Set<SidebarSelection> = [], expanded: Set<String> = []
+    ) -> [ReviewTarget] {
+        SidebarLayout(
+            sidebar, statuses: statuses, needsUser: [], filter: filter, selection: selection, collapsed: ["b"], expandedTails: expanded
+        ).reviewOrder(selection: selection)
+    }
+
     private func pr(_ section: PRSection, number: Int = 1) -> RemotePR {
         RemotePR(
             repo: "o/r", number: number, title: "PR \(number)", url: URL(string: "https://github.com/o/r/pull/\(number)")!,
