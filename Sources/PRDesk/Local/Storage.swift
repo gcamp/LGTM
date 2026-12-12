@@ -9,6 +9,16 @@ enum PRDeskPaths {
     static let repoPaths = root.appendingPathComponent("repo-paths.json")
     static let handledReviews = root.appendingPathComponent("handled.json")
     static let replies = root.appendingPathComponent("replies")
+    static let projects = root.appendingPathComponent("projects")
+
+    static func projectRecord(_ id: ProjectID) -> URL {
+        projects.appendingPathComponent(id).appendingPathComponent("project.json")
+    }
+
+    /// The project's shared notes, read and updated by every session that works on it.
+    static func projectNotes(_ id: ProjectID) -> URL {
+        projects.appendingPathComponent(id).appendingPathComponent("NOTES.md")
+    }
 
     static func trialRecord(_ id: TrialID) -> URL {
         trials.appendingPathComponent("\(id).json")

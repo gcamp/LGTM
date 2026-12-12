@@ -16,6 +16,7 @@ struct LocalTrial: Codable, Identifiable, Hashable {
     var draftPRNumber: Int?     // set when the trial mirrors an existing GitHub draft
     var draftPRRepo: String?    // "owner/name" of that draft; older records lack it
     var reviewedHead: String?   // commit the user last reviewed, for the "since last review" diff
+    var projectId: ProjectID?   // project this trial belongs to; nil for records written before projects
     var createdAt: Date
 
     /// "owner/name#n" (lowercased) of the mirrored draft, the same form as `RemotePR.draftKey`.
@@ -67,4 +68,18 @@ struct RemotePR: Codable, Identifiable, Hashable {
 enum ReviewTarget: Codable, Hashable {
     case trial(TrialID)
     case pullRequest(repo: String, number: Int)
+}
+
+typealias ProjectID = String
+
+/// A body of work, usually one session's batch of PRs plus their follow-ups.
+/// Persisted at ~/.prdesk/projects/<id>/project.json, with its shared notes in NOTES.md beside it.
+struct Project: Codable, Identifiable, Hashable {
+    var id: ProjectID               // slug, also the directory name
+    var name: String
+    var createdAt: Date
+    var sessionIds: [String] = []   // Claude Code sessions that worked on it
+    var trialIds: [TrialID] = []
+    var pullRequests: [String] = [] // "owner/name#n", lowercased like RemotePR.draftKey
+    var archived: Bool = false
 }
