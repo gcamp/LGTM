@@ -64,6 +64,7 @@ struct MainWindow: View {
         } message: {
             Text("They are marked done on GitHub too.")
         }
+        .sheet(item: mergePromptBinding) { prompt in MergeSheet(prompt: prompt) }
         .alert("Published", isPresented: publishedBinding, presenting: window.publishedURL) { url in
             Button("Open PR") { openURL(url) }
             Button("Done") {}
@@ -125,6 +126,10 @@ struct MainWindow: View {
         Binding(get: { window.showsInspector && hub.selectedModel != nil }, set: { shown in
             if hub.selectedModel != nil { window.showsInspector = shown }
         })
+    }
+
+    private var mergePromptBinding: Binding<MergePrompt?> {
+        Binding(get: { store.mergePrompt }, set: { store.mergePrompt = $0 })
     }
 
     private var publishedBinding: Binding<Bool> {

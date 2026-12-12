@@ -142,6 +142,10 @@ struct Sidebar: View {
             Button(action.title, systemImage: action.symbol) { store.toggleHandled(handleable) }
             Divider()
         }
+        if reviews.count == 1, items.count == 1, let pr = store.mergeablePR(reviews[0]) {
+            Button("Merge…", systemImage: "arrow.triangle.merge") { store.promptMerge(pr) }
+            Divider()
+        }
         if !reviews.isEmpty, reviews.count == items.count {
             SnoozeMenu(targets: reviews)
             Divider()

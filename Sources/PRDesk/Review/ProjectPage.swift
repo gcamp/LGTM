@@ -11,6 +11,7 @@ struct ProjectPage: View {
     @State private var draft = ""
     @State private var isEditing = false
     @State private var sessionError: String?
+    @State private var recentMerges: [MergedPR] = []
 
     var body: some View {
         if let group = projects.group(projectId) {
@@ -20,6 +21,7 @@ struct ProjectPage: View {
                     notesSection
                     sessionsSection(group)
                     itemsSection(group)
+                    mergedSection(group.project)
                 }
                 .padding(24)
                 .frame(maxWidth: 900, alignment: .leading)
@@ -30,6 +32,7 @@ struct ProjectPage: View {
                 name = group.project.name
                 notes = ProjectStore.notes(projectId)
             }
+            .task { recentMerges = await RecentMerges.load() }
             .onChange(of: group.project.name) { _, new in name = new }
             .onChange(of: projects.notesRevision) { notes = ProjectStore.notes(projectId) }
             .alert(AppName.display, isPresented: errorBinding) {
@@ -178,8 +181,47 @@ struct ProjectPage: View {
         }
     }
 
+    /// Merged in the last two weeks, matched to the project the way open PRs are.
+    @ViewBuilder private func mergedSection(_ project: Project) -> some View {
+        let merged = recentMerges.filter {
+            ProjectMembership.project(
+                forPullRequest: $0.pr.draftKey, creator: store.sessionIndex.creator(of: $0.pr), in: store.projects)?.id == project.id
+        }
+        if !merged.isEmpty {
+            VStack(alignment: .leading, spacing: 8) {
+                Text("Merged").font(.title2.weight(.semibold))
+                ForEach(merged) { item in
+                    MergedRow(item: item)
+                        .padding(.horizontal, 10)
+                        .padding(.vertical, 6)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .background(.background.secondary, in: .rect(cornerRadius: 8))
+                        .contentShape(.rect)
+                        .onTapGesture { NSWorkspace.shared.open(item.pr.url) }
+                        .help("Open on GitHub")
+                }
+            }
+        }
+    }
+
     private var errorBinding: Binding<Bool> {
         Binding(get: { sessionError != nil }, set: { if !$0 { sessionError = nil } })
+    }
+}
+
+private struct MergedRow: View {
+    let item: MergedPR
+
+    var body: some View {
+        HStack(spacing: 8) {
+            Image(systemName: "arrow.triangle.merge").foregroundStyle(.purple)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(item.pr.title).lineLimit(1)
+                Text(verbatim: "\(item.pr.id) · merged \(item.mergedAt.formatted(.relative(presentation: .named)))")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+        }
     }
 }
 

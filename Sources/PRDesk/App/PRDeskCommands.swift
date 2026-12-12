@@ -18,7 +18,7 @@ struct PRDeskCommands: Commands {
 
     /// The selected review when the main window is focused and nothing modal covers it.
     private var model: ReviewModel? {
-        guard let window, !window.isPresenting, let model = hub.selectedModel, !model.isBusy else { return nil }
+        guard let window, !window.isPresenting, store.mergePrompt == nil, let model = hub.selectedModel, !model.isBusy else { return nil }
         return model
     }
 
@@ -140,6 +140,10 @@ struct PRDeskCommands: Commands {
         Button("Unsnooze") { if let snoozable { store.unsnooze([snoozable]) } }
             .keyboardShortcut("s", modifiers: [.command, .option, .shift])
             .disabled(snoozable.map { !store.isSnoozed($0) } ?? true)
+        let mergeable = window?.isPresenting == false ? model.flatMap { store.mergeablePR($0.target) } : nil
+        Button("Merge…") { if let mergeable { store.promptMerge(mergeable) } }
+            .keyboardShortcut("m", modifiers: [.command, .shift])
+            .disabled(mergeable == nil)
         Button("Open in Browser") { if let model { window?.openInBrowser(model) } }
             .keyboardShortcut(selectedInbox.isEmpty ? Self.openInBrowserShortcut : nil)
             .disabled(model?.context?.pullRequest == nil)

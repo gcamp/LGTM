@@ -13,13 +13,18 @@ struct ConversationActionBar: View {
         let unresolved = conversation?.unresolvedThreads ?? 0
         let needsReviewWork = unresolved > 0 || conversation?.hasChangesRequested == true || handleable != nil
         let ciFailing = conversation?.checksFailing == true
-        if needsReviewWork || ciFailing {
+        let mergeable = store.mergeablePR(model.target)
+        let merge = mergeable.flatMap { MergeOffer(pr: $0, conversation: conversation) }
+        // With nothing else to report, the bar is about merging.
+        let mergeOnly = needsReviewWork || ciFailing ? nil : merge
+        if needsReviewWork || ciFailing || merge != nil {
             HStack(spacing: 10) {
-                Image(systemName: icon(handled: handleable?.handled == true, ciFailing: ciFailing))
-                    .foregroundStyle(tint(handled: handleable?.handled == true, ciFailing: ciFailing))
+                Image(systemName: mergeOnly.map { $0.ready ? "checkmark.circle.fill" : "arrow.triangle.merge" }
+                    ?? icon(handled: handleable?.handled == true, ciFailing: ciFailing))
+                    .foregroundStyle(mergeOnly.map(mergeTint) ?? tint(handled: handleable?.handled == true, ciFailing: ciFailing))
                     .font(.title3)
                     .frame(width: 22)
-                Text(summary(conversation, handled: handleable?.handled == true, ciFailing: ciFailing))
+                Text(mergeOnly?.summary ?? summary(conversation, handled: handleable?.handled == true, ciFailing: ciFailing))
                     .font(.callout.weight(.semibold))
                     .lineLimit(1)
                 Spacer(minLength: 8)
@@ -34,11 +39,12 @@ struct ConversationActionBar: View {
                     if ciFailing { quickActionButton(.fixCI, title: "Fix CI with Claude") }
                 }
                 if let handleable { handledButton(handleable) }
+                if let mergeable, let merge { mergeButton(mergeable, offer: merge) }
             }
             .controlSize(.small)
             .padding(.horizontal, 12)
             .padding(.vertical, 6)
-            .background(tint(handled: handleable?.handled == true, ciFailing: ciFailing).opacity(0.12))
+            .background((mergeOnly.map(mergeTint) ?? tint(handled: handleable?.handled == true, ciFailing: ciFailing)).opacity(0.12))
             .overlay(alignment: .bottom) { Divider() }
             .background(.bar)
         }
@@ -63,6 +69,22 @@ struct ConversationActionBar: View {
                 .buttonStyle(.borderedProminent)
                 .help("Mark as Handled (⇧⌘H)")
         }
+    }
+
+    @ViewBuilder private func mergeButton(_ pr: RemotePR, offer: MergeOffer) -> some View {
+        if offer.ready {
+            Button("Merge…", systemImage: "arrow.triangle.merge") { store.promptMerge(pr) }
+                .buttonStyle(.borderedProminent)
+                .tint(.green)
+                .help("Merge with the repo’s method and delete the branch (⇧⌘M)")
+        } else {
+            Button("Merge…", systemImage: "arrow.triangle.merge") { store.promptMerge(pr) }
+                .help("\(offer.summary) (⇧⌘M)")
+        }
+    }
+
+    private func mergeTint(_ offer: MergeOffer) -> Color {
+        offer.ready ? Glyph(section: .readyToMerge).color : .secondary
     }
 
     private func summary(_ conversation: PRConversation?, handled: Bool, ciFailing: Bool) -> String {
