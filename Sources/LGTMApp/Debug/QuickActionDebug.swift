@@ -34,7 +34,7 @@ enum QuickActionDebug {
             print("----- prompt -----")
             print(plan.prompt.text(instructions: DebugEnvironment.prompt ?? ""))
         } catch {
-            print("error: \(QuickActionRunner.describe(error))")
+            print("error: \(error.userMessage)")
         }
     }
 
@@ -89,7 +89,7 @@ enum QuickActionDebug {
             }
             print("final: \(String(describing: runner.runs.last))")
         } catch {
-            print("error: \(QuickActionRunner.describe(error))")
+            print("error: \(error.userMessage)")
         }
     }
 }

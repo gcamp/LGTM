@@ -35,7 +35,7 @@ struct LiveSessionDelivery: ReviewDelivery {
                 return .live(name: session.displayName, sessionId: session.sessionId, jobId: session.jobId)
             } catch {
                 // Resuming a session that is running would fork it, so stop here.
-                return await fallBack(message, reason: Self.describe(error))
+                return await fallBack(message, reason: error.userMessage)
             }
         }
         var failures: [String] = []
@@ -43,13 +43,13 @@ struct LiveSessionDelivery: ReviewDelivery {
             do {
                 return .background(try await resume(sessionId, message: message, context: context))
             } catch {
-                failures.append("resuming session \(sessionId.prefix(8)): \(Self.describe(error))")
+                failures.append("resuming session \(sessionId.prefix(8)): \(error.userMessage)")
             }
         }
         do {
             return .background(try await startNew(message, context: context))
         } catch {
-            failures.append("starting a new session: \(Self.describe(error))")
+            failures.append("starting a new session: \(error.userMessage)")
         }
         return await fallBack(message, reason: failures.joined(separator: "; "))
     }
@@ -91,10 +91,5 @@ struct LiveSessionDelivery: ReviewDelivery {
 
     private static func existing(_ path: String) -> String? {
         FileManager.default.fileExists(atPath: path) ? path : nil
-    }
-
-    private static func describe(_ error: Error) -> String {
-        if let failure = error as? Shell.Failure { return failure.message }
-        return (error as? LocalizedError)?.errorDescription ?? String(describing: error)
     }
 }

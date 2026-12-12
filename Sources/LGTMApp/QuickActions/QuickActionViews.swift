@@ -183,7 +183,7 @@ struct QuickActionWindow: View {
             self.plan = plan
             prompt = plan.prompt.text(instructions: instructions)
         } catch {
-            loadError = QuickActionRunner.describe(error)
+            loadError = error.userMessage
         }
     }
 
@@ -309,7 +309,7 @@ struct QuickActionBanner: View {
             try await BackgroundSessions.showInClaudeApp(sessionId: sessionId, directory: run.sessionDirectory ?? run.directory)
             openError = nil
         } catch {
-            openError = QuickActionRunner.describe(error)
+            openError = error.userMessage
         }
     }
 }

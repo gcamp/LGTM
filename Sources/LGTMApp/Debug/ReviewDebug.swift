@@ -51,7 +51,7 @@ enum ReviewDebug {
             let session = try await LiveSessionDelivery().send(parts[1], to: context)
             print("sent to \(session.displayName) (pid \(session.pid), session \(session.sessionId))")
         } catch {
-            print("error: \((error as? LocalizedError)?.errorDescription ?? String(describing: error))")
+            print("error: \(error.userMessage)")
         }
     }
 

@@ -262,7 +262,7 @@ final class QuickActionRunner {
             let plan = try await prepare(action, on: subject)
             await startLaunched(plan, prompt: plan.prompt.text(instructions: instructions))
         } catch {
-            launches[subject.reviewTarget] = QuickActionLaunch(action: action, error: Self.describe(error))
+            launches[subject.reviewTarget] = QuickActionLaunch(action: action, error: error.userMessage)
         }
     }
 
@@ -271,13 +271,8 @@ final class QuickActionRunner {
         do {
             _ = try await start(plan, prompt: prompt)
         } catch {
-            launches[target] = QuickActionLaunch(action: plan.action, error: Self.describe(error))
+            launches[target] = QuickActionLaunch(action: plan.action, error: error.userMessage)
         }
-    }
-
-    nonisolated static func describe(_ error: Error) -> String {
-        if let failure = error as? Shell.Failure { return failure.message }
-        return (error as? LocalizedError)?.errorDescription ?? String(describing: error)
     }
 
     func dismiss(_ run: QuickActionRun) {
