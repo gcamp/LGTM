@@ -18,20 +18,8 @@ struct ReviewWebPane: View {
             Button("Back to Review", systemImage: "chevron.left", action: close)
                 .help("Return to the review")
             Divider().frame(height: 14)
-            Group {
-                Button("Back", systemImage: "arrow.left") { browser.webView.goBack() }
-                    .disabled(!browser.canGoBack)
-                Button("Forward", systemImage: "arrow.right") { browser.webView.goForward() }
-                    .disabled(!browser.canGoForward)
-                if browser.isLoading {
-                    Button("Stop", systemImage: "xmark") { browser.webView.stopLoading() }
-                } else {
-                    Button("Reload", systemImage: "arrow.clockwise") { browser.webView.reload() }
-                }
-            }
-            .labelStyle(.iconOnly)
-            .buttonStyle(.borderless)
-            .frame(width: 22)
+            // Arrows, since the chevron already means back to the review.
+            BrowserNavigation(browser: browser, back: "arrow.left", forward: "arrow.right")
             Text(location)
                 .foregroundStyle(.secondary)
                 .lineLimit(1)

@@ -203,20 +203,7 @@ struct InboxPane: View {
 
     private var toolbar: some View {
         HStack(spacing: 8) {
-            Group {
-                Button("Back", systemImage: "chevron.left") { browser.webView.goBack() }
-                    .disabled(!browser.canGoBack)
-                Button("Forward", systemImage: "chevron.right") { browser.webView.goForward() }
-                    .disabled(!browser.canGoForward)
-                if browser.isLoading {
-                    Button("Stop", systemImage: "xmark") { browser.webView.stopLoading() }
-                } else {
-                    Button("Reload", systemImage: "arrow.clockwise") { browser.webView.reload() }
-                }
-            }
-            .labelStyle(.iconOnly)
-            .buttonStyle(.borderless)
-            .frame(width: 22)
+            BrowserNavigation(browser: browser)
             Image(systemName: item.glyph.symbol)
                 .foregroundStyle(item.glyph.color)
                 .padding(.leading, 4)
@@ -242,6 +229,30 @@ struct InboxPane: View {
         .controlSize(.small)
         .padding(.horizontal, 10)
         .padding(.vertical, 6)
+    }
+}
+
+/// Back, forward, and reload or stop, as icons for a browser pane's toolbar.
+struct BrowserNavigation: View {
+    let browser: InboxBrowser
+    var back = "chevron.left"
+    var forward = "chevron.right"
+
+    var body: some View {
+        Group {
+            Button("Back", systemImage: back) { browser.webView.goBack() }
+                .disabled(!browser.canGoBack)
+            Button("Forward", systemImage: forward) { browser.webView.goForward() }
+                .disabled(!browser.canGoForward)
+            if browser.isLoading {
+                Button("Stop", systemImage: "xmark") { browser.webView.stopLoading() }
+            } else {
+                Button("Reload", systemImage: "arrow.clockwise") { browser.webView.reload() }
+            }
+        }
+        .labelStyle(.iconOnly)
+        .buttonStyle(.borderless)
+        .frame(width: 22)
     }
 }
 
