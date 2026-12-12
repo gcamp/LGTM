@@ -11,7 +11,17 @@ The user reviews trial changes locally in PRDesk instead of as GitHub drafts. Wh
 
 1. Commit everything on your branch; the working tree must be clean. Never leave work on `main`.
 2. Write the title and body **exactly as you would for the PR**, following the user's PR rules (title, body, size, voice).
-3. Write the record with this script, filling in `TITLE` and `BODY`:
+3. Suggest 1–3 reviewers who maintain the code you touched, never the user or a bot: check `.github/CODEOWNERS`, then who committed to those files in the last year (`git shortlog -sn --since=1.year -- <files>` for names), mapped to GitHub logins:
+
+```bash
+SLUG=$(gh repo view --json nameWithOwner -q .nameWithOwner); ME=$(gh api user -q .login)
+git diff --name-only origin/main...HEAD | head -10 | while read -r f; do   # the PR's base
+  gh api "repos/$SLUG/commits?path=$f&since=$(date -v-1y +%FT%TZ)&per_page=30" -q '.[].author.login // empty'
+done | grep -vx -e "$ME" -e '.*\[bot\]' | sort | uniq -c | sort -rn | head
+```
+
+   Give each a one-line reason naming what they own ("Wrote most of RealTime/DataSources this year"). Leave `SUGGESTED` as `[]` if nobody stands out.
+4. Write the record with this script, filling in `TITLE`, `BODY` and `SUGGESTED`:
 
 ```bash
 set -euo pipefail
@@ -28,17 +38,18 @@ BODY=$(cat <<'MD'
 …
 MD
 )
+SUGGESTED='[]'     # step 3's picks: [{"login":"…","reason":"…"}]
 FILE=~/.lgtm/trials/$ID.json
 mkdir -p ~/.lgtm/trials ~/.lgtm/projects
 NEW=$(jq -n --arg id "$ID" --arg repo "$REPO" --arg wt "$WORKTREE" --arg branch "$BRANCH" --arg base "$BASE" \
   --arg title "$TITLE" --arg body "$BODY" --arg session "${CLAUDE_CODE_SESSION_ID:-}" --arg pr "$DRAFT_PR" \
-  --arg prrepo "$DRAFT_REPO" \
+  --arg prrepo "$DRAFT_REPO" --argjson suggested "$SUGGESTED" \
   --arg now "$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
   '{id:$id, repoPath:$repo, worktreePath:$wt, branch:$branch, baseRef:$base, title:$title, body:$body,
     sessionId:(if $session == "" then null else $session end),
     draftPRNumber:(if $pr == "" then null else ($pr | tonumber) end),
-    draftPRRepo:(if $prrepo == "" then null else $prrepo end), createdAt:$now}')
-# Re-registering keeps createdAt and reviewedHead from the existing record.
+    draftPRRepo:(if $prrepo == "" then null else $prrepo end), suggestedReviewers:$suggested, createdAt:$now}')
+# Re-registering keeps createdAt, reviewedHead and the reviewers the user picked from the existing record.
 if [ -f "$FILE" ]; then jq --argjson new "$NEW" '. + ($new | del(.createdAt))' "$FILE"; else echo "$NEW"; fi > "$FILE.tmp"
 mv "$FILE.tmp" "$FILE"
 
@@ -75,8 +86,8 @@ else  # this session's other trials that are in no project
 fi
 ```
 
-4. If it printed `other trial:` lines, or this session already opened other PRs, follow **Starting a project**.
-5. Tell the user in one line that the branch is ready for review in PRDesk (and in which project, if any).
+5. If it printed `other trial:` lines, or this session already opened other PRs, follow **Starting a project**.
+6. Tell the user in one line that the branch is ready for review in PRDesk (and in which project, if any).
 
 ## Starting a project
 
