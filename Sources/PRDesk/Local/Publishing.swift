@@ -57,9 +57,17 @@ enum Publishing {
                 in: trial.repoPath, stdin: trial.body)
             url = output.split(whereSeparator: \.isNewline).last.flatMap { URL(string: String($0)) }
         }
+        if let key = url.flatMap(pullRequestKey) { ProjectStore.recordPublished(trial, pullRequest: key) }
         try TrialStore.delete(trial.id)
         ReviewDraft.delete(for: context.target)
         return url
+    }
+
+    /// "https://github.com/Owner/Name/pull/12" → "owner/name#12".
+    static func pullRequestKey(_ url: URL) -> String? {
+        let parts = url.pathComponents.filter { $0 != "/" }
+        guard parts.count >= 4, parts[2] == "pull", let number = Int(parts[3]) else { return nil }
+        return "\(parts[0])/\(parts[1])".lowercased() + "#\(number)"
     }
 
     private static func discardTrial(_ trial: LocalTrial, options: DiscardOptions) async throws {
