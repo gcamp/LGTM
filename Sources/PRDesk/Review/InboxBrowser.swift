@@ -15,6 +15,8 @@ final class InboxBrowser: NSObject, WKNavigationDelegate, WKUIDelegate {
     private(set) var currentURL: URL?
     @ObservationIgnored private(set) lazy var webView: WKWebView = makeWebView()
     @ObservationIgnored private var observations: [NSKeyValueObservation] = []
+    /// Called with the thread whose notification bar's Done the user pressed, instead of GitHub's own handler.
+    @ObservationIgnored var onDone: ((InboxItem.ID) -> Void)?
 
     func show(_ url: URL, threadId: InboxItem.ID) {
         self.threadId = threadId
@@ -24,6 +26,10 @@ final class InboxBrowser: NSObject, WKNavigationDelegate, WKUIDelegate {
     private func makeWebView() -> WKWebView {
         let configuration = WKWebViewConfiguration()
         configuration.websiteDataStore = .default()
+        let controller = configuration.userContentController
+        controller.addUserScript(WKUserScript(
+            source: DoneWatcher.script, injectionTime: .atDocumentStart, forMainFrameOnly: true, in: .page))
+        controller.add(DoneWatcher(browser: self), contentWorld: .page, name: DoneWatcher.name)
         let webView = WKWebView(frame: .zero, configuration: configuration)
         webView.navigationDelegate = self
         webView.uiDelegate = self
@@ -55,6 +61,11 @@ final class InboxBrowser: NSObject, WKNavigationDelegate, WKUIDelegate {
     }
 
     func webView(_ webView: WKWebView, decidePolicyFor action: WKNavigationAction) async -> WKNavigationActionPolicy {
+        // The Done form submitted without GitHub's script, e.g. while the page is still loading.
+        if let url = action.request.url, InboxDoneAction.matches(url), let page = webView.url {
+            pressedDone(on: page)
+            return .cancel
+        }
         guard action.targetFrame?.isMainFrame != false, let url = action.request.url, !Self.staysInView(url) else { return .allow }
         // Only links the user follows leave: a sign-in may redirect through an identity provider and back.
         guard action.navigationType == .linkActivated else { return .allow }
@@ -76,6 +87,12 @@ final class InboxBrowser: NSObject, WKNavigationDelegate, WKUIDelegate {
         return nil
     }
 
+    /// LGTM marks the thread done itself, through the API like its own Mark as Done, then opens the next thread.
+    fileprivate func pressedDone(on page: URL) {
+        guard let id = NotificationReferrer.threadId(in: page) ?? threadId else { return }
+        onDone?(id)
+    }
+
     func webView(
         _ webView: WKWebView, runJavaScriptConfirmPanelWithMessage message: String, initiatedByFrame frame: WKFrameInfo
     ) async -> Bool {
@@ -91,6 +108,71 @@ final class InboxBrowser: NSObject, WKNavigationDelegate, WKUIDelegate {
         panel.canChooseDirectories = false
         return panel.runModal() == .OK ? panel.urls : nil
     }
+}
+
+/// Catches the notification bar's Done on GitHub pages: its form is stopped before GitHub's handler sees it, and a
+/// request to the same URL by other means is reported as it goes out.
+private final class DoneWatcher: NSObject, WKScriptMessageHandler {
+    static let name = "lgtmInboxDone"
+    private weak var browser: InboxBrowser?
+
+    init(browser: InboxBrowser) {
+        self.browser = browser
+    }
+
+    func userContentController(_ controller: WKUserContentController, didReceive message: WKScriptMessage) {
+        guard message.frameInfo.isMainFrame, let body = message.body as? [String: String],
+              let action = body["action"].flatMap(URL.init(string:)), InboxDoneAction.matches(action),
+              let page = body["page"].flatMap(URL.init(string:))
+        else { return }
+        MainActor.assumeIsolated { browser?.pressedDone(on: page) }
+    }
+
+    static let script = """
+        (() => {
+          const pattern = new RegExp(\(String(reflecting: InboxDoneAction.pathPattern)));
+          function isDone(url) {
+            try {
+              const parsed = new URL(url, location.href);
+              return parsed.origin === location.origin && pattern.test(parsed.pathname);
+            } catch (error) {
+              return false;
+            }
+          }
+          function referrerPage() {
+            if (location.search.includes('notification_referrer_id=')) return location.href;
+            const watcher = document.querySelector('notification-shelf-watcher[src*="notification_referrer_id="]');
+            return watcher ? watcher.src || watcher.getAttribute('src') : null;
+          }
+          function report(url) {
+            const page = referrerPage();
+            if (!page) return false;
+            window.webkit.messageHandlers.\(name).postMessage({ action: new URL(url, location.href).href, page: page });
+            return true;
+          }
+          function onSubmit(event) {
+            const form = event.target;
+            if (!(form instanceof HTMLFormElement)) return;
+            const action = form.getAttribute('action') || '';
+            if (isDone(action) && report(action)) {
+              event.preventDefault();
+              event.stopImmediatePropagation();
+            }
+          }
+          window.addEventListener('submit', onSubmit, true);
+          const originalFetch = window.fetch;
+          window.fetch = function (input, init) {
+            const url = input instanceof Request ? input.url : String(input);
+            if (isDone(url)) report(url);
+            return originalFetch.apply(this, arguments);
+          };
+          const originalOpen = XMLHttpRequest.prototype.open;
+          XMLHttpRequest.prototype.open = function (method, url) {
+            if (isDone(String(url))) report(String(url));
+            return originalOpen.apply(this, arguments);
+          };
+        })();
+        """
 }
 
 enum WebPanels {

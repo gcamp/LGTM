@@ -55,6 +55,72 @@ enum InboxSnapshot {
         }
     }
 
+    /// PRDESK_DEBUG=inbox-shelf: loads an already-read PR thread with its notification bar and prints the bar's forms.
+    static func dumpShelf(store: AppStore, inbox: InboxPoller) async {
+        inbox.dryRun = true
+        await inbox.refresh()
+        guard let item = store.inbox.first(where: { !$0.unread && $0.kind == .pullRequest }) else { return print("no read PR thread") }
+        let browser = InboxBrowser()
+        let window = DebugCommands.offscreenWindow(Color.clear)
+        window.contentView = browser.webView
+        browser.show(inbox.pageURL(for: item), threadId: item.id)
+        print("loading \(inbox.pageURL(for: item))")
+        try? await Task.sleep(for: .seconds(1))
+        let deadline = Date.now.addingTimeInterval(20)
+        while browser.isLoading && Date.now < deadline { try? await Task.sleep(for: .milliseconds(200)) }
+        try? await Task.sleep(for: .seconds(3))
+        let script = """
+            const forms = [...document.querySelectorAll('form')].filter((f) => /notification/.test(f.getAttribute('action') || ''));
+            const shelf = [...document.querySelectorAll('[class*="notification-shelf"], notification-shelf-watcher')];
+            return forms.map((f) => f.outerHTML).join('\\n----\\n') + '\\n==== shelf ====\\n' + shelf.map((e) => e.outerHTML.slice(0, 6000)).join('\\n----\\n');
+            """
+        let dump = try? await browser.webView.callAsyncJavaScript(script, contentWorld: .page)
+        print(dump as? String ?? "nothing")
+        var caught: [InboxItem.ID] = []
+        browser.onDone = { id in
+            caught.append(id)
+            inbox.doneOnPage(id)
+        }
+        let clicked = try? await browser.webView.callAsyncJavaScript(pressDone, contentWorld: .page)
+        try? await Task.sleep(for: .seconds(1))
+        let leak = try? await browser.webView.callAsyncJavaScript("return window.lgtmDebugLeak || 'none'", contentWorld: .page)
+        print("clicked: \(clicked as? String ?? "-"), caught: \(caught), expected \(item.id), leaked to GitHub: \(leak as? String ?? "-")")
+        print("after Done on the page: \(inbox.item(item.id) == nil ? "removed" : "still listed")")
+    }
+
+    /// Blocks anything reaching GitHub's own handlers or /notifications, then presses the visible Done button.
+    private static let pressDone = """
+        function block(event) {
+          event.preventDefault();
+          event.stopImmediatePropagation();
+          window.lgtmDebugLeak = 'submit ' + event.target.getAttribute('action');
+        }
+        window.addEventListener('submit', block, true);
+        document.addEventListener('submit', block, true);
+        const originalFetch = window.fetch;
+        window.fetch = function (input) {
+          const url = input instanceof Request ? input.url : String(input);
+          if (url.includes('/notifications/')) {
+            window.lgtmDebugLeak = 'fetch ' + url;
+            return Promise.reject(new Error('blocked'));
+          }
+          return originalFetch.apply(this, arguments);
+        };
+        const originalOpen = XMLHttpRequest.prototype.open;
+        XMLHttpRequest.prototype.open = function (method, url) {
+          if (String(url).includes('/notifications/')) {
+            window.lgtmDebugLeak = 'xhr ' + url;
+            throw new Error('blocked');
+          }
+          return originalOpen.apply(this, arguments);
+        };
+        const form = [...document.querySelectorAll('form')]
+          .find((f) => (f.getAttribute('action') || '').startsWith('/notifications/beta/archive') && f.offsetParent !== null);
+        if (!form) return 'no visible Done form';
+        form.querySelector('button[type=submit]').click();
+        return form.getAttribute('action');
+        """
+
     private static func mainWindow(
         _ state: MainWindowState, _ store: AppStore, _ poller: PRPoller, _ inbox: InboxPoller, _ hub: ReviewHub,
         _ projects: ProjectStore, _ quickActions: QuickActionRunner

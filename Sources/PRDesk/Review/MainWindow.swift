@@ -32,6 +32,7 @@ struct MainWindow: View {
         .focusedSceneValue(\.mainWindow, window)
         .onAppear {
             window.page.onEvent = hub.handle
+            window.inboxBrowser.onDone = inbox.doneOnPage
             hub.reviewsChanged()
         }
         .onChange(of: hub.targets) { hub.reviewsChanged() }

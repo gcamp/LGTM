@@ -117,6 +117,42 @@ struct InboxTests {
         #expect(NotificationReferrer.url(page, threadId: "138661096", userId: nil) == page)
     }
 
+    @Test func readsTheThreadBackFromTheReferrer() throws {
+        let page = NotificationReferrer.url(
+            try #require(URL(string: "https://github.com/o/r/pull/1?tab=files#diff")), threadId: "27875423927", userId: 129745)
+        #expect(NotificationReferrer.threadId(in: page) == "27875423927")
+        let fromGitHub = try #require(URL(string: "https://github.com/notifications/beta/shelf?notification_referrer_id=MDE4Ok5vdGlmaWNhdGlvblRocmVhZDI3ODc1NDIzOTI3OjEyOTc0NQ%3D%3D"))
+        #expect(NotificationReferrer.threadId(in: fromGitHub) == "27875423927")
+        #expect(NotificationReferrer.threadId(in: try #require(URL(string: "https://github.com/o/r/pull/1"))) == nil)
+        #expect(NotificationReferrer.threadId(in: try #require(URL(string: "https://github.com/o/r/pull/1?notification_referrer_id=bm9wZQ"))) == nil)
+    }
+
+    @Test func recognisesTheNotificationBarDone() throws {
+        let done = [
+            "https://github.com/notifications/beta/archive", "https://github.com/notifications/beta/archive?shelf_bar=true",
+            "https://github.com/notifications/mark_as_done",
+        ]
+        let other = [
+            "https://github.com/notifications/beta/unarchive", "https://github.com/notifications/beta/mark?shelf_bar=true",
+            "https://github.com/notifications/beta/unsubscribe", "https://github.com/notifications",
+            "https://github.com/o/r/archive", "https://evil.example/notifications/beta/archive",
+            "http://github.com/notifications/beta/archive",
+        ]
+        let pattern = try Regex(InboxDoneAction.pathPattern)
+        for string in done {
+            let url = try #require(URL(string: string))
+            #expect(InboxDoneAction.matches(url), "\(string)")
+            #expect(url.path().wholeMatch(of: pattern) != nil, "\(string)")
+        }
+        for string in other {
+            let url = try #require(URL(string: string))
+            #expect(!InboxDoneAction.matches(url), "\(string)")
+            if url.host() == "github.com" && url.scheme == "https" {
+                #expect(url.path().wholeMatch(of: pattern) == nil, "\(string)")
+            }
+        }
+    }
+
     @Test func localMarksHoldUntilTheThreadMoves() {
         let now = Date(timeIntervalSince1970: 1_800_000_000)
         let a = item("1", at: now), b = item("2", at: now)

@@ -200,6 +200,33 @@ enum NotificationReferrer {
         components.percentEncodedQueryItems = items
         return components.url ?? url
     }
+
+    /// The thread a page's referrer names, as `id(threadId:userId:)` encoded it.
+    static func threadId(in url: URL) -> String? {
+        guard let value = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems?
+                  .first(where: { $0.name == parameter })?.value,
+              let data = Data(base64Encoded: value), let decoded = String(data: data, encoding: .utf8),
+              let match = decoded.firstMatch(of: /NotificationThread(\d+):/)
+        else { return nil }
+        return String(match.1)
+    }
+}
+
+/// The notification bar's Done posts its form to /notifications/beta/archive (`?shelf_bar=true` on wide pages).
+enum InboxDoneAction {
+    static let actions = ["archive", "mark_as_done", "done"]
+
+    static func matches(_ url: URL) -> Bool {
+        guard url.scheme == "https", let host = url.host()?.lowercased(), host == "github.com" else { return false }
+        let parts = url.pathComponents
+        guard parts.count >= 3, parts[1] == "notifications", let last = parts.last else { return false }
+        return actions.contains(last)
+    }
+
+    /// The same test on a URL path, for the page script.
+    static var pathPattern: String {
+        "^/notifications/(?:[^?#]+/)?(?:\(actions.joined(separator: "|")))/?$"
+    }
 }
 
 /// `gh api -i` output: status line, headers, blank line, body.

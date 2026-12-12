@@ -230,6 +230,12 @@ final class InboxPoller {
         }
     }
 
+    /// The user pressed Done in the notification bar of the thread's page in the main window.
+    func doneOnPage(_ id: InboxItem.ID) {
+        guard let item = item(id) else { return }
+        markDone([item])
+    }
+
     @discardableResult
     func markAllDone() -> Task<Void, Never> {
         markDone(store.inbox)

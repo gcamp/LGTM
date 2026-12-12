@@ -14,6 +14,8 @@ import WebKit
 /// changes-requested PR's handled mark after its snapshot and renders it again, only when PRDESK_HOME points at a copy.
 /// inbox prints the GitHub notifications inbox, then the read/done `gh` commands it would run, without running them.
 /// snapshot:inbox renders the inbox, rows with and without hover, and the first thread opened, read-only.
+/// inbox-shelf loads a read thread's page, prints its notification bar's forms and presses Done with GitHub blocked;
+/// run it from a copy of LGTM.app so the web view is signed in.
 @MainActor
 enum DebugCommands {
     static func runIfRequested(
@@ -27,6 +29,8 @@ enum DebugCommands {
             } else if command == "projects" {
                 await loadProjectState(store: store, projects: projects, inbox: inbox)
                 printGrouping(store: store, projects: projects)
+            } else if command == "inbox-shelf" {
+                await InboxSnapshot.dumpShelf(store: store, inbox: inbox)
             } else if command == "snapshot:inbox" {
                 await InboxSnapshot.run(
                     store: store, poller: poller, inbox: inbox, hub: hub, projects: projects, quickActions: quickActions)
