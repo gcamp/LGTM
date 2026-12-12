@@ -165,8 +165,16 @@ final class DiffPage: NSObject, WKScriptMessageHandler, WKNavigationDelegate, WK
         return webView
     }
 
-    private static func pageHTML() -> String? {
-        guard let url = Bundle.module.url(forResource: "diff", withExtension: "html", subdirectory: "Web") else { return nil }
+    /// diff.html with its stylesheet and scripts inlined, since `loadHTMLString` has no base URL to load them from.
+    static func pageHTML() -> String? {
+        guard let page = webResource("diff.html") else { return nil }
+        return page
+            .replacing(/<link rel="stylesheet" href="(?<name>[\w.-]+)">/) { "<style>\n\(webResource(String($0.name)) ?? "")</style>" }
+            .replacing(/<script src="(?<name>[\w.-]+)"><\/script>/) { "<script>\n\(webResource(String($0.name)) ?? "")</script>" }
+    }
+
+    private static func webResource(_ name: String) -> String? {
+        guard let url = Bundle.module.url(forResource: name, withExtension: nil, subdirectory: "Web") else { return nil }
         return try? String(contentsOf: url, encoding: .utf8)
     }
 

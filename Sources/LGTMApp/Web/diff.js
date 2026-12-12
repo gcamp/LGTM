@@ -1,0 +1,334 @@
+"use strict";
+
+// The Changes view: the patch parsed, syntax-colored and rendered with the review's comments and threads.
+
+// MARK: - Parsing
+
+function parsePatch(text) {
+  const files = [];
+  let file = null;
+  let oldLine = 0, newLine = 0;
+  for (const raw of text.split("\n")) {
+    if (raw.startsWith("diff --git ")) {
+      const names = /^diff --git a\/(.*) b\/(.*)$/.exec(raw);
+      file = { path: names ? names[2] : raw.slice(11), oldPath: names ? names[1] : null, status: "M", binary: false,
+               lines: [], adds: 0, dels: 0, keyIndex: new Map(), inHunk: false, lang: null };
+      files.push(file);
+      continue;
+    }
+    if (!file) continue;
+    const hunk = /^@@ -(\d+)(?:,\d+)? \+(\d+)(?:,\d+)? @@/.exec(raw);
+    if (hunk) {
+      file.inHunk = true;
+      oldLine = Number(hunk[1]);
+      newLine = Number(hunk[2]);
+      file.lines.push({ kind: "hunk", text: raw });
+    } else if (!file.inHunk) {
+      parseFileHeader(file, raw);
+    } else if (raw[0] === "+") {
+      addLine(file, { kind: "add", text: raw.slice(1), old: null, new: newLine, key: "n" + newLine++ });
+      file.adds++;
+    } else if (raw[0] === "-") {
+      addLine(file, { kind: "del", text: raw.slice(1), old: oldLine, new: null, key: "o" + oldLine++ });
+      file.dels++;
+    } else if (raw[0] === " ") {
+      addLine(file, { kind: "ctx", text: raw.slice(1), old: oldLine++, new: newLine, key: "n" + newLine++ });
+    } else if (raw[0] === "\\") {
+      file.lines.push({ kind: "note", text: raw });
+    }
+  }
+  for (const f of files) f.lang = languageFor(f.path);
+  return files;
+}
+
+function parseFileHeader(file, raw) {
+  if (raw.startsWith("new file mode")) file.status = "A";
+  else if (raw.startsWith("deleted file mode")) file.status = "D";
+  else if (raw.startsWith("rename from ")) { file.status = "R"; file.oldPath = raw.slice(12); }
+  else if (raw.startsWith("rename to ")) file.path = raw.slice(10);
+  else if (raw.startsWith("Binary files")) file.binary = true;
+  else if (raw.startsWith("+++ ") && raw !== "+++ /dev/null") file.path = stripPrefix(raw.slice(4));
+  else if (raw.startsWith("--- ") && raw !== "--- /dev/null") file.oldPath = stripPrefix(raw.slice(4));
+}
+
+function stripPrefix(path) {
+  return /^[ab]\//.test(path) ? path.slice(2) : path;
+}
+
+function addLine(file, line) {
+  file.keyIndex.set(line.key, file.lines.length);
+  file.lines.push(line);
+}
+
+function collapseLargeFiles() {
+  let total = 0;
+  for (const file of state.files) {
+    total += file.lines.length;
+    if (state.seenPaths.has(file.path)) continue;
+    state.seenPaths.add(file.path);
+    if (file.lines.length > BIG_FILE_LINES || total > BIG_TOTAL_LINES) state.collapsed.add(file.path);
+  }
+}
+
+// MARK: - Syntax coloring (keyword level, one line at a time)
+
+const KEYWORDS = {
+  c: "alignas alignof auto bool break case catch char class const constexpr consteval constinit continue co_await co_return co_yield decltype default delete do double else enum explicit export extern false float for friend goto if inline int long mutable namespace new noexcept nullptr operator override final private protected public return short signed sizeof static static_assert static_cast dynamic_cast reinterpret_cast const_cast struct switch template this thread_local throw true try typedef typeid typename union unsigned using virtual void volatile while size_t int8_t int16_t int32_t int64_t uint8_t uint16_t uint32_t uint64_t #include #define #if #ifdef #ifndef #endif #else #elif #pragma #undef",
+  swift: "actor any as associatedtype async await break case catch class continue default defer deinit didSet do else enum extension fallthrough false fileprivate final for func get guard if import in init inout internal is lazy let mutating nil nonisolated open operator override private protocol public repeat rethrows return self Self set some static struct subscript super switch throw throws true try typealias var weak where while willSet",
+  py: "and as assert async await break class continue def del elif else except False finally for from global if import in is lambda None nonlocal not or pass raise return self True try while with yield",
+  ts: "abstract any as async await boolean break case catch class const constructor continue debugger declare default delete do else enum export extends false finally for from function get if implements import in instanceof interface let new null number of private protected public readonly return set static string super switch this throw true try type typeof undefined var void while yield",
+  hash: "",
+};
+const KEYWORD_SETS = Object.fromEntries(Object.entries(KEYWORDS).map(([lang, words]) => [lang, new Set(words.split(" "))]));
+const SLASH_TOKENS = /(\/\/.*$|\/\*.*?(?:\*\/|$)|"(?:[^"\\]|\\.)*"?|'(?:[^'\\]|\\.)*'?|`(?:[^`\\]|\\.)*`?|\b\d[\w.]*|[#@]?[A-Za-z_]\w*)/g;
+const HASH_TOKENS = /(#.*$|"(?:[^"\\]|\\.)*"?|'(?:[^'\\]|\\.)*'?|\b\d[\w.]*|[A-Za-z_]\w*)/g;
+const EXTENSIONS = {
+  c: "c cc cpp cxx h hh hpp hxx ipp inl m mm java kt kts go rs cs djinni",
+  swift: "swift",
+  py: "py pyi",
+  ts: "ts tsx js jsx mjs cjs",
+  hash: "sh zsh bash cmake rb toml yml yaml",
+};
+const LANGUAGE_BY_EXTENSION = new Map(
+  Object.entries(EXTENSIONS).flatMap(([lang, list]) => list.split(" ").map((ext) => [ext, lang])));
+
+function languageFor(path) {
+  const name = path.split("/").pop();
+  if (name === "CMakeLists.txt") return "hash";
+  const dot = name.lastIndexOf(".");
+  return dot < 0 ? null : LANGUAGE_BY_EXTENSION.get(name.slice(dot + 1).toLowerCase()) || null;
+}
+
+function highlight(text, lang) {
+  if (!lang || text.length > 2000) return escapeHTML(text);
+  const pattern = lang === "py" || lang === "hash" ? HASH_TOKENS : SLASH_TOKENS;
+  let html = "", last = 0;
+  pattern.lastIndex = 0;
+  for (let match = pattern.exec(text); match; match = pattern.exec(text)) {
+    html += escapeHTML(text.slice(last, match.index)) + tokenHTML(match[0], lang);
+    last = match.index + match[0].length;
+  }
+  return html + escapeHTML(text.slice(last));
+}
+
+function tokenHTML(token, lang) {
+  const first = token[0];
+  const hashComments = lang === "py" || lang === "hash";
+  let cls = null;
+  if (token.startsWith("//") || token.startsWith("/*") || (first === "#" && hashComments)) cls = "com";
+  else if (first === '"' || first === "'" || first === "`") cls = "str";
+  else if (first >= "0" && first <= "9") cls = "nu";
+  else if (KEYWORD_SETS[lang].has(token)) cls = "kw";
+  else if (first === "@" || (first >= "A" && first <= "Z" && !hashComments)) cls = "ty";
+  return cls ? `<span class="${cls}">${escapeHTML(token)}</span>` : escapeHTML(token);
+}
+
+function escapeHTML(text) {
+  return String(text).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+}
+
+// MARK: - Comments
+
+function commentLocation(comment) {
+  if (comment.newStart != null) return `${comment.path}:${range(comment.newStart, comment.newEnd)}`;
+  if (comment.oldStart != null) return `${comment.path}:${range(comment.oldStart, comment.oldEnd)} (removed)`;
+  return comment.path;
+}
+
+function range(start, end) {
+  return end == null || end === start ? String(start) : `${start}-${end}`;
+}
+
+function fileIndexOf(comment) {
+  return state.files.findIndex((file) => file.path === comment.path && file.keyIndex.has(comment.endKey));
+}
+
+function applyThreads(payload) {
+  if (!payload) return;
+  state.comments = payload.comments || state.comments;
+  state.threads = payload.threads || {};
+  state.overall = payload.overall || [];
+}
+
+// What a file's comment rows show, to re-render only the files a thread update touched.
+function fileSignatures() {
+  return state.files.map((file) => JSON.stringify(state.comments.filter((c) => c.path === file.path)
+    .map((c) => [c.id, c.shortId, !!c.sentAt, !!c.resolved, c.text, state.threads[c.id] || []])));
+}
+
+function rerenderFileKeepingFocus(index) {
+  const active = document.activeElement;
+  const section = document.getElementById("file-" + index);
+  const focusId = active && active.id && section && section.contains(active) ? active.id : null;
+  const caret = focusId && active.selectionStart != null ? [active.selectionStart, active.selectionEnd] : null;
+  rerenderFile(index);
+  const element = focusId && document.getElementById(focusId);
+  if (!element) return;
+  element.focus();
+  if (caret) element.setSelectionRange(caret[0], caret[1]);
+}
+
+function commentFromSelection(text) {
+  const { file: fileIndex, start, end } = state.selection;
+  const file = state.files[fileIndex];
+  const rows = file.lines.slice(start, end + 1).filter((line) => line.key);
+  const newLines = rows.filter((line) => line.new != null).map((line) => line.new);
+  const oldLines = rows.filter((line) => line.old != null).map((line) => line.old);
+  const removedOnly = !newLines.length && oldLines.length > 0;
+  return {
+    id: "c" + Date.now().toString(36) + Math.random().toString(36).slice(2, 8),
+    path: file.path,
+    startKey: rows[0].key,
+    endKey: rows[rows.length - 1].key,
+    newStart: newLines.length ? Math.min(...newLines) : null,
+    newEnd: newLines.length ? Math.max(...newLines) : null,
+    oldStart: removedOnly ? Math.min(...oldLines) : null,
+    oldEnd: removedOnly ? Math.max(...oldLines) : null,
+    lines: rows.map((line) => SIGNS[line.kind] + line.text),
+    text,
+  };
+}
+
+// MARK: - Rendering
+
+function renderAll() {
+  const empty = state.key && state.patchLoaded && !state.files.length ? `<div class="no-changes">No changes — the branch matches its base.</div>` : "";
+  document.getElementById("files").innerHTML = state.files.map(fileHTML).join("") + empty;
+}
+
+function rerenderFile(index) {
+  const section = document.getElementById("file-" + index);
+  if (section) section.outerHTML = fileHTML(state.files[index], index);
+}
+
+function fileHTML(file, index) {
+  const collapsed = state.collapsed.has(file.path);
+  const commentCount = state.comments.filter((c) => c.path === file.path).length;
+  const renamed = file.status === "R" && file.oldPath ? `<span class="muted">${escapeHTML(file.oldPath)} →</span> ` : "";
+  const badge = commentCount ? `<span class="badge">${commentCount} comment${commentCount > 1 ? "s" : ""}</span>` : "";
+  return `<section class="file${collapsed ? " collapsed" : ""}" id="file-${index}">
+    <div class="file-header" data-action="toggle-file" data-f="${index}">
+      <span class="chevron">▸</span><span class="status-${file.status}">${file.status}</span>
+      <span class="path">${renamed}${escapeHTML(file.path)}</span>${badge}
+      <span class="add-count">+${file.adds}</span><span class="del-count">−${file.dels}</span>
+    </div>
+    ${collapsed ? "" : fileBodyHTML(file, index)}
+  </section>`;
+}
+
+function fileBodyHTML(file, fileIndex) {
+  if (file.binary) return `<div class="empty-file">Binary file not shown</div>`;
+  if (!file.lines.length) return `<div class="empty-file">No content changes</div>`;
+  const commentsByEnd = new Map();
+  for (const comment of state.comments) {
+    if (comment.path !== file.path || !file.keyIndex.has(comment.endKey)) continue;
+    if (!commentsByEnd.has(comment.endKey)) commentsByEnd.set(comment.endKey, []);
+    commentsByEnd.get(comment.endKey).push(comment);
+  }
+  const selection = state.selection && state.selection.file === fileIndex ? state.selection : null;
+  const rows = [];
+  file.lines.forEach((line, lineIndex) => {
+    if (line.kind === "hunk" || line.kind === "note") {
+      rows.push(`<tr class="${line.kind}"><td class="num"></td><td class="num"></td><td class="code">${escapeHTML(line.text)}</td></tr>`);
+      return;
+    }
+    const selected = selection && lineIndex >= selection.start && lineIndex <= selection.end ? " selected" : "";
+    rows.push(`<tr class="line ${line.kind}${selected}" data-f="${fileIndex}" data-l="${lineIndex}">` +
+      `<td class="num">${line.old ?? ""}</td><td class="num">${line.new ?? ""}</td>` +
+      `<td class="code"><span class="sign">${SIGNS[line.kind]}</span>${highlight(line.text, file.lang)}</td></tr>`);
+    const comments = commentsByEnd.get(line.key) || [];
+    const showEditor = selection && lineIndex === selection.end;
+    if (comments.length || showEditor) {
+      const cards = comments.map(commentHTML).join("") + (showEditor ? newCommentHTML() : "");
+      rows.push(`<tr class="comment-row"><td colspan="3">${cards}</td></tr>`);
+    }
+  });
+  return `<table class="diff"><colgroup><col class="c-num"><col class="c-num"><col></colgroup>` +
+    `<tbody>${rows.join("")}</tbody></table>`;
+}
+
+function commentHTML(comment) {
+  if (comment.sentAt) return threadHTML(comment);
+  if (comment.id === state.editingId) {
+    return `<div class="comment" id="c-${comment.id}">
+      <div class="meta"><span>${idLabel(comment)}${escapeHTML(commentLocation(comment))}</span></div>
+      <textarea id="edit-text">${escapeHTML(comment.text)}</textarea>
+      <div class="actions"><button data-action="cancel-edit">Cancel</button>
+        <button class="primary" data-action="save-edit" data-id="${comment.id}">Save</button></div>
+    </div>`;
+  }
+  return `<div class="comment" id="c-${comment.id}">
+    <div class="meta"><span>${idLabel(comment)}${escapeHTML(commentLocation(comment))}<span class="tag pending">pending</span></span>
+      <span><button class="link" data-action="edit" data-id="${comment.id}">Edit</button>
+      <button class="link danger" data-action="delete" data-id="${comment.id}">Delete</button></span></div>
+    <div class="text">${escapeHTML(comment.text)}</div>
+  </div>`;
+}
+
+function idLabel(comment) {
+  return comment.shortId ? `<span class="cid">${escapeHTML(comment.shortId)}</span>` : "";
+}
+
+function threadLink(action, label, id) {
+  return `<button class="link" data-action="${action}" data-id="${id}">${label}</button>`;
+}
+
+function threadHTML(comment) {
+  const id = comment.id;
+  const messages = state.threads[id] || [];
+  const location = `${idLabel(comment)}${escapeHTML(commentLocation(comment))}`;
+  if (comment.resolved && !state.expanded.has(id)) {
+    const count = messages.length ? ` · ${messages.length} repl${messages.length > 1 ? "ies" : "y"}` : "";
+    return `<div class="comment thread resolved" id="c-${id}">
+      <div class="meta"><span>${location}<span class="tag resolved">resolved</span>${count}</span>
+        <span>${threadLink("expand", "Show", id)}${threadLink("unresolve", "Unresolve", id)}</span></div>
+      <div class="summary">${escapeHTML(comment.text.split("\n")[0])}</div>
+    </div>`;
+  }
+  const actions = [];
+  if (!state.replyOpen.has(id)) actions.push(threadLink("reply", "Reply", id));
+  if (messages.some((message) => message.pending)) actions.push(threadLink("send-reply", "Send Reply", id));
+  if (comment.resolved) actions.push(threadLink("collapse", "Hide", id), threadLink("unresolve", "Unresolve", id));
+  else actions.push(threadLink("resolve", "Resolve", id));
+  return `<div class="comment thread${comment.resolved ? " resolved" : ""}" id="c-${id}">
+    <div class="meta"><span>${location}</span><span>${actions.join("")}</span></div>
+    <div class="text">${escapeHTML(comment.text)}</div>
+    ${messages.length ? `<div class="msgs">${messages.map(messageHTML).join("")}</div>` : ""}
+    ${state.replyOpen.has(id) ? replyBoxHTML(id) : ""}
+  </div>`;
+}
+
+function messageHTML(message) {
+  const claude = message.author === "claude";
+  const time = message.time ? ` · ${escapeHTML(message.time)}` : "";
+  const queued = message.pending ? ` · <span class="queued">queued for the next send</span>` : "";
+  const commits = (message.commits || []).length
+    ? ` · ${message.commits.map((sha) => `<code>${escapeHTML(sha)}</code>`).join(" ")}` : "";
+  const remove = message.pending
+    ? `<span><button class="link danger" data-action="delete-reply" data-id="${escapeHTML(message.id)}">Delete</button></span>` : "";
+  const body = claude ? `<div class="md">${renderMarkdown(message.body)}</div>` : `<div class="text">${escapeHTML(message.body)}</div>`;
+  return `<div class="msg ${claude ? "claude" : "you"}">
+    <div class="meta"><span><b>${claude ? "Claude" : "You"}</b>${time}${queued}${commits}</span>${remove}</div>${body}
+  </div>`;
+}
+
+function replyBoxHTML(id) {
+  return `<textarea id="reply-${id}" class="reply-text" placeholder="Reply to Claude (⌘↩ adds it to the next send)">${escapeHTML(state.replyDrafts[id] || "")}</textarea>
+    <div class="actions"><button data-action="cancel-reply" data-id="${id}">Cancel</button>
+      <button data-action="queue-reply" data-id="${id}">Add to Review</button>
+      <button class="primary" data-action="send-reply-now" data-id="${id}">Send Reply</button></div>`;
+}
+
+function renderConversation() {
+  const element = document.getElementById("conversation");
+  element.innerHTML = state.key && state.overall.length
+    ? `<div class="conv-title">Conversation</div>${state.overall.map(messageHTML).join("")}` : "";
+}
+
+function newCommentHTML() {
+  return `<div class="comment">
+    <textarea id="new-text" placeholder="Comment for Claude (⌘↩ saves; shift-click another line for a range)">${escapeHTML(state.draftText)}</textarea>
+    <div class="actions"><button data-action="cancel-new">Cancel</button>
+      <button class="primary" data-action="save-new">Comment</button></div>
+  </div>`;
+}
