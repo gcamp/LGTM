@@ -119,7 +119,7 @@ struct InboxDoneButton: View {
     }
 }
 
-/// The popover's Inbox: a header with "Mark all as done", confirmed inline since the popover can't host a dialog.
+/// The popover's Inbox, ending with "Mark all as done", confirmed inline since the popover can't host a dialog.
 struct InboxMenuSection: View {
     @Environment(AppStore.self) private var store
     @Environment(InboxPoller.self) private var inbox
@@ -128,26 +128,11 @@ struct InboxMenuSection: View {
 
     var body: some View {
         if !store.inbox.isEmpty || inbox.lastError != nil {
-            HStack(spacing: 8) {
-                Text("Inbox  \(store.inbox.count)")
-                    .font(.caption.weight(.semibold))
-                    .foregroundStyle(.secondary)
-                Spacer()
-                if confirmingAllDone {
-                    Button("Mark \(store.inbox.count) as done") {
-                        inbox.markAllDone()
-                        confirmingAllDone = false
-                    }
-                    .foregroundStyle(.red)
-                    Button("Cancel") { confirmingAllDone = false }
-                } else if !store.inbox.isEmpty {
-                    Button("Mark all as done") { confirmingAllDone = true }
-                }
-            }
-            .font(.caption)
-            .buttonStyle(.borderless)
-            .padding(.horizontal, 8)
-            .padding(.top, 4)
+            Text("Inbox  \(store.inbox.count)")
+                .font(.caption.weight(.semibold))
+                .foregroundStyle(.secondary)
+                .padding(.horizontal, 8)
+                .padding(.top, 4)
             if let error = inbox.lastError {
                 Text(error)
                     .font(.caption)
@@ -157,6 +142,36 @@ struct InboxMenuSection: View {
             ForEach(store.inbox) { item in
                 InboxMenuRow(item: item, open: open)
             }
+            if !store.inbox.isEmpty {
+                markAllDone
+                    .controlSize(.large)
+                    .padding(.horizontal, 8)
+                    .padding(.vertical, 4)
+            }
+        }
+    }
+
+    @ViewBuilder private var markAllDone: some View {
+        if confirmingAllDone {
+            HStack {
+                Button {
+                    inbox.markAllDone()
+                    confirmingAllDone = false
+                } label: {
+                    Text("Mark \(store.inbox.count) as done on GitHub").frame(maxWidth: .infinity)
+                }
+                .buttonStyle(.borderedProminent)
+                .tint(.red)
+                Button("Cancel") { confirmingAllDone = false }
+                    .buttonStyle(.bordered)
+            }
+        } else {
+            Button {
+                confirmingAllDone = true
+            } label: {
+                Text("Mark all \(store.inbox.count) as done").frame(maxWidth: .infinity)
+            }
+            .buttonStyle(.bordered)
         }
     }
 }

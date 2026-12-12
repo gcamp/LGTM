@@ -50,6 +50,13 @@ struct MainWindow: View {
                 try? await Task.sleep(for: .seconds(60))
             }
         }
+        .confirmationDialog(
+            "Mark all \(store.inbox.count) notifications as done?", isPresented: $hub.confirmingAllInboxDone
+        ) {
+            Button("Mark All as Done") { inbox.markAllDone() }
+        } message: {
+            Text("They are marked done on GitHub too.")
+        }
         .alert("Published", isPresented: publishedBinding, presenting: window.publishedURL) { url in
             Button("Open PR") { openURL(url) }
             Button("Done") {}

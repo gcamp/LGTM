@@ -79,6 +79,9 @@ struct PRDeskCommands: Commands {
             Button("Mark as Done") { inbox.markDone(items) }
                 .keyboardShortcut("d", modifiers: [.command, .shift])
                 .disabled(items.isEmpty)
+            Divider()
+            Button("Mark All as Done…") { hub.confirmingAllInboxDone = true }
+                .disabled(window == nil || window?.isPresenting == true || store.inbox.isEmpty)
         }
     }
 

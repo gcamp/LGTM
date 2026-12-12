@@ -15,7 +15,6 @@ struct Sidebar: View {
     @State private var renaming: Project?
     @State private var newName = ""
     @State private var deleting: Project?
-    @State private var confirmingAllDone = false
 
     var body: some View {
         let full = store.sidebar
@@ -27,8 +26,19 @@ struct Sidebar: View {
                     ForEach(store.inbox) { item in
                         InboxSidebarRow(item: item).tag(SidebarSelection.inbox(item.id))
                     }
+                    Button {
+                        hub.confirmingAllInboxDone = true
+                    } label: {
+                        Text("Mark all \(store.inbox.count) as done").frame(maxWidth: .infinity)
+                    }
+                    .buttonStyle(.bordered)
+                    .controlSize(.large)
+                    .padding(.vertical, 4)
                 } header: {
-                    inboxHeader
+                    HStack {
+                        Text("Inbox")
+                        Text("\(store.inbox.count)").monospacedDigit()
+                    }
                 }
             }
             let suggestions = projects.suggestions
@@ -87,29 +97,11 @@ struct Sidebar: View {
             Button("Cancel", role: .cancel) {}
         }
         .confirmationDialog(
-            "Mark all \(store.inbox.count) notifications as done?", isPresented: $confirmingAllDone
-        ) {
-            Button("Mark All as Done") { inbox.markAllDone() }
-        } message: {
-            Text("They are marked done on GitHub too.")
-        }
-        .confirmationDialog(
             "Delete “\(deleting?.name ?? "")”?", isPresented: deletingBinding, presenting: deleting
         ) { project in
             Button("Delete Project", role: .destructive) { projects.delete(project.id) }
         } message: { _ in
             Text("Its notes are deleted. Its branches and PRs stay as they are and move to PRs.")
-        }
-    }
-
-    private var inboxHeader: some View {
-        HStack {
-            Text("Inbox")
-            Text("\(store.inbox.count)").monospacedDigit()
-            Spacer()
-            Button("Mark all as done") { confirmingAllDone = true }
-                .buttonStyle(.borderless)
-                .font(.caption)
         }
     }
 

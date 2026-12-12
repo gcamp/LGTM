@@ -32,6 +32,8 @@ final class ReviewHub {
     /// `reviewedHead` of listed GitHub PRs whose model hasn't loaded, read from ~/.prdesk/prs.
     private(set) var draftReviewedHeads: [ReviewTarget: String] = [:]
     private(set) var inboxOpening: InboxOpening?
+    /// The main window's "Mark all as done?" dialog, asked from the sidebar or the Inbox menu.
+    var confirmingAllInboxDone = false
 
     @ObservationIgnored private var models: [ReviewTarget: ReviewModel] = [:]
     @ObservationIgnored private var isRefreshing = false
