@@ -35,7 +35,7 @@ database and notice each other's changes.
 ## Build and install
 
 ```sh
-scripts/build-app.sh      # builds ~/Applications/LGTM.app and links ~/.local/bin/lgtm to the CLI inside it
+scripts/build-app.sh      # builds ~/Applications/LGTM.app and installs the CLI at ~/.local/bin/lgtm
 scripts/install-skill.sh  # links ~/.claude/skills/local-pr to claude/local-pr
 ```
 
