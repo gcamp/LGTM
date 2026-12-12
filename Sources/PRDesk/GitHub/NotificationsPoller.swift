@@ -18,6 +18,11 @@ final class InboxPoller {
     @ObservationIgnored private var defaultsObserver: NSObjectProtocol?
     @ObservationIgnored private var validators: InboxValidators?
     @ObservationIgnored private var lastFullFetch: Date?
+    @ObservationIgnored private var lastRequest: Date?
+    /// The next poll refetches every page, to drop threads marked done elsewhere.
+    @ObservationIgnored private var wantsFullFetch = false
+    /// The wait between polls, cancelled to poll early.
+    @ObservationIgnored private var pause: Task<Void, Never>?
     @ObservationIgnored private var pollInterval = InboxPolling.defaultInterval
     /// What GitHub last listed, before the user's local marks.
     @ObservationIgnored private var fetched: [InboxItem] = []
@@ -52,10 +57,12 @@ final class InboxPoller {
             loop = Task { await self.run() }
         } else if let loop {
             loop.cancel()
+            pause?.cancel()
             self.loop = nil
             fetched = []
             validators = nil
             lastFullFetch = nil
+            lastRequest = nil
             seen = nil
             overrides = InboxOverrides()
             detailsCache = [:]
@@ -67,9 +74,21 @@ final class InboxPoller {
 
     private func run() async {
         while !Task.isCancelled {
+            let wait = lastRequest.map { pollInterval - Date.now.timeIntervalSince($0) } ?? 0
+            if wait > 0 {
+                let pause = Task { _ = try? await Task.sleep(for: .seconds(wait)) }
+                self.pause = pause
+                await pause.value
+                continue
+            }
             await refresh()
-            try? await Task.sleep(for: .seconds(pollInterval))
         }
+    }
+
+    /// Refetches every page as soon as X-Poll-Interval allows, e.g. when the user comes back to the window.
+    func refreshAllSoon() {
+        wantsFullFetch = true
+        pause?.cancel()
     }
 
     func refresh() async {
@@ -78,7 +97,10 @@ final class InboxPoller {
         defer { isRefreshing = false }
         if !checkedUserId { await loadUserId() }
         do {
-            let result = try await NotificationsClient.fetch(since: currentValidators)
+            let validators = wantsFullFetch ? nil : currentValidators
+            wantsFullFetch = false
+            lastRequest = .now
+            let result = try await NotificationsClient.fetch(since: validators)
             // Turned off while this poll was in flight.
             guard Preferences.showsInbox else { return }
             switch result {

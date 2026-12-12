@@ -43,7 +43,10 @@ struct MainWindow: View {
             for (target, tip) in tips { hub.noteTip(tip, for: target) }
         }
         .onChange(of: controlActiveState) { _, state in
-            if state == .key { Task { await hub.refresh() } }
+            guard state == .key else { return }
+            Task { await hub.refresh() }
+            // Threads marked done on another device leave as soon as the user is back.
+            inbox.refreshAllSoon()
         }
         .task {
             while !Task.isCancelled {
@@ -95,6 +98,7 @@ struct MainWindow: View {
         guard let opening, let item = inbox.item(opening.id) else { return }
         if window.inboxBrowser.threadId != item.id { window.inboxBrowser.show(inbox.pageURL(for: item), threadId: item.id) }
         if item.unread { inbox.markRead([item]) }
+        inbox.refreshAllSoon()
     }
 
     @ViewBuilder private var inspector: some View {
