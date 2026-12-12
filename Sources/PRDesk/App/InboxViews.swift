@@ -106,6 +106,20 @@ struct InboxActions: View {
     }
 }
 
+/// Debug snapshots show every hover control, to compare against the plain rows.
+@MainActor
+enum DebugHover {
+    static var forced = false
+}
+
+extension View {
+    /// A hover-only control keeps its place in the layout, so revealing it never reflows the row.
+    func revealed(_ shown: Bool) -> some View {
+        let visible = shown || DebugHover.forced
+        return opacity(visible ? 1 : 0).allowsHitTesting(visible).accessibilityHidden(!visible)
+    }
+}
+
 /// The hover button that marks a row done.
 struct InboxDoneButton: View {
     @Environment(InboxPoller.self) private var inbox
@@ -191,7 +205,7 @@ private struct InboxMenuRow: View {
                     .lineLimit(2)
                 InboxCaption(item: item)
             }
-            if isHovered { InboxDoneButton(item: item) }
+            InboxDoneButton(item: item).revealed(isHovered)
         }
         .opacity(item.unread ? 1 : 0.55)
         .padding(.horizontal, 8)
@@ -221,7 +235,7 @@ struct InboxSidebarRow: View {
                     .lineLimit(2)
                 InboxCaption(item: item)
             }
-            if isHovered { InboxDoneButton(item: item) }
+            InboxDoneButton(item: item).revealed(isHovered)
         }
         .padding(.vertical, 3)
         .opacity(item.unread ? 1 : 0.55)

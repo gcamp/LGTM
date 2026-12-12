@@ -246,11 +246,12 @@ private struct PRRow: View {
                     .buttonStyle(.borderless)
                     .help("Open on GitHub")
             }
-            if let handledToggle, isHovered {
+            if let handledToggle {
                 Button(handledToggle.title, systemImage: handledToggle.symbol, action: handledToggle.toggle)
                     .labelStyle(.iconOnly)
                     .buttonStyle(.borderless)
                     .help(handledToggle.title)
+                    .revealed(isHovered)
             }
         }
         .opacity(isDimmed ? 0.55 : 1)
