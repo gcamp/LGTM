@@ -19,6 +19,7 @@ import WebKit
 /// inbox prints the GitHub notifications inbox, then the read/done `gh` commands it would run, without running them.
 /// snapshot:inbox renders the inbox, rows with and without hover, and the first thread opened, read-only.
 /// claude-health runs the read-only Claude Code check and snapshots its Settings section.
+/// storage prints where the database is, how many rows each table holds and how many the app decodes, read-only.
 /// inbox-shelf loads a read thread's page, prints its notification bar's forms and presses Done with GitHub blocked;
 /// run it from a copy of LGTM.app so the web view is signed in.
 @MainActor
@@ -50,6 +51,8 @@ enum DebugCommands {
                     target, store: store, poller: poller, inbox: inbox, hub: hub, projects: projects, quickActions: quickActions)
             } else if command == "handled-check" {
                 checkHandledRules()
+            } else if command == "storage" {
+                printStorage()
             } else if command == "claude-health" {
                 await ClaudeHealthDebug.run(hub: hub)
             } else if command.hasPrefix("send:") {
@@ -108,6 +111,24 @@ enum DebugCommands {
             print("sent to \(session.displayName) (pid \(session.pid), session \(session.sessionId))")
         } catch {
             print("error: \((error as? LocalizedError)?.errorDescription ?? String(describing: error))")
+        }
+    }
+
+    private static func printStorage() {
+        let db = Database.shared
+        print("database: \(db.path)")
+        let tables = (try? db.query("SELECT name FROM sqlite_master WHERE type = 'table' ORDER BY name")) ?? []
+        for name in tables.compactMap({ $0.string("name") }) {
+            let count = (try? db.query("SELECT count(*) AS n FROM \"\(name)\"").first?.int("n")) ?? nil
+            print("  \(name): \(count.map(String.init) ?? "?")")
+        }
+        // What the app decodes from those rows.
+        print("decoded: \(TrialStore.loadRecords().count) trials, \(ProjectStore.loadProjects().count) projects, "
+            + "\((try? ReplyRecords.all().count) ?? 0) replies, \(HandledReviews.load().count) handled, \(SnoozedItems.load().count) snoozes, "
+            + "\(InboxDoneMarks.load().count) inbox done, \(QuickActionRuns.load().count) runs, \(RepoLocator.cachedPaths().count) repo paths")
+        for project in ProjectStore.loadProjects() {
+            let notes = (try? Data(contentsOf: LGTMPaths.projectNotes(project.id)).count).map { "\($0) bytes" } ?? "missing"
+            print("  project \(project.id): \(project.sessionIds.count) sessions, \(project.pullRequests.count) PRs, \(project.trialIds.count) trials, notes \(notes)")
         }
     }
 
