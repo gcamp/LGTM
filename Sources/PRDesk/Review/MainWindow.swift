@@ -31,7 +31,7 @@ struct MainWindow: View {
         .frame(minWidth: 1000, minHeight: 560)
         .focusedSceneValue(\.mainWindow, window)
         .onAppear {
-            window.page.onEvent = hub.handle
+            window.page.onEvent = { [window, hub] event in window.handle(event, hub: hub) }
             window.inboxBrowser.onDone = inbox.doneOnPage
             hub.reviewsChanged()
         }
@@ -104,7 +104,11 @@ struct MainWindow: View {
 
     @ViewBuilder private var inspector: some View {
         if let model = hub.selectedModel {
-            FileInspector(model: model, page: window.page)
+            if window.pane(for: model) == .conversation {
+                ConversationInspector(model: model)
+            } else {
+                FileInspector(model: model, page: window.page)
+            }
         } else {
             ContentUnavailableView("No files", systemImage: "doc.on.doc")
         }

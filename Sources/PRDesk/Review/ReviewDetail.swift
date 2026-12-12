@@ -15,12 +15,36 @@ final class MainWindowState {
     var sheet: ReviewSheet?
     var confirmingPublish = false
     var publishedURL: URL?
+    /// Conversation or Changes, per review, as the user last picked it this session.
+    var chosenPanes: [ReviewTarget: ReviewPane] = [:]
 
     /// While a sheet or dialog is up, menu shortcuts must not reach the review behind it.
     var isPresenting: Bool { sheet != nil || confirmingPublish || publishedURL != nil }
 
+    func pane(for model: ReviewModel) -> ReviewPane {
+        ReviewPane.resolve(for: model.target, hasConversation: model.pullRequestRef != nil, chosen: chosenPanes[model.target])
+    }
+
+    func show(_ pane: ReviewPane, for model: ReviewModel) {
+        chosenPanes[model.target] = pane
+    }
+
+    /// The page switches to Changes itself when a thread's file is clicked; the rest is the review's.
+    func handle(_ event: DiffWebEvent, hub: ReviewHub) {
+        if event.type == "view", let pane = event.view.flatMap(ReviewPane.init(rawValue:)), let target = hub.selection {
+            chosenPanes[target] = pane
+        } else {
+            hub.handle(event)
+        }
+    }
+
+    /// Reloads what the current view shows: the conversation, or the diff.
     func reload(_ model: ReviewModel) {
-        Task { await model.load() }
+        if pane(for: model) == .conversation, let ref = model.pullRequestRef {
+            Task { await model.conversation.load(ref) }
+        } else {
+            Task { await model.load() }
+        }
     }
 
     func toggleSinceLastReview(_ model: ReviewModel) {
@@ -51,8 +75,12 @@ struct ReviewDetail: View {
     @Bindable var window: MainWindowState
 
     var body: some View {
-        DiffWebView(page: window.page, document: model.document, header: header)
-            .overlay { placeholder }
+        let pane = window.pane(for: model)
+        let ref = model.pullRequestRef
+        DiffWebView(
+            page: window.page, document: model.document(for: pane), header: header,
+            timeline: ref == nil ? nil : model.conversation.document(key: model.target.storageKey), pane: pane)
+            .overlay { placeholder(pane) }
             .safeAreaInset(edge: .top, spacing: 0) {
                 VStack(spacing: 0) {
                     if let phase = model.deliveryPhase {
@@ -61,8 +89,25 @@ struct ReviewDetail: View {
                     if let run = quickActions.latestRun(for: model.target) {
                         QuickActionBanner(run: run) { window.sheet = .runLog }
                     }
-                    if let pr = store.handleablePR(model.target) { HandledBanner(pr: pr) }
+                    if pane == .conversation {
+                        ConversationActionBar(model: model)
+                    } else if let pr = store.handleablePR(model.target) {
+                        HandledBanner(pr: pr)
+                    }
                 }
+            }
+            .task(id: ref) {
+                if let ref { await model.conversation.loadIfStale(ref, updatedAt: remotePR?.updatedAt) }
+            }
+            .onChange(of: remotePR) { _, pr in
+                guard let ref, model.conversation.isStale(comparedWith: pr) else { return }
+                Task { await model.conversation.load(ref) }
+            }
+            .task(id: ConversationVisit(ref: ref, pane: pane)) {
+                if let ref, pane == .conversation { model.conversation.beginVisit(ref) }
+            }
+            .onChange(of: model.conversation.conversation?.updatedAt) {
+                if let ref, window.pane(for: model) == .conversation { model.conversation.markSeen(ref) }
             }
             .safeAreaInset(edge: .bottom, spacing: 0) { statusBar }
             .navigationSubtitle(model.diff?.source ?? "")
@@ -134,12 +179,21 @@ struct ReviewDetail: View {
         return "updated \(remote.updatedAt.formatted(.relative(presentation: .named)))"
     }
 
-    @ViewBuilder private var placeholder: some View {
-        if model.diff == nil {
+    /// The listed PR behind this review, whose `updatedAt` tells when the conversation is stale.
+    private var remotePR: RemotePR? {
+        guard let ref = model.pullRequestRef else { return nil }
+        return store.remotePRs.first { $0.repo == ref.repo && $0.number == ref.number }
+    }
+
+    /// The Conversation view only needs the review's context; the page shows the timeline's own loading state.
+    @ViewBuilder private func placeholder(_ pane: ReviewPane) -> some View {
+        if pane == .changes ? model.diff == nil : model.context == nil {
             if model.isLoading {
-                ProgressView("Loading diff…")
+                ProgressView(pane == .changes ? "Loading diff…" : "Loading…")
             } else if let errorMessage = model.errorMessage {
-                ContentUnavailableView("Couldn't load the diff", systemImage: "exclamationmark.triangle", description: Text(errorMessage))
+                ContentUnavailableView(
+                    pane == .changes ? "Couldn't load the diff" : "Couldn't load the pull request",
+                    systemImage: "exclamationmark.triangle", description: Text(errorMessage))
             }
         }
     }
@@ -148,8 +202,10 @@ struct ReviewDetail: View {
         HStack {
             Text(model.statusMessage ?? "")
             Spacer()
-            if model.isBusy || (model.isLoading && model.diff != nil) { ProgressView().controlSize(.small) }
-            if model.canToggleSinceLastReview {
+            if model.isBusy || (model.isLoading && model.diff != nil) || model.conversation.isLoading {
+                ProgressView().controlSize(.small)
+            }
+            if model.canToggleSinceLastReview && window.pane(for: model) == .changes {
                 Toggle("Since last review", isOn: sinceLastReviewBinding)
                     .toggleStyle(.checkbox)
                     .help("Show only what changed since the review you last sent (⇧⌘L)")
@@ -164,6 +220,16 @@ struct ReviewDetail: View {
     }
 
     @ToolbarContentBuilder private var toolbar: some ToolbarContent {
+        ToolbarItem(placement: .principal) {
+            if model.pullRequestRef != nil {
+                Picker("View", selection: paneBinding) {
+                    ForEach(ReviewPane.allCases) { pane in Text(pane.title).tag(pane) }
+                }
+                .pickerStyle(.segmented)
+                .labelsHidden()
+                .help("Show the PR's conversation (⌘1) or its changes (⌘2)")
+            }
+        }
         ToolbarItemGroup(placement: .primaryAction) {
             Button("Send Review to Claude", systemImage: "paperplane") { window.sheet = .send }
                 .help("Send your comments to the Claude session (⌘↩)")
@@ -174,7 +240,7 @@ struct ReviewDetail: View {
                 .help("Discard this review (⌘⌫)")
             Menu("More", systemImage: "ellipsis.circle") {
                 Button("Edit Title and Description", action: window.editHeader)
-                Button("Reload Diff") { window.reload(model) }
+                Button(window.pane(for: model) == .conversation ? "Reload Conversation" : "Reload Diff") { window.reload(model) }
                 Toggle("Show Changes Since Last Review", isOn: sinceLastReviewBinding)
                     .disabled(!model.canToggleSinceLastReview)
                 if model.context?.pullRequest != nil {
@@ -185,10 +251,11 @@ struct ReviewDetail: View {
             }
         }
         ToolbarItem(placement: .primaryAction) {
-            Button(window.showsInspector ? "Hide Files" : "Show Files", systemImage: "sidebar.trailing") {
+            let noun = window.pane(for: model) == .conversation ? "Summary" : "Files"
+            Button(window.showsInspector ? "Hide \(noun)" : "Show \(noun)", systemImage: "sidebar.trailing") {
                 window.showsInspector.toggle()
             }
-            .help("Show or hide the file list (⌥⌘0)")
+            .help("Show or hide the inspector (⌥⌘0)")
         }
     }
 
@@ -203,6 +270,10 @@ struct ReviewDetail: View {
         case .runLog:
             if let sessionId = quickActions.latestRun(for: model.target)?.sessionId { SessionLogSheet(sessionId: sessionId) }
         }
+    }
+
+    private var paneBinding: Binding<ReviewPane> {
+        Binding(get: { window.pane(for: model) }, set: { window.show($0, for: model) })
     }
 
     private var sinceLastReviewBinding: Binding<Bool> {

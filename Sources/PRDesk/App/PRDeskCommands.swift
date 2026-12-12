@@ -30,6 +30,10 @@ struct PRDeskCommands: Commands {
             }
             .keyboardShortcut("0")
         }
+        CommandGroup(before: .sidebar) {
+            paneCommands
+            Divider()
+        }
         SidebarCommands()
         CommandGroup(after: .sidebar) {
             Button(window?.showsInspector == false ? "Show Files" : "Hide Files") { window?.showsInspector.toggle() }
@@ -117,7 +121,7 @@ struct PRDeskCommands: Commands {
         Button("Edit Title and Description") { window?.editHeader() }
             .keyboardShortcut("e", modifiers: [.command, .option])
             .disabled(model?.diff == nil)
-        Button("Reload Diff") { if let model { window?.reload(model) } }
+        Button(isShowingConversation ? "Reload Conversation" : "Reload Diff") { if let model { window?.reload(model) } }
             .keyboardShortcut("r")
             .disabled(model == nil || model?.isLoading == true)
         Toggle("Show Changes Since Last Review", isOn: sinceLastReviewBinding)
@@ -147,10 +151,30 @@ struct PRDeskCommands: Commands {
             .disabled(!canNavigate)
         Button("Next File") { window?.stepFile(1) }
             .keyboardShortcut("]")
-            .disabled(model?.files.isEmpty != false)
+            .disabled(model?.files.isEmpty != false || isShowingConversation)
         Button("Previous File") { window?.stepFile(-1) }
             .keyboardShortcut("[")
-            .disabled(model?.files.isEmpty != false)
+            .disabled(model?.files.isEmpty != false || isShowingConversation)
+    }
+
+    /// Conversation ⌘1 and Changes ⌘2, like the tabs of a PR on GitHub.
+    @ViewBuilder private var paneCommands: some View {
+        ForEach(Array(ReviewPane.allCases.enumerated()), id: \.element) { index, pane in
+            Toggle(pane.title, isOn: paneBinding(pane))
+                .keyboardShortcut(KeyEquivalent(Character("\(index + 1)")))
+                .disabled(model == nil || (pane == .conversation && model?.pullRequestRef == nil))
+        }
+    }
+
+    private var isShowingConversation: Bool {
+        guard let model, let window else { return false }
+        return window.pane(for: model) == .conversation
+    }
+
+    private func paneBinding(_ pane: ReviewPane) -> Binding<Bool> {
+        Binding(get: { model.flatMap { window?.pane(for: $0) } == pane }, set: { _ in
+            if let model { window?.show(pane, for: model) }
+        })
     }
 
     private var needsMeBinding: Binding<Bool> {

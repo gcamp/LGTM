@@ -319,7 +319,11 @@ enum DebugCommands {
                     simulatedComment, arguments: ["commentText": text], contentWorld: .page)
                 print("comment cards on page: \(cards ?? "nil"), model comments: \(model.comments.map(\.location))")
             }
-            try await captureBoth(window, state: state, name: "")
+            if model.pullRequestRef != nil {
+                try await snapshotPanes(model, window: window, state: state)
+            } else {
+                try await captureBoth(window, state: state, name: "")
+            }
             if environment["PRDESK_DEBUG_HANDLE"] == "1", let pr = store.handleablePR(target) {
                 guard environment["PRDESK_HOME"] != nil else { return print("PRDESK_DEBUG_HANDLE needs PRDESK_HOME, to keep ~/.lgtm untouched") }
                 let before = store.attentionCount(countingInbox: false)
@@ -347,6 +351,29 @@ enum DebugCommands {
         } catch {
             print("error: \(error)")
         }
+    }
+
+    /// The Conversation view once its timeline loads, scrolled by PRDESK_DEBUG_SCROLL=<px> when set, then Changes.
+    private static func snapshotPanes(_ model: ReviewModel, window: NSWindow, state: MainWindowState) async throws {
+        let deadline = Date.now.addingTimeInterval(30)
+        while model.conversation.conversation == nil && model.conversation.errorMessage == nil && Date.now < deadline {
+            try await Task.sleep(for: .milliseconds(200))
+        }
+        let conversation = model.conversation.conversation
+        print("conversation: \(conversation?.items.count ?? 0) items, \(conversation?.unresolvedThreads ?? 0) unresolved, error: \(model.conversation.errorMessage ?? "-")")
+        for item in conversation?.items.prefix(12) ?? [] {
+            print("  \(item.at.formatted(date: .abbreviated, time: .shortened)) \(item.kind.rawValue) \(item.actor?.login ?? "-")\(item.actor?.isBot == true ? " [bot]" : "") \(item.verdict ?? "") threads: \(item.threads.count) commits: \(item.commits.count)")
+        }
+        state.show(.conversation, for: model)
+        try await Task.sleep(for: .seconds(1.5))
+        if let scroll = ProcessInfo.processInfo.environment["PRDESK_DEBUG_SCROLL"] {
+            _ = try await state.page.webView.callAsyncJavaScript(
+                "document.getElementById('main').scrollTop = Number(scroll)", arguments: ["scroll": scroll], contentWorld: .page)
+        }
+        try await captureBoth(window, state: state, name: "conversation-")
+        state.show(.changes, for: model)
+        try await Task.sleep(for: .seconds(1))
+        try await captureBoth(window, state: state, name: "changes-")
     }
 
     static func captureBoth(_ window: NSWindow, state: MainWindowState, name: String, webView: WKWebView? = nil) async throws {
