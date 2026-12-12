@@ -187,18 +187,25 @@ extension AppStore {
     }
 }
 
-/// A project's row: name, item count and whether anything in it needs the user.
+/// A project's row: name, whether it has notes, item count and whether anything in it needs the user.
 private struct ProjectHeader: View {
     @Environment(ReviewHub.self) private var hub
+    @Environment(ProjectStore.self) private var projects
     let group: ProjectGroup
 
     var body: some View {
+        let hasNotes = projects.projectsWithNotes.contains(group.id)
         HStack(spacing: 6) {
             Image(systemName: group.project.archived ? "archivebox" : "folder")
                 .foregroundStyle(.secondary)
             Text(group.project.name)
                 .fontWeight(.semibold)
                 .lineLimit(1)
+            if hasNotes {
+                Image(systemName: "note.text")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
             Spacer(minLength: 4)
             if hub.needsAttention(group.items) {
                 Circle().fill(.orange).frame(width: 7, height: 7)
@@ -208,6 +215,7 @@ private struct ProjectHeader: View {
                 .font(.caption.monospacedDigit())
                 .foregroundStyle(.secondary)
         }
+        .help(hasNotes ? "Click to see notes" : "")
     }
 }
 

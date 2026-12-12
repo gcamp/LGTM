@@ -9,6 +9,8 @@ import Observation
 final class ProjectStore {
     /// Bumped on every change under ~/.prdesk/projects, so an open project page re-reads its NOTES.md.
     private(set) var notesRevision = 0
+    /// Projects whose NOTES.md has more than the heading `create` writes.
+    private(set) var projectsWithNotes: Set<ProjectID> = []
     private(set) var dismissed: Set<String> = []
     private(set) var isIndexing = false
     /// First prompts of sessions with no usable title, for naming their suggestion.
@@ -41,6 +43,12 @@ final class ProjectStore {
         if store.projects != projects { store.projects = projects }
         dismissed = Set(StateCoding.load([String].self, from: PRDeskPaths.dismissedSuggestions) ?? [])
         notesRevision += 1
+        refreshProjectsWithNotes()
+    }
+
+    private func refreshProjectsWithNotes() {
+        let ids = Set(store.projects.filter { Self.hasNotes(Self.notes($0.id), name: $0.name) }.map(\.id))
+        if projectsWithNotes != ids { projectsWithNotes = ids }
     }
 
     /// Re-reads which session made each PR; only transcripts that changed since the last pass are scanned.
@@ -154,7 +162,7 @@ final class ProjectStore {
         let sourceNotes = Self.notes(source).trimmingCharacters(in: .whitespacesAndNewlines)
         let merged = ProjectMembership.merge(source, into: target, in: store.projects)
         saveChanged(merged)
-        if !sourceNotes.isEmpty, sourceNotes != "# \(from.name)" {
+        if Self.hasNotes(sourceNotes, name: from.name) {
             let body = sourceNotes.replacing(/^# .*\n*/, with: "")
             saveNotes(target, Self.notes(target).trimmingCharacters(in: .whitespacesAndNewlines) + "\n\n## From \(from.name)\n\n\(body)\n")
         }
@@ -189,6 +197,7 @@ final class ProjectStore {
             store.lastError = "Couldn't save the notes: \(error.localizedDescription)"
         }
         notesRevision += 1
+        refreshProjectsWithNotes()
     }
 
     private func session(of member: ProjectMember) -> String? {
@@ -258,6 +267,11 @@ final class ProjectStore {
 
     nonisolated static func notes(_ id: ProjectID) -> String {
         (try? String(contentsOf: PRDeskPaths.projectNotes(id), encoding: .utf8)) ?? ""
+    }
+
+    nonisolated static func hasNotes(_ notes: String, name: String) -> Bool {
+        let trimmed = notes.trimmingCharacters(in: .whitespacesAndNewlines)
+        return !trimmed.isEmpty && trimmed != "# \(name)"
     }
 
     /// After publishing a trial: its project keeps the new PR, which outlives the trial record.
