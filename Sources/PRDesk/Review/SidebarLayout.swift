@@ -1,0 +1,50 @@
+import Foundation
+
+/// The sidebar below the inbox as it is shown: filtered, split into tails, with each disclosure's state.
+/// The rows and Next/Previous Review both read it, so keyboard navigation walks exactly the visible rows.
+struct SidebarLayout: Equatable {
+    /// A project, or the PRs in none, with the expansion state its rows are drawn with.
+    struct Section: Equatable, Identifiable {
+        var id: String
+        var group: ProjectGroup?
+        var tail: SidebarTail
+        var isCollapsed = false
+        var isTailExpanded = false
+
+        /// Its review rows top to bottom: none while collapsed, the waiting ones after the actionable ones.
+        func shownItems(selection: Set<SidebarSelection>) -> [ProjectItem] {
+            guard !isCollapsed else { return [] }
+            return tail.actionable + tail.shownWaiting(expanded: isTailExpanded, selection: selection)
+        }
+    }
+
+    /// The "PRs" section's key among project ids, for the expanded tails.
+    static let looseKey = "prs"
+
+    /// The items the filter leaves, for the suggestions and the empty state.
+    var shown = SidebarGrouping()
+    var groups: [Section] = []
+    var loose: Section?
+
+    init(
+        _ sidebar: SidebarGrouping, statuses: [ReviewTarget: Set<SidebarStatus>], needsUser: Set<ReviewTarget>,
+        filter: SidebarFilter, selection: Set<SidebarSelection>, collapsed: Set<ProjectID>, expandedTails: Set<String>
+    ) {
+        shown = filter.apply(to: sidebar, statuses: statuses, keeping: selection)
+        for group in shown.groups {
+            let tail = SidebarTail(group.items, statuses: statuses, needsUser: needsUser, filtering: filter.isActive)
+            groups.append(Section(
+                id: group.id, group: group, tail: tail, isCollapsed: collapsed.contains(group.id),
+                isTailExpanded: expandedTails.contains(group.id)))
+        }
+        if !shown.loose.isEmpty {
+            let tail = SidebarTail(shown.loose, statuses: statuses, needsUser: needsUser, filtering: filter.isActive)
+            loose = Section(id: Self.looseKey, tail: tail, isTailExpanded: expandedTails.contains(Self.looseKey))
+        }
+    }
+
+    /// Every review row in display order, which ⌥⌘↓ and ⌥⌘↑ step through.
+    func reviewOrder(selection: Set<SidebarSelection>) -> [ReviewTarget] {
+        (groups + (loose.map { [$0] } ?? [])).flatMap { $0.shownItems(selection: selection) }.map(\.target)
+    }
+}

@@ -20,8 +20,10 @@ struct Sidebar: View {
     var body: some View {
         let full = store.sidebar
         let statuses = hub.sidebarStatuses(full, quickActions: quickActions, snoozed: store.snoozedTargets)
-        let sidebar = filter.apply(to: full, statuses: statuses, keeping: selection)
-        let needsUser = hub.needsUser(statuses, quickActions: quickActions)
+        let layout = SidebarLayout(
+            full, statuses: statuses, needsUser: hub.needsUser(statuses, quickActions: quickActions), filter: filter,
+            selection: selection, collapsed: collapsed, expandedTails: expandedTails)
+        let sidebar = layout.shown
         List(selection: $selection) {
             if showsInbox && !store.inbox.isEmpty {
                 Section {
@@ -52,22 +54,21 @@ struct Sidebar: View {
                     }
                 }
             }
-            if !sidebar.groups.isEmpty {
+            if !layout.groups.isEmpty {
                 Section("Projects") {
-                    ForEach(sidebar.groups) { group in
-                        let tail = SidebarTail(group.items, statuses: statuses, needsUser: needsUser, filtering: filter.isActive)
-                        DisclosureGroup(isExpanded: expansion(of: group.id)) {
-                            rows(tail, key: group.id)
-                        } label: {
-                            ProjectHeader(group: group, tail: tail).tag(SidebarSelection.project(group.id))
+                    ForEach(layout.groups) { section in
+                        if let group = section.group {
+                            DisclosureGroup(isExpanded: expansion(of: group.id)) {
+                                rows(section)
+                            } label: {
+                                ProjectHeader(group: group, tail: section.tail).tag(SidebarSelection.project(group.id))
+                            }
                         }
                     }
                 }
             }
-            if !sidebar.loose.isEmpty {
-                Section("PRs") {
-                    rows(SidebarTail(sidebar.loose, statuses: statuses, needsUser: needsUser, filtering: filter.isActive), key: Self.looseKey)
-                }
+            if let loose = layout.loose {
+                Section("PRs") { rows(loose) }
             }
             let archived = store.projects.filter(\.archived).count
             if archived > 0 {
@@ -91,6 +92,7 @@ struct Sidebar: View {
         .safeAreaInset(edge: .bottom, spacing: 0) {
             SidebarFilterBar(filter: $filter, counts: SidebarStatusCounts(statuses.values))
         }
+        .onChange(of: layout.reviewOrder(selection: selection), initial: true) { _, order in hub.sidebarOrder = order }
         .sheet(item: snoozePromptBinding) { prompt in SnoozeSheet(prompt: prompt) }
         .onChange(of: selection) { old, new in
             for case .review(let target) in old.union(new) { store.markSnoozeSeen(target) }
@@ -110,14 +112,15 @@ struct Sidebar: View {
     }
 
     /// A group's items the user can act on, then the toggle for those waiting on others and, when expanded, them.
-    @ViewBuilder private func rows(_ tail: SidebarTail, key: String) -> some View {
+    @ViewBuilder private func rows(_ section: SidebarLayout.Section) -> some View {
+        let tail = section.tail
         ForEach(tail.actionable) { item in
             ItemRow(item: item).tag(SidebarSelection.review(item.target))
         }
-        let expanded = expandedTails.contains(key)
+        let expanded = section.isTailExpanded
         let hidden = tail.hiddenCount(expanded: expanded, selection: selection)
         if expanded || hidden > 0 {
-            WaitingTailToggle(count: expanded ? tail.waiting.count : hidden, expanded: expanded) { toggleTail(key) }
+            WaitingTailToggle(count: expanded ? tail.waiting.count : hidden, expanded: expanded) { toggleTail(section.id) }
         }
         ForEach(tail.shownWaiting(expanded: expanded, selection: selection)) { item in
             ItemRow(item: item).tag(SidebarSelection.review(item.target))
@@ -232,9 +235,6 @@ struct Sidebar: View {
     }
 
     // MARK: - State
-
-    /// The "PRs" group's key among project ids for the expanded tails.
-    private static let looseKey = "prs"
 
     private var expandedTails: Set<String> {
         Set(expandedTailList.split(separator: "\n").map(String.init))

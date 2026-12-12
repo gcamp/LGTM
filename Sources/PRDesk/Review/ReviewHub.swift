@@ -34,6 +34,8 @@ final class ReviewHub {
     private(set) var inboxOpening: InboxOpening?
     /// The main window's "Mark all as done?" dialog, asked from the sidebar or the Inbox menu.
     var confirmingAllInboxDone = false
+    /// The review rows the sidebar shows, in its order, for Next/Previous Review.
+    @ObservationIgnored var sidebarOrder: [ReviewTarget] = []
 
     @ObservationIgnored private var models: [ReviewTarget: ReviewModel] = [:]
     @ObservationIgnored private var isRefreshing = false
@@ -163,7 +165,7 @@ final class ReviewHub {
     }
 
     func selectReview(offset: Int) {
-        let list = targets
+        let list = sidebarOrder
         guard !list.isEmpty else { return }
         guard let selection, let index = list.firstIndex(of: selection) else {
             self.selection = offset > 0 ? list.first : list.last

@@ -32,7 +32,9 @@ struct MainWindow: View {
         .focusedSceneValue(\.mainWindow, window)
         .onAppear {
             window.page.onEvent = { [window, hub] event in window.handle(event, hub: hub) }
+            window.page.onOpenLink = { [window, hub] url, inBrowser in window.openLink(url, hub: hub, inBrowser: inBrowser) }
             window.inboxBrowser.onDone = inbox.doneOnPage
+            window.reviewBrowser.onDone = inbox.doneOnPage
             hub.reviewsChanged()
         }
         .onChange(of: hub.targets) { hub.reviewsChanged() }
@@ -106,6 +108,10 @@ struct MainWindow: View {
         if let model = hub.selectedModel {
             if window.pane(for: model) == .conversation {
                 ConversationInspector(model: model)
+                    .environment(\.openURL, OpenURLAction { url in
+                        window.openLink(url, hub: hub)
+                        return .handled
+                    })
             } else {
                 FileInspector(model: model, page: window.page)
             }

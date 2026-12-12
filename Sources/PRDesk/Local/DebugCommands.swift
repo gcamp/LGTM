@@ -18,6 +18,7 @@ import WebKit
 /// PRDESK_DEBUG_SNOOZE=1 also renders the project alone with hover controls shown, and the snooze picker's modes.
 /// inbox prints the GitHub notifications inbox, then the read/done `gh` commands it would run, without running them.
 /// snapshot:inbox renders the inbox, rows with and without hover, and the first thread opened, read-only.
+/// claude-health runs the read-only Claude Code check and snapshots its Settings section.
 /// inbox-shelf loads a read thread's page, prints its notification bar's forms and presses Done with GitHub blocked;
 /// run it from a copy of LGTM.app so the web view is signed in.
 @MainActor
@@ -49,6 +50,8 @@ enum DebugCommands {
                     target, store: store, poller: poller, inbox: inbox, hub: hub, projects: projects, quickActions: quickActions)
             } else if command == "handled-check" {
                 checkHandledRules()
+            } else if command == "claude-health" {
+                await ClaudeHealthDebug.run(hub: hub)
             } else if command.hasPrefix("send:") {
                 await sendLive(String(command.dropFirst("send:".count)))
             } else if await QuickActionDebug.run(command, projects: projects) {
@@ -347,7 +350,9 @@ enum DebugCommands {
             let state = MainWindowState()
             let root = MainWindow(state: state).environment(store).environment(poller).environment(inbox).environment(hub).environment(projects)
                 .environment(quickActions)
-            let window = offscreenWindow(root)
+            // PRDESK_DEBUG_WIDTH=<pt> renders a narrower window, e.g. 1000 for the minimum.
+            let width = Double(ProcessInfo.processInfo.environment["PRDESK_DEBUG_WIDTH"] ?? "") ?? 1500
+            let window = offscreenWindow(root, size: NSSize(width: width, height: 920))
 
             let model = hub.model(for: target)
             let deadline = Date.now.addingTimeInterval(60)
@@ -420,9 +425,30 @@ enum DebugCommands {
                 "document.getElementById('main').scrollTop = Number(scroll)", arguments: ["scroll": scroll], contentWorld: .page)
         }
         try await captureBoth(window, state: state, name: "conversation-")
+        if ProcessInfo.processInfo.environment["PRDESK_DEBUG_WEBPANE"] == "1" {
+            try await snapshotWebPane(model, window: window, state: state)
+        }
         state.show(.changes, for: model)
         try await Task.sleep(for: .seconds(1))
         try await captureBoth(window, state: state, name: "changes-")
+    }
+
+    /// Clicks the timeline's first "Open on GitHub" and snapshots the page it opens over the review.
+    private static func snapshotWebPane(_ model: ReviewModel, window: NSWindow, state: MainWindowState) async throws {
+        let clicked = try await state.page.webView.callAsyncJavaScript(
+            "const link = document.querySelector('a.gh'); if (link) link.click(); return link ? link.href : null",
+            arguments: [:], contentWorld: .page)
+        print("clicked: \(clicked ?? "no link")")
+        let deadline = Date.now.addingTimeInterval(20)
+        while (!state.isShowingWebPage(of: model) || state.reviewBrowser.isLoading) && Date.now < deadline {
+            try await Task.sleep(for: .milliseconds(200))
+        }
+        print("web page: \(state.reviewBrowser.currentURL?.absoluteString ?? "-"), shown: \(state.isShowingWebPage(of: model))")
+        try await Task.sleep(for: .seconds(1))
+        try await captureBoth(window, state: state, name: "webpane-", webView: state.reviewBrowser.webView)
+        state.closeWebPage()
+        try await Task.sleep(for: .seconds(1))
+        print("back to review: \(!state.isShowingWebPage(of: model))")
     }
 
     /// Each click re-renders its section, so find the next folded body every time.

@@ -18,7 +18,7 @@ final class InboxBrowser: NSObject, WKNavigationDelegate, WKUIDelegate {
     /// Called with the thread whose notification bar's Done the user pressed, instead of GitHub's own handler.
     @ObservationIgnored var onDone: ((InboxItem.ID) -> Void)?
 
-    func show(_ url: URL, threadId: InboxItem.ID) {
+    func show(_ url: URL, threadId: InboxItem.ID? = nil) {
         self.threadId = threadId
         webView.load(URLRequest(url: url))
     }
@@ -246,7 +246,7 @@ struct InboxPane: View {
 }
 
 /// Hosts the browser's web view, which outlives this view so switching threads keeps one WKWebView.
-private struct InboxWebView: NSViewRepresentable {
+struct InboxWebView: NSViewRepresentable {
     let browser: InboxBrowser
 
     func makeNSView(context: Context) -> WKWebView {

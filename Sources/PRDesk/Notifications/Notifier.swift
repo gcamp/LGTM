@@ -4,7 +4,8 @@ import UserNotifications
 /// Posts user notifications; clicking one opens its URL. A no-op outside a bundled .app (e.g. `swift run`).
 enum Notifier {
     enum Kind: String, CaseIterable {
-        case ciFailed, changesRequested, readyToMerge, claudeReplied, quickActionFinished, githubNotification, snoozeEnded
+        case ciFailed, changesRequested, readyToMerge, claudeReplied, quickActionFinished, githubNotification, snoozeEnded,
+             claudeCode
 
         var preferenceKey: String { "notify.\(rawValue)" }
 
@@ -17,6 +18,7 @@ enum Notifier {
             case .quickActionFinished: "Quick action finished"
             case .githubNotification: "GitHub notifications"
             case .snoozeEnded: "Snoozed PR is back"
+            case .claudeCode: "Claude Code update broke review delivery"
             }
         }
 

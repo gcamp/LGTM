@@ -5,6 +5,7 @@ struct DeliveryBanner: View {
     let model: ReviewModel
     let phase: DeliveryPhase
     let showLog: () -> Void
+    @Environment(ClaudeHealthMonitor.self) private var health: ClaudeHealthMonitor?
 
     var body: some View {
         HStack(spacing: 10) {
@@ -12,6 +13,13 @@ struct DeliveryBanner: View {
             VStack(alignment: .leading, spacing: 1) {
                 Text(title).font(.callout.weight(.semibold))
                 if let detail { Text(detail).font(.caption).foregroundStyle(.secondary).lineLimit(3) }
+                if let warning = health?.report?.warning {
+                    Label(warning, systemImage: "exclamationmark.triangle.fill")
+                        .font(.caption)
+                        .foregroundStyle(.orange)
+                        .lineLimit(2)
+                        .help("See Settings › Claude Code")
+                }
             }
             Spacer(minLength: 8)
             actions

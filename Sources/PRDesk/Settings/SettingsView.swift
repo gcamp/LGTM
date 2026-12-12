@@ -1,6 +1,7 @@
 import SwiftUI
 
 struct SettingsView: View {
+    @Environment(ClaudeHealthMonitor.self) private var health
     @AppStorage(Preferences.notificationsEnabledKey) private var notificationsEnabled = false
     @AppStorage(Preferences.pollIntervalKey) private var pollInterval = Preferences.defaultPollInterval
     @AppStorage(Preferences.inboxInBadgeKey) private var countsInboxInBadge = true
@@ -39,6 +40,7 @@ struct SettingsView: View {
                 }
                 .disabled(!notificationsEnabled)
             }
+            ClaudeCodeSettingsSection(health: health)
             Section("General") {
                 Toggle("Show in menu bar", isOn: $showsMenuBar)
                 Picker("Show in Dock", selection: $dockMode) {
