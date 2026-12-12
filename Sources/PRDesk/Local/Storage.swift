@@ -1,8 +1,9 @@
 import Foundation
 
-/// Locations of PRDesk's on-disk state under ~/.prdesk.
+/// Locations of PRDesk's on-disk state under ~/.prdesk, or under $PRDESK_HOME for debug runs on a copy.
 enum PRDeskPaths {
-    static let root = URL(fileURLWithPath: NSHomeDirectory()).appendingPathComponent(".prdesk")
+    static let root = ProcessInfo.processInfo.environment["PRDESK_HOME"].map { URL(fileURLWithPath: $0) }
+        ?? URL(fileURLWithPath: NSHomeDirectory()).appendingPathComponent(".prdesk")
     static let trials = root.appendingPathComponent("trials")
     static let reviews = root.appendingPathComponent("reviews")
     static let pullRequests = root.appendingPathComponent("prs")
@@ -10,6 +11,8 @@ enum PRDeskPaths {
     static let handledReviews = root.appendingPathComponent("handled.json")
     static let replies = root.appendingPathComponent("replies")
     static let projects = root.appendingPathComponent("projects")
+    /// Sessions whose "Suggested project" the user dismissed.
+    static let dismissedSuggestions = root.appendingPathComponent("dismissed-project-suggestions.json")
 
     static func projectRecord(_ id: ProjectID) -> URL {
         projects.appendingPathComponent(id).appendingPathComponent("project.json")
