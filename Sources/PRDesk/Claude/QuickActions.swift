@@ -177,7 +177,7 @@ struct QuickActionPrompt: Hashable, Sendable {
     }
 
     private var header: String {
-        var lines = ["Quick action from PRDesk: \(action.title)."]
+        var lines = ["Quick action from LGTM: \(action.title)."]
         lines.append("")
         switch subject {
         case .pullRequest(let pr):
@@ -186,7 +186,7 @@ struct QuickActionPrompt: Hashable, Sendable {
             lines.append("- Branch: `\(pr.headRef)`, base `\(subject.base)`")
         case .trial(let trial):
             lines.append("- Repo: \(trial.repoPath)")
-            lines.append("- Trial: `\(trial.id)` “\(trial.title)”, registered in \(PRDeskPaths.trialRecord(trial.id).path)")
+            lines.append("- Trial: `\(trial.id)` “\(trial.title)”, registered in LGTM (`lgtm trial update \(trial.id)` changes its title/body)")
             lines.append("- Branch: `\(trial.branch)`, base `\(trial.baseRef)`")
         }
         if let project {

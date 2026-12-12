@@ -213,7 +213,7 @@ struct ReviewDetail: View {
         return items
     }
 
-    /// The session the last send reached counts as the review's session, e.g. one PRDesk started.
+    /// The session the last send reached counts as the review's session, e.g. one LGTM started.
     private func sessionItem(_ context: ReviewContext) -> DiffHeader.Item {
         var context = context
         if let sessionId = model.deliverySessionId { context.sessionId = sessionId }

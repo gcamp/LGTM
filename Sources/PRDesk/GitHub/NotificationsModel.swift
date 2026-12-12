@@ -342,3 +342,28 @@ struct InboxOverrides: Equatable {
         }
     }
 }
+
+/// Threads marked done in LGTM, the `inbox_done` table: GitHub's API keeps listing them, so LGTM has to remember.
+enum InboxDoneMarks {
+    static func load(in db: Database = .shared) -> [InboxItem.ID: Date] {
+        var done: [InboxItem.ID: Date] = [:]
+        for row in (try? db.query("SELECT thread_id, updated_at FROM inbox_done")) ?? [] {
+            guard let id = row.string("thread_id"), let updatedAt = row.date("updated_at") else { continue }
+            done[id] = updatedAt
+        }
+        return done
+    }
+
+    static func save(_ done: [InboxItem.ID: Date], in db: Database = .shared) {
+        do {
+            try db.transaction {
+                try db.execute("DELETE FROM inbox_done")
+                for (id, updatedAt) in done {
+                    try db.execute("INSERT INTO inbox_done (thread_id, updated_at) VALUES (?, ?)", id, updatedAt)
+                }
+            }
+        } catch {
+            NSLog("LGTM: couldn't save the inbox done marks: \(error)")
+        }
+    }
+}

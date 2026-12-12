@@ -1,10 +1,6 @@
 import Foundation
 import Observation
 
-extension PRDeskPaths {
-    static let quickActionRuns = root.appendingPathComponent("runs.json")
-}
-
 /// One entry of `git worktree list --porcelain`.
 struct WorktreeEntry: Hashable, Sendable {
     var path: String
@@ -140,7 +136,7 @@ struct QuickActionPlan: Hashable, Sendable {
     var subject: QuickActionSubject { prompt.subject }
 }
 
-/// A quick action's background session, persisted in ~/.lgtm/runs.json.
+/// A quick action's background session, a row of `quick_action_runs`.
 struct QuickActionRun: Codable, Hashable, Identifiable, Sendable {
     enum Phase: String, Codable, Sendable { case working, blocked, finished, ended }
 
@@ -204,15 +200,15 @@ final class QuickActionRunner {
     private(set) var runs: [QuickActionRun]
     private(set) var launches: [ReviewTarget: QuickActionLaunch] = [:]
     @ObservationIgnored private let projects: any ProjectLookup
-    @ObservationIgnored private let runsFile: URL
+    @ObservationIgnored private let db: Database
     /// Model override for debug runs, e.g. "haiku".
     @ObservationIgnored var model: String?
     @ObservationIgnored private var pollTask: Task<Void, Never>?
 
-    init(projects: any ProjectLookup, runsFile: URL = PRDeskPaths.quickActionRuns) {
+    init(projects: any ProjectLookup, db: Database = .shared) {
         self.projects = projects
-        self.runsFile = runsFile
-        runs = StateCoding.load([QuickActionRun].self, from: runsFile) ?? []
+        self.db = db
+        runs = QuickActionRuns.load(in: db)
     }
 
     /// The newest run on `target` the user hasn't dismissed.
@@ -231,7 +227,7 @@ final class QuickActionRunner {
         }
     }
 
-    /// Follows runs that were still going when PRDesk last quit.
+    /// Follows runs that were still going when LGTM last quit.
     func resumeTracking() {
         if runs.contains(where: \.isActive) { startPolling() }
     }
@@ -451,12 +447,12 @@ final class QuickActionRunner {
     }
 
     private func save() {
-        try? StateCoding.save(runs, to: runsFile)
+        QuickActionRuns.save(runs, in: db)
     }
 }
 
 extension AppStore {
-    /// The PR or trial behind a review target, from what PRDesk already loaded.
+    /// The PR or trial behind a review target, from what LGTM already loaded.
     func quickActionSubject(for target: ReviewTarget) -> QuickActionSubject? {
         switch target {
         case .trial(let id):
@@ -464,5 +460,45 @@ extension AppStore {
         case .pullRequest(let repo, let number):
             return remotePRs.first { $0.repo == repo && $0.number == number }.map(QuickActionSubject.pullRequest)
         }
+    }
+}
+
+/// The `quick_action_runs` table, oldest first.
+enum QuickActionRuns {
+    static func load(in db: Database = .shared) -> [QuickActionRun] {
+        ((try? db.query("SELECT * FROM quick_action_runs ORDER BY rowid")) ?? []).compactMap(run)
+    }
+
+    static func save(_ runs: [QuickActionRun], in db: Database = .shared) {
+        do {
+            try db.transaction {
+                try db.execute("DELETE FROM quick_action_runs")
+                for run in runs {
+                    try db.execute(
+                        """
+                        INSERT OR REPLACE INTO quick_action_runs (job_id, session_id, action, target, title, url, directory,
+                            session_directory, project_id, started_at, phase, finished_at, dismissed)
+                        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                        """,
+                        run.jobId, run.sessionId, run.action.rawValue, try StateCoding.json(run.target), run.title,
+                        run.url?.absoluteString, run.directory, run.sessionDirectory, run.projectId, run.startedAt,
+                        run.phase.rawValue, run.finishedAt, run.dismissed)
+                }
+            }
+        } catch {
+            NSLog("LGTM: couldn't save the quick action runs: \(error)")
+        }
+    }
+
+    private static func run(_ row: Row) -> QuickActionRun? {
+        guard let jobId = row.string("job_id"), let action = row.string("action").flatMap(QuickAction.init(rawValue:)),
+              let target = row.json(ReviewTarget.self, "target"), let phase = row.string("phase").flatMap(QuickActionRun.Phase.init(rawValue:))
+        else { return nil }
+        return QuickActionRun(
+            jobId: jobId, sessionId: row.string("session_id"), action: action, target: target, title: row.string("title") ?? "",
+            url: row.string("url").flatMap(URL.init(string:)), directory: row.string("directory") ?? "",
+            sessionDirectory: row.string("session_directory"), projectId: row.string("project_id"),
+            startedAt: row.date("started_at") ?? .distantPast, phase: phase, finishedAt: row.date("finished_at"),
+            dismissed: row.bool("dismissed"))
     }
 }

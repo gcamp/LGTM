@@ -45,7 +45,7 @@ struct FollowUp: Codable, Hashable, Identifiable, Sendable {
     var sentAt: Date?
 }
 
-/// A `claude --bg` session PRDesk started or resumed for a review.
+/// A `claude --bg` session LGTM started or resumed for a review.
 struct BackgroundRun: Codable, Hashable, Sendable {
     var jobId: String           // the short id `claude attach/logs/stop` take
     var sessionId: String?
@@ -67,8 +67,8 @@ struct DeliveryRecord: Codable, Hashable, Sendable {
     var dismissed: Bool?
 }
 
-/// The review for a target, kept in ~/.lgtm/reviews: pending and sent comments (threads), follow-ups and delivery.
-struct ReviewDraft: Codable, Hashable, Sendable {
+/// The review for a target, a row of `reviews`: pending and sent comments (threads), follow-ups and delivery.
+struct ReviewDraft: Hashable, Sendable {
     var comments: [ReviewComment] = []
     var overallComment: String = ""
     var followUps: [FollowUp] = []
@@ -77,74 +77,83 @@ struct ReviewDraft: Codable, Hashable, Sendable {
     var lastSentMessage: String?
     var lastSentAt: Date?
 
-    init() {}
-
-    init(from decoder: Decoder) throws {
-        let container = try decoder.container(keyedBy: CodingKeys.self)
-        comments = try container.decodeIfPresent([ReviewComment].self, forKey: .comments) ?? []
-        overallComment = try container.decodeIfPresent(String.self, forKey: .overallComment) ?? ""
-        followUps = try container.decodeIfPresent([FollowUp].self, forKey: .followUps) ?? []
-        nextCommentNumber = try container.decodeIfPresent(Int.self, forKey: .nextCommentNumber) ?? 1
-        delivery = try container.decodeIfPresent(DeliveryRecord.self, forKey: .delivery)
-        lastSentMessage = try container.decodeIfPresent(String.self, forKey: .lastSentMessage)
-        lastSentAt = try container.decodeIfPresent(Date.self, forKey: .lastSentAt)
-    }
-
     var pendingComments: [ReviewComment] { comments.filter { !$0.isSent } }
     var pendingFollowUps: [FollowUp] { followUps.filter { $0.sentAt == nil } }
     var pendingCount: Int { pendingComments.count + pendingFollowUps.count }
 
     var hasPendingOverall: Bool { !overallComment.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
 
-    static func load(for target: ReviewTarget) -> ReviewDraft {
-        StateCoding.load(ReviewDraft.self, from: url(for: target)) ?? ReviewDraft()
+    static func load(for target: ReviewTarget, in db: Database = .shared) -> ReviewDraft {
+        guard let row = (try? db.query("SELECT * FROM reviews WHERE review_key = ?", target.storageKey))?.first else {
+            return ReviewDraft()
+        }
+        return ReviewDraft(
+            comments: row.json([ReviewComment].self, "comments") ?? [], overallComment: row.string("overall_comment") ?? "",
+            followUps: row.json([FollowUp].self, "follow_ups") ?? [], nextCommentNumber: row.int("next_comment_number") ?? 1,
+            delivery: row.json(DeliveryRecord.self, "delivery"), lastSentMessage: row.string("last_sent_message"),
+            lastSentAt: row.date("last_sent_at"))
     }
 
-    func save(for target: ReviewTarget) throws {
-        try StateCoding.save(self, to: Self.url(for: target))
+    /// An upsert, not a replace: replacing the row would delete Claude's replies with it.
+    func save(for target: ReviewTarget, in db: Database = .shared) throws {
+        try db.execute(
+            """
+            INSERT INTO reviews (review_key, comments, overall_comment, follow_ups, next_comment_number, delivery,
+                last_sent_message, last_sent_at)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+            ON CONFLICT (review_key) DO UPDATE SET comments = excluded.comments, overall_comment = excluded.overall_comment,
+                follow_ups = excluded.follow_ups, next_comment_number = excluded.next_comment_number,
+                delivery = excluded.delivery, last_sent_message = excluded.last_sent_message, last_sent_at = excluded.last_sent_at
+            """,
+            target.storageKey, try StateCoding.json(comments), overallComment, try StateCoding.json(followUps), nextCommentNumber,
+            try delivery.map(StateCoding.json), lastSentMessage, lastSentAt)
     }
 
     /// Also forgets Claude's replies, which only mean something next to this review's threads.
-    static func delete(for target: ReviewTarget) {
-        try? FileManager.default.removeItem(at: url(for: target))
-        try? FileManager.default.removeItem(at: PRDeskPaths.replies(for: target.storageKey))
-    }
-
-    private static func url(for target: ReviewTarget) -> URL {
-        PRDeskPaths.reviews.appendingPathComponent("\(target.storageKey).json")
+    static func delete(for target: ReviewTarget, in db: Database = .shared) {
+        try? db.execute("DELETE FROM reviews WHERE review_key = ?", target.storageKey)
+        db.notifyChanged()
     }
 }
 
-/// Local state for a GitHub draft with no registry record: last reviewed head and unpublished title/body edits.
-struct PullRequestState: Codable, Hashable, Sendable {
+/// Local state for a GitHub draft with no trial record: last reviewed head and unpublished title/body edits.
+struct PullRequestState: Hashable, Sendable {
     var reviewedHead: String?
     var title: String?
     var body: String?
     var conversationSeenAt: Date?   // when the user last looked at the PR's conversation
     var reviewers: [String]?        // chosen while a draft, requested when it is marked ready
 
-    static func load(repo: String, number: Int) -> PullRequestState {
-        StateCoding.load(PullRequestState.self, from: url(repo: repo, number: number)) ?? PullRequestState()
+    static func load(repo: String, number: Int, in db: Database = .shared) -> PullRequestState {
+        let rows = try? db.query("SELECT * FROM pull_requests WHERE repo = ? AND number = ?", repo, number)
+        guard let row = rows?.first else { return PullRequestState() }
+        return PullRequestState(
+            reviewedHead: row.string("reviewed_head"), title: row.string("title"), body: row.string("body"),
+            conversationSeenAt: row.date("conversation_seen_at"), reviewers: row.json([String].self, "reviewers"))
     }
 
-    func save(repo: String, number: Int) throws {
-        try StateCoding.save(self, to: Self.url(repo: repo, number: number))
+    func save(repo: String, number: Int, in db: Database = .shared) throws {
+        try db.execute(
+            """
+            INSERT INTO pull_requests (repo, number, reviewed_head, title, body, conversation_seen_at, reviewers)
+            VALUES (?, ?, ?, ?, ?, ?, ?)
+            ON CONFLICT (repo, number) DO UPDATE SET reviewed_head = excluded.reviewed_head, title = excluded.title,
+                body = excluded.body, conversation_seen_at = excluded.conversation_seen_at, reviewers = excluded.reviewers
+            """,
+            repo, number, reviewedHead, title, body, conversationSeenAt, try reviewers.map(StateCoding.json))
     }
 
-    static func delete(repo: String, number: Int) {
-        try? FileManager.default.removeItem(at: url(repo: repo, number: number))
-    }
-
-    private static func url(repo: String, number: Int) -> URL {
-        PRDeskPaths.pullRequests.appendingPathComponent("\(PRDeskPaths.pullRequestKey(repo: repo, number: number)).json")
+    static func delete(repo: String, number: Int, in db: Database = .shared) {
+        try? db.execute("DELETE FROM pull_requests WHERE repo = ? AND number = ?", repo, number)
     }
 }
 
 extension ReviewTarget {
+    /// "trial_<id>", or "owner_name_<n>" for a PR: the review's key, which `lgtm reply` takes.
     var storageKey: String {
         switch self {
         case .trial(let id): "trial_\(id)"
-        case .pullRequest(let repo, let number): PRDeskPaths.pullRequestKey(repo: repo, number: number)
+        case .pullRequest(let repo, let number): "\(repo.replacingOccurrences(of: "/", with: "_"))_\(number)"
         }
     }
 }

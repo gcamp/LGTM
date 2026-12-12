@@ -1,7 +1,7 @@
 import Foundation
 
 /// The changes-requested review the user marked as dealt with, and the head commit at that time.
-struct HandledRecord: Codable, Hashable {
+struct HandledRecord: Hashable {
     var reviewSubmittedAt: Date?
     var headOid: String?
     var handledAt: Date
@@ -14,7 +14,7 @@ struct HandledRecord: Codable, Hashable {
     }
 }
 
-/// Handled marks for "Changes requested" PRs, persisted in ~/.lgtm/handled.json keyed by "owner/name#n".
+/// Handled marks for "Changes requested" PRs, the `handled_reviews` table keyed by "owner/name#n".
 enum HandledReviews {
     struct Reconciliation {
         var prs: [RemotePR] = []
@@ -22,15 +22,28 @@ enum HandledReviews {
         var reopened: Set<RemotePR.ID> = []
     }
 
-    static func load() -> [RemotePR.ID: HandledRecord] {
-        StateCoding.load([RemotePR.ID: HandledRecord].self, from: PRDeskPaths.handledReviews) ?? [:]
+    static func load(in db: Database = .shared) -> [RemotePR.ID: HandledRecord] {
+        var records: [RemotePR.ID: HandledRecord] = [:]
+        for row in (try? db.query("SELECT * FROM handled_reviews")) ?? [] {
+            guard let id = row.string("pull_request"), let handledAt = row.date("handled_at") else { continue }
+            records[id] = HandledRecord(
+                reviewSubmittedAt: row.date("review_submitted_at"), headOid: row.string("head_oid"), handledAt: handledAt)
+        }
+        return records
     }
 
-    static func save(_ records: [RemotePR.ID: HandledRecord]) {
-        if records.isEmpty {
-            try? FileManager.default.removeItem(at: PRDeskPaths.handledReviews)
-        } else {
-            try? StateCoding.save(records, to: PRDeskPaths.handledReviews)
+    static func save(_ records: [RemotePR.ID: HandledRecord], in db: Database = .shared) {
+        do {
+            try db.transaction {
+                try db.execute("DELETE FROM handled_reviews")
+                for (id, record) in records {
+                    try db.execute(
+                        "INSERT INTO handled_reviews (pull_request, review_submitted_at, head_oid, handled_at) VALUES (?, ?, ?, ?)",
+                        id, record.reviewSubmittedAt, record.headOid, record.handledAt)
+                }
+            }
+        } catch {
+            NSLog("LGTM: couldn't save the handled marks: \(error)")
         }
     }
 

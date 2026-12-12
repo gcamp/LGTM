@@ -13,31 +13,16 @@ struct ThreadTests {
             text: text, shortId: shortId, sentAt: sent ? .now : nil)
     }
 
-    @Test func parsesReplyLinesAndSkipsBrokenOnes() {
-        let text = """
-            {"comment":"c1","body":"It rejects null.","commits":["abc"],"at":"2026-12-11T23:43:08Z"}
-            {"comment":null,"body":"Overall: done.","at":"2026-12-11T23:43:09.250Z"}
-            not json
-            {"comment":"[c2]","body":"   "}
-            {"comment":"[c2]","body":"Bracketed id"}
-            {"comment":"c3","body":"half a li
-            """
-        let replies = ClaudeReply.parse(text)
-        #expect(replies.map(\.comment) == ["c1", nil, "c2"])
-        #expect(replies[0].commits == ["abc"])
-        #expect(replies[0].at != nil && replies[1].at != nil)
-    }
-
     @Test func formatsCommentIdsFollowUpsAndTheRepliesFile() {
         let sent = comment("c1", text: "What does this check in practice?", sent: true)
         let pending = comment("c2", text: "Rename this.")
         let followUp = FollowUp(id: "f", commentId: "c1", text: "And for lists?", createdAt: .now)
         let message = ReviewFormatter.message(
             for: context, overall: "", comments: [pending], followUps: [followUp], threads: [sent, pending])
-        #expect(message.hasPrefix("Review from PRDesk of `gcamp/lint`"))
+        #expect(message.hasPrefix("Review from LGTM of `gcamp/lint`"))
         #expect(message.contains("[c2] lint.py:12\n```diff\n+x = None\n```\nRename this."))
         #expect(message.contains("Follow-up on [c1] (`lint.py:12`):\n> What does this check in practice?\nAnd for lists?"))
-        #expect(message.contains(PRDeskPaths.replies(for: "trial_repo-branch").path))
+        #expect(message.contains("`lgtm reply trial_repo-branch --comment <id> --body-file - [--commit <sha>…]`"))
         #expect(message.contains("(c2, c1)"))
     }
 
@@ -45,7 +30,7 @@ struct ThreadTests {
         let thread = comment("c1", text: "What does this check?\nAnd why here?", sent: true)
         let followUp = FollowUp(id: "f", commentId: "c1", text: "Thanks, and lists?", createdAt: .now)
         let message = ReviewFormatter.followUp(for: context, thread: thread, followUps: [followUp])
-        #expect(message.hasPrefix("Review from PRDesk — follow-up on [c1] (`lint.py:12`) of `gcamp/lint`:"))
+        #expect(message.hasPrefix("Review from LGTM — follow-up on [c1] (`lint.py:12`) of `gcamp/lint`:"))
         #expect(message.contains("> What does this check?\n> And why here?\n\nThanks, and lists?"))
     }
 
@@ -64,13 +49,5 @@ struct ThreadTests {
             """
         let entries = try JSONDecoder().decode([AgentEntry].self, from: Data(json.utf8))
         #expect(entries.map(\.backgroundState) == [.working, .blocked, .idle, .gone])
-    }
-
-    @Test func decodesDraftsSavedBeforeThreads() throws {
-        let json = """
-            {"comments":[{"id":"x","path":"a","startKey":"n1","endKey":"n1","lines":[],"text":"hi"}],"overallComment":""}
-            """
-        let draft = try StateCoding.decoder().decode(ReviewDraft.self, from: Data(json.utf8))
-        #expect(draft.pendingCount == 1 && draft.nextCommentNumber == 1 && draft.followUps.isEmpty && draft.delivery == nil)
     }
 }

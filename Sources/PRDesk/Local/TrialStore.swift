@@ -1,11 +1,9 @@
-import CoreServices
 import Foundation
 
-/// Mirrors ~/.lgtm/trials/*.json into AppStore.localTrials and keeps it live with FSEvents.
+/// Mirrors the `trials` table into AppStore.localTrials; reloaded when the database reports a change.
 @MainActor
 final class TrialStore {
     private let store: AppStore
-    private var stream: FSEventStreamRef?
     private var reloadTask: Task<Void, Never>?
     private var pruneTimer: Timer?
 
@@ -14,10 +12,8 @@ final class TrialStore {
     }
 
     func start() {
-        guard stream == nil else { return }
-        try? FileManager.default.createDirectory(at: PRDeskPaths.trials, withIntermediateDirectories: true)
-        startEventStream()
-        // Branches can disappear without touching the registry, so re-check them periodically.
+        guard pruneTimer == nil else { return }
+        // Branches can disappear without touching the database, so re-check them periodically.
         pruneTimer = Timer.scheduledTimer(withTimeInterval: 120, repeats: true) { [weak self] _ in
             MainActor.assumeIsolated { self?.scheduleReload() }
         }
@@ -27,12 +23,6 @@ final class TrialStore {
     func stop() {
         pruneTimer?.invalidate()
         pruneTimer = nil
-        if let stream {
-            FSEventStreamStop(stream)
-            FSEventStreamInvalidate(stream)
-            FSEventStreamRelease(stream)
-        }
-        stream = nil
     }
 
     func scheduleReload() {
@@ -47,25 +37,7 @@ final class TrialStore {
         }
     }
 
-    private func startEventStream() {
-        var context = FSEventStreamContext(
-            version: 0, info: Unmanaged.passUnretained(self).toOpaque(), retain: nil, release: nil, copyDescription: nil)
-        let callback: FSEventStreamCallback = { _, info, _, _, _, _ in
-            guard let info else { return }
-            let trialStore = Unmanaged<TrialStore>.fromOpaque(info).takeUnretainedValue()
-            MainActor.assumeIsolated { trialStore.scheduleReload() }
-        }
-        let flags = FSEventStreamCreateFlags(kFSEventStreamCreateFlagFileEvents | kFSEventStreamCreateFlagNoDefer)
-        guard let stream = FSEventStreamCreate(
-            nil, callback, &context, [PRDeskPaths.trials.path] as CFArray,
-            FSEventStreamEventId(kFSEventStreamEventIdSinceNow), 0.2, flags)
-        else { return }
-        FSEventStreamSetDispatchQueue(stream, .main)
-        FSEventStreamStart(stream)
-        self.stream = stream
-    }
-
-    // MARK: - Registry files
+    // MARK: - Records
 
     /// Reads every record, deletes those whose branch is gone, newest first.
     nonisolated static func loadLiveTrials() async -> [LocalTrial] {
@@ -80,26 +52,23 @@ final class TrialStore {
                 try? delete(trial.id)
             }
         }
-        return live.sorted { $0.createdAt > $1.createdAt }
+        return live
     }
 
-    /// Records that decode; a file mid-write simply fails and is picked up on the next event.
     nonisolated static func loadRecords() -> [LocalTrial] {
-        let files = (try? FileManager.default.contentsOfDirectory(at: PRDeskPaths.trials, includingPropertiesForKeys: nil)) ?? []
-        return files.filter { $0.pathExtension == "json" }.compactMap { StateCoding.load(LocalTrial.self, from: $0) }
+        (try? TrialRecords.all()) ?? []
     }
 
     nonisolated static func record(_ id: TrialID) -> LocalTrial? {
-        StateCoding.load(LocalTrial.self, from: PRDeskPaths.trialRecord(id))
+        (try? TrialRecords.record(id)) ?? nil
     }
 
     nonisolated static func save(_ trial: LocalTrial) throws {
-        try StateCoding.save(trial, to: PRDeskPaths.trialRecord(trial.id))
+        try TrialRecords.save(trial)
     }
 
     nonisolated static func delete(_ id: TrialID) throws {
-        let url = PRDeskPaths.trialRecord(id)
-        if FileManager.default.fileExists(atPath: url.path) { try FileManager.default.removeItem(at: url) }
+        try TrialRecords.delete(id)
     }
 
     /// A trial stays reviewable while its branch exists, even if its worktree was removed (the diff falls back to repoPath).

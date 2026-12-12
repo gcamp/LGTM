@@ -33,7 +33,7 @@ enum RecentMerges {
         return prs
     }
 
-    /// After a merge from PRDesk, so the next project page shows it.
+    /// After a merge from LGTM, so the next project page shows it.
     static func invalidate() {
         cached = nil
     }

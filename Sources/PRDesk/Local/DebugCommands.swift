@@ -9,10 +9,10 @@ import WebKit
 /// watch prints live trials; send:<cwd>:<text> delivers <text> live to the only session in <cwd>; handled-check
 /// exercises the handled-mark rules on synthetic PRs. <target> is trial:<id> or pr:<owner/name>#<n>.
 /// projects prints the sidebar grouping and suggestions; snapshot:project[:<id>] renders a project page (the first
-/// project without an id). PRDESK_DEBUG_ACCEPT=1 accepts every suggestion first, only when PRDESK_HOME points at a copy.
+/// project without an id). PRDESK_DEBUG_ACCEPT=1 accepts every suggestion first, only when LGTM_HOME points at a copy.
 /// PRDESK_DEBUG_FILTER=needs-me filters the sidebar of a project snapshot, which also renders every waiting tail expanded
 /// and the filter popover open; PRDESK_DEBUG_NO_INBOX=1 hides the inbox so the projects fit. PRDESK_DEBUG_HANDLE=1 toggles a
-/// changes-requested PR's handled mark after its snapshot and renders it again, only when PRDESK_HOME points at a copy.
+/// changes-requested PR's handled mark after its snapshot and renders it again, only when LGTM_HOME points at a copy.
 /// A PR's snapshot renders its Conversation view, expanded with PRDESK_DEBUG_EXPAND=1 and scrolled by
 /// PRDESK_DEBUG_SCROLL=<px>, then its Changes view.
 /// PRDESK_DEBUG_SNOOZE=1 also renders the project alone with hover controls shown, and the snooze picker's modes.
@@ -143,6 +143,9 @@ enum DebugCommands {
     private static func watch(store: AppStore, trialStore: TrialStore) async {
         let seconds = Double(ProcessInfo.processInfo.environment["PRDESK_DEBUG_SECONDS"] ?? "") ?? 20
         trialStore.start()
+        let changes = StoreChangeObserver(reloads: [trialStore.scheduleReload])
+        changes.start()
+        defer { withExtendedLifetime(changes) {} }
         var last: [LocalTrial]?
         let deadline = Date.now.addingTimeInterval(seconds)
         while Date.now < deadline {
@@ -168,7 +171,7 @@ enum DebugCommands {
         return document.querySelectorAll('.comment').length;
         """
 
-    /// Real trials, PRs and projects, read-only unless PRDESK_DEBUG_ACCEPT=1 on a PRDESK_HOME copy.
+    /// Real trials, PRs and projects, read-only unless PRDESK_DEBUG_ACCEPT=1 on a LGTM_HOME copy.
     static func loadProjectState(store: AppStore, projects: ProjectStore, inbox: InboxPoller) async {
         store.localTrials = await TrialStore.loadLiveTrials()
         await inbox.refresh()
@@ -180,7 +183,7 @@ enum DebugCommands {
         print("indexed transcripts in \(String(format: "%.1f", Date.now.timeIntervalSince(start)))s")
         let environment = ProcessInfo.processInfo.environment
         guard environment["PRDESK_DEBUG_ACCEPT"] == "1" else { return }
-        guard environment["PRDESK_HOME"] != nil else { return print("PRDESK_DEBUG_ACCEPT needs PRDESK_HOME, to keep ~/.lgtm untouched") }
+        guard environment["LGTM_HOME"] != nil else { return print("PRDESK_DEBUG_ACCEPT needs LGTM_HOME, to keep the real database untouched") }
         for suggestion in projects.suggestions {
             print("accepting “\(suggestion.name)” (\(suggestion.members.count) items)")
             _ = projects.accept(suggestion, name: suggestion.name)
@@ -378,7 +381,7 @@ enum DebugCommands {
                 try await captureBoth(window, state: state, name: "")
             }
             if environment["PRDESK_DEBUG_HANDLE"] == "1", let pr = store.handleablePR(target) {
-                guard environment["PRDESK_HOME"] != nil else { return print("PRDESK_DEBUG_HANDLE needs PRDESK_HOME, to keep ~/.lgtm untouched") }
+                guard environment["LGTM_HOME"] != nil else { return print("PRDESK_DEBUG_HANDLE needs LGTM_HOME, to keep the real database untouched") }
                 let before = store.attentionCount(countingInbox: false)
                 store.toggleHandled([pr])
                 let after = store.handleablePR(target)?.handled == true

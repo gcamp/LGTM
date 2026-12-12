@@ -1,38 +1,6 @@
 import Foundation
-
-typealias TrialID = String
-
-/// A branch Claude finished locally that has not been published as a ready PR.
-/// Persisted as JSON in ~/.lgtm/trials/<id>.json; see claude/local-pr/SKILL.md.
-struct LocalTrial: Codable, Identifiable, Hashable {
-    var id: TrialID
-    var repoPath: String        // main checkout of the repo
-    var worktreePath: String    // where the branch is checked out
-    var branch: String
-    var baseRef: String         // e.g. "origin/main"
-    var title: String
-    var body: String
-    var sessionId: String?      // Claude Code session that produced it
-    var draftPRNumber: Int?     // set when the trial mirrors an existing GitHub draft
-    var draftPRRepo: String?    // "owner/name" of that draft; older records lack it
-    var reviewedHead: String?   // commit the user last reviewed, for the "since last review" diff
-    var projectId: ProjectID?   // project this trial belongs to; nil for records written before projects
-    var createdAt: Date
-    var reviewers: [String]? = nil                      // logins or "org/team", requested on Publish
-    var suggestedReviewers: [SuggestedReviewer]? = nil  // Claude's picks, written with the record
-
-    /// "owner/name#n" (lowercased) of the mirrored draft, the same form as `RemotePR.draftKey`.
-    var draftKey: String? {
-        guard let draftPRNumber, let draftPRRepo else { return nil }
-        return "\(draftPRRepo.lowercased())#\(draftPRNumber)"
-    }
-}
-
-/// A reviewer Claude proposes for a trial, with why in one line.
-struct SuggestedReviewer: Codable, Hashable, Sendable {
-    var login: String
-    var reason: String?
-}
+// The models and storage the app shares with the `lgtm` CLI, visible in every file of the app.
+@_exported import LGTMCore
 
 enum PRSection: String, Codable, CaseIterable {
     case draft, ciFailing, changesRequested, awaitingReview, readyToMerge
@@ -80,37 +48,6 @@ struct RemotePR: Codable, Identifiable, Hashable {
 enum ReviewTarget: Codable, Hashable {
     case trial(TrialID)
     case pullRequest(repo: String, number: Int)
-}
-
-typealias ProjectID = String
-
-/// A body of work, usually one session's batch of PRs plus their follow-ups.
-/// Persisted at ~/.lgtm/projects/<id>/project.json, with its shared notes in NOTES.md beside it.
-struct Project: Codable, Identifiable, Hashable {
-    var id: ProjectID               // slug, also the directory name
-    var name: String
-    var createdAt: Date
-    var sessionIds: [String] = []   // Claude Code sessions that worked on it
-    var trialIds: [TrialID] = []
-    var pullRequests: [String] = [] // "owner/name#n", lowercased like RemotePR.draftKey
-    var archived: Bool = false
-    /// Trial ids and PR keys moved out, so its sessions no longer pull them back in.
-    var detached: [String] = []
-}
-
-extension Project {
-    /// Sessions write project.json with jq, so every list may be missing.
-    init(from decoder: Decoder) throws {
-        let container = try decoder.container(keyedBy: CodingKeys.self)
-        id = try container.decode(ProjectID.self, forKey: .id)
-        name = try container.decodeIfPresent(String.self, forKey: .name) ?? id
-        createdAt = try container.decodeIfPresent(Date.self, forKey: .createdAt) ?? .distantPast
-        sessionIds = try container.decodeIfPresent([String].self, forKey: .sessionIds) ?? []
-        trialIds = try container.decodeIfPresent([TrialID].self, forKey: .trialIds) ?? []
-        pullRequests = (try container.decodeIfPresent([String].self, forKey: .pullRequests) ?? []).map { $0.lowercased() }
-        archived = try container.decodeIfPresent(Bool.self, forKey: .archived) ?? false
-        detached = try container.decodeIfPresent([String].self, forKey: .detached) ?? []
-    }
 }
 
 /// Something a project groups: a local trial or a GitHub PR, by trial id or "owner/name#n" key.

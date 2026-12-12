@@ -99,15 +99,9 @@ struct ProjectTests {
     }
 
     @Test func slugsAreUniqueAndDirectorySafe() {
-        #expect(ProjectMembership.slug(for: "namedstruct 3.1", taken: []) == "namedstruct-3-1")
-        #expect(ProjectMembership.slug(for: "Bug hunt!", taken: ["bug-hunt"]) == "bug-hunt-2")
-        #expect(ProjectMembership.slug(for: "???", taken: []) == "project")
-    }
-
-    @Test func decodesAProjectWithMissingLists() throws {
-        let json = #"{"id":"x","name":"X","createdAt":"2026-12-11T10:00:00Z","pullRequests":["O/R#4"]}"#
-        let project = try StateCoding.decoder().decode(Project.self, from: Data(json.utf8))
-        #expect(project.sessionIds.isEmpty && project.pullRequests == ["o/r#4"] && !project.archived)
+        #expect(Project.slug(for: "namedstruct 3.1", taken: []) == "namedstruct-3-1")
+        #expect(Project.slug(for: "Bug hunt!", taken: ["bug-hunt"]) == "bug-hunt-2")
+        #expect(Project.slug(for: "???", taken: []) == "project")
     }
 
     @Test func readsPullRequestLinksBranchesAndTitlesFromATranscript() {
@@ -136,12 +130,12 @@ struct ProjectReviewMessageTests {
             target: .trial("t"), title: "T", body: "", branch: "gcamp/t", baseRef: "origin/main", repoPath: nil,
             workingDirectory: nil, sessionId: nil, reviewedHead: nil, pullRequest: nil, trial: nil)
         let plain = ReviewFormatter.message(for: context, overall: "Looks good", comments: [], followUps: [], threads: [])
-        #expect(!plain.contains("PRDesk project"))
+        #expect(!plain.contains("LGTM project"))
         context.projectId = "bug-hunt"
         context.projectName = "Bug hunt"
         let message = ReviewFormatter.message(for: context, overall: "Looks good", comments: [], followUps: [], threads: [])
-        #expect(message.contains("PRDesk project “Bug hunt” (`bug-hunt`)"))
-        #expect(message.contains(PRDeskPaths.projectNotes("bug-hunt").path))
+        #expect(message.contains("LGTM project “Bug hunt” (`bug-hunt`)"))
+        #expect(message.contains(LGTMPaths.projectNotes("bug-hunt").path))
     }
 
     @Test func readsThePullRequestKeyFromItsURL() {

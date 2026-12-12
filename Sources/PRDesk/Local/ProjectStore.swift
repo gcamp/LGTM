@@ -2,12 +2,12 @@ import CoreServices
 import Foundation
 import Observation
 
-/// Mirrors ~/.lgtm/projects/*/project.json into AppStore.projects, keeps it live with FSEvents, and makes every edit.
-/// Edits write the files atomically and never touch git.
+/// Mirrors the `projects` table into AppStore.projects and makes every edit; reloaded when the database reports a
+/// change. FSEvents on the Projects folder only follow NOTES.md, which sessions edit directly.
 @MainActor
 @Observable
 final class ProjectStore {
-    /// Bumped on every change under ~/.lgtm/projects, so an open project page re-reads its NOTES.md.
+    /// Bumped on every change under the Projects folder, so an open project page re-reads its NOTES.md.
     private(set) var notesRevision = 0
     /// Projects whose NOTES.md has more than the heading `create` writes.
     private(set) var projectsWithNotes: Set<ProjectID> = []
@@ -17,11 +17,14 @@ final class ProjectStore {
     private var firstPrompts: [String: String] = [:]
 
     @ObservationIgnored private let store: AppStore
+    @ObservationIgnored private let db: Database
     @ObservationIgnored private var stream: FSEventStreamRef?
     @ObservationIgnored private var reloadTask: Task<Void, Never>?
+    @ObservationIgnored private var notesTask: Task<Void, Never>?
 
-    init(store: AppStore) {
+    init(store: AppStore, db: Database = .shared) {
         self.store = store
+        self.db = db
     }
 
     /// Sessions that made two or more items no project holds yet.
@@ -32,22 +35,31 @@ final class ProjectStore {
 
     func start() {
         guard stream == nil else { return }
-        try? FileManager.default.createDirectory(at: PRDeskPaths.projects, withIntermediateDirectories: true)
+        try? FileManager.default.createDirectory(at: ProjectRecords.notesFolder(in: db), withIntermediateDirectories: true)
         startEventStream()
         reload()
         Task { await refreshIndex() }
     }
 
     func reload() {
-        let projects = Self.loadProjects()
+        let projects = Self.loadProjects(in: db)
         if store.projects != projects { store.projects = projects }
-        dismissed = Set(StateCoding.load([String].self, from: PRDeskPaths.dismissedSuggestions) ?? [])
-        notesRevision += 1
-        refreshProjectsWithNotes()
+        dismissed = Self.loadDismissed(in: db)
+        notesChanged()
     }
 
-    private func refreshProjectsWithNotes() {
-        let ids = Set(store.projects.filter { Self.hasNotes(Self.notes($0.id), name: $0.name) }.map(\.id))
+    func scheduleReload() {
+        reloadTask?.cancel()
+        reloadTask = Task { [weak self] in
+            try? await Task.sleep(for: .milliseconds(150))
+            guard !Task.isCancelled else { return }
+            self?.reload()
+        }
+    }
+
+    private func notesChanged() {
+        notesRevision += 1
+        let ids = Set(store.projects.filter { Self.hasNotes(notes($0.id), name: $0.name) }.map(\.id))
         if projectsWithNotes != ids { projectsWithNotes = ids }
     }
 
@@ -93,30 +105,27 @@ final class ProjectStore {
     }
 
     func notesURL(for id: ProjectID) -> URL {
-        PRDeskPaths.projectNotes(id)
+        ProjectRecords.notesURL(id, in: db)
+    }
+
+    func notes(_ id: ProjectID) -> String {
+        (try? String(contentsOf: notesURL(for: id), encoding: .utf8)) ?? ""
     }
 
     // MARK: - Edits
 
-    /// Records a session PRDesk started for the project, e.g. a quick action's.
+    /// Records a session LGTM started for the project, e.g. a quick action's.
     func addSession(_ sessionId: String, to id: ProjectID) {
         saveChanged(ProjectMembership.adding(session: sessionId, to: id, in: store.projects))
     }
 
     @discardableResult
     func create(name: String, members: [ProjectMember] = [], sessionIds: [String] = []) -> ProjectID? {
-        let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
-        let projectName = trimmed.isEmpty ? "New project" : trimmed
-        let id = ProjectMembership.slug(for: projectName, taken: Set(store.projects.map(\.id)))
-        let project = Project(id: id, name: projectName, createdAt: .now, sessionIds: sessionIds)
+        let id: ProjectID
         do {
-            try Self.save(project)
-            let notes = PRDeskPaths.projectNotes(id)
-            if !FileManager.default.fileExists(atPath: notes.path) {
-                try Data("# \(projectName)\n".utf8).write(to: notes, options: .atomic)
-            }
+            id = try ProjectRecords.create(name: name, sessionIds: sessionIds, in: db).id
         } catch {
-            store.lastError = "Couldn't create the project: \(error.localizedDescription)"
+            store.lastError = "Couldn't create the project: \(error)"
             return nil
         }
         reload()
@@ -136,11 +145,12 @@ final class ProjectStore {
 
     /// Removes the project and its notes; its items go back to the loose list.
     func delete(_ id: ProjectID) {
-        for var trial in TrialStore.loadRecords() where trial.projectId == id {
-            trial.projectId = nil
-            try? TrialStore.save(trial)
+        do {
+            try ProjectRecords.delete(id, in: db)
+        } catch {
+            store.lastError = "Couldn't delete the project: \(error)"
         }
-        try? FileManager.default.removeItem(at: PRDeskPaths.projects.appendingPathComponent(id))
+        try? FileManager.default.removeItem(at: notesURL(for: id).deletingLastPathComponent())
         reload()
     }
 
@@ -149,9 +159,9 @@ final class ProjectStore {
         var projects = store.projects
         for member in members {
             projects = ProjectMembership.move(member, session: session(of: member), to: target, in: projects)
-            guard case .trial(let id) = member, var trial = TrialStore.record(id), trial.projectId != target else { continue }
+            guard case .trial(let id) = member, var trial = try? TrialRecords.record(id, in: db), trial.projectId != target else { continue }
             trial.projectId = target
-            try? TrialStore.save(trial)
+            try? TrialRecords.save(trial, in: db)
         }
         saveChanged(projects)
     }
@@ -159,19 +169,18 @@ final class ProjectStore {
     /// Folds `source` into `target`, appending its notes under its own heading.
     func merge(_ source: ProjectID, into target: ProjectID) {
         guard let from = project(source), project(target) != nil, source != target else { return }
-        let sourceNotes = Self.notes(source).trimmingCharacters(in: .whitespacesAndNewlines)
+        let sourceNotes = notes(source).trimmingCharacters(in: .whitespacesAndNewlines)
         let merged = ProjectMembership.merge(source, into: target, in: store.projects)
         saveChanged(merged)
         if Self.hasNotes(sourceNotes, name: from.name) {
             let body = sourceNotes.replacing(/^# .*\n*/, with: "")
-            saveNotes(target, Self.notes(target).trimmingCharacters(in: .whitespacesAndNewlines) + "\n\n## From \(from.name)\n\n\(body)\n")
+            saveNotes(target, notes(target).trimmingCharacters(in: .whitespacesAndNewlines) + "\n\n## From \(from.name)\n\n\(body)\n")
         }
-        for var trial in TrialStore.loadRecords() where trial.projectId == source {
+        for var trial in (try? TrialRecords.all(in: db)) ?? [] where trial.projectId == source {
             trial.projectId = target
-            try? TrialStore.save(trial)
+            try? TrialRecords.save(trial, in: db)
         }
-        try? FileManager.default.removeItem(at: PRDeskPaths.projects.appendingPathComponent(source))
-        reload()
+        delete(source)
     }
 
     func accept(_ suggestion: ProjectSuggestion, name: String) -> ProjectID? {
@@ -180,24 +189,23 @@ final class ProjectStore {
 
     func dismiss(_ suggestion: ProjectSuggestion) {
         dismissed.insert(suggestion.sessionId)
-        try? StateCoding.save(dismissed.sorted(), to: PRDeskPaths.dismissedSuggestions)
+        try? db.execute("INSERT OR IGNORE INTO dismissed_suggestions (session_id) VALUES (?)", suggestion.sessionId)
     }
 
     /// Forgets dismissals and rescans, for "Suggest Projects Again".
     func resuggest() async {
         dismissed = []
-        try? FileManager.default.removeItem(at: PRDeskPaths.dismissedSuggestions)
+        try? db.execute("DELETE FROM dismissed_suggestions")
         await refreshIndex()
     }
 
     func saveNotes(_ id: ProjectID, _ text: String) {
         do {
-            try Data(text.utf8).write(to: PRDeskPaths.projectNotes(id), options: .atomic)
+            try Data(text.utf8).write(to: notesURL(for: id), options: .atomic)
         } catch {
             store.lastError = "Couldn't save the notes: \(error.localizedDescription)"
         }
-        notesRevision += 1
-        refreshProjectsWithNotes()
+        notesChanged()
     }
 
     private func session(of member: ProjectMember) -> String? {
@@ -217,9 +225,9 @@ final class ProjectStore {
         let before = Dictionary(store.projects.map { ($0.id, $0) }) { first, _ in first }
         for project in projects where before[project.id] != project {
             do {
-                try Self.save(project)
+                try ProjectRecords.save(project, in: db)
             } catch {
-                store.lastError = "Couldn't save project \(project.name): \(error.localizedDescription)"
+                store.lastError = "Couldn't save project \(project.name): \(error)"
             }
         }
         reload()
@@ -231,11 +239,11 @@ final class ProjectStore {
         let callback: FSEventStreamCallback = { _, info, _, _, _, _ in
             guard let info else { return }
             let projectStore = Unmanaged<ProjectStore>.fromOpaque(info).takeUnretainedValue()
-            MainActor.assumeIsolated { projectStore.scheduleReload() }
+            MainActor.assumeIsolated { projectStore.scheduleNotesChanged() }
         }
         let flags = FSEventStreamCreateFlags(kFSEventStreamCreateFlagFileEvents | kFSEventStreamCreateFlagNoDefer)
         guard let stream = FSEventStreamCreate(
-            nil, callback, &context, [PRDeskPaths.projects.path] as CFArray,
+            nil, callback, &context, [ProjectRecords.notesFolder(in: db).path] as CFArray,
             FSEventStreamEventId(kFSEventStreamEventIdSinceNow), 0.2, flags)
         else { return }
         FSEventStreamSetDispatchQueue(stream, .main)
@@ -243,30 +251,23 @@ final class ProjectStore {
         self.stream = stream
     }
 
-    private func scheduleReload() {
-        reloadTask?.cancel()
-        reloadTask = Task { [weak self] in
+    private func scheduleNotesChanged() {
+        notesTask?.cancel()
+        notesTask = Task { [weak self] in
             try? await Task.sleep(for: .milliseconds(150))
             guard !Task.isCancelled else { return }
-            self?.reload()
+            self?.notesChanged()
         }
     }
 
-    // MARK: - Files
+    // MARK: - Database
 
-    /// Every project that decodes; one mid-write is picked up on the next event.
-    nonisolated static func loadProjects() -> [Project] {
-        let directories = (try? FileManager.default.contentsOfDirectory(at: PRDeskPaths.projects, includingPropertiesForKeys: nil)) ?? []
-        return directories.compactMap { StateCoding.load(Project.self, from: $0.appendingPathComponent("project.json")) }
-            .sorted { $0.id < $1.id }
+    nonisolated static func loadProjects(in db: Database = .shared) -> [Project] {
+        (try? ProjectRecords.all(in: db)) ?? []
     }
 
-    nonisolated static func save(_ project: Project) throws {
-        try StateCoding.save(project, to: PRDeskPaths.projectRecord(project.id))
-    }
-
-    nonisolated static func notes(_ id: ProjectID) -> String {
-        (try? String(contentsOf: PRDeskPaths.projectNotes(id), encoding: .utf8)) ?? ""
+    nonisolated static func loadDismissed(in db: Database = .shared) -> Set<String> {
+        Set(((try? db.query("SELECT session_id FROM dismissed_suggestions")) ?? []).compactMap { $0.string("session_id") })
     }
 
     nonisolated static func hasNotes(_ notes: String, name: String) -> Bool {
@@ -279,6 +280,6 @@ final class ProjectStore {
         guard var project = ProjectMembership.project(for: trial, in: loadProjects()) else { return }
         project.trialIds.removeAll { $0 == trial.id }
         if !project.pullRequests.contains(key) { project.pullRequests.append(key) }
-        try? save(project)
+        try? ProjectRecords.save(project)
     }
 }

@@ -3,7 +3,7 @@ import Foundation
 /// Turns a review into the single message Claude receives.
 enum ReviewFormatter {
     /// The local-pr skill triggers on messages that start with this.
-    static let prefix = "Review from PRDesk"
+    static let prefix = "Review from LGTM"
 
     /// A full review: the overall note, new comments and queued follow-ups on earlier ones.
     static func message(
@@ -13,7 +13,7 @@ enum ReviewFormatter {
         // Live delivery arrives as a message from another session, so say whose review this is.
         var sections: [String] = [
             "\(prefix) of `\(context.branch)` — \(context.title)\n"
-                + "This is \(reviewer)'s own review, sent from their PRDesk review app. Please address it.",
+                + "This is \(reviewer)'s own review, sent from their LGTM review app. Please address it.",
         ]
         if let note = projectNote(for: context) { sections.append(note) }
         let overallText = overall.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -42,11 +42,11 @@ enum ReviewFormatter {
         return sections.joined(separator: "\n\n")
     }
 
-    /// Appended when PRDesk has to start a new session, which knows nothing about the branch.
+    /// Appended when LGTM has to start a new session, which knows nothing about the branch.
     static func newSessionNote(for context: ReviewContext) -> String {
         let origin = context.pullRequest.map { "PR #\($0.number) in \($0.repo)" }
-            ?? "a local trial registered in \(context.registryPath ?? "~/.lgtm/trials")"
-        return "PRDesk started this session because no Claude session was running for this branch. "
+            ?? "local trial `\(context.trial?.id ?? "?")` registered in LGTM"
+        return "LGTM started this session because no Claude session was running for this branch. "
             + "The work is on `\(context.branch)` (\(origin)), against `\(context.baseRef)`; check the branch out here "
             + "if it isn't already, read its commits for context, and follow the local-pr skill."
     }
@@ -55,8 +55,8 @@ enum ReviewFormatter {
     static func projectNote(for context: ReviewContext) -> String? {
         guard let projectId = context.projectId else { return nil }
         let name = context.projectName.map { "“\($0)” " } ?? ""
-        return "This branch is part of the PRDesk project \(name)(`\(projectId)`). Read its notes at "
-            + "`\(PRDeskPaths.projectNotes(projectId).path)` first, and update them before you finish as the local-pr skill describes."
+        return "This branch is part of the LGTM project \(name)(`\(projectId)`). Read its notes at "
+            + "`\(LGTMPaths.projectNotes(projectId).path)` first, and update them before you finish as the local-pr skill describes."
     }
 
     private static var reviewer: String {
@@ -107,17 +107,17 @@ enum ReviewFormatter {
                 + "PR #\(pullRequest.number) with `gh pr edit`."
         }
         var text = "Address each comment with new commits on `\(context.branch)` (never amend, rebase or force-push; don't push)."
-        if let registryPath = context.registryPath {
-            text += " If the change warrants it, update `title`/`body` in \(registryPath)."
+        if let trial = context.trial {
+            text += " If the change warrants it, update its title/body with `lgtm trial update \(trial.id) --title … --body-file -`."
         }
         return text
     }
 
     private static func replyInstructions(for context: ReviewContext, ids: [String]) -> String {
         let list = ids.isEmpty ? "" : " (\(ids.joined(separator: ", ")))"
-        return "Then answer every comment\(list), questions included, by appending one line per comment to "
-            + "`\(PRDeskPaths.replies(for: context.target.storageKey).path)` as the local-pr skill shows; "
-            + "use `null` as the comment id for an overall reply."
+        return "Then answer every comment\(list), questions included, one command per comment as the local-pr skill shows: "
+            + "`lgtm reply \(context.target.storageKey) --comment <id> --body-file - [--commit <sha>…]`, "
+            + "or `--overall` instead of `--comment` for an overall reply."
     }
 
     private static func backtickRun(_ line: String) -> Int {

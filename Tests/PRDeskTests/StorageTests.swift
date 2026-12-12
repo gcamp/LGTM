@@ -1,0 +1,118 @@
+import Foundation
+import Testing
+@testable import PRDesk
+
+struct ReviewStorageTests {
+    private let target = ReviewTarget.pullRequest(repo: "Acme/infra", number: 7)
+
+    private func draft() -> ReviewDraft {
+        let comment = ReviewComment(
+            id: "x", path: "a.swift", startKey: "n1", endKey: "n2", newStart: 1, newEnd: 2, lines: ["+a", "+b"], text: "Why?",
+            shortId: "c1", sentAt: TestDatabase.date)
+        let delivery = DeliveryRecord(
+            route: .background, at: TestDatabase.date, sessionName: "s", sessionId: "id",
+            run: BackgroundRun(jobId: "j", sessionId: "id", directory: "/r", resumed: false), failure: nil, replyCountAtSend: 0)
+        return ReviewDraft(
+            comments: [comment], overallComment: "Overall", followUps: [FollowUp(id: "f", commentId: "c1", text: "And?", createdAt: TestDatabase.date)],
+            nextCommentNumber: 2, delivery: delivery, lastSentMessage: "Review from LGTM…", lastSentAt: TestDatabase.date)
+    }
+
+    @Test func draftsRoundTripAndKeepRepliesAcrossSaves() throws {
+        let db = try TestDatabase.make()
+        #expect(ReviewDraft.load(for: target, in: db) == ReviewDraft())
+        var review = draft()
+        try review.save(for: target, in: db)
+        #expect(ReviewDraft.load(for: target, in: db) == review)
+        try ReplyRecords.add(to: target.storageKey, comment: "c1", body: "Because.", in: db)
+        review.overallComment = ""
+        try review.save(for: target, in: db)
+        #expect(try ReplyRecords.all(in: db).count == 1)
+        ReviewDraft.delete(for: target, in: db)
+        #expect(try ReplyRecords.all(in: db).isEmpty)
+    }
+
+    @Test func pullRequestStateIgnoresTheRepoCase() throws {
+        let db = try TestDatabase.make()
+        let state = PullRequestState(reviewedHead: "abc", title: nil, body: "B", conversationSeenAt: TestDatabase.date, reviewers: ["a"])
+        try state.save(repo: "Acme/infra", number: 1, in: db)
+        #expect(PullRequestState.load(repo: "acme/infra", number: 1, in: db) == state)
+        PullRequestState.delete(repo: "Acme/infra", number: 1, in: db)
+        #expect(PullRequestState.load(repo: "Acme/infra", number: 1, in: db) == PullRequestState())
+    }
+}
+
+struct AppStateStorageTests {
+    @Test func handledMarksRoundTrip() throws {
+        let db = try TestDatabase.make()
+        let records = [
+            "o/r#1": HandledRecord(reviewSubmittedAt: TestDatabase.date, headOid: "abc", handledAt: TestDatabase.date),
+            "o/r#2": HandledRecord(reviewSubmittedAt: nil, headOid: nil, handledAt: TestDatabase.date),
+        ]
+        HandledReviews.save(records, in: db)
+        #expect(HandledReviews.load(in: db) == records)
+    }
+
+    @Test func quickActionRunsKeepTheirOrder() throws {
+        let db = try TestDatabase.make()
+        let first = QuickActionRun(
+            jobId: "b", sessionId: "s", action: .fixCI, target: .pullRequest(repo: "o/r", number: 1), title: "Fix",
+            url: URL(string: "https://github.com/o/r/pull/1"), directory: "/r", sessionDirectory: "/r", projectId: "p",
+            startedAt: TestDatabase.date, phase: .finished, finishedAt: TestDatabase.date, dismissed: true)
+        let second = QuickActionRun(
+            jobId: "a", sessionId: nil, action: .custom, target: .trial("t"), title: "Custom", url: nil, directory: "/t",
+            sessionDirectory: nil, projectId: nil, startedAt: TestDatabase.date, phase: .working, finishedAt: nil, dismissed: nil)
+        QuickActionRuns.save([first, second], in: db)
+        #expect(QuickActionRuns.load(in: db) == [first, second])
+    }
+
+    @Test func repoPathsAndDismissalsRoundTrip() throws {
+        let db = try TestDatabase.make()
+        try db.execute("INSERT INTO repo_paths (repo, path) VALUES ('o/r', '/Dev/r')")
+        #expect(RepoLocator.cachedPaths(in: db) == ["o/r": "/Dev/r"])
+        try db.execute("INSERT INTO dismissed_suggestions (session_id) VALUES ('s')")
+        #expect(ProjectStore.loadDismissed(in: db) == ["s"])
+    }
+}
+
+@MainActor
+struct ChangeReloadTests {
+    @Test func replyStoreReportsOnlyRepliesWrittenSinceItsLastRead() throws {
+        let db = try TestDatabase.make()
+        let target = ReviewTarget.trial("t")
+        try ReviewDraft().save(for: target, in: db)
+        try ReplyRecords.add(to: target.storageKey, comment: nil, body: "Old", in: db)
+        let store = ReplyStore(db: db)
+        var arrived: [String] = []
+        store.onNewReplies = { _, replies in arrived += replies.map(\.body) }
+        store.start()
+        #expect(store.replies(for: target).map(\.body) == ["Old"] && arrived.isEmpty)
+        try ReplyRecords.add(to: target.storageKey, comment: nil, body: "New", in: db)
+        store.reload()
+        store.reload()
+        #expect(arrived == ["New"])
+        #expect(store.replies(for: target).map(\.body) == ["Old", "New"])
+    }
+
+    // What the CLI does in another process: write, then post the notification the app listens for.
+    @Test func aWriteFromAnotherConnectionReloadsTheStores() async throws {
+        let name = "me.gcamp.lgtm.test.\(UUID().uuidString)"
+        let appDB = try TestDatabase.make()
+        let cliDB = try Database(path: appDB.path, changeNotification: name)
+        let target = ReviewTarget.trial("t")
+        try ReviewDraft().save(for: target, in: appDB)
+        let replies = ReplyStore(db: appDB)
+        replies.start()
+        var arrived: [String] = []
+        replies.onNewReplies = { _, list in arrived += list.map(\.body) }
+        let observer = StoreChangeObserver(reloads: [replies.reload])
+        observer.start(name: name)
+
+        try ReplyRecords.add(to: target.storageKey, comment: nil, body: "From the CLI", in: cliDB)
+        let deadline = Date.now.addingTimeInterval(5)
+        while arrived.isEmpty && Date.now < deadline {
+            try await Task.sleep(for: .milliseconds(20))
+        }
+        #expect(arrived == ["From the CLI"])
+        withExtendedLifetime(observer) {}
+    }
+}

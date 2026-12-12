@@ -31,10 +31,6 @@ struct ReviewContext: Hashable, Sendable {
         baseRef.hasPrefix("origin/") ? String(baseRef.dropFirst("origin/".count)) : baseRef
     }
 
-    var registryPath: String? {
-        trial.map { PRDeskPaths.trialRecord($0.id).path }
-    }
-
     static func resolve(_ target: ReviewTarget) async throws -> ReviewContext {
         switch target {
         case .trial(let id):
@@ -96,7 +92,7 @@ enum ReviewError: LocalizedError {
 
     var errorDescription: String? {
         switch self {
-        case .missingTrial(let id): "No registry record for \(id) in ~/.lgtm/trials."
+        case .missingTrial(let id): "No trial \(id) is registered."
         case .nothingToSend: "Add a comment or an overall note before sending."
         case .noSession: "No Claude session is known for this branch."
         }

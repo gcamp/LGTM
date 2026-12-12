@@ -1,21 +1,37 @@
 import Foundation
 
-/// Finds the local clone of a GitHub repo by scanning ~/Dev two levels deep; the mapping is cached in ~/.lgtm.
+/// Finds the local clone of a GitHub repo by scanning ~/Dev two levels deep; the mapping is cached in `repo_paths`.
 enum RepoLocator {
     static let scanRoot = URL(fileURLWithPath: NSHomeDirectory()).appendingPathComponent("Dev")
 
     /// Main checkout whose `origin` is `repo` ("owner/name"), or nil when there is none.
-    static func clone(of repo: String) -> String? {
+    static func clone(of repo: String, in db: Database = .shared) -> String? {
         let key = repo.lowercased()
-        var cache = StateCoding.load([String: String].self, from: PRDeskPaths.repoPaths) ?? [:]
+        var cache = cachedPaths(in: db)
         if let cached = cache[key], originSlug(ofCheckout: cached) == key { return cached }
 
         for (slug, path) in scan() {
             if let existing = cache[slug], originSlug(ofCheckout: existing) == slug { continue }
             cache[slug] = path
         }
-        try? StateCoding.save(cache, to: PRDeskPaths.repoPaths)
+        saveCache(cache, in: db)
         return cache[key]
+    }
+
+    static func cachedPaths(in db: Database = .shared) -> [String: String] {
+        var cache: [String: String] = [:]
+        for row in (try? db.query("SELECT repo, path FROM repo_paths")) ?? [] {
+            guard let repo = row.string("repo"), let path = row.string("path") else { continue }
+            cache[repo] = path
+        }
+        return cache
+    }
+
+    private static func saveCache(_ cache: [String: String], in db: Database) {
+        try? db.transaction {
+            try db.execute("DELETE FROM repo_paths")
+            for (repo, path) in cache { try db.execute("INSERT INTO repo_paths (repo, path) VALUES (?, ?)", repo, path) }
+        }
     }
 
     /// "owner/name" (lowercased) from a GitHub remote URL in any of its ssh/https forms.

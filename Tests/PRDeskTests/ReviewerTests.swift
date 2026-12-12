@@ -157,11 +157,13 @@ struct ReviewerRecordTests {
     }
 
     @Test func pullRequestStateKeepsDraftPicks() throws {
-        let old = try StateCoding.decoder().decode(PullRequestState.self, from: Data(#"{"title": "T"}"#.utf8))
-        #expect(old.reviewers == nil)
-        var state = old
+        let db = try TestDatabase.make()
+        var state = PullRequestState(title: "T")
+        try state.save(repo: "o/r", number: 1, in: db)
+        #expect(PullRequestState.load(repo: "o/r", number: 1, in: db).reviewers == nil)
         state.reviewers = ["bob"]
-        #expect(try StateCoding.decoder().decode(PullRequestState.self, from: StateCoding.encoder().encode(state)).reviewers == ["bob"])
+        try state.save(repo: "o/r", number: 1, in: db)
+        #expect(PullRequestState.load(repo: "o/r", number: 1, in: db).reviewers == ["bob"])
     }
 }
 

@@ -170,9 +170,9 @@ struct InboxTests {
     // GitHub keeps listing threads marked done, so the marks have to survive a restart.
     @Test func doneMarksSurviveARestart() throws {
         let now = Date(timeIntervalSince1970: 1_800_000_000)
-        let file = FileManager.default.temporaryDirectory.appendingPathComponent("inbox-done-\(UUID().uuidString).json")
-        try StateCoding.save(["1": now] as [InboxItem.ID: Date], to: file)
-        let restored = InboxOverrides(done: try #require(StateCoding.load([InboxItem.ID: Date].self, from: file)))
+        let db = try TestDatabase.make()
+        InboxDoneMarks.save(["1": now], in: db)
+        let restored = InboxOverrides(done: InboxDoneMarks.load(in: try Database(path: db.path)))
         #expect(restored.apply(to: [item("1", at: now), item("2", at: now)]).map(\.id) == ["2"])
         #expect(restored.apply(to: [item("1", at: now.addingTimeInterval(60))]).map(\.id) == ["1"])
     }
@@ -207,14 +207,14 @@ struct InboxTests {
         #expect(overrides.apply(to: [newest, oldest], holding: ["2"], previous: polled).map(\.id) == ["1", "3"])
     }
 
-    @MainActor @Test func badgeCountsUnreadThreadsOnly() {
+    @MainActor @Test func badgeCountsUnreadThreadsOnly() throws {
         let now = Date(timeIntervalSince1970: 1_800_000_000)
         var read = item("2", at: now)
         read.unread = false
         var gone = item("3", at: now)
         gone.unread = false
         gone.doneOnGitHub = true
-        let store = AppStore()
+        let store = AppStore(db: try TestDatabase.make())
         store.inbox = [item("1", at: now), read, gone, item("4", at: now)]
         #expect(store.unreadInbox.map(\.id) == ["1", "4"])
         #expect(store.attentionCount(countingInbox: true) == 2)

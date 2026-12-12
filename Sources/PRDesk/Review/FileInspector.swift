@@ -83,7 +83,7 @@ struct FileInspector: View {
     }
 }
 
-/// The project's NOTES.md, re-read whenever anything under ~/.lgtm/projects changes.
+/// The project's NOTES.md, re-read whenever anything under the Projects folder changes.
 struct ProjectNotesPreview: View {
     @Environment(ProjectStore.self) private var projects
     let project: Project
@@ -100,8 +100,8 @@ struct ProjectNotesPreview: View {
                     .foregroundStyle(.secondary)
             }
         }
-        .task(id: project.id) { notes = ProjectStore.notes(project.id) }
-        .onChange(of: projects.notesRevision) { notes = ProjectStore.notes(project.id) }
+        .task(id: project.id) { notes = projects.notes(project.id) }
+        .onChange(of: projects.notesRevision) { notes = projects.notes(project.id) }
     }
 }
 

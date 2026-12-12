@@ -126,7 +126,7 @@ struct SnoozeTests {
 
     // MARK: - Persistence
 
-    @Test func roundTripsThroughDisk() throws {
+    @Test func roundTripsThroughTheDatabase() throws {
         let now = Self.date("2026-12-11T12:00:00Z")
         var records = [
             "Acme/lgtm#7": SnoozeRecord(wake: .merged(PullRequestRef(repo: "Acme/infra", number: 3631)),
@@ -134,10 +134,12 @@ struct SnoozeTests {
             "trial-a": SnoozeRecord(wake: .until(now.addingTimeInterval(3 * 3600)), note: nil, at: now, pr: nil),
         ]
         records["trial-a"]?.wokeAt = now
-        let url = FileManager.default.temporaryDirectory.appendingPathComponent("snooze-\(UUID().uuidString).json")
-        defer { try? FileManager.default.removeItem(at: url) }
-        try StateCoding.save(records, to: url)
-        #expect(StateCoding.load([String: SnoozeRecord].self, from: url) == records)
+        records["trial-a"]?.seenChecksFailed = true
+        let db = try TestDatabase.make()
+        SnoozedItems.save(records, in: db)
+        #expect(SnoozedItems.load(in: db) == records)
+        SnoozedItems.save([:], in: db)
+        #expect(SnoozedItems.load(in: db).isEmpty)
     }
 
     @Test func prunesClosedPRsAndGoneTrials() {

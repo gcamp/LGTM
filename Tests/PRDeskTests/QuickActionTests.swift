@@ -13,7 +13,7 @@ struct QuickActionTests {
         branch: "gcamp/lint", baseRef: "origin/main", title: "Lint null compares", body: "", createdAt: .now)
 
     private let project = ProjectBrief(
-        id: "get-only", name: "GET-only recipes", notesPath: "/Users/me/.lgtm/projects/get-only/NOTES.md",
+        id: "get-only", name: "GET-only recipes", notesPath: "/Users/me/Library/Application Support/LGTM/Projects/get-only/NOTES.md",
         notes: "Legacy endpoints never ship in prod.")
 
     @Test func availabilityFollowsThePRState() {
@@ -38,7 +38,7 @@ struct QuickActionTests {
             link: "https://github.com/Acme/widgetLib/actions/runs/1/job/42", jobId: "42", log: "[  FAILED  ] Walk")
         let prompt = QuickActionPrompt(action: .fixCI, subject: .pullRequest(pr), project: project, details: .failingChecks([check]))
         let text = prompt.text()
-        #expect(text.hasPrefix("Quick action from PRDesk: Fix CI."))
+        #expect(text.hasPrefix("Quick action from LGTM: Fix CI."))
         #expect(text.contains("- PR: #16317 https://github.com/Acme/widgetLib/pull/16317"))
         #expect(text.contains("- Branch: `gcamp/get-only`, base `main`"))
         #expect(text.contains("never amend, rebase, squash or force-push"))
@@ -46,8 +46,8 @@ struct QuickActionTests {
         #expect(text.contains("plain `git push`"))
         #expect(text.contains("### Tests / build-and-test — FAILURE\nhttps://github.com/Acme/widgetLib/actions/runs/1/job/42 (job 42)"))
         #expect(text.contains("```text\n[  FAILED  ] Walk\n```"))
-        #expect(text.contains("Its notes are in /Users/me/.lgtm/projects/get-only/NOTES.md"))
-        #expect(text.hasSuffix("## Project notes (/Users/me/.lgtm/projects/get-only/NOTES.md)\n\nLegacy endpoints never ship in prod."))
+        #expect(text.contains("Its notes are in /Users/me/Library/Application Support/LGTM/Projects/get-only/NOTES.md"))
+        #expect(text.hasSuffix("## Project notes (/Users/me/Library/Application Support/LGTM/Projects/get-only/NOTES.md)\n\nLegacy endpoints never ship in prod."))
     }
 
     @Test func promptWithoutProjectLeavesNotesOut() {

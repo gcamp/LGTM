@@ -15,6 +15,7 @@ struct PRDeskApp: App {
     @AppStorage(Preferences.dockModeKey) private var dockMode = DockMode.always
     private let trialStore: TrialStore
     private let snoozeWaker: SnoozeWaker
+    private let storeChanges: StoreChangeObserver
     /// Debug runs render offscreen and must not open the real window.
     private let isDebugRun: Bool
 
@@ -24,12 +25,15 @@ struct PRDeskApp: App {
         let inbox = InboxPoller(store: store)
         _inbox = State(initialValue: inbox)
         let hub = ReviewHub(store: store)
-        trialStore = TrialStore(store: store)
+        let trialStore = TrialStore(store: store)
+        self.trialStore = trialStore
         let snoozeWaker = SnoozeWaker(store: store)
         self.snoozeWaker = snoozeWaker
         let projects = ProjectStore(store: store)
         _projects = State(initialValue: projects)
         let quickActions = QuickActionRunner(projects: projects)
+        storeChanges = StoreChangeObserver(
+            reloads: [trialStore.scheduleReload, projects.scheduleReload, store.replyStore.scheduleReload])
         _quickActions = State(initialValue: quickActions)
         _store = State(initialValue: store)
         _poller = State(initialValue: poller)
@@ -75,6 +79,7 @@ struct PRDeskApp: App {
         quickActions.resumeTracking()
         store.replyStore.onNewReplies = hub.repliesArrived
         store.replyStore.start()
+        storeChanges.start()
     }
 
     var body: some Scene {

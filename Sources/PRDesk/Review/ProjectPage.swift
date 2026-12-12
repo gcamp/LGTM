@@ -27,14 +27,14 @@ struct ProjectPage: View {
                 .frame(maxWidth: 900, alignment: .leading)
                 .frame(maxWidth: .infinity, alignment: .leading)
             }
-            .navigationSubtitle(PRDeskPaths.projectNotes(projectId).path)
+            .navigationSubtitle(projects.notesURL(for: projectId).path)
             .onAppear {
                 name = group.project.name
-                notes = ProjectStore.notes(projectId)
+                notes = projects.notes(projectId)
             }
             .task { recentMerges = await RecentMerges.load() }
             .onChange(of: group.project.name) { _, new in name = new }
-            .onChange(of: projects.notesRevision) { notes = ProjectStore.notes(projectId) }
+            .onChange(of: projects.notesRevision) { notes = projects.notes(projectId) }
             .alert(AppName.display, isPresented: errorBinding) {
                 Button("OK") { sessionError = nil }
             } message: {

@@ -27,7 +27,7 @@ final class InboxPoller {
     /// What GitHub last listed, before the user's local marks.
     @ObservationIgnored private var fetched: [InboxItem] = []
     @ObservationIgnored private var detailsCache: [String: InboxDetails] = [:]
-    @ObservationIgnored private var overrides = InboxOverrides(done: StateCoding.load([InboxItem.ID: Date].self, from: PRDeskPaths.inboxDone) ?? [:])
+    @ObservationIgnored private var overrides = InboxOverrides(done: InboxDoneMarks.load())
     /// Threads selected in the main window, which stay listed when GitHub drops them.
     @ObservationIgnored private var held: Set<InboxItem.ID> = []
     /// Thread updates seen by the previous poll; nil until the first one, so launch doesn't notify.
@@ -235,7 +235,7 @@ final class InboxPoller {
 
     private func saveDone() {
         guard !dryRun else { return }
-        try? StateCoding.save(overrides.done, to: PRDeskPaths.inboxDone)
+        InboxDoneMarks.save(overrides.done)
     }
 
     /// The user pressed Done in the notification bar of the thread's page in the main window.

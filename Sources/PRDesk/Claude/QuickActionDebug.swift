@@ -63,7 +63,11 @@ enum QuickActionDebug {
         let trial = LocalTrial(
             id: "e2e", repoPath: parts[0], worktreePath: parts[0], branch: parts[1], baseRef: "main", title: "E2E quick action",
             body: "", createdAt: .now)
-        let runner = QuickActionRunner(projects: projects, runsFile: e2eRoot.appendingPathComponent("runs.json"))
+        try? FileManager.default.createDirectory(at: e2eRoot, withIntermediateDirectories: true)
+        guard let db = try? Database(path: e2eRoot.appendingPathComponent("runs.sqlite").path) else {
+            return print("error: can't open \(e2eRoot.path)/runs.sqlite")
+        }
+        let runner = QuickActionRunner(projects: projects, db: db)
         runner.model = environment["PRDESK_DEBUG_MODEL"] ?? "haiku"
         do {
             let plan = try await runner.prepare(.custom, on: .trial(trial))

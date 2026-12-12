@@ -6,7 +6,7 @@ import WebKit
 /// PRDESK_DEBUG=reviewers:<target> prints the reviewers and every suggestion source, then the `gh` commands adding,
 /// removing and re-requesting would run, without running them. snapshot:reviewers:<target> renders the inspector with the
 /// Add Reviewer popover open (PRDESK_DEBUG_QUERY types a search), then after a dry-run add, to /tmp/prdesk-snapshot-reviewers-*.
-/// A trial's picks are written to its record, so trial targets need PRDESK_HOME pointing at a copy.
+/// A trial's picks are written to its record, so trial targets need LGTM_HOME pointing at a copy.
 @MainActor
 enum ReviewerDebugCommands {
     static func run(
@@ -86,8 +86,8 @@ enum ReviewerDebugCommands {
         quickActions: QuickActionRunner
     ) async throws {
         let environment = ProcessInfo.processInfo.environment
-        if case .trial = target, environment["PRDESK_HOME"] == nil {
-            return print("snapshot:reviewers on a trial needs PRDESK_HOME, to keep ~/.lgtm untouched")
+        if case .trial = target, environment["LGTM_HOME"] == nil {
+            return print("snapshot:reviewers on a trial needs LGTM_HOME, to keep the real database untouched")
         }
         await DebugCommands.loadProjectState(store: store, projects: projects, inbox: inbox)
         let model = hub.model(for: target)

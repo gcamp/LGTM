@@ -86,8 +86,8 @@ struct SidebarFilterTests {
         #expect(tail.hiddenCount(expanded: true, selection: selected) == 0)
     }
 
-    @MainActor @Test func onlyChangesRequestedPRsCanBeMarkedHandled() {
-        let store = AppStore()
+    @MainActor @Test func onlyChangesRequestedPRsCanBeMarkedHandled() throws {
+        let store = AppStore(db: try TestDatabase.make())
         var handled = pr(.changesRequested, number: 2)
         handled.handled = true
         store.remotePRs = [pr(.changesRequested), handled, pr(.ciFailing, number: 3)]

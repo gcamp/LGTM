@@ -44,8 +44,8 @@ enum SnoozeWake: Hashable {
     case merged(PullRequestRef)
 }
 
-/// A snoozed PR or trial, persisted in ~/.lgtm/snoozed.json. `wokeAt` keeps the "Back from snooze" dot until it's seen.
-struct SnoozeRecord: Codable, Hashable {
+/// A snoozed PR or trial, a row of `snoozes`. `wokeAt` keeps the "Back from snooze" dot until it's seen.
+struct SnoozeRecord: Hashable {
     var until: Date?
     var blocker: PullRequestRef?
     var note: String?
@@ -89,15 +89,40 @@ struct SnoozeRecord: Codable, Hashable {
 }
 
 enum SnoozedItems {
-    static func load() -> [String: SnoozeRecord] {
-        StateCoding.load([String: SnoozeRecord].self, from: PRDeskPaths.snoozed) ?? [:]
+    static func load(in db: Database = .shared) -> [String: SnoozeRecord] {
+        var records: [String: SnoozeRecord] = [:]
+        for row in (try? db.query("SELECT * FROM snoozes")) ?? [] {
+            guard let key = row.string("item_key"), let snoozedAt = row.date("snoozed_at") else { continue }
+            var record = SnoozeRecord(wake: .until(.distantFuture), note: row.string("note"), at: snoozedAt, pr: nil)
+            record.until = row.date("wake_at")
+            if let repo = row.string("blocker_repo"), let number = row.int("blocker_number") {
+                record.blocker = PullRequestRef(repo: repo, number: number)
+            }
+            record.seenUpdatedAt = row.date("seen_updated_at")
+            record.seenChecksFailed = row.bool("seen_checks_failed")
+            record.wokeAt = row.date("woke_at")
+            records[key] = record
+        }
+        return records
     }
 
-    static func save(_ records: [String: SnoozeRecord]) {
-        if records.isEmpty {
-            try? FileManager.default.removeItem(at: PRDeskPaths.snoozed)
-        } else {
-            try? StateCoding.save(records, to: PRDeskPaths.snoozed)
+    static func save(_ records: [String: SnoozeRecord], in db: Database = .shared) {
+        do {
+            try db.transaction {
+                try db.execute("DELETE FROM snoozes")
+                for (key, record) in records {
+                    try db.execute(
+                        """
+                        INSERT INTO snoozes (item_key, wake_at, blocker_repo, blocker_number, note, snoozed_at, seen_updated_at,
+                            seen_checks_failed, woke_at)
+                        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+                        """,
+                        key, record.until, record.blocker?.repo, record.blocker?.number, record.note, record.snoozedAt,
+                        record.seenUpdatedAt, record.seenChecksFailed, record.wokeAt)
+                }
+            }
+        } catch {
+            NSLog("LGTM: couldn't save the snoozes: \(error)")
         }
     }
 
