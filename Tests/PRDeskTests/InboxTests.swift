@@ -103,6 +103,20 @@ struct InboxTests {
         #expect(NotificationsClient.markDoneCommand("../user").last == "notifications/threads/invalid")
     }
 
+    @Test func addsTheNotificationReferrer() {
+        // Gitify's test vector.
+        let id = "MDE4Ok5vdGlmaWNhdGlvblRocmVhZDEzODY2MTA5NjoxMjM0NTY3ODk="
+        #expect(NotificationReferrer.id(threadId: "138661096", userId: 123456789) == id)
+        let referrer = "notification_referrer_id=MDE4Ok5vdGlmaWNhdGlvblRocmVhZDEzODY2MTA5NjoxMjM0NTY3ODk%3D"
+        let page = URL(string: "https://github.com/o/r/pull/1#issuecomment-5")!
+        #expect(NotificationReferrer.url(page, threadId: "138661096", userId: 123456789).absoluteString
+            == "https://github.com/o/r/pull/1?\(referrer)#issuecomment-5")
+        let query = URL(string: "https://github.com/o/r/issues/2?tab=files")!
+        #expect(NotificationReferrer.url(query, threadId: "138661096", userId: 123456789).absoluteString
+            == "https://github.com/o/r/issues/2?tab=files&\(referrer)")
+        #expect(NotificationReferrer.url(page, threadId: "138661096", userId: nil) == page)
+    }
+
     @Test func localMarksHoldUntilTheThreadMoves() {
         let now = Date(timeIntervalSince1970: 1_800_000_000)
         let a = item("1", at: now), b = item("2", at: now)

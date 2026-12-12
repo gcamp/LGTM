@@ -178,6 +178,28 @@ enum GitHubURL {
     }
 }
 
+/// GitHub shows its notification bar (Done, Unsubscribe, next) on a page whose URL carries this, as from /notifications.
+enum NotificationReferrer {
+    static let parameter = "notification_referrer_id"
+
+    /// Base64 of "018:NotificationThread<thread id>:<user id>", as Gitify builds it.
+    static func id(threadId: String, userId: Int) -> String {
+        Data("018:NotificationThread\(threadId):\(userId)".utf8).base64EncodedString()
+    }
+
+    /// `url` with the referrer added to its query, keeping its other parameters and fragment.
+    static func url(_ url: URL, threadId: String, userId: Int?) -> URL {
+        guard let userId, var components = URLComponents(url: url, resolvingAgainstBaseURL: false),
+              let value = id(threadId: threadId, userId: userId).addingPercentEncoding(withAllowedCharacters: .alphanumerics)
+        else { return url }
+        var items = components.percentEncodedQueryItems ?? []
+        items.removeAll { $0.name == parameter }
+        items.append(URLQueryItem(name: parameter, value: value))
+        components.percentEncodedQueryItems = items
+        return components.url ?? url
+    }
+}
+
 /// `gh api -i` output: status line, headers, blank line, body.
 struct HTTPResponse: Sendable {
     var status: Int

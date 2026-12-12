@@ -24,6 +24,9 @@ final class InboxPoller {
     /// Thread updates seen by the previous poll; nil until the first one, so launch doesn't notify.
     @ObservationIgnored private var seen: [InboxItem.ID: Date]?
     @ObservationIgnored private var lastOpened: (id: InboxItem.ID, at: Date)?
+    /// The user's numeric GitHub id, for the notification referrer; cached so pages open with it before the first poll.
+    @ObservationIgnored private var userId = UserDefaults.standard.object(forKey: Preferences.githubUserIdKey) as? Int
+    @ObservationIgnored private var checkedUserId = false
 
     init(store: AppStore) {
         self.store = store
@@ -46,6 +49,7 @@ final class InboxPoller {
         guard !isRefreshing else { return }
         isRefreshing = true
         defer { isRefreshing = false }
+        if !checkedUserId { await loadUserId() }
         do {
             switch try await NotificationsClient.fetch(since: validators) {
             case .notModified(let interval):
@@ -66,6 +70,21 @@ final class InboxPoller {
         } catch {
             lastError = GitHubClient.describe(error)
         }
+    }
+
+    /// Once per launch, in case `gh` switched accounts.
+    private func loadUserId() async {
+        guard let output = try? await Shell.run(["gh", "api", "user", "--jq", ".id"]),
+              let id = Int(output.trimmingCharacters(in: .whitespacesAndNewlines))
+        else { return }
+        checkedUserId = true
+        userId = id
+        UserDefaults.standard.set(id, forKey: Preferences.githubUserIdKey)
+    }
+
+    /// The thread's page with GitHub's notification bar.
+    func pageURL(for item: InboxItem) -> URL {
+        NotificationReferrer.url(item.url, threadId: item.id, userId: userId)
     }
 
     /// Fetches details for threads not cached at their current update; pending CI is refetched every poll.
@@ -96,7 +115,7 @@ final class InboxPoller {
         guard let seen else { return }
         for item in InboxOverrides.newThreads(in: overrides.apply(to: fetched), previous: seen) {
             Notifier.post(
-                title: "\(item.reasonLabel): \(item.location)", body: item.title, url: item.url, kind: .githubNotification,
+                title: "\(item.reasonLabel): \(item.location)", body: item.title, url: pageURL(for: item), kind: .githubNotification,
                 threadId: item.id)
         }
     }
@@ -112,7 +131,7 @@ final class InboxPoller {
         // A double-click in the sidebar also delivers the single click.
         if let lastOpened, lastOpened.id == item.id, Date.now.timeIntervalSince(lastOpened.at) < 1 { return }
         lastOpened = (item.id, .now)
-        NSWorkspace.shared.open(item.url)
+        NSWorkspace.shared.open(pageURL(for: item))
         if item.unread { markRead([item]) }
     }
 

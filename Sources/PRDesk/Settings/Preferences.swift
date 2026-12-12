@@ -11,6 +11,7 @@ enum Preferences {
     static let showsMenuBarKey = "showsMenuBarItem"
     static let dockModeKey = "dockMode"
     static let badgesDockKey = "badgesDock"
+    static let githubUserIdKey = "githubUserId"
 
     static var notificationsEnabled: Bool { UserDefaults.standard.bool(forKey: notificationsEnabledKey) }
 
