@@ -347,7 +347,9 @@ enum DebugCommands {
             let state = MainWindowState()
             let root = MainWindow(state: state).environment(store).environment(poller).environment(inbox).environment(hub).environment(projects)
                 .environment(quickActions)
-            let window = offscreenWindow(root)
+            // PRDESK_DEBUG_WIDTH=<pt> renders a narrower window, e.g. 1000 for the minimum.
+            let width = Double(ProcessInfo.processInfo.environment["PRDESK_DEBUG_WIDTH"] ?? "") ?? 1500
+            let window = offscreenWindow(root, size: NSSize(width: width, height: 920))
 
             let model = hub.model(for: target)
             let deadline = Date.now.addingTimeInterval(60)

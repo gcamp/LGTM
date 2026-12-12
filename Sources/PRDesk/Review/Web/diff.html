@@ -76,15 +76,20 @@ button.link.danger { color: var(--danger); }
 .h-title { flex: 1; margin: 0; font-size: 24px; font-weight: 600; line-height: 1.25; letter-spacing: -0.01em;
   overflow-wrap: anywhere; }
 .h-number { color: var(--muted); font-weight: 300; margin-left: 4px; }
-.h-meta { display: flex; align-items: center; margin-top: 10px; min-width: 0; max-width: 980px; white-space: nowrap; overflow: hidden;
-  color: var(--muted); font-size: 12.5px; }
-.h-meta > * { flex: none; }
+.h-meta { display: flex; flex-wrap: wrap; align-items: center; row-gap: 6px; margin-top: 10px; min-width: 0; max-width: 980px;
+  white-space: nowrap; color: var(--muted); font-size: 12.5px; }
+.h-meta > * { flex: none; max-width: 100%; }
+.h-meta .item { display: inline-flex; align-items: center; min-width: 0; }
+.h-meta .item > * { flex: none; }
+.h-meta .item > .text { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.h-meta .item.shrink { flex: 0 1 auto; }
 .h-meta .sep { margin: 0 7px; opacity: .6; }
+.h-meta .sep.eol { visibility: hidden; }
 .h-meta a { color: var(--accent); text-decoration: none; } .h-meta a:hover { text-decoration: underline; }
-.h-meta .shrink { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
-.h-meta .live::before { content: ""; display: inline-block; width: 7px; height: 7px; border-radius: 50%;
+.h-meta .live::before { content: ""; flex: none; display: inline-block; width: 7px; height: 7px; border-radius: 50%;
   background: var(--added); margin-right: 5px; vertical-align: 1px; }
 .h-meta .link { font-size: 12.5px; padding: 0 0 0 5px; }
+.h-meta .branch:not(.base) { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .h-avatar { width: 16px; height: 16px; border-radius: 50%; vertical-align: -3px; margin-right: 5px; }
 .pill { display: inline-flex; align-items: center; padding: 2px 10px; margin-right: 10px; border-radius: 999px;
   font-size: 12px; font-weight: 600; color: #fff; background: var(--muted); }
@@ -949,7 +954,7 @@ function renderHeader() {
         <button class="primary" data-action="save-header">Save</button></div>`;
     return;
   }
-  const items = header.meta.map(metaItemHTML).join(`<span class="sep">·</span>`);
+  const items = header.meta.map((item, index) => metaItemHTML(item, index < header.meta.length - 1)).join("");
   const pill = header.state ? `<span class="pill ${escapeHTML(header.state)}">${escapeHTML(STATE_LABELS[header.state] || header.state)}</span>` : "";
   const number = header.number ? `<span class="h-number">${escapeHTML(header.number)}</span>` : "";
   const descId = "desc-" + header.key;
@@ -961,6 +966,25 @@ function renderHeader() {
       <button data-action="edit-header" title="Edit the title and description">Edit</button></div>
     <div class="h-meta">${pill}${items}</div><div class="h-desc">${body}</div>`;
   clampBodies(element);
+  watchMetaWrapping(element.querySelector(".h-meta"));
+}
+
+// The metadata wraps item by item; a separator left at the end of a line is hidden.
+const metaWrapObserver = new ResizeObserver((entries) => entries.forEach((entry) => markLineEnds(entry.target)));
+
+function watchMetaWrapping(meta) {
+  metaWrapObserver.disconnect();
+  if (!meta) return;
+  markLineEnds(meta);
+  metaWrapObserver.observe(meta);
+}
+
+function markLineEnds(meta) {
+  const items = [...meta.querySelectorAll(":scope > .item")];
+  items.forEach((item, index) => {
+    const next = items[index + 1];
+    item.querySelector(":scope > .sep")?.classList.toggle("eol", !!next && next.offsetTop > item.offsetTop + 2);
+  });
 }
 
 const STATE_LABELS = { open: "Open", draft: "Draft", merged: "Merged", closed: "Closed", trial: "Local trial" };
@@ -978,15 +1002,16 @@ function branchHTML(item) {
     `${escapeHTML(middleTruncate(item.copy, 48))}</span><span class="arrow">→</span><span class="branch base">${escapeHTML(base)}</span>`;
 }
 
-function metaItemHTML(item) {
-  if (item.copy && item.text.startsWith(item.copy)) return `<span>${branchHTML(item)}</span>`;
-  const classes = [item.minor ? "shrink" : "", item.tone].filter(Boolean).join(" ");
+function metaItemHTML(item, hasNext) {
+  const sep = hasNext ? `<span class="sep">·</span>` : "";
+  if (item.copy && item.text.startsWith(item.copy)) return `<span class="item">${branchHTML(item)}${sep}</span>`;
+  const classes = ["item", item.minor ? "shrink" : "", item.tone].filter(Boolean).join(" ");
   const avatar = item.avatar && safeURL(item.avatar) ? `<img class="h-avatar" src="${escapeHTML(item.avatar)}" alt="">` : "";
-  const text = avatar + escapeHTML(item.text);
+  const text = escapeHTML(item.text);
   const link = item.linkTitle && item.linkAction
     ? `<button class="link" data-action="${escapeHTML(item.linkAction)}">${escapeHTML(item.linkTitle)}</button>` : "";
-  const content = item.url && safeURL(item.url) ? `<a href="${escapeHTML(item.url)}">${text}</a>` : text;
-  return `<span class="${classes}" title="${escapeHTML(item.text)}">${content}${link}</span>`;
+  const content = item.url && safeURL(item.url) ? `<a class="text" href="${escapeHTML(item.url)}">${text}</a>` : `<span class="text">${text}</span>`;
+  return `<span class="${classes}" title="${escapeHTML(item.text)}">${avatar}${content}${link}${sep}</span>`;
 }
 
 function copyText(element) {
