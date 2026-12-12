@@ -5,7 +5,10 @@ enum ConversationClient {
     static let hunkLines = 4
 
     private static let actorFields = "login __typename avatarUrl(size: 48)"
-    private static let reviewerFields = "__typename ... on User { login } ... on Team { name } ... on Bot { login } ... on Mannequin { login }"
+    private static let reviewerFields = """
+        __typename ... on User { login avatarUrl(size: 48) } ... on Team { name combinedSlug } ... on Bot { login } \
+        ... on Mannequin { login }
+        """
 
     static let query = """
         query($owner: String!, $name: String!, $number: Int!) {
@@ -253,15 +256,17 @@ struct ConversationResponse: Decodable {
         }
     }
 
-    /// A user, bot or team asked to review; teams have a name instead of a login.
+    /// A user, bot or team asked to review; a team goes by "org/slug", which `gh` also takes to remove it.
     struct Reviewer: Decodable {
         var __typename: String?
         var login: String?
         var name: String?
+        var combinedSlug: String?
+        var avatarUrl: String?
 
         var actor: GitHubActor? {
-            guard let label = login ?? name else { return nil }
-            return GitHubActor(login: label, isBot: GitHubActor.isBot(login: label, typename: __typename))
+            guard let label = login ?? combinedSlug ?? name else { return nil }
+            return GitHubActor(login: label, isBot: GitHubActor.isBot(login: label, typename: __typename), avatarURL: avatarUrl)
         }
 
         var displayName: String? { login ?? name }
