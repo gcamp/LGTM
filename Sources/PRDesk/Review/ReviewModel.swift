@@ -31,6 +31,8 @@ final class ReviewModel {
     private(set) var currentFileIndex: Int?
     /// Scroll position and collapsed files the page saved when the user switched to another review.
     @ObservationIgnored private(set) var pageState: String?
+    /// The PR's GitHub timeline, for the Conversation view.
+    let conversation = ConversationModel()
 
     /// Global so a recreated model never reuses a version the page already rendered for its key.
     private static var nextDiffVersion = 0
@@ -79,6 +81,17 @@ final class ReviewModel {
     /// A trial or a draft; an open, ready PR has nothing left to publish.
     var canPublish: Bool { context.map { $0.pullRequest?.isDraft != false } ?? false }
 
+    /// The GitHub PR behind the review: the PR itself, or the draft a trial mirrors.
+    var pullRequestRef: PullRequestRef? {
+        switch target {
+        case .pullRequest(let repo, let number):
+            return PullRequestRef(repo: repo, number: number)
+        case .trial:
+            guard let trial = context?.trial, let repo = trial.draftPRRepo, let number = trial.draftPRNumber else { return nil }
+            return PullRequestRef(repo: repo, number: number)
+        }
+    }
+
     var canToggleSinceLastReview: Bool { diff?.canShowSinceLastReview == true || mode == .sinceLastReview }
 
     func load() async {
@@ -113,6 +126,14 @@ final class ReviewModel {
                 key: target.storageKey, version: diffVersion, patch: $0.patch, comments: comments, threads: threads,
                 viewState: pageState)
         }
+    }
+
+    /// The Conversation view needs no diff: before it loads, the page gets a document without a patch.
+    func document(for pane: ReviewPane) -> DiffDocument? {
+        if let document { return document }
+        guard pane == .conversation, context != nil else { return nil }
+        return DiffDocument(
+            key: target.storageKey, version: 0, patch: nil, comments: comments, threads: threads, viewState: pageState)
     }
 
     /// Each sent comment's conversation, and the replies that belong to no comment.

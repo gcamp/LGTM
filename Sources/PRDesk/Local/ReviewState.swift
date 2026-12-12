@@ -120,6 +120,7 @@ struct PullRequestState: Codable, Hashable, Sendable {
     var reviewedHead: String?
     var title: String?
     var body: String?
+    var conversationSeenAt: Date?   // when the user last looked at the PR's conversation
 
     static func load(repo: String, number: Int) -> PullRequestState {
         StateCoding.load(PullRequestState.self, from: url(repo: repo, number: number)) ?? PullRequestState()

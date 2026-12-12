@@ -9,6 +9,7 @@
   --add-bg: #e6ffec; --add-num: #ccffd8; --del-bg: #ffebe9; --del-num: #ffd7d5; --hunk-bg: #ddf4ff;
   --selected: #fff3b0; --kw: #cf222e; --str: #0a3069; --com: #6e7781; --num: #0550ae; --type: #8250df;
   --accent: #0969da; --card: #ffffff; --danger: #cf222e; --added: #1a7f37;
+  --chip-bg: rgba(175,184,193,.2); --zebra: #f6f8fa;
 }
 @media (prefers-color-scheme: dark) {
   :root {
@@ -17,8 +18,10 @@
     --del-num: rgba(248,81,73,.3); --hunk-bg: rgba(56,139,253,.15); --selected: rgba(187,128,9,.35);
     --kw: #ff7b72; --str: #a5d6ff; --com: #8b949e; --num: #79c0ff; --type: #d2a8ff; --accent: #4493f8;
     --card: #161b22; --danger: #f85149; --added: #3fb950;
+    --chip-bg: rgba(110,118,129,.4); --zebra: rgba(110,118,129,.1);
   }
 }
+@supports (color: -apple-system-control-accent) { :root { --accent: -apple-system-control-accent; } }
 * { box-sizing: border-box; }
 html, body { margin: 0; height: 100%; background: var(--bg); color: var(--fg);
   font: 13px -apple-system, BlinkMacSystemFont, sans-serif; }
@@ -67,36 +70,60 @@ button.primary { background: var(--accent); border-color: var(--accent); color: 
 button.link { border: none; background: none; color: var(--accent); padding: 0 4px; }
 button.link.danger { color: var(--danger); }
 .no-changes { color: var(--muted); padding: 24px 0; text-align: center; }
-#pr-header { padding: 18px 2px 16px; margin-bottom: 14px; border-bottom: 1px solid var(--border); }
+#pr-header { padding: 22px 2px 20px; margin-bottom: 18px; border-bottom: 1px solid var(--border); }
 #pr-header:empty { display: none; }
-.h-top { display: flex; gap: 12px; align-items: flex-start; }
-.h-title { flex: 1; margin: 0; font-size: 22px; font-weight: 600; line-height: 1.25; overflow-wrap: anywhere; }
-.h-meta { margin-top: 6px; color: var(--muted); font-size: 12px; }
-.h-meta .sep { margin: 0 6px; }
+.h-top { display: flex; gap: 12px; align-items: flex-start; max-width: 980px; }
+.h-title { flex: 1; margin: 0; font-size: 24px; font-weight: 600; line-height: 1.25; letter-spacing: -0.01em;
+  overflow-wrap: anywhere; }
+.h-number { color: var(--muted); font-weight: 300; margin-left: 4px; }
+.h-meta { display: flex; align-items: center; margin-top: 10px; min-width: 0; max-width: 980px; white-space: nowrap; overflow: hidden;
+  color: var(--muted); font-size: 12.5px; }
+.h-meta > * { flex: none; }
+.h-meta .sep { margin: 0 7px; opacity: .6; }
+.h-meta a { color: var(--accent); text-decoration: none; } .h-meta a:hover { text-decoration: underline; }
+.h-meta .shrink { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .h-meta .live::before { content: ""; display: inline-block; width: 7px; height: 7px; border-radius: 50%;
   background: var(--added); margin-right: 5px; vertical-align: 1px; }
-.h-body { margin-top: 12px; max-width: 980px; }
-.h-empty { color: var(--muted); font-style: italic; margin-top: 12px; }
+.h-meta .link { font-size: 12.5px; padding: 0 0 0 5px; }
+.h-avatar { width: 16px; height: 16px; border-radius: 50%; vertical-align: -3px; margin-right: 5px; }
+.pill { display: inline-flex; align-items: center; padding: 2px 10px; margin-right: 10px; border-radius: 999px;
+  font-size: 12px; font-weight: 600; color: #fff; background: var(--muted); }
+.pill.open { background: #1f883d; } .pill.merged { background: #8250df; } .pill.closed { background: #cf222e; }
+.pill.draft { background: #59636e; }
+.pill.trial { background: transparent; color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); }
+.branch { font: 11.5px ui-monospace, Menlo, monospace; color: var(--accent); background: var(--chip-bg);
+  padding: 2px 6px; border-radius: 5px; cursor: copy; }
+.branch.base { cursor: default; }
+.branch.copied { color: var(--added); }
+.arrow { margin: 0 5px; }
+.h-desc { position: relative; margin-top: 18px; max-width: 980px; padding: 16px 20px; border: 1px solid var(--border);
+  border-radius: 8px; background: var(--card); }
+.h-desc .more { margin: 6px 0 0 -4px; }
+.h-empty { color: var(--muted); font-style: italic; }
 #h-title-input { width: 100%; font: 600 20px -apple-system, sans-serif; padding: 4px 6px; border: 1px solid var(--border);
   border-radius: 4px; background: var(--bg); color: var(--fg); }
 #h-body-input { margin-top: 8px; min-height: 220px; font: 12px/1.5 ui-monospace, Menlo, monospace; }
 .h-note { color: var(--muted); font-size: 11px; margin-top: 4px; }
-.md { font-size: 14px; line-height: 1.55; overflow-wrap: anywhere; }
+.md { font-size: 14px; line-height: 1.6; overflow-wrap: anywhere; }
 .md > :first-child { margin-top: 0; } .md > :last-child { margin-bottom: 0; }
-.md p, .md ul, .md ol, .md pre, .md table, .md blockquote { margin: 0 0 10px; }
-.md h1, .md h2, .md h3, .md h4, .md h5, .md h6 { margin: 16px 0 8px; line-height: 1.25; font-weight: 600; }
-.md h1 { font-size: 20px; } .md h2 { font-size: 17px; } .md h3 { font-size: 15px; } .md h4, .md h5, .md h6 { font-size: 14px; }
-.md ul, .md ol { padding-left: 24px; } .md li + li { margin-top: 2px; } .md li > ul, .md li > ol { margin: 2px 0 0; }
+.md p, .md li, .md blockquote, .md h1, .md h2, .md h3, .md h4, .md h5, .md h6 { max-width: 76ch; }
+.md p, .md ul, .md ol, .md pre, .md table, .md blockquote { margin: 0 0 12px; }
+.md h1, .md h2, .md h3, .md h4, .md h5, .md h6 { margin: 20px 0 8px; line-height: 1.3; font-weight: 600; }
+.md h1 { font-size: 20px; } .md h2 { font-size: 17px; } .md h3 { font-size: 15px; }
+.md h4, .md h5, .md h6 { font-size: 14px; } .md h6 { color: var(--muted); }
+.md h1, .md h2 { padding-bottom: 5px; border-bottom: 1px solid var(--border); max-width: none; }
+.md ul, .md ol { padding-left: 24px; } .md li + li { margin-top: 3px; } .md li > ul, .md li > ol { margin: 3px 0 0; }
 .md li.task { list-style: none; margin-left: -20px; }
-.md code { font: 12px ui-monospace, Menlo, monospace; background: var(--side); border: 1px solid var(--border);
-  border-radius: 4px; padding: 0 4px; }
-.md pre { background: var(--side); border: 1px solid var(--border); border-radius: 6px; padding: 8px 12px; overflow: auto; }
-.md pre code { border: none; padding: 0; background: none; white-space: pre; }
-.md blockquote { border-left: 3px solid var(--border); color: var(--muted); padding: 0 12px; }
-.md table { border-collapse: collapse; display: block; overflow: auto; }
-.md th, .md td { border: 1px solid var(--border); padding: 4px 10px; }
+.md code { font: 0.86em ui-monospace, Menlo, monospace; background: var(--chip-bg); border-radius: 5px; padding: 1px 5px; }
+.md pre { background: var(--side); border: 1px solid var(--border); border-radius: 6px; padding: 10px 14px; overflow: auto;
+  line-height: 1.45; }
+.md pre code { font-size: 12px; border: none; padding: 0; background: none; white-space: pre; }
+.md blockquote { border-left: 3px solid var(--border); color: var(--muted); padding: 0 14px; }
+.md table { border-collapse: collapse; display: block; overflow: auto; width: max-content; max-width: 100%; font-size: 13px; }
+.md th, .md td { border: 1px solid var(--border); padding: 5px 12px; }
 .md th { background: var(--side); font-weight: 600; }
-.md hr { border: none; border-top: 1px solid var(--border); margin: 14px 0; }
+.md tbody tr:nth-child(2n) td { background: var(--zebra); }
+.md hr { border: none; border-top: 1px solid var(--border); margin: 16px 0; }
 .md a { color: var(--accent); text-decoration: none; } .md a:hover { text-decoration: underline; }
 .kw { color: var(--kw); } .str { color: var(--str); } .com { color: var(--com); font-style: italic; }
 .nu { color: var(--num); } .ty { color: var(--type); }
@@ -115,12 +142,82 @@ button.link.danger { color: var(--danger); }
 #conversation:empty { display: none; }
 #conversation { border: 1px solid var(--border); border-radius: 6px; padding: 8px 12px; margin-bottom: 14px; background: var(--card); }
 #conversation .conv-title { font-weight: 600; }
+body.view-conversation #conversation, body.view-conversation #files { display: none; }
+body:not(.view-conversation) #timeline { display: none; }
+#timeline { max-width: 980px; --unseen: #0969da; --purple: #8250df; }
+@media (prefers-color-scheme: dark) { #timeline { --unseen: #4493f8; --purple: #a371f7; } }
+.tl-title { display: flex; align-items: baseline; gap: 8px; font-weight: 600; font-size: 14px; margin: 2px 0 12px; }
+.tl-status { color: var(--muted); padding: 24px 0; text-align: center; }
+.tl-list { position: relative; padding-bottom: 4px; }
+.tl-list::before { content: ""; position: absolute; left: 13px; top: 6px; bottom: 0; width: 2px; background: var(--border); }
+.tl-item { position: relative; margin: 0 0 14px 42px; }
+.tl-card { border: 1px solid var(--border); border-radius: 6px; background: var(--card); }
+.tl-head { display: flex; align-items: center; gap: 6px; padding: 6px 10px; background: var(--side); color: var(--muted);
+  font-size: 12px; border-radius: 6px 6px 0 0; }
+.tl-card > .tl-head:last-child { border-radius: 6px; }
+.tl-card > .tl-head:not(:last-child) { border-bottom: 1px solid var(--border); }
+.tl-head b, .tl-event b { color: var(--fg); font-weight: 600; }
+.tl-head .spacer, .th-head .spacer { flex: 1; }
+.tl-body { padding: 10px 12px; }
+.tl-item > .avatar { position: absolute; left: -42px; top: 0; }
+.avatar { display: inline-flex; align-items: center; justify-content: center; flex: none; position: relative; width: 28px;
+  height: 28px; border-radius: 50%; overflow: hidden; background: var(--side); border: 1px solid var(--border);
+  color: var(--muted); font-size: 12px; font-weight: 600; z-index: 1; }
+.avatar.bot { border-radius: 7px; }
+.avatar.small { width: 20px; height: 20px; font-size: 10px; }
+.avatar.small.bot { border-radius: 5px; }
+.avatar img { position: absolute; inset: 0; width: 100%; height: 100%; }
+.bot-tag { font-size: 10px; padding: 0 5px; border-radius: 8px; border: 1px solid var(--border); color: var(--muted); }
+.tl-card.bot .tl-head { background: transparent; }
+.verdict { font-size: 11px; font-weight: 600; padding: 0 7px; border-radius: 10px; border: 1px solid currentColor; }
+.verdict.APPROVED { color: var(--added); } .verdict.CHANGES_REQUESTED { color: var(--danger); }
+.verdict.COMMENTED, .verdict.DISMISSED { color: var(--muted); border-color: var(--border); }
+.unseen { display: inline-block; width: 8px; height: 8px; border-radius: 50%; background: var(--unseen); flex: none; }
+.gh { color: var(--accent); text-decoration: none; font-size: 11px; white-space: nowrap; }
+.gh:hover { text-decoration: underline; }
+time { white-space: nowrap; }
+.tl-event { position: relative; display: flex; gap: 6px; align-items: baseline; flex-wrap: wrap; margin: 0 0 14px 42px;
+  color: var(--muted); font-size: 12px; }
+.tl-event .ev-dot { position: absolute; left: -34px; top: 3px; width: 12px; height: 12px; border-radius: 50%;
+  background: var(--bg); border: 2px solid var(--muted); z-index: 1; }
+.ev-dot.merged { border-color: var(--purple); background: var(--purple); }
+.ev-dot.closed { border-color: var(--danger); background: var(--danger); }
+.ev-dot.ready, .ev-dot.reopened { border-color: var(--added); }
+.ev-dot.commits { border-color: var(--accent); }
+.tl-event code, .commit-list code { font: 11px ui-monospace, Menlo, monospace; }
+.commit-list { list-style: none; margin: 4px 0 0; padding: 0; width: 100%; }
+.commit-list li { padding: 1px 0; color: var(--fg); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.commit-list a { color: var(--muted); text-decoration: none; margin-right: 6px; }
+.commit-list a:hover { color: var(--accent); }
+.label-chip { display: inline-block; padding: 0 7px; border-radius: 10px; font-size: 11px; font-weight: 600;
+  border: 1px solid var(--chip); color: var(--fg); background: color-mix(in srgb, var(--chip) 25%, transparent); }
+.thread { border-top: 1px solid var(--border); padding: 8px 12px 10px; }
+.tl-card > .tl-head + .thread { border-top: none; }
+.th-head { display: flex; align-items: center; gap: 6px; font-size: 12px; }
+.th-loc { font: 12px ui-monospace, Menlo, monospace; color: var(--accent); cursor: pointer; overflow-wrap: anywhere; }
+.th-loc:hover { text-decoration: underline; }
+.thread.resolved .th-loc { color: var(--muted); }
+.tag.outdated { color: #bf8700; }
+.th-summary { margin-top: 3px; color: var(--muted); font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.th-replyto { margin-top: 4px; color: var(--muted); font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.hunk { margin: 6px 0 2px; border: 1px solid var(--border); border-radius: 4px; overflow: hidden;
+  font: 11px/1.5 ui-monospace, Menlo, monospace; }
+.hunk div { padding: 0 8px; white-space: pre; overflow: hidden; text-overflow: ellipsis; }
+.hunk .add { background: var(--add-bg); } .hunk .del { background: var(--del-bg); }
+.tc { margin-top: 8px; }
+.tc-meta { display: flex; align-items: center; gap: 6px; color: var(--muted); font-size: 12px; margin-bottom: 3px; }
+.tc .md { font-size: 13px; line-height: 1.5; margin-left: 26px; }
+.clamp { position: relative; }
+.clamp.clamped { max-height: var(--clamp, 400px); overflow: hidden; }
+.clamp.clamped::after { content: ""; position: absolute; left: 0; right: 0; bottom: 0; height: 48px;
+  background: linear-gradient(transparent, var(--card)); }
+button.more { margin-top: 4px; }
 @keyframes flash { from { box-shadow: 0 0 0 3px var(--accent); } to { box-shadow: none; } }
 .flash { animation: flash 1.2s ease-out; }
 </style>
 </head>
 <body>
-<main id="main"><header id="pr-header"></header><div id="conversation"></div><div id="files"></div></main>
+<main id="main"><header id="pr-header"></header><div id="timeline"></div><div id="conversation"></div><div id="files"></div></main>
 <script>
 "use strict";
 
@@ -146,6 +243,11 @@ const state = {
   replyOpen: new Set(),   // threads whose reply box is open
   replyDrafts: {},        // unsaved reply text per thread
   expanded: new Set(),    // resolved threads shown in full
+  patchLoaded: false,     // false while the Conversation view shows before the diff arrives
+  view: "changes",        // or "conversation", which shows the timeline instead of the diff
+  scrolls: { changes: 0, conversation: 0 },
+  timeline: null,         // the PR's GitHub conversation, newest first
+  timelineOpen: new Set(), // resolved threads, long bodies and commit lists the user expanded
 };
 
 // MARK: - Bridge
@@ -167,9 +269,10 @@ function publishOutline() {
 }
 
 function viewState() {
+  const main = document.getElementById("main");
   return {
     version: state.version,
-    scrollTop: document.getElementById("main").scrollTop,
+    scrollTop: state.view === "changes" ? main.scrollTop : state.scrolls.changes,
     collapsed: [...state.collapsed],
     seen: [...state.seenPaths],
     selection: state.selection,
@@ -203,14 +306,20 @@ window.prdesk = {
       state.replyOpen = new Set();
       state.replyDrafts = {};
       state.expanded = new Set();
+      state.timeline = null;
+      state.timelineOpen = new Set();
       renderHeader();
+      renderTimeline();
     } else {
       state.selection = null;
       state.draftText = "";
     }
-    const scroll = switching ? (saved ? saved.scrollTop : 0) : main.scrollTop;
+    const diffScroll = switching ? (saved ? saved.scrollTop : 0) : state.view === "changes" ? main.scrollTop : state.scrolls.changes;
+    const scroll = state.view === "changes" ? diffScroll : switching ? 0 : main.scrollTop;
+    state.scrolls = { changes: diffScroll, conversation: scroll };
     state.key = doc.key;
     state.version = doc.version;
+    state.patchLoaded = doc.patch != null;
     state.files = parsePatch(doc.patch || "");
     state.comments = doc.comments || [];
     applyThreads(doc.threads);
@@ -227,8 +336,9 @@ window.prdesk = {
   clear() {
     saveViewState();
     Object.assign(state, { key: null, version: null, files: [], comments: [], header: null, editingHeader: false,
-      threads: {}, overall: [] });
+      threads: {}, overall: [], timeline: null });
     renderHeader();
+    renderTimeline();
     renderAll();
     renderConversation();
   },
@@ -262,6 +372,12 @@ window.prdesk = {
   },
   setAllCollapsed(collapsed) { setAllCollapsed(collapsed); },
   deleteComment(id) { deleteComment(id); },
+  setView(view) { setView(view); },
+  setTimeline(doc) {
+    if (doc.key !== state.key) return;
+    state.timeline = doc;
+    renderTimeline();
+  },
 };
 
 // MARK: - Parsing
@@ -454,7 +570,7 @@ function commentFromSelection(text) {
 // MARK: - Rendering
 
 function renderAll() {
-  const empty = state.key && !state.files.length ? `<div class="no-changes">No changes — the branch matches its base.</div>` : "";
+  const empty = state.key && state.patchLoaded && !state.files.length ? `<div class="no-changes">No changes — the branch matches its base.</div>` : "";
   document.getElementById("files").innerHTML = state.files.map(fileHTML).join("") + empty;
 }
 
@@ -595,6 +711,228 @@ function newCommentHTML() {
   </div>`;
 }
 
+// MARK: - Conversation view (GitHub timeline, read-only)
+
+function setView(view) {
+  if (view === state.view) return;
+  const main = document.getElementById("main");
+  state.scrolls[state.view] = main.scrollTop;
+  state.view = view;
+  document.body.classList.toggle("view-conversation", view === "conversation");
+  main.scrollTop = state.scrolls[view] || 0;
+  trackCurrentFile();
+}
+
+// A thread's file opens the Changes view there; Swift records the switch as the user's pick.
+function showPath(path) {
+  const index = state.files.findIndex((file) => file.path === path);
+  if (index < 0) return;
+  setView("changes");
+  post({ type: "view", view: "changes" });
+  jumpToFile(index);
+}
+
+function toggleTimelineOpen(id) {
+  if (state.timelineOpen.has(id)) state.timelineOpen.delete(id); else state.timelineOpen.add(id);
+  if (id.startsWith("desc-")) { if (!state.editingHeader) renderHeader(); } else renderTimeline();
+}
+
+const RELATIVE_TIME = new Intl.RelativeTimeFormat(undefined, { numeric: "auto" });
+const ABSOLUTE_TIME = new Intl.DateTimeFormat(undefined, { dateStyle: "full", timeStyle: "short" });
+const TIME_UNITS = [["year", 31536000], ["month", 2592000], ["week", 604800], ["day", 86400], ["hour", 3600], ["minute", 60]];
+
+function relativeTime(ms) {
+  const seconds = (ms - Date.now()) / 1000;
+  for (const [unit, size] of TIME_UNITS) {
+    if (Math.abs(seconds) >= size) return RELATIVE_TIME.format(Math.trunc(seconds / size), unit);
+  }
+  return RELATIVE_TIME.format(0, "second");
+}
+
+function timeHTML(ms) {
+  return `<time data-t="${ms}" title="${escapeHTML(ABSOLUTE_TIME.format(new Date(ms)))}">${escapeHTML(relativeTime(ms))}</time>`;
+}
+
+function refreshTimes() {
+  for (const element of document.querySelectorAll("#timeline time[data-t]")) {
+    element.textContent = relativeTime(Number(element.dataset.t));
+  }
+}
+
+function linkHTML(url, label) {
+  return url && safeURL(url) ? `<a class="gh" href="${escapeHTML(url)}" title="Open on GitHub">${label}</a>` : "";
+}
+
+function avatarHTML(actor, small) {
+  const login = actor ? actor.login : "?";
+  const classes = `avatar${small ? " small" : ""}${actor && actor.isBot ? " bot" : ""}`;
+  const image = actor && actor.avatarURL && safeURL(actor.avatarURL) ? `<img src="${escapeHTML(actor.avatarURL)}" alt="">` : "";
+  return `<span class="${classes}">${escapeHTML(login.slice(0, 1).toUpperCase())}${image}</span>`;
+}
+
+function actorHTML(actor) {
+  if (!actor) return "";
+  return `<b>${escapeHTML(actor.login)}</b>${actor.isBot ? ` <span class="bot-tag">bot</span>` : ""}`;
+}
+
+// GitHub bodies mix in HTML (bots fold their reviews in <details>); the renderer escapes it, so drop the common tags.
+const GITHUB_TAGS = /<\/?(details|summary|sub|sup|br|img|p|div|span|picture|source|kbd|b|i|strong|em|hr|a)\b[^>]*>/gi;
+
+function githubMarkdown(source) {
+  let fenced = false;
+  return source.replace(/\r\n?/g, "\n").split("\n").map((line) => {
+    if (FENCE.test(line)) fenced = !fenced;
+    if (fenced || FENCE.test(line)) return line;
+    return line.replace(/<summary>([\s\S]*?)<\/summary>/gi, "**$1**").replace(GITHUB_TAGS, "");
+  }).join("\n");
+}
+
+function bodyHTML(id, body, bot) {
+  const open = state.timelineOpen.has(id);
+  return `<div class="md clamp" data-clamp="${escapeHTML(id)}" style="--clamp: ${bot ? 180 : 400}px"${open ? ` data-open="1"` : ""}>` +
+    `${renderMarkdown(githubMarkdown(body))}</div>`;
+}
+
+// Long bodies fold behind "Show more", measured once they are laid out.
+function clampBodies(root) {
+  for (const element of root.querySelectorAll(".clamp")) {
+    const id = element.dataset.clamp;
+    const limit = parseInt(element.style.getPropertyValue("--clamp"), 10);
+    if (element.scrollHeight <= limit + 60) continue;
+    const open = element.dataset.open === "1";
+    element.classList.toggle("clamped", !open);
+    element.insertAdjacentHTML("afterend",
+      `<button class="link more" data-action="timeline-toggle" data-id="${escapeHTML(id)}">${open ? "Show less" : "Show more"}</button>`);
+  }
+}
+
+function isUnseen(ms, actor) {
+  const doc = state.timeline;
+  return doc.seenBefore != null && ms > doc.seenBefore && !(actor && actor.login === doc.conversation.viewer);
+}
+
+function unseenHTML(ms, actor) {
+  return isUnseen(ms, actor) ? `<span class="unseen" title="New since you last looked"></span>` : "";
+}
+
+function renderTimeline() {
+  const element = document.getElementById("timeline");
+  const doc = state.timeline;
+  if (!state.key || !doc) { element.innerHTML = ""; return; }
+  if (!doc.conversation) {
+    const message = doc.error ? `Couldn't load the conversation: ${escapeHTML(doc.error)}` : doc.loading ? "Loading the conversation…" : "";
+    element.innerHTML = message ? `<div class="tl-status">${message}</div>` : "";
+    return;
+  }
+  const items = doc.conversation.items;
+  const list = items.length ? items.map(timelineItemHTML).join("") : `<div class="tl-status">No activity yet.</div>`;
+  element.innerHTML = `<div class="tl-title">Activity<span class="muted">newest first</span></div><div class="tl-list">${list}</div>`;
+  clampBodies(element);
+}
+
+function timelineItemHTML(item) {
+  switch (item.kind) {
+    case "review": case "comment": case "threadComments": return cardHTML(item);
+    case "commits": return commitsHTML(item);
+    default: return eventHTML(item);
+  }
+}
+
+const VERDICTS = { APPROVED: "Approved", CHANGES_REQUESTED: "Changes requested", COMMENTED: "Commented", DISMISSED: "Dismissed" };
+
+function cardHTML(item) {
+  const bot = item.actor && item.actor.isBot;
+  let action = "commented";
+  if (item.kind === "review") {
+    action = `<span class="verdict ${escapeHTML(item.verdict || "")}">${escapeHTML(VERDICTS[item.verdict] || "Reviewed")}</span>`;
+  } else if (item.kind === "threadComments") {
+    const replied = item.threads.some((thread) => thread.replyTo);
+    const count = item.threads.length;
+    action = `${replied ? "replied" : "commented"} on ${count === 1 ? "a thread" : `${count} threads`}`;
+  }
+  const head = `<div class="tl-head">${unseenHTML(item.at, item.actor)}${actorHTML(item.actor)} ${action}` +
+    `<span>·</span>${timeHTML(item.at)}<span class="spacer"></span>${linkHTML(item.url, "Open on GitHub")}</div>`;
+  const body = item.body ? `<div class="tl-body">${bodyHTML(item.id, item.body, bot)}</div>` : "";
+  const threads = item.threads.map(threadHTML).join("");
+  return `<div class="tl-item">${avatarHTML(item.actor)}` +
+    `<div class="tl-card${bot ? " bot" : ""}">${head}${body}${threads}</div></div>`;
+}
+
+function threadHTML(thread) {
+  const location = thread.line != null ? `${thread.path}:${thread.line}` : thread.path;
+  const tags = (thread.isResolved ? `<span class="tag resolved">resolved</span>` : "") +
+    (thread.isOutdated ? `<span class="tag outdated">outdated</span>` : "");
+  const open = !thread.isResolved || state.timelineOpen.has(thread.id);
+  const toggle = thread.isResolved
+    ? `<button class="link" data-action="timeline-toggle" data-id="${escapeHTML(thread.id)}">${open ? "Hide" : "Show"}</button>` : "";
+  const head = `<div class="th-head"><a class="th-loc" data-action="show-path" data-path="${escapeHTML(thread.path)}" ` +
+    `title="Show in Changes">${escapeHTML(location)}</a>${tags}<span class="spacer"></span>${toggle}</div>`;
+  const first = thread.comments[0];
+  if (!open) {
+    const summary = first ? `<b>${escapeHTML(first.author.login)}</b>: ${escapeHTML(firstLine(first.body))}` : "";
+    return `<div class="thread resolved">${head}<div class="th-summary">${summary}</div></div>`;
+  }
+  const replyTo = thread.replyTo
+    ? `<div class="th-replyto">In reply to <b>${escapeHTML(thread.replyTo.author.login)}</b>: ${escapeHTML(firstLine(thread.replyTo.body))}</div>` : "";
+  const lang = languageFor(thread.path);
+  const hunk = thread.hunk.length ? `<div class="hunk">${thread.hunk.map((line) => hunkLineHTML(line, lang)).join("")}</div>` : "";
+  const comments = thread.comments.map(threadCommentHTML).join("");
+  return `<div class="thread${thread.isResolved ? " resolved" : ""}">${head}${replyTo}${hunk}${comments}</div>`;
+}
+
+function hunkLineHTML(line, lang) {
+  const kind = line[0] === "+" ? "add" : line[0] === "-" ? "del" : "ctx";
+  return `<div class="${kind}"><span class="sign">${escapeHTML(line[0] || " ")}</span>${highlight(line.slice(1), lang)}</div>`;
+}
+
+function threadCommentHTML(comment) {
+  const meta = `<div class="tc-meta">${avatarHTML(comment.author, true)}${unseenHTML(comment.at, comment.author)}` +
+    `${actorHTML(comment.author)}<span>·</span>${timeHTML(comment.at)}<span class="spacer"></span>${linkHTML(comment.url, "↗")}</div>`;
+  return `<div class="tc">${meta}${bodyHTML(comment.id, comment.body, comment.author.isBot)}</div>`;
+}
+
+function firstLine(text) {
+  const line = githubMarkdown(text).split("\n").find((l) => l.trim()) || "";
+  return line.replace(/^[#>*\-\s]+/, "").slice(0, 200);
+}
+
+const COMMITS_SHOWN = 5;
+
+function commitsHTML(item) {
+  const count = item.commits.length;
+  const open = state.timelineOpen.has(item.id);
+  const shown = open ? item.commits : item.commits.slice(0, COMMITS_SHOWN);
+  const rows = shown.map((commit) => `<li>${commit.url && safeURL(commit.url)
+    ? `<a href="${escapeHTML(commit.url)}" title="Open on GitHub"><code>${escapeHTML(commit.oid)}</code></a>`
+    : `<code>${escapeHTML(commit.oid)}</code> `}${escapeHTML(commit.headline)}</li>`).join("");
+  const more = count > COMMITS_SHOWN
+    ? `<li><button class="link" data-action="timeline-toggle" data-id="${escapeHTML(item.id)}">${open ? "Show fewer" : `Show ${count - COMMITS_SHOWN} more`}</button></li>` : "";
+  const who = item.actor ? `${actorHTML(item.actor)} ` : "";
+  return `<div class="tl-event"><span class="ev-dot commits"></span>${unseenHTML(item.at, item.actor)}` +
+    `<span>${who}${item.actor ? "pushed" : "Pushed"} ${count === 1 ? "a commit" : `${count} commits`}</span><span>·</span>${timeHTML(item.at)}` +
+    `<ul class="commit-list">${rows}${more}</ul></div>`;
+}
+
+function eventHTML(item) {
+  const detail = escapeHTML(item.detail || "");
+  let text = "", dot = "";
+  switch (item.kind) {
+    case "reviewRequested": text = `requested a review from <b>${detail}</b>`; break;
+    case "readyForReview": text = "marked this ready for review"; dot = "ready"; break;
+    case "convertedToDraft": text = "converted this to a draft"; break;
+    case "merged": text = `merged this${detail ? ` as <code>${detail}</code>` : ""}`; dot = "merged"; break;
+    case "closed": text = "closed this"; dot = "closed"; break;
+    case "reopened": text = "reopened this"; dot = "reopened"; break;
+    case "forcePushed": text = `force-pushed <code>${detail}</code>`; break;
+    case "labeled":
+      text = `added the <span class="label-chip" style="--chip: #${escapeHTML((item.color || "888888").replace(/[^0-9a-f]/gi, ""))}">${detail}</span> label`;
+      break;
+    default: return "";
+  }
+  return `<div class="tl-event"><span class="ev-dot ${dot}"></span>${unseenHTML(item.at, item.actor)}` +
+    `<span>${actorHTML(item.actor) || "Someone"} ${text}</span><span>·</span>${timeHTML(item.at)}${linkHTML(item.url, "↗")}</div>`;
+}
+
 // MARK: - Header
 
 function renderHeader() {
@@ -609,19 +947,50 @@ function renderHeader() {
         <button class="primary" data-action="save-header">Save</button></div>`;
     return;
   }
-  const meta = header.meta.map((item) => {
-    const cls = item.tone ? ` class="${item.tone}"` : "";
-    const text = escapeHTML(item.text);
-    const link = item.linkTitle && item.linkAction
-      ? ` <button class="link" data-action="${escapeHTML(item.linkAction)}">${escapeHTML(item.linkTitle)}</button>` : "";
-    return (item.url && safeURL(item.url) ? `<a${cls} href="${escapeHTML(item.url)}">${text}</a>` : `<span${cls}>${text}</span>`) + link;
-  }).join(`<span class="sep">·</span>`);
+  const items = header.meta.map(metaItemHTML).join(`<span class="sep">·</span>`);
+  const pill = header.state ? `<span class="pill ${escapeHTML(header.state)}">${escapeHTML(STATE_LABELS[header.state] || header.state)}</span>` : "";
+  const number = header.number ? `<span class="h-number">${escapeHTML(header.number)}</span>` : "";
+  const descId = "desc-" + header.key;
   const body = header.body.trim()
-    ? `<div class="h-body md">${renderMarkdown(header.body)}</div>`
+    ? `<div class="md clamp" data-clamp="${escapeHTML(descId)}" style="--clamp: 420px"${state.timelineOpen.has(descId) ? ` data-open="1"` : ""}>` +
+      `${renderMarkdown(githubMarkdown(header.body))}</div>`
     : `<div class="h-empty">No description.</div>`;
-  element.innerHTML = `<div class="h-top"><h1 class="h-title">${escapeHTML(header.title)}</h1>
+  element.innerHTML = `<div class="h-top"><h1 class="h-title">${escapeHTML(header.title)}${number}</h1>
       <button data-action="edit-header" title="Edit the title and description">Edit</button></div>
-    <div class="h-meta md">${meta}</div>${body}`;
+    <div class="h-meta">${pill}${items}</div><div class="h-desc">${body}</div>`;
+  clampBodies(element);
+}
+
+const STATE_LABELS = { open: "Open", draft: "Draft", merged: "Merged", closed: "Closed", trial: "Local trial" };
+
+function middleTruncate(text, max) {
+  if (text.length <= max) return text;
+  const head = Math.ceil((max - 1) * 0.6);
+  return text.slice(0, head) + "…" + text.slice(text.length - (max - 1 - head));
+}
+
+// "branch → base" shows as two chips; clicking the branch copies its full name.
+function branchHTML(item) {
+  const base = item.text.slice(item.copy.length).replace(/^\s*→\s*/, "");
+  return `<span class="branch" data-action="copy" data-copy="${escapeHTML(item.copy)}" title="${escapeHTML(item.copy)} — click to copy">` +
+    `${escapeHTML(middleTruncate(item.copy, 48))}</span><span class="arrow">→</span><span class="branch base">${escapeHTML(base)}</span>`;
+}
+
+function metaItemHTML(item) {
+  if (item.copy && item.text.startsWith(item.copy)) return `<span>${branchHTML(item)}</span>`;
+  const classes = [item.minor ? "shrink" : "", item.tone].filter(Boolean).join(" ");
+  const avatar = item.avatar && safeURL(item.avatar) ? `<img class="h-avatar" src="${escapeHTML(item.avatar)}" alt="">` : "";
+  const text = avatar + escapeHTML(item.text);
+  const link = item.linkTitle && item.linkAction
+    ? `<button class="link" data-action="${escapeHTML(item.linkAction)}">${escapeHTML(item.linkTitle)}</button>` : "";
+  const content = item.url && safeURL(item.url) ? `<a href="${escapeHTML(item.url)}">${text}</a>` : text;
+  return `<span class="${classes}" title="${escapeHTML(item.text)}">${content}${link}</span>`;
+}
+
+function copyText(element) {
+  post({ type: "copy", text: element.dataset.copy });
+  element.classList.add("copied");
+  setTimeout(() => element.classList.remove("copied"), 900);
 }
 
 function startHeaderEdit() {
@@ -797,7 +1166,9 @@ function inline(text) {
   html = html.replace(/(^|[^\w])_(?=\S)([^_]*?\S)_(?!\w)/g, "$1<em>$2</em>");
   html = html.replace(/~~(?=\S)([\s\S]*?\S)~~/g, "<del>$1</del>");
   html = html.replace(/\n/g, "<br>");
-  return html.replace(/\u0000(\d+)\u0000/g, (_, index) => stash[Number(index)]);
+  // A link label may hold a stashed code span, so expand until no marker is left.
+  for (let pass = 0; pass < 3 && /\u0000\d+\u0000/.test(html); pass++) html = html.replace(/\u0000(\d+)\u0000/g, (_, index) => stash[Number(index)]);
+  return html;
 }
 
 // MARK: - Current file
@@ -815,7 +1186,7 @@ function currentFileIndex() {
 let trackScheduled = false;
 
 function trackCurrentFile() {
-  if (trackScheduled) return;
+  if (trackScheduled || state.view !== "changes") return;
   trackScheduled = true;
   setTimeout(() => {
     trackScheduled = false;
@@ -1000,6 +1371,9 @@ function handleAction(element) {
     case "unresolve": setResolved(id, false); break;
     case "expand": setExpanded(id, true); break;
     case "collapse": setExpanded(id, false); break;
+    case "show-path": showPath(element.dataset.path); break;
+    case "timeline-toggle": toggleTimelineOpen(id); break;
+    case "copy": copyText(element); break;
   }
 }
 
@@ -1059,6 +1433,13 @@ document.addEventListener("input", (event) => {
 });
 
 document.getElementById("main").addEventListener("scroll", trackCurrentFile, { passive: true });
+
+// Avatars that fail to load leave the initial underneath.
+document.addEventListener("error", (event) => {
+  if (event.target.tagName === "IMG" && event.target.closest(".avatar")) event.target.remove();
+}, true);
+
+setInterval(refreshTimes, 60 * 1000);
 
 post({ type: "ready" });
 </script>

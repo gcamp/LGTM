@@ -13,6 +13,8 @@ import WebKit
 /// PRDESK_DEBUG_FILTER=needs-me filters the sidebar of a project snapshot, which also renders every waiting tail expanded
 /// and the filter popover open; PRDESK_DEBUG_NO_INBOX=1 hides the inbox so the projects fit. PRDESK_DEBUG_HANDLE=1 toggles a
 /// changes-requested PR's handled mark after its snapshot and renders it again, only when PRDESK_HOME points at a copy.
+/// A PR's snapshot renders its Conversation view, expanded with PRDESK_DEBUG_EXPAND=1 and scrolled by
+/// PRDESK_DEBUG_SCROLL=<px>, then its Changes view.
 /// inbox prints the GitHub notifications inbox, then the read/done `gh` commands it would run, without running them.
 /// snapshot:inbox renders the inbox, rows with and without hover, and the first thread opened, read-only.
 /// inbox-shelf loads a read thread's page, prints its notification bar's forms and presses Done with GitHub blocked;
@@ -319,7 +321,11 @@ enum DebugCommands {
                     simulatedComment, arguments: ["commentText": text], contentWorld: .page)
                 print("comment cards on page: \(cards ?? "nil"), model comments: \(model.comments.map(\.location))")
             }
-            try await captureBoth(window, state: state, name: "")
+            if model.pullRequestRef != nil {
+                try await snapshotPanes(model, window: window, state: state)
+            } else {
+                try await captureBoth(window, state: state, name: "")
+            }
             if environment["PRDESK_DEBUG_HANDLE"] == "1", let pr = store.handleablePR(target) {
                 guard environment["PRDESK_HOME"] != nil else { return print("PRDESK_DEBUG_HANDLE needs PRDESK_HOME, to keep ~/.lgtm untouched") }
                 let before = store.attentionCount(countingInbox: false)
@@ -348,6 +354,41 @@ enum DebugCommands {
             print("error: \(error)")
         }
     }
+
+    /// The Conversation view once its timeline loads, scrolled by PRDESK_DEBUG_SCROLL=<px> when set, then Changes.
+    private static func snapshotPanes(_ model: ReviewModel, window: NSWindow, state: MainWindowState) async throws {
+        let deadline = Date.now.addingTimeInterval(30)
+        while model.conversation.conversation == nil && model.conversation.errorMessage == nil && Date.now < deadline {
+            try await Task.sleep(for: .milliseconds(200))
+        }
+        let conversation = model.conversation.conversation
+        print("conversation: \(conversation?.items.count ?? 0) items, \(conversation?.unresolvedThreads ?? 0) unresolved, error: \(model.conversation.errorMessage ?? "-")")
+        for item in conversation?.items.prefix(12) ?? [] {
+            print("  \(item.at.formatted(date: .abbreviated, time: .shortened)) \(item.kind.rawValue) \(item.actor?.login ?? "-")\(item.actor?.isBot == true ? " [bot]" : "") \(item.verdict ?? "") threads: \(item.threads.count) commits: \(item.commits.count)")
+        }
+        state.show(.conversation, for: model)
+        try await Task.sleep(for: .seconds(1.5))
+        if ProcessInfo.processInfo.environment["PRDESK_DEBUG_EXPAND"] == "1" {
+            _ = try await state.page.webView.callAsyncJavaScript(expandAll, arguments: [:], contentWorld: .page)
+        }
+        if let scroll = ProcessInfo.processInfo.environment["PRDESK_DEBUG_SCROLL"] {
+            _ = try await state.page.webView.callAsyncJavaScript(
+                "document.getElementById('main').scrollTop = Number(scroll)", arguments: ["scroll": scroll], contentWorld: .page)
+        }
+        try await captureBoth(window, state: state, name: "conversation-")
+        state.show(.changes, for: model)
+        try await Task.sleep(for: .seconds(1))
+        try await captureBoth(window, state: state, name: "changes-")
+    }
+
+    /// Each click re-renders its section, so find the next folded body every time.
+    private static let expandAll = """
+        for (let i = 0; i < 100; i++) {
+          const button = [...document.querySelectorAll('button.more')].find((b) => b.textContent === 'Show more');
+          if (!button) break;
+          button.click();
+        }
+        """
 
     static func captureBoth(_ window: NSWindow, state: MainWindowState, name: String, webView: WKWebView? = nil) async throws {
         for (appearanceName, appearance) in [("light", NSAppearance.Name.aqua), ("dark", .darkAqua)] {

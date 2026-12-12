@@ -5,7 +5,7 @@ import WebKit
 struct DiffDocument: Encodable, Equatable {
     var key: String
     var version: Int
-    var patch: String
+    var patch: String?          // nil while the Conversation view shows before the diff has loaded
     var comments: [ReviewComment]
     var threads: DiffThreads
     var viewState: String?      // opaque JSON the page saved when the user last switched away
@@ -77,6 +77,9 @@ struct DiffHeader: Encodable, Equatable {
         var tone: String?       // "live" adds a green dot
         var linkTitle: String?  // a link after the text, posting `linkAction`
         var linkAction: String?
+        var copy: String?       // clicking copies it, e.g. the branch in "branch → base"
+        var avatar: String?     // an image before the text, e.g. the author's
+        var minor: Bool?        // truncated first when the row runs out of room
     }
 
     var key: String
@@ -84,6 +87,8 @@ struct DiffHeader: Encodable, Equatable {
     var body: String
     var meta: [Item]
     var editNote: String?
+    var number: String?         // "#16315", muted after the title
+    var state: String?          // the pill before the metadata: open, draft, merged, closed or trial
 }
 
 /// One file of the rendered diff, as the page reports it.
@@ -110,6 +115,7 @@ struct DiffWebEvent: Decodable {
     var text: String?
     var send: Bool?
     var resolved: Bool?
+    var view: String?           // "view": the pane the page switched to itself
 }
 
 /// Owns the single web view that shows whichever review is selected, and bridges it to Swift.
@@ -120,13 +126,19 @@ final class DiffPage: NSObject, WKScriptMessageHandler, WKNavigationDelegate, WK
     private(set) var isReady = false
     private var pendingDocument: DiffDocument?
     private var pendingHeader: DiffHeader?
+    private var pendingTimeline: ConversationDocument?
+    private var pendingPane = ReviewPane.changes
     private var renderedIdentity: String?
     private var renderedHeader: DiffHeader?
     private var renderedThreads: DiffThreads?
+    private var renderedTimeline: ConversationDocument?
+    private var renderedPane = ReviewPane.changes
 
-    func show(_ document: DiffDocument?, header: DiffHeader?) {
+    func show(_ document: DiffDocument?, header: DiffHeader?, timeline: ConversationDocument? = nil, pane: ReviewPane = .changes) {
         pendingDocument = document
         pendingHeader = header
+        pendingTimeline = timeline
+        pendingPane = pane
         renderIfPossible()
     }
 
@@ -158,9 +170,14 @@ final class DiffPage: NSObject, WKScriptMessageHandler, WKNavigationDelegate, WK
 
     private func renderIfPossible() {
         guard isReady else { return }
+        if pendingPane != renderedPane {
+            renderedPane = pendingPane
+            call("setView", pendingPane.rawValue)
+        }
         if pendingDocument?.identity != renderedIdentity {
             renderedIdentity = pendingDocument?.identity
             renderedHeader = nil
+            renderedTimeline = nil
             renderedThreads = pendingDocument?.threads
             if let pendingDocument, let json = Self.jsonObject(pendingDocument) {
                 call("render", json)
@@ -171,6 +188,11 @@ final class DiffPage: NSObject, WKScriptMessageHandler, WKNavigationDelegate, WK
             renderedThreads = threads
             call("setThreads", json)
         }
+        if pendingDocument != nil, let pendingTimeline, pendingTimeline != renderedTimeline,
+           let json = Self.jsonObject(pendingTimeline, encoder: Self.millisecondEncoder) {
+            renderedTimeline = pendingTimeline
+            call("setTimeline", json)
+        }
         guard pendingDocument != nil, let pendingHeader, pendingHeader != renderedHeader,
               let json = Self.jsonObject(pendingHeader)
         else { return }
@@ -178,9 +200,16 @@ final class DiffPage: NSObject, WKScriptMessageHandler, WKNavigationDelegate, WK
         call("setHeader", json)
     }
 
+    /// The timeline's dates go to the page as JavaScript timestamps.
+    private static let millisecondEncoder: JSONEncoder = {
+        let encoder = JSONEncoder()
+        encoder.dateEncodingStrategy = .millisecondsSince1970
+        return encoder
+    }()
+
     /// Passed as an object so the page receives it already parsed.
-    private static func jsonObject(_ value: some Encodable) -> Any? {
-        guard let data = try? JSONEncoder().encode(value) else { return nil }
+    private static func jsonObject(_ value: some Encodable, encoder: JSONEncoder = JSONEncoder()) -> Any? {
+        guard let data = try? encoder.encode(value) else { return nil }
         return try? JSONSerialization.jsonObject(with: data)
     }
 
@@ -228,12 +257,14 @@ struct DiffWebView: NSViewRepresentable {
     let page: DiffPage
     let document: DiffDocument?
     let header: DiffHeader?
+    var timeline: ConversationDocument?
+    var pane = ReviewPane.changes
 
     func makeNSView(context: Context) -> WKWebView {
         page.webView
     }
 
     func updateNSView(_ webView: WKWebView, context: Context) {
-        page.show(document, header: header)
+        page.show(document, header: header, timeline: timeline, pane: pane)
     }
 }
