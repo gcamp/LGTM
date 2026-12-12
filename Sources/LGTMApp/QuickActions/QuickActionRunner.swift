@@ -66,6 +66,26 @@ enum WorktreePlanner {
         return entries
     }
 
+    /// `for-each-ref` lines of "<branch>\t<upstream>" as local branch → upstream, "" when it has none.
+    static func parse(refs: String) -> [String: String] {
+        var branches: [String: String] = [:]
+        for line in refs.split(separator: "\n") {
+            let fields = line.split(separator: "\t", maxSplits: 1, omittingEmptySubsequences: false)
+            branches[String(fields[0])] = fields.count > 1 ? String(fields[1]) : ""
+        }
+        return branches
+    }
+
+    static let refsFormat = ["git", "for-each-ref", "--format=%(refname:short)%09%(upstream:short)", "refs/heads/"]
+
+    /// "lgtm/<branch>" or "lgtm/<branch>-<n>" tracking origin/<branch>: what LGTM creates when `branch` is checked out
+    /// where it can't work.
+    static func isOwnBranch(_ local: String, for branch: String, upstream: String?) -> Bool {
+        guard upstream == "origin/\(branch)", local.hasPrefix(ownBranchPrefix + branch) else { return false }
+        let suffix = local.dropFirst(ownBranchPrefix.count + branch.count)
+        return suffix.isEmpty || (suffix.hasPrefix("-") && (Int(suffix.dropFirst()) ?? 0) >= 2)
+    }
+
     /// "gcamp/fix ci" → "gcamp-fix-ci".
     static func slug(_ branch: String) -> String {
         String(branch.map { $0.isLetter || $0.isNumber || $0 == "." || $0 == "_" || $0 == "-" ? $0 : "-" })
@@ -354,12 +374,7 @@ final class QuickActionRunner {
         state.worktrees = WorktreePlanner.parse(porcelain: porcelain).map {
             WorktreeEntry(path: FilePaths.canonical($0.path), branch: $0.branch, locked: $0.locked)
         }
-        let refs = try await Shell.run(
-            ["git", "for-each-ref", "--format=%(refname:short)%09%(upstream:short)", "refs/heads/"], in: clone)
-        for line in refs.split(separator: "\n") {
-            let fields = line.split(separator: "\t", maxSplits: 1, omittingEmptySubsequences: false)
-            state.branches[String(fields[0])] = fields.count > 1 ? String(fields[1]) : ""
-        }
+        state.branches = WorktreePlanner.parse(refs: try await Shell.run(WorktreePlanner.refsFormat, in: clone))
         for entry in state.worktrees where isCandidate(entry, branch: branch, clone: clone, branches: state.branches) {
             if await hasUncommittedChanges(entry.path) { state.dirty.insert(entry.path) }
         }

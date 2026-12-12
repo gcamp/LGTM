@@ -54,7 +54,7 @@ final class MergeModel {
 
     let prompt: MergePrompt
     private(set) var info: MergeInfo?
-    private(set) var cleanup: LocalCleanup?
+    private(set) var cleanups: [LocalCleanup] = []
     var phase = Phase.loading
     var method = MergeMethod.squash
     var subject = ""
@@ -76,7 +76,7 @@ final class MergeModel {
         do {
             let info = try await MergeClient.fetch(repo: prompt.repo, number: prompt.number)
             apply(info)
-            cleanup = await LocalCleanup.find(repo: info.repo, branch: info.headRef, headOid: info.headOid)
+            cleanups = await LocalCleanup.find(repo: info.repo, branch: info.headRef, headOid: info.headOid)
             phase = .ready
         } catch {
             phase = .failed(GitHubClient.describe(error))
@@ -119,7 +119,9 @@ final class MergeModel {
         }
         store.noteMerged("\(info.repo)#\(info.number)")
         var message = "Merged #\(info.number) into \(info.status.baseRef)."
-        if let cleanup, removeWorktree { message += " " + (await remove(cleanup, headOid: info.headOid)) }
+        if removeWorktree {
+            for cleanup in cleanups { message += " " + (await remove(cleanup, headOid: info.headOid)) }
+        }
         phase = .done(Self.dryRun ? message + " (dry run)" : message)
         if !Self.dryRun { await poller.refresh() }
     }
@@ -214,9 +216,14 @@ struct MergeSheet: View {
             if info.settings.deleteBranchOnMerge {
                 Text("The repo also deletes merged branches itself.").font(.caption).foregroundStyle(.secondary)
             }
-            if let cleanup = model.cleanup {
+            if let cleanup = model.cleanups.first, model.cleanups.count == 1 {
                 Toggle("Remove the worktree \(cleanup.worktreeName) and the local branch", isOn: $model.removeWorktree)
                     .help(cleanup.worktree)
+            } else if !model.cleanups.isEmpty {
+                Toggle(
+                    "Remove the worktrees \(model.cleanups.map(\.worktreeName).formatted()) and their local branches",
+                    isOn: $model.removeWorktree)
+                    .help(model.cleanups.map(\.worktree).joined(separator: "\n"))
             }
         }
         .disabled(!editable)

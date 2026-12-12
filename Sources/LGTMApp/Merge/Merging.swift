@@ -40,27 +40,38 @@ struct LocalCleanup: Hashable, Sendable {
         [["git", "worktree", "remove", worktree], ["git", "branch", "-D", branch]]
     }
 
-    /// Only PRDesk's own `<clone>/.claude/worktrees/prdesk-*` worktrees; never the main checkout or another worktree.
-    static func candidate(branch: String, clone: String, worktrees: [WorktreeEntry]) -> LocalCleanup? {
-        let prefix = "\(clone)/.claude/worktrees/prdesk-"
-        guard let entry = worktrees.first(where: { $0.branch == branch }), entry.path.hasPrefix(prefix) else { return nil }
-        return LocalCleanup(clone: clone, worktree: entry.path, branch: branch)
+    /// Only LGTM's own `<clone>/.claude/worktrees/prdesk-*` worktrees for the PR: on its branch, or on the
+    /// `lgtm/<branch>[-n]` branch a quick action made to track it. Never the main checkout or another worktree.
+    static func candidates(
+        branch: String, clone: String, worktrees: [WorktreeEntry], upstreams: [String: String]
+    ) -> [LocalCleanup] {
+        let prefix = "\(clone)/.claude/worktrees/\(WorktreePlanner.ownWorktreePrefix)"
+        return worktrees.compactMap { entry in
+            guard entry.path.hasPrefix(prefix), let local = entry.branch,
+                  local == branch || WorktreePlanner.isOwnBranch(local, for: branch, upstream: upstreams[local])
+            else { return nil }
+            return LocalCleanup(clone: clone, worktree: entry.path, branch: local)
+        }
     }
 
-    /// The candidate for `repo`'s `branch` when its worktree is clean and holds nothing the PR lacks.
-    @concurrent static func find(repo: String, branch: String, headOid: String) async -> LocalCleanup? {
-        guard let found = RepoLocator.clone(of: repo) else { return nil }
+    /// The candidates for `repo`'s `branch` whose worktree is clean and holds nothing the PR lacks.
+    @concurrent static func find(repo: String, branch: String, headOid: String) async -> [LocalCleanup] {
+        guard let found = RepoLocator.clone(of: repo) else { return [] }
         let clone = FilePaths.canonical(found)
-        guard let porcelain = try? await Shell.run(["git", "worktree", "list", "--porcelain"], in: clone) else { return nil }
+        guard let porcelain = try? await Shell.run(["git", "worktree", "list", "--porcelain"], in: clone),
+              let refs = try? await Shell.run(WorktreePlanner.refsFormat, in: clone) else { return [] }
         let worktrees = WorktreePlanner.parse(porcelain: porcelain).map {
             WorktreeEntry(path: FilePaths.canonical($0.path), branch: $0.branch)
         }
-        guard let cleanup = candidate(branch: branch, clone: clone, worktrees: worktrees),
-              await cleanup.isSafe(headOid: headOid) else { return nil }
-        return cleanup
+        var safe: [LocalCleanup] = []
+        for cleanup in candidates(branch: branch, clone: clone, worktrees: worktrees, upstreams: WorktreePlanner.parse(refs: refs))
+        where await cleanup.isSafe(headOid: headOid) {
+            safe.append(cleanup)
+        }
+        return safe
     }
 
-    /// Clean, untracked files included, and at the PR's head, so removing it loses nothing.
+    /// Clean, untracked files included, and at the PR's head (so fully pushed), so removing it loses nothing.
     func isSafe(headOid: String) async -> Bool {
         guard let status = try? await Shell.run(["git", "status", "--porcelain"], in: worktree),
               status.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,

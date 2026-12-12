@@ -48,7 +48,7 @@ enum MergeDebug {
         for blocker in assessment.blockers {
             print("  [\(blocker.blocking ? "blocking" : "warning")\(blocker.autoMergeWaits ? ", auto waits" : "")] \(blocker.message)")
         }
-        print("cleanup: \(model.cleanup.map { "\($0.worktree) (\($0.branch))" } ?? "-")")
+        print("cleanup: \(model.cleanups.isEmpty ? "-" : model.cleanups.map { "\($0.worktree) (\($0.branch))" }.joined(separator: ", "))")
         if let request = model.request(auto: false) { print("merge would run: \(request.display)") }
         if let request = model.request(auto: true) { print("merge when ready would run: \(request.display)") }
     }

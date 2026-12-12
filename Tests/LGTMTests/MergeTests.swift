@@ -161,21 +161,39 @@ struct MergeTests {
 
     @Test func cleanupOnlyTakesLGTMsOwnWorktrees() {
         let clone = "/Users/me/Dev/widgetLib"
+        let own = "\(clone)/.claude/worktrees/prdesk-gcamp-cap"
         let worktrees = [
             WorktreeEntry(path: clone, branch: "main"),
-            WorktreeEntry(path: "\(clone)/.claude/worktrees/prdesk-gcamp-cap", branch: "gcamp/cap"),
+            WorktreeEntry(path: own, branch: "gcamp/cap"),
             WorktreeEntry(path: "\(clone)/.claude/worktrees/bridge-1", branch: "gcamp/bridge"),
             WorktreeEntry(path: "/Users/me/Dev/widgetLib-wt", branch: "gcamp/other"),
         ]
-        let found = LocalCleanup.candidate(branch: "gcamp/cap", clone: clone, worktrees: worktrees)
-        #expect(found?.worktree == "\(clone)/.claude/worktrees/prdesk-gcamp-cap")
-        #expect(found?.commands == [
-            ["git", "worktree", "remove", "\(clone)/.claude/worktrees/prdesk-gcamp-cap"], ["git", "branch", "-D", "gcamp/cap"],
-        ])
-        #expect(LocalCleanup.candidate(branch: "main", clone: clone, worktrees: worktrees) == nil)
-        #expect(LocalCleanup.candidate(branch: "gcamp/bridge", clone: clone, worktrees: worktrees) == nil)
-        #expect(LocalCleanup.candidate(branch: "gcamp/other", clone: clone, worktrees: worktrees) == nil)
-        #expect(LocalCleanup.candidate(branch: "gcamp/none", clone: clone, worktrees: worktrees) == nil)
+        let found = LocalCleanup.candidates(branch: "gcamp/cap", clone: clone, worktrees: worktrees, upstreams: [:])
+        #expect(found.map(\.worktree) == [own])
+        #expect(found.first?.commands == [["git", "worktree", "remove", own], ["git", "branch", "-D", "gcamp/cap"]])
+        for branch in ["main", "gcamp/bridge", "gcamp/other", "gcamp/none"] {
+            #expect(LocalCleanup.candidates(branch: branch, clone: clone, worktrees: worktrees, upstreams: [:]).isEmpty)
+        }
+    }
+
+    @Test func cleanupTakesQuickActionBranchesTrackingThePR() {
+        let clone = "/Users/me/Dev/widgetLib"
+        let worktrees = "/Users/me/Dev/widgetLib/.claude/worktrees"
+        let entries = [
+            WorktreeEntry(path: "\(clone)", branch: "gcamp/fix"),
+            WorktreeEntry(path: "\(worktrees)/prdesk-gcamp-fix", branch: "lgtm/gcamp/fix"),
+            WorktreeEntry(path: "\(worktrees)/prdesk-gcamp-fix-2", branch: "lgtm/gcamp/fix-2"),
+            WorktreeEntry(path: "\(worktrees)/prdesk-gcamp-fix-3", branch: "lgtm/gcamp/fix-3"),
+            WorktreeEntry(path: "\(worktrees)/prdesk-gcamp-fixer", branch: "lgtm/gcamp/fixer"),
+            WorktreeEntry(path: "\(worktrees)/bridge-1", branch: "lgtm/gcamp/fix-4"),
+        ]
+        let upstreams = [
+            "gcamp/fix": "origin/gcamp/fix", "lgtm/gcamp/fix": "origin/gcamp/fix", "lgtm/gcamp/fix-2": "origin/gcamp/fix",
+            "lgtm/gcamp/fix-3": "origin/main", "lgtm/gcamp/fixer": "origin/gcamp/fix", "lgtm/gcamp/fix-4": "origin/gcamp/fix",
+        ]
+        let found = LocalCleanup.candidates(branch: "gcamp/fix", clone: clone, worktrees: entries, upstreams: upstreams)
+        #expect(found.map(\.branch) == ["lgtm/gcamp/fix", "lgtm/gcamp/fix-2"])
+        #expect(found.last?.commands.last == ["git", "branch", "-D", "lgtm/gcamp/fix-2"])
     }
 
     // MARK: - Action bar
