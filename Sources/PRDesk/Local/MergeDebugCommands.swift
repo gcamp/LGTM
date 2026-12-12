@@ -4,11 +4,23 @@ import SwiftUI
 
 /// PRDESK_DEBUG=merge:pr:<owner/name>#<n> prints the repo's merge settings, the blockers and the `gh` commands Merge and
 /// Merge When Ready would run, without running them. snapshot:merge:pr:<owner/name>#<n> renders the merge sheet, then
-/// after a dry-run merge, to /tmp/prdesk-snapshot-merge-<name>-<n>-*.png.
+/// after a dry-run merge, to /tmp/prdesk-snapshot-merge-<name>-<n>-*.png. recent-merges prints the PRs merged in the last
+/// two weeks and the project each one's page lists it under.
 @MainActor
 enum MergeDebugCommands {
-    static func run(_ command: String, store: AppStore, poller: PRPoller) async -> Bool {
+    static func run(
+        _ command: String, store: AppStore, poller: PRPoller, projects: ProjectStore, inbox: InboxPoller
+    ) async -> Bool {
         MergeModel.dryRun = true
+        if command == "recent-merges" {
+            await DebugCommands.loadProjectState(store: store, projects: projects, inbox: inbox)
+            for item in await RecentMerges.load() {
+                let project = ProjectMembership.project(
+                    forPullRequest: item.pr.draftKey, creator: store.sessionIndex.creator(of: item.pr), in: store.projects)
+                print("\(item.mergedAt.ISO8601Format()) \(item.pr.id) [\(project?.id ?? "-")] \(item.pr.title)")
+            }
+            return true
+        }
         if command.hasPrefix("merge:"), let prompt = prompt(String(command.dropFirst("merge:".count))) {
             await printMerge(prompt)
             return true

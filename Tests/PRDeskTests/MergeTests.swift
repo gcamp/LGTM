@@ -204,4 +204,19 @@ struct MergeTests {
         #expect(MergeOffer(pr: awaiting, conversation: conversation) == nil)
         #expect(MergeOffer(pr: pr, conversation: nil) == nil)
     }
+
+    // MARK: - Recent merges
+
+    @Test func recentMergesSkipNonPRHitsNewestFirst() throws {
+        let json = """
+            {"data":{"search":{"nodes":[{},
+            {"number":1358,"title":"Route fetches","url":"https://github.com/o/r/pull/1358","headRefName":"gcamp/proxy",
+             "mergedAt":"2026-12-06T15:56:07Z","repository":{"nameWithOwner":"o/r"}},
+            {"number":1495,"title":"Build providers","url":"https://github.com/o/d/pull/1495","headRefName":"gcamp/feeds",
+             "mergedAt":"2026-12-07T16:15:00Z","repository":{"nameWithOwner":"o/d"}}]}}}
+            """
+        let merged = try RecentMerges.parse(Data(json.utf8))
+        #expect(merged.map(\.id) == ["o/d#1495", "o/r#1358"])
+        #expect(merged.first?.pr.headRef == "gcamp/feeds")
+    }
 }
