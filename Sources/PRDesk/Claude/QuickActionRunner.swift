@@ -9,24 +9,49 @@ extension PRDeskPaths {
 struct WorktreeEntry: Hashable, Sendable {
     var path: String
     var branch: String?     // short name; nil when detached or bare
+    var locked = false
 }
 
 /// Where a quick action's session works.
 enum WorkingDirectory: Hashable, Sendable {
-    case existing(String)
-    /// A new worktree; `fromRemote` creates the local branch tracking origin.
-    case create(path: String, branch: String, fromRemote: Bool)
+    /// A checkout already on `branch`.
+    case existing(path: String, branch: String)
+    /// A new worktree on `branch`; with an `upstream`, the branch is created from origin/<upstream> and tracks it.
+    case create(path: String, branch: String, upstream: String?)
 
     var path: String {
         switch self {
-        case .existing(let path): path
+        case .existing(let path, _): path
         case .create(let path, _, _): path
+        }
+    }
+
+    /// The local branch the session commits on.
+    var branch: String {
+        switch self {
+        case .existing(_, let branch): branch
+        case .create(_, let branch, _): branch
         }
     }
 }
 
-/// Picks the checkout a session works in without ever switching the branch of an existing one.
+/// What the planner knows about a clone's checkouts and branches.
+struct CloneState: Hashable, Sendable {
+    var worktrees: [WorktreeEntry] = []
+    /// Worktrees with uncommitted changes.
+    var dirty: Set<String> = []
+    /// Local branch → its upstream, e.g. "origin/gcamp/fix"; "" when it has none.
+    var branches: [String: String] = [:]
+    /// Paths already taken on disk.
+    var occupied: Set<String> = []
+}
+
+/// Picks the checkout a session works in without ever switching the branch of an existing one, or touching one
+/// that is dirty, locked or the clone's main checkout.
 enum WorktreePlanner {
+    static let ownBranchPrefix = "lgtm/"
+    static let ownWorktreePrefix = "prdesk-"
+
     static func parse(porcelain: String) -> [WorktreeEntry] {
         var entries: [WorktreeEntry] = []
         for block in porcelain.components(separatedBy: "\n\n") {
@@ -36,6 +61,8 @@ enum WorktreePlanner {
                     entry = WorktreeEntry(path: String(line.dropFirst("worktree ".count)))
                 } else if line.hasPrefix("branch refs/heads/") {
                     entry?.branch = String(line.dropFirst("branch refs/heads/".count))
+                } else if line == "locked" || line.hasPrefix("locked ") || line == "prunable" || line.hasPrefix("prunable ") {
+                    entry?.locked = true
                 }
             }
             if let entry { entries.append(entry) }
@@ -48,32 +75,65 @@ enum WorktreePlanner {
         String(branch.map { $0.isLetter || $0.isNumber || $0 == "." || $0 == "_" || $0 == "-" ? $0 : "-" })
     }
 
-    /// A linked worktree on `branch` first, then the main checkout if it is already on it, else a new worktree under
-    /// `<clone>/.claude/worktrees`. `occupied` holds paths already taken on disk.
-    static func plan(
-        branch: String, clone: String, worktrees: [WorktreeEntry], localBranchExists: Bool, occupied: Set<String>
-    ) -> WorkingDirectory {
-        let onBranch = worktrees.filter { $0.branch == branch }
-        if let linked = onBranch.first(where: { $0.path != clone }) { return .existing(linked.path) }
-        if !onBranch.isEmpty { return .existing(clone) }
-        let taken = occupied.union(worktrees.map(\.path))
-        let base = "\(clone)/.claude/worktrees/prdesk-\(slug(branch))"
-        var path = base
-        var suffix = 2
-        while taken.contains(path) {
-            path = "\(base)-\(suffix)"
+    /// For a PR (`pushesToOrigin`): a clean prdesk-* worktree for it, then a clean linked worktree on `branch`;
+    /// if `branch` is only checked out where LGTM can't work, a new worktree on its own `lgtm/` branch off origin.
+    /// Trials, which have no remote, keep their checkout even when dirty; the runner refuses those.
+    static func plan(branch: String, clone: String, state: CloneState, pushesToOrigin: Bool) -> WorkingDirectory {
+        let onBranch = state.worktrees.filter { $0.branch == branch }
+        let base = "\(clone)/.claude/worktrees/\(ownWorktreePrefix)\(slug(branch))"
+        let taken = state.occupied.union(state.worktrees.map(\.path))
+        guard pushesToOrigin else {
+            if let linked = onBranch.first(where: { $0.path != clone }) { return .existing(path: linked.path, branch: branch) }
+            if !onBranch.isEmpty { return .existing(path: clone, branch: branch) }
+            let path = freePath(base, suffix: 1, taken: taken)
+            return .create(path: path, branch: branch, upstream: nil)
+        }
+        let usable = state.worktrees.filter { $0.path != clone && !$0.locked && !state.dirty.contains($0.path) }
+        if let own = usable.first(where: { isOwn($0, for: branch, state: state) }), let ownBranch = own.branch {
+            return .existing(path: own.path, branch: ownBranch)
+        }
+        if let linked = usable.first(where: { $0.branch == branch }) { return .existing(path: linked.path, branch: branch) }
+        if onBranch.isEmpty {
+            let path = freePath(base, suffix: 1, taken: taken)
+            return .create(path: path, branch: branch, upstream: state.branches[branch] == nil ? branch : nil)
+        }
+        var suffix = 1
+        while true {
+            let path = suffixed(base, suffix)
+            let ownBranch = suffixed("\(ownBranchPrefix)\(branch)", suffix)
+            if !taken.contains(path) && state.branches[ownBranch] == nil {
+                return .create(path: path, branch: ownBranch, upstream: branch)
+            }
             suffix += 1
         }
-        return .create(path: path, branch: branch, fromRemote: !localBranchExists)
+    }
+
+    /// A worktree LGTM made for `branch`: on the branch itself, or on an `lgtm/` branch tracking it.
+    private static func isOwn(_ entry: WorktreeEntry, for branch: String, state: CloneState) -> Bool {
+        guard URL(fileURLWithPath: entry.path).lastPathComponent.hasPrefix(ownWorktreePrefix), let local = entry.branch else {
+            return false
+        }
+        return local == branch || (local.hasPrefix(ownBranchPrefix) && state.branches[local] == "origin/\(branch)")
+    }
+
+    private static func freePath(_ base: String, suffix: Int, taken: Set<String>) -> String {
+        var suffix = suffix
+        while taken.contains(suffixed(base, suffix)) { suffix += 1 }
+        return suffixed(base, suffix)
+    }
+
+    /// "base" for 1, "base-2" for 2.
+    private static func suffixed(_ base: String, _ suffix: Int) -> String {
+        suffix == 1 ? base : "\(base)-\(suffix)"
     }
 }
 
-/// Everything the confirmation window shows before a run starts.
+/// What a run will do and where, before it starts.
 struct QuickActionPlan: Hashable, Sendable {
     var prompt: QuickActionPrompt
     var clone: String
     var directory: WorkingDirectory
-    /// Why the run can't start here, e.g. the worktree has uncommitted changes.
+    /// Why the run can't start here: a trial's worktree with uncommitted changes.
     var problem: String?
 
     var action: QuickAction { prompt.action }
@@ -192,13 +252,15 @@ final class QuickActionRunner {
         case .trial(let trial):
             clone = BackgroundSessions.canonical(trial.repoPath)
         }
-        let directory = try await resolveDirectory(branch: subject.branch, clone: clone)
+        let pushesToOrigin = subject.pullRequest != nil
+        let directory = try await resolveDirectory(branch: subject.branch, clone: clone, pushesToOrigin: pushesToOrigin)
         var problem: String?
-        if case .existing(let path) = directory, await hasUncommittedChanges(path) {
+        if !pushesToOrigin, case .existing(let path, _) = directory, await hasUncommittedChanges(path) {
             problem = "\(path) has uncommitted changes; commit or stash them first."
         }
         let details = try await QuickActionGathering.details(for: action, subject: subject)
-        let prompt = QuickActionPrompt(action: action, subject: subject, project: project, details: details)
+        let prompt = QuickActionPrompt(
+            action: action, subject: subject, project: project, details: details, localBranch: directory.branch)
         return QuickActionPlan(prompt: prompt, clone: clone, directory: directory, problem: problem)
     }
 
@@ -210,7 +272,7 @@ final class QuickActionRunner {
         let directory = try await Self.materialize(plan.directory, clone: plan.clone)
         let name = "\(plan.action.title): \(plan.subject.title)"
         let started = try await BackgroundSessions.start(
-            message: prompt, worktree: directory, branch: plan.subject.branch, clone: plan.clone, name: name, model: model)
+            message: prompt, worktree: directory, branch: plan.directory.branch, clone: plan.clone, name: name, model: model)
         let project = project(for: plan.subject)
         if let project, let sessionId = started.sessionId {
             projects.addSession(sessionId, to: project.id)
@@ -233,18 +295,37 @@ final class QuickActionRunner {
 
     // MARK: - Working directory
 
-    private static func resolveDirectory(branch: String, clone: String) async throws -> WorkingDirectory {
+    static func resolveDirectory(branch: String, clone: String, pushesToOrigin: Bool) async throws -> WorkingDirectory {
+        let state = try await cloneState(branch: branch, clone: clone)
+        return WorktreePlanner.plan(branch: branch, clone: clone, state: state, pushesToOrigin: pushesToOrigin)
+    }
+
+    /// Reads only: the worktrees, which of those the planner may pick are dirty, and the local branches.
+    private static func cloneState(branch: String, clone: String) async throws -> CloneState {
+        var state = CloneState()
         let porcelain = try await Shell.run(["git", "worktree", "list", "--porcelain"], in: clone)
-        let worktrees = WorktreePlanner.parse(porcelain: porcelain).map {
-            WorktreeEntry(path: BackgroundSessions.canonical($0.path), branch: $0.branch)
+        state.worktrees = WorktreePlanner.parse(porcelain: porcelain).map {
+            WorktreeEntry(path: BackgroundSessions.canonical($0.path), branch: $0.branch, locked: $0.locked)
         }
-        let localBranchExists = (try? await Shell.run(
-            ["git", "rev-parse", "--verify", "--quiet", "refs/heads/\(branch)"], in: clone)) != nil
+        let refs = try await Shell.run(
+            ["git", "for-each-ref", "--format=%(refname:short)%09%(upstream:short)", "refs/heads/"], in: clone)
+        for line in refs.split(separator: "\n") {
+            let fields = line.split(separator: "\t", maxSplits: 1, omittingEmptySubsequences: false)
+            state.branches[String(fields[0])] = fields.count > 1 ? String(fields[1]) : ""
+        }
+        for entry in state.worktrees where isCandidate(entry, branch: branch, clone: clone, branches: state.branches) {
+            if await hasUncommittedChanges(entry.path) { state.dirty.insert(entry.path) }
+        }
         let parent = URL(fileURLWithPath: clone).appendingPathComponent(".claude/worktrees")
         let existing = (try? FileManager.default.contentsOfDirectory(atPath: parent.path)) ?? []
-        let occupied = Set(existing.map { parent.appendingPathComponent($0).path })
-        return WorktreePlanner.plan(
-            branch: branch, clone: clone, worktrees: worktrees, localBranchExists: localBranchExists, occupied: occupied)
+        state.occupied = Set(existing.map { parent.appendingPathComponent($0).path })
+        return state
+    }
+
+    /// Worktrees whose dirtiness matters: linked ones on the branch or on a branch tracking it.
+    private static func isCandidate(_ entry: WorktreeEntry, branch: String, clone: String, branches: [String: String]) -> Bool {
+        guard entry.path != clone, !entry.locked, let local = entry.branch else { return false }
+        return local == branch || branches[local] == "origin/\(branch)"
     }
 
     /// Untracked files don't count: they are often build output a session can work around.
@@ -253,13 +334,13 @@ final class QuickActionRunner {
         return status.map { !$0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty } ?? true
     }
 
-    private static func materialize(_ directory: WorkingDirectory, clone: String) async throws -> String {
-        guard case .create(let path, let branch, let fromRemote) = directory else { return directory.path }
+    static func materialize(_ directory: WorkingDirectory, clone: String) async throws -> String {
+        guard case .create(let path, let branch, let upstream) = directory else { return directory.path }
         try FileManager.default.createDirectory(
             at: URL(fileURLWithPath: path).deletingLastPathComponent(), withIntermediateDirectories: true)
-        if fromRemote {
-            try await Shell.run(["git", "fetch", "origin", branch], in: clone)
-            try await Shell.run(["git", "worktree", "add", "--track", "-b", branch, path, "origin/\(branch)"], in: clone)
+        if let upstream {
+            try await Shell.run(["git", "fetch", "origin", upstream], in: clone)
+            try await Shell.run(["git", "worktree", "add", "--track", "-b", branch, path, "origin/\(upstream)"], in: clone)
         } else {
             try await Shell.run(["git", "worktree", "add", path, branch], in: clone)
         }

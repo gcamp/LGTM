@@ -30,6 +30,7 @@ enum QuickActionDebug {
             print("available: \(QuickAction.allCases.filter { $0.isAvailable(for: subject, inProject: inProject) }.map(\.rawValue))")
             let plan = try await runner.prepare(action, on: subject)
             print("clone: \(plan.clone)\ndirectory: \(plan.directory)\nproblem: \(plan.problem ?? "-")")
+            print("branch: \(plan.directory.branch)\npush: \(plan.prompt.pushCommand ?? "-")")
             print("----- prompt -----")
             print(plan.prompt.text(instructions: ProcessInfo.processInfo.environment["PRDESK_DEBUG_PROMPT"] ?? ""))
         } catch {

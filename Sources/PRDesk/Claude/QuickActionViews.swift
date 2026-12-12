@@ -135,9 +135,9 @@ struct QuickActionWindow: View {
 
     private func directoryNote(_ directory: WorkingDirectory, clone: String) -> String {
         let note = switch directory {
-        case .existing(let path): "Works in \(path)"
-        case .create(let path, let branch, let fromRemote):
-            "Creates a worktree at \(path) \(fromRemote ? "tracking origin/\(branch)" : "on \(branch)")"
+        case .existing(let path, _): "Works in \(path)"
+        case .create(let path, let branch, let upstream):
+            "Creates a worktree at \(path) \(upstream.map { "on \(branch) from origin/\($0)" } ?? "on \(branch)")"
         }
         guard directory.path != clone else { return note }
         return "\(note). Claude starts in \(clone), which it trusts, and is told to work only there."
