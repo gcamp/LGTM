@@ -12,6 +12,7 @@ enum Preferences {
     static let dockModeKey = "dockMode"
     static let badgesDockKey = "badgesDock"
     static let githubUserIdKey = "githubUserId"
+    static let showsInboxKey = "showsInbox"
 
     static var notificationsEnabled: Bool { UserDefaults.standard.bool(forKey: notificationsEnabledKey) }
 
@@ -20,7 +21,8 @@ enum Preferences {
         return value > 0 ? value : defaultPollInterval
     }
 
-    static var countsInboxInBadge: Bool { bool(inboxInBadgeKey, default: true) }
+    static var showsInbox: Bool { bool(showsInboxKey, default: true) }
+    static var countsInboxInBadge: Bool { showsInbox && bool(inboxInBadgeKey, default: true) }
     static var badgesDock: Bool { bool(badgesDockKey, default: true) }
     static var showsMenuBar: Bool { bool(showsMenuBarKey, default: false) }
 
@@ -38,7 +40,8 @@ enum Preferences {
     }
 
     static func isEnabled(_ kind: Notifier.Kind) -> Bool {
-        notificationsEnabled && (UserDefaults.standard.object(forKey: kind.preferenceKey) as? Bool ?? kind.isOnByDefault)
+        if kind == .githubNotification && !showsInbox { return false }
+        return notificationsEnabled && (UserDefaults.standard.object(forKey: kind.preferenceKey) as? Bool ?? kind.isOnByDefault)
     }
 }
 

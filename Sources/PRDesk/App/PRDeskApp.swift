@@ -117,9 +117,10 @@ extension PRDeskApp {
 struct MenuBarLabel: View {
     let store: AppStore
     @AppStorage(Preferences.inboxInBadgeKey) private var countsInbox = true
+    @AppStorage(Preferences.showsInboxKey) private var showsInbox = true
 
     var body: some View {
-        let count = store.attentionCount(countingInbox: countsInbox)
+        let count = store.attentionCount(countingInbox: countsInbox && showsInbox)
         if count > 0 {
             Label("\(count)", systemImage: "arrow.triangle.pull")
                 .labelStyle(.titleAndIcon)

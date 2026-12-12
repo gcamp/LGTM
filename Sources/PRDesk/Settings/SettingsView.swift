@@ -4,6 +4,7 @@ struct SettingsView: View {
     @AppStorage(Preferences.notificationsEnabledKey) private var notificationsEnabled = false
     @AppStorage(Preferences.pollIntervalKey) private var pollInterval = Preferences.defaultPollInterval
     @AppStorage(Preferences.inboxInBadgeKey) private var countsInboxInBadge = true
+    @AppStorage(Preferences.showsInboxKey) private var showsInbox = true
     @AppStorage(Preferences.showsMenuBarKey) private var showsMenuBar = false
     @AppStorage(Preferences.dockModeKey) private var dockMode = DockMode.always
     @AppStorage(Preferences.badgesDockKey) private var badgesDock = true
@@ -20,7 +21,9 @@ struct SettingsView: View {
                         Text("\(Int(seconds) / 60) min").tag(seconds)
                     }
                 }
+                Toggle("Show GitHub inbox", isOn: $showsInbox)
                 Toggle("Count GitHub notifications in the menu bar badge", isOn: $countsInboxInBadge)
+                    .disabled(!showsInbox)
             }
             Section("Notifications") {
                 Toggle("Show notifications", isOn: $notificationsEnabled)
@@ -31,6 +34,7 @@ struct SettingsView: View {
                 }
                 ForEach(Notifier.Kind.allCases, id: \.self) { kind in
                     NotificationKindToggle(kind: kind)
+                        .disabled(kind == .githubNotification && !showsInbox)
                 }
                 .disabled(!notificationsEnabled)
             }

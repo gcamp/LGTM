@@ -9,6 +9,7 @@ struct MenuContentView: View {
     @Environment(\.openWindow) private var openWindow
     @Environment(\.openURL) private var openURL
     @Environment(\.dismiss) private var dismiss
+    @AppStorage(Preferences.showsInboxKey) private var showsInbox = true
 
     private static let githubSections: [PRSection] = [.ciFailing, .changesRequested, .readyToMerge, .awaitingReview]
 
@@ -24,7 +25,7 @@ struct MenuContentView: View {
             }
             ScrollView {
                 VStack(alignment: .leading, spacing: 8) {
-                    InboxMenuSection(open: openNotification)
+                    if showsInbox { InboxMenuSection(open: openNotification) }
                     toReviewSection
                     ForEach(Self.githubSections, id: \.self) { section in
                         githubSection(section)

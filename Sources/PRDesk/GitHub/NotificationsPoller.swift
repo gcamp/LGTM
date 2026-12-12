@@ -15,6 +15,7 @@ final class InboxPoller {
     @ObservationIgnored private(set) var lastPollChanged = false
     @ObservationIgnored private let store: AppStore
     @ObservationIgnored private var loop: Task<Void, Never>?
+    @ObservationIgnored private var defaultsObserver: NSObjectProtocol?
     @ObservationIgnored private var validators: InboxValidators?
     @ObservationIgnored private var pollInterval = InboxPolling.defaultInterval
     /// What GitHub last listed, before the user's local marks.
@@ -33,9 +34,33 @@ final class InboxPoller {
     }
 
     func start() {
-        guard loop == nil else { return }
+        guard defaultsObserver == nil else { return }
         Notifier.onThreadOpened = { [weak self] id in self?.openedFromNotification(id) }
-        loop = Task { await self.run() }
+        defaultsObserver = NotificationCenter.default.addObserver(
+            forName: UserDefaults.didChangeNotification, object: nil, queue: .main
+        ) { [weak self] _ in
+            MainActor.assumeIsolated { self?.followSetting() }
+        }
+        followSetting()
+    }
+
+    /// Polls only while "Show GitHub inbox" is on; turning it off forgets the inbox.
+    private func followSetting() {
+        if Preferences.showsInbox {
+            guard loop == nil else { return }
+            loop = Task { await self.run() }
+        } else if let loop {
+            loop.cancel()
+            self.loop = nil
+            fetched = []
+            validators = nil
+            seen = nil
+            overrides = InboxOverrides()
+            detailsCache = [:]
+            lastError = nil
+            lastRefreshed = nil
+            publish()
+        }
     }
 
     private func run() async {
@@ -46,12 +71,15 @@ final class InboxPoller {
     }
 
     func refresh() async {
-        guard !isRefreshing else { return }
+        guard !isRefreshing, Preferences.showsInbox else { return }
         isRefreshing = true
         defer { isRefreshing = false }
         if !checkedUserId { await loadUserId() }
         do {
-            switch try await NotificationsClient.fetch(since: validators) {
+            let result = try await NotificationsClient.fetch(since: validators)
+            // Turned off while this poll was in flight.
+            guard Preferences.showsInbox else { return }
+            switch result {
             case .notModified(let interval):
                 pollInterval = interval
                 lastPollChanged = false
@@ -63,6 +91,7 @@ final class InboxPoller {
                 overrides.prune(keeping: items)
             }
             await enrich()
+            guard Preferences.showsInbox else { return }
             publish()
             notifyNewThreads()
             lastError = nil

@@ -11,6 +11,7 @@ struct Sidebar: View {
     @Binding var selection: Set<SidebarSelection>
     @AppStorage(SidebarFilter.storageKey) private var filter = SidebarFilter()
     @AppStorage("collapsedProjects") private var collapsedList = ""
+    @AppStorage(Preferences.showsInboxKey) private var showsInbox = true
     @State private var renaming: Project?
     @State private var newName = ""
     @State private var deleting: Project?
@@ -21,7 +22,7 @@ struct Sidebar: View {
         let statuses = hub.sidebarStatuses(full, quickActions: quickActions)
         let sidebar = filter.apply(to: full, statuses: statuses, keeping: selection)
         List(selection: $selection) {
-            if !store.inbox.isEmpty {
+            if showsInbox && !store.inbox.isEmpty {
                 Section {
                     ForEach(store.inbox) { item in
                         InboxSidebarRow(item: item).tag(SidebarSelection.inbox(item.id))
