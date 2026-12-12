@@ -23,7 +23,7 @@ enum ReviewerCommands {
         """
 
     static func rerequest(pullRequestId: String, userId: String) -> [String] {
-        ["gh", "api", "graphql", "-f", "query=\(rerequestMutation)", "-f", "pr=\(pullRequestId)", "-f", "user=\(userId)"]
+        GraphQL.arguments(rerequestMutation, ["pr": pullRequestId, "user": userId])
     }
 
     static let idLookup = """
@@ -34,11 +34,8 @@ enum ReviewerCommands {
         """
 
     static func idLookup(_ ref: PullRequestRef, login: String) -> [String]? {
-        guard let (owner, name) = ReviewerClient.split(ref.repo) else { return nil }
-        return [
-            "gh", "api", "graphql", "-f", "query=\(idLookup)", "-f", "owner=\(owner)", "-f", "name=\(name)",
-            "-F", "number=\(ref.number)", "-f", "login=\(login)",
-        ]
+        guard let (owner, name) = GraphQL.split(ref.repo) else { return nil }
+        return GraphQL.arguments(idLookup, ["owner": owner, "name": name, "number": ref.number, "login": login])
     }
 
     /// The command as one shell line, for dry runs.
@@ -85,24 +82,13 @@ enum ReviewerClient {
         }
         """
 
-    static func split(_ repo: String) -> (String, String)? {
-        let parts = repo.split(separator: "/").map(String.init)
-        return parts.count == 2 ? (parts[0], parts[1]) : nil
-    }
-
     @concurrent static func pullRequestSuggestions(_ ref: PullRequestRef) async throws -> PullRequestSuggestions {
-        guard let (owner, name) = split(ref.repo) else { throw GitHubError.graphQL("bad repo \(ref.repo)") }
-        let output = try await Shell.run([
-            "gh", "api", "graphql", "-f", "query=\(suggestionsQuery)", "-f", "owner=\(owner)", "-f", "name=\(name)",
-            "-F", "number=\(ref.number)",
-        ])
-        return try parseSuggestions(Data(output.utf8))
+        try parseSuggestions(await GraphQL.pullRequest(suggestionsQuery, repo: ref.repo, number: ref.number))
     }
 
     static func parseSuggestions(_ data: Data) throws -> PullRequestSuggestions {
-        let response = try JSONDecoder().decode(GraphQLResponse<SuggestionsPayload>.self, from: data)
-        if let message = response.errors?.first?.message { throw GitHubError.graphQL(message) }
-        guard let pr = response.data?.repository?.pullRequest else { throw GitHubError.graphQL("no such pull request") }
+        let payload = try GraphQLResponse<SuggestionsPayload>.decode(data).payload()
+        guard let pr = payload?.repository?.pullRequest else { throw GitHubError.graphQL("no such pull request") }
         let suggested = pr.suggestedReviewers.map { entry in
             ReviewerCandidate(
                 login: entry.reviewer.login, name: entry.reviewer.name, avatarURL: entry.reviewer.avatarUrl,
@@ -111,7 +97,7 @@ enum ReviewerClient {
         }
         let files = pr.files.nodes.map { ChangedFile(path: $0.path, changes: $0.additions + $0.deletions) }
         return PullRequestSuggestions(
-            viewer: response.data?.viewer?.login ?? "", author: pr.author?.login, suggested: suggested, files: files)
+            viewer: payload?.viewer?.login ?? "", author: pr.author?.login, suggested: suggested, files: files)
     }
 
     @concurrent static func viewer() async throws -> String {
@@ -131,11 +117,8 @@ enum ReviewerClient {
         """
 
     @concurrent static func searchUsers(repo: String, query: String) async throws -> [ReviewerCandidate] {
-        guard let (owner, name) = split(repo) else { return [] }
-        let output = try await Shell.run([
-            "gh", "api", "graphql", "-f", "query=\(usersQuery)", "-f", "owner=\(owner)", "-f", "name=\(name)", "-f", "q=\(query)",
-        ])
-        let response = try JSONDecoder().decode(GraphQLResponse<UsersPayload>.self, from: Data(output.utf8))
+        guard let (owner, name) = GraphQL.split(repo) else { return [] }
+        let response = try GraphQLResponse<UsersPayload>.decode(await GraphQL.run(usersQuery, ["owner": owner, "name": name, "q": query]))
         return (response.data?.repository?.assignableUsers.nodes ?? []).map {
             ReviewerCandidate(login: $0.login, name: $0.name, avatarURL: $0.avatarUrl, source: .search)
         }
@@ -143,10 +126,8 @@ enum ReviewerClient {
 
     /// Throws for a personal repo or a token that can't read the org's teams.
     @concurrent static func searchTeams(org: String, query: String) async throws -> [ReviewerCandidate] {
-        let output = try await Shell.run(["gh", "api", "graphql", "-f", "query=\(teamsQuery)", "-f", "owner=\(org)", "-f", "q=\(query)"])
-        let response = try JSONDecoder().decode(GraphQLResponse<TeamsPayload>.self, from: Data(output.utf8))
-        if let message = response.errors?.first?.message { throw GitHubError.graphQL(message) }
-        guard let teams = response.data?.organization?.teams.nodes else { throw GitHubError.graphQL("no organization \(org)") }
+        let response = try GraphQLResponse<TeamsPayload>.decode(await GraphQL.run(teamsQuery, ["owner": org, "q": query]))
+        guard let teams = try response.payload()?.organization?.teams.nodes else { throw GitHubError.graphQL("no organization \(org)") }
         return teams.map {
             ReviewerCandidate(login: $0.combinedSlug, name: $0.name, avatarURL: $0.avatarUrl, isTeam: true, source: .search)
         }
@@ -228,21 +209,13 @@ enum ReviewerClient {
     @concurrent static func ids(_ ref: PullRequestRef, login: String) async throws -> (pullRequest: String, user: String) {
         guard let args = ReviewerCommands.idLookup(ref, login: login) else { throw GitHubError.graphQL("bad repo \(ref.repo)") }
         let output = try await Shell.run(args)
-        let response = try JSONDecoder().decode(GraphQLResponse<IDLookupPayload>.self, from: Data(output.utf8))
+        let response = try GraphQLResponse<IDLookupPayload>.decode(Data(output.utf8))
         guard let pullRequest = response.data?.repository?.pullRequest?.id, let user = response.data?.user?.id else {
             throw GitHubError.graphQL(response.errors?.first?.message ?? "no id for \(login)")
         }
         return (pullRequest, user)
     }
 }
-
-private struct GraphQLResponse<Payload: Decodable>: Decodable {
-    struct Message: Decodable { var message: String }
-    var data: Payload?
-    var errors: [Message]?
-}
-
-private struct Connection<Element: Decodable>: Decodable { var nodes: [Element] }
 
 private struct SuggestionsPayload: Decodable {
     struct Viewer: Decodable { var login: String }

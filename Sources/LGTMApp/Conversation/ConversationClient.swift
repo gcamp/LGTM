@@ -56,21 +56,14 @@ enum ConversationClient {
         """
 
     @concurrent static func fetch(_ ref: PullRequestRef) async throws -> PRConversation {
-        let parts = ref.repo.split(separator: "/").map(String.init)
-        guard parts.count == 2 else { throw GitHubError.graphQL("bad repo \(ref.repo)") }
-        let output = try await Shell.run([
-            "gh", "api", "graphql", "-f", "query=\(query)", "-F", "owner=\(parts[0])", "-F", "name=\(parts[1])",
-            "-F", "number=\(ref.number)",
-        ])
-        return try parse(Data(output.utf8))
+        try parse(await GraphQL.pullRequest(query, repo: ref.repo, number: ref.number))
     }
 
     static func parse(_ data: Data) throws -> PRConversation {
-        let response = try StateCoding.decoder().decode(ConversationResponse.self, from: data)
-        if let message = response.errors?.first?.message { throw GitHubError.graphQL(message) }
-        guard let pr = response.data?.repository?.pullRequest else { throw GitHubError.graphQL("no such pull request") }
+        let payload = try GraphQLResponse<ConversationResponse.Payload>.decode(data, with: StateCoding.decoder()).payload()
+        guard let pr = payload?.repository?.pullRequest else { throw GitHubError.graphQL("no such pull request") }
         var conversation = PRConversation(
-            url: pr.url, updatedAt: pr.updatedAt, viewer: response.data?.viewer?.login ?? "", state: pr.state,
+            url: pr.url, updatedAt: pr.updatedAt, viewer: payload?.viewer?.login ?? "", state: pr.state,
             isDraft: pr.isDraft, mergeable: pr.mergeable, mergeStateStatus: pr.mergeStateStatus,
             reviewDecision: pr.reviewDecision)
         conversation.author = pr.author?.actor
@@ -236,15 +229,13 @@ private struct TimelineBuilder {
     }
 }
 
-struct ConversationResponse: Decodable {
-    struct Message: Decodable { var message: String }
+enum ConversationResponse {
     struct Payload: Decodable {
         var viewer: Viewer?
         var repository: Repository?
     }
     struct Viewer: Decodable { var login: String }
     struct Repository: Decodable { var pullRequest: PullRequest? }
-    struct Connection<Element: Decodable>: Decodable { var nodes: [Element] }
 
     struct Actor: Decodable {
         var login: String
@@ -390,6 +381,4 @@ struct ConversationResponse: Decodable {
         var timelineItems: Connection<Node>
     }
 
-    var data: Payload?
-    var errors: [Message]?
 }

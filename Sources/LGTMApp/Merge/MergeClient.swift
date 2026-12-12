@@ -238,19 +238,13 @@ enum MergeClient {
         """
 
     @concurrent static func fetch(repo: String, number: Int) async throws -> MergeInfo {
-        let parts = repo.split(separator: "/").map(String.init)
-        guard parts.count == 2 else { throw GitHubError.graphQL("bad repo \(repo)") }
-        let output = try await Shell.run([
-            "gh", "api", "graphql", "-f", "query=\(query)", "-F", "owner=\(parts[0])", "-F", "name=\(parts[1])",
-            "-F", "number=\(number)",
-        ])
-        return try parse(Data(output.utf8), repo: repo, number: number)
+        try parse(await GraphQL.pullRequest(query, repo: repo, number: number), repo: repo, number: number)
     }
 
     static func parse(_ data: Data, repo: String, number: Int) throws -> MergeInfo {
-        let response = try JSONDecoder().decode(MergeResponse.self, from: data)
-        if let message = response.errors?.first?.message { throw GitHubError.graphQL(message) }
-        guard let repository = response.data?.repository, let pr = repository.pullRequest else {
+        guard let repository = try GraphQLResponse<MergeResponse.Payload>.decode(data).payload()?.repository,
+              let pr = repository.pullRequest
+        else {
             throw GitHubError.graphQL("no such pull request")
         }
         var allowed: [MergeMethod] = []
@@ -275,8 +269,7 @@ enum MergeClient {
     }
 }
 
-private struct MergeResponse: Decodable {
-    struct Message: Decodable { var message: String }
+private enum MergeResponse {
     struct Payload: Decodable { var repository: Repository? }
     struct Repository: Decodable {
         var mergeCommitAllowed: Bool
@@ -289,7 +282,6 @@ private struct MergeResponse: Decodable {
         var squashMergeCommitMessage: String?
         var pullRequest: PullRequest?
     }
-    struct Connection<Node: Decodable>: Decodable { var nodes: [Node] }
     struct Review: Decodable { var state: String }
     struct Thread: Decodable { var isResolved: Bool }
     struct AutoMerge: Decodable { var enabledAt: String? }
@@ -339,6 +331,4 @@ private struct MergeResponse: Decodable {
         var reviewThreads: Connection<Thread>
         var commits: Commits
     }
-    var data: Payload?
-    var errors: [Message]?
 }

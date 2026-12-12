@@ -66,19 +66,11 @@ enum QuickActionGathering {
         """
 
     static func feedback(repo: String, number: Int) async throws -> ReviewFeedback {
-        let parts = repo.split(separator: "/").map(String.init)
-        guard parts.count == 2 else { throw GitHubError.graphQL("bad repo \(repo)") }
-        let output = try await Shell.run([
-            "gh", "api", "graphql", "-f", "query=\(feedbackQuery)", "-F", "owner=\(parts[0])", "-F", "name=\(parts[1])",
-            "-F", "number=\(number)",
-        ])
-        return try parseFeedback(Data(output.utf8))
+        try parseFeedback(await GraphQL.pullRequest(feedbackQuery, repo: repo, number: number))
     }
 
     static func parseFeedback(_ data: Data) throws -> ReviewFeedback {
-        let response = try JSONDecoder().decode(FeedbackResponse.self, from: data)
-        if let message = response.errors?.first?.message { throw GitHubError.graphQL(message) }
-        guard let pr = response.data?.repository?.pullRequest else { throw GitHubError.graphQL("no such pull request") }
+        guard let pr = try GraphQLResponse<FeedbackResponse.Payload>.decode(data).payload()?.repository?.pullRequest else { throw GitHubError.graphQL("no such pull request") }
         var feedback = ReviewFeedback()
         feedback.threads = pr.reviewThreads.nodes.filter { !$0.isResolved }.map { thread in
             ReviewThread(
@@ -152,11 +144,9 @@ enum JobLog {
     }
 }
 
-private struct FeedbackResponse: Decodable {
-    struct Message: Decodable { var message: String }
+private enum FeedbackResponse {
     struct Payload: Decodable { var repository: Repository? }
     struct Repository: Decodable { var pullRequest: PullRequest? }
-    struct Connection<Node: Decodable>: Decodable { var nodes: [Node] }
     struct Author: Decodable {
         var login: String
         var __typename: String?
@@ -193,6 +183,4 @@ private struct FeedbackResponse: Decodable {
         var comments: Connection<Comment>
     }
 
-    var data: Payload?
-    var errors: [Message]?
 }

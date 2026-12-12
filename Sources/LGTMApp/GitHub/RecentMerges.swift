@@ -27,8 +27,9 @@ enum RecentMerges {
         if let cached, now.timeIntervalSince(cached.at) < cacheLifetime { return cached.prs }
         let since = now.addingTimeInterval(-window).formatted(.iso8601.year().month().day())
         let query = "is:pr is:merged author:@me merged:>=\(since) sort:updated-desc"
-        guard let output = try? await Shell.run(["gh", "api", "graphql", "-f", "query=\(graphQL)", "-f", "q=\(query)"]),
-              let prs = try? parse(Data(output.utf8)) else { return cached?.prs ?? [] }
+        guard let output = try? await GraphQL.run(graphQL, ["q": query]), let prs = try? parse(output) else {
+            return cached?.prs ?? []
+        }
         cached = (now, prs)
         return prs
     }
@@ -41,12 +42,12 @@ enum RecentMerges {
     nonisolated static func parse(_ data: Data) throws -> [MergedPR] {
         let decoder = JSONDecoder()
         decoder.dateDecodingStrategy = .iso8601
-        let response = try decoder.decode(SearchResponse.self, from: data)
+        let response = try GraphQLResponse<SearchResponse.Payload>.decode(data, with: decoder)
         return (response.data?.search.nodes ?? []).compactMap(\.merged).sorted { $0.mergedAt > $1.mergedAt }
     }
 }
 
-private struct SearchResponse: Decodable {
+private enum SearchResponse {
     struct Payload: Decodable { var search: Search }
     struct Search: Decodable { var nodes: [Node] }
     struct Node: Decodable {
@@ -66,5 +67,4 @@ private struct SearchResponse: Decodable {
             return MergedPR(pr: pr, mergedAt: mergedAt)
         }
     }
-    var data: Payload?
 }

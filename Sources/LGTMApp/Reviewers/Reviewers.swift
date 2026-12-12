@@ -340,7 +340,7 @@ final class ReviewerDirectory {
         if let cached = results[key] { return cached }
         async let users = try? ReviewerClient.searchUsers(repo: repo, query: query)
         var teams: [ReviewerCandidate] = []
-        if let org = ReviewerClient.split(repo)?.0.lowercased(), !orgsWithoutTeams.contains(org) {
+        if let org = GraphQL.split(repo)?.owner.lowercased(), !orgsWithoutTeams.contains(org) {
             do {
                 teams = try await ReviewerClient.searchTeams(org: org, query: query)
             } catch {

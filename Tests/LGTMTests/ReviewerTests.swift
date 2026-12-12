@@ -188,6 +188,12 @@ struct ReviewerCommandTests {
         #expect(ReviewerCommands.idLookup(PullRequestRef(repo: "bad", number: 3), login: "bob") == nil)
     }
 
+    @Test func graphQLSendsStringsRawAndNumbersTyped() {
+        #expect(GraphQL.arguments("q", ["owner": "123", "number": 4])
+            == ["gh", "api", "graphql", "-f", "query=q", "-f", "owner=123", "-F", "number=4"])
+        #expect(GraphQL.split("o/r")?.name == "r" && GraphQL.split("o") == nil)
+    }
+
     @Test func displayQuotesWhatTheShellWouldSplit() {
         #expect(ReviewerCommands.display(["gh", "api", "graphql", "-f", "query=mutation($a: ID!) {\n  x\n}"])
             == "gh api graphql -f 'query=mutation($a: ID!) { x }'")

@@ -29,12 +29,14 @@ enum GitHubClient {
         let decoder = JSONDecoder()
         decoder.dateDecodingStrategy = .iso8601
         repeat {
-            var args = ["gh", "api", "graphql", "-f", "query=\(graphQL)", "-f", "q=\(searchQuery)"]
-            if let cursor { args += ["-f", "cursor=\(cursor)"] }
-            let output = try await Shell.run(args)
-            let response = try decoder.decode(Response.self, from: Data(output.utf8))
-            if let message = response.errors?.first?.message { throw GitHubError.graphQL(message) }
-            guard let search = response.data?.search else { throw GitHubError.graphQL("empty response") }
+            let output = if let cursor {
+                try await GraphQL.run(graphQL, ["q": searchQuery, "cursor": cursor])
+            } else {
+                try await GraphQL.run(graphQL, ["q": searchQuery])
+            }
+            guard let search = try GraphQLResponse<OpenPRsResponse.Payload>.decode(output, with: decoder).payload()?.search else {
+                throw GitHubError.graphQL("empty response")
+            }
             prs += search.nodes.compactMap(\.remotePR)
             cursor = search.pageInfo.hasNextPage ? search.pageInfo.endCursor : nil
         } while cursor != nil && prs.count < maxResults
@@ -68,8 +70,7 @@ enum GitHubError: Error, CustomStringConvertible {
     }
 }
 
-private struct Response: Decodable {
-    struct Message: Decodable { var message: String }
+private enum OpenPRsResponse {
     struct Payload: Decodable { var search: Search }
     struct Search: Decodable {
         struct PageInfo: Decodable {
@@ -79,8 +80,6 @@ private struct Response: Decodable {
         var pageInfo: PageInfo
         var nodes: [Node]
     }
-    var data: Payload?
-    var errors: [Message]?
 }
 
 /// A search hit; every field is optional because non-PR hits decode as empty objects.
