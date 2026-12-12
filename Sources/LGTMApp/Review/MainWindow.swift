@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// The single PRDesk window: reviews on the left, the selected diff in the middle, its files in the inspector.
+/// The single LGTM window: reviews on the left, the selected diff in the middle, its files in the inspector.
 struct MainWindow: View {
     static let id = "main"
 

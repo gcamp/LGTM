@@ -11,12 +11,12 @@ APP="build/$NAME.app"
 rm -rf "$APP" && mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Helpers" "$APP/Contents/Resources"
 cp Resources/Info.plist "$APP/Contents/"
 cp Resources/AppIcon.icns "$APP/Contents/Resources/"
-cp "$BIN/PRDesk" "$APP/Contents/MacOS/$EXECUTABLE"
+cp "$BIN/LGTMApp" "$APP/Contents/MacOS/$EXECUTABLE"
 # Not in MacOS: on a case-insensitive disk Contents/MacOS/lgtm is the app's own LGTM executable.
 cp "$BIN/lgtm" "$APP/Contents/Helpers/lgtm"
 # Bundle.module looks in Bundle.main.resourceURL, i.e. Contents/Resources.
-cp -R "$BIN/PRDesk_PRDesk.bundle" "$APP/Contents/Resources/"
-find "$APP/Contents/Resources/PRDesk_PRDesk.bundle" -name diff.html | grep -q . || { echo "diff.html missing from the resource bundle" >&2; exit 1; }
+cp -R "$BIN/LGTM_LGTMApp.bundle" "$APP/Contents/Resources/"
+find "$APP/Contents/Resources/LGTM_LGTMApp.bundle" -name diff.html | grep -q . || { echo "diff.html missing from the resource bundle" >&2; exit 1; }
 # A stable identity keeps macOS permissions (notifications, badge) across rebuilds; ad-hoc resets them.
 IDENTITY="${LGTM_SIGN_IDENTITY:-$(security find-identity -v -p codesigning | sed -n 's/.*"\(Apple Development: .*\)"/\1/p' | head -1)}"
 if [ -z "$IDENTITY" ]; then

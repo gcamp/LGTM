@@ -1,6 +1,6 @@
 import Foundation
 import Testing
-@testable import PRDesk
+@testable import LGTMApp
 
 struct ReviewStorageTests {
     private let target = ReviewTarget.pullRequest(repo: "Acme/infra", number: 7)

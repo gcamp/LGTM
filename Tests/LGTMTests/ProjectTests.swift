@@ -1,6 +1,6 @@
 import Foundation
 import Testing
-@testable import PRDesk
+@testable import LGTMApp
 
 struct ProjectTests {
     private let day = Date(timeIntervalSince1970: 1_800_000_000)

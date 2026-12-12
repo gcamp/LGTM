@@ -1,18 +1,19 @@
 // swift-tools-version: 6.0
 import PackageDescription
 
+// The app target isn't named LGTM: on a case-insensitive disk its product and module would collide with the `lgtm` CLI's.
 let package = Package(
-    name: "PRDesk",
+    name: "LGTM",
     platforms: [.macOS(.v15)],
     targets: [
         .target(name: "LGTMCore", path: "Sources/LGTMCore"),
         .executableTarget(
-            name: "PRDesk",
+            name: "LGTMApp",
             dependencies: ["LGTMCore"],
-            path: "Sources/PRDesk",
+            path: "Sources/LGTMApp",
             resources: [.copy("Review/Web")]
         ),
         .executableTarget(name: "lgtm", dependencies: ["LGTMCore"], path: "Sources/lgtm"),
-        .testTarget(name: "PRDeskTests", dependencies: ["PRDesk", "LGTMCore", "lgtm"]),
+        .testTarget(name: "LGTMTests", dependencies: ["LGTMApp", "LGTMCore", "lgtm"]),
     ]
 )

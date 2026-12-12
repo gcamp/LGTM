@@ -1,6 +1,6 @@
 import Foundation
 import Testing
-@testable import PRDesk
+@testable import LGTMApp
 
 struct ShellTests {
     // Closing its output before exiting is what let a cancelled wait read the status of a running process.

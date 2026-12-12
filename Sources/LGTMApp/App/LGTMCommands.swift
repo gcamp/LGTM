@@ -5,7 +5,7 @@ extension FocusedValues {
 }
 
 /// The main menu: opening the window, the View toggles and the Review menu, acting on the selected review.
-struct PRDeskCommands: Commands {
+struct LGTMCommands: Commands {
     let store: AppStore
     let hub: ReviewHub
     let poller: PRPoller

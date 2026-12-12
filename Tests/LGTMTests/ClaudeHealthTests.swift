@@ -1,6 +1,6 @@
 import Foundation
 import Testing
-@testable import PRDesk
+@testable import LGTMApp
 
 struct ClaudeHealthTests {
     private static let valid = """

@@ -1,6 +1,6 @@
 import Foundation
 import Testing
-@testable import PRDesk
+@testable import LGTMApp
 
 struct InboxTests {
     static let threadJSON = """

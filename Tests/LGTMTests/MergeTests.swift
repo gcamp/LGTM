@@ -1,6 +1,6 @@
 import Foundation
 import Testing
-@testable import PRDesk
+@testable import LGTMApp
 
 struct MergeTests {
     // MARK: - Method and message from repo settings
@@ -159,7 +159,7 @@ struct MergeTests {
 
     // MARK: - Local cleanup
 
-    @Test func cleanupOnlyTakesPRDesksOwnWorktrees() {
+    @Test func cleanupOnlyTakesLGTMsOwnWorktrees() {
         let clone = "/Users/me/Dev/widgetLib"
         let worktrees = [
             WorktreeEntry(path: clone, branch: "main"),

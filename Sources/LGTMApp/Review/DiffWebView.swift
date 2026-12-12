@@ -100,7 +100,7 @@ struct DiffFile: Decodable, Hashable {
     var dels: Int
 }
 
-/// Messages diff.html posts through `window.webkit.messageHandlers.prdesk`; `key` names the review they belong to.
+/// Messages diff.html posts through `window.webkit.messageHandlers.lgtm`; `key` names the review they belong to.
 struct DiffWebEvent: Decodable {
     var type: String
     var key: String?
@@ -144,17 +144,17 @@ final class DiffPage: NSObject, WKScriptMessageHandler, WKNavigationDelegate, WK
         renderIfPossible()
     }
 
-    /// Calls `window.prdesk.<function>(argument)`; dropped until the page is ready.
+    /// Calls `window.lgtm.<function>(argument)`; dropped until the page is ready.
     func call(_ function: String, _ argument: Any? = nil) {
         guard isReady else { return }
-        let script = argument == nil ? "window.prdesk.\(function)()" : "window.prdesk.\(function)(argument)"
+        let script = argument == nil ? "window.lgtm.\(function)()" : "window.lgtm.\(function)(argument)"
         webView.callAsyncJavaScript(
             script, arguments: argument.map { ["argument": $0] } ?? [:], in: nil, in: .page, completionHandler: nil)
     }
 
     private func makeWebView() -> WKWebView {
         let configuration = WKWebViewConfiguration()
-        configuration.userContentController.add(WeakScriptHandler(self), name: "prdesk")
+        configuration.userContentController.add(WeakScriptHandler(self), name: "lgtm")
         let webView = WKWebView(frame: .zero, configuration: configuration)
         webView.navigationDelegate = self
         webView.uiDelegate = self

@@ -113,7 +113,7 @@ enum PeerMessenger {
         var type = "user"
         var sessionId: String
         var priority = "next"
-        var from = "prdesk"
+        var from = "lgtm"
         var message: Content
 
         enum CodingKeys: String, CodingKey {

@@ -2,6 +2,7 @@
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
+    <!-- Still PRDesk, the app's old name: macOS keys its notification and badge permissions to this identifier. -->
     <key>CFBundleIdentifier</key><string>me.gcamp.PRDesk</string>
     <key>CFBundleName</key><string>LGTM</string>
     <key>CFBundleDisplayName</key><string>LGTM</string>

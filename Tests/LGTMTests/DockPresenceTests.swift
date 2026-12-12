@@ -1,6 +1,6 @@
 import AppKit
 import Testing
-@testable import PRDesk
+@testable import LGTMApp
 
 @MainActor
 struct DockPresenceTests {

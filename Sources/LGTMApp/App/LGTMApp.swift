@@ -1,7 +1,7 @@
 import SwiftUI
 
 @main
-struct PRDeskApp: App {
+struct LGTM: App {
     @State private var store: AppStore
     @State private var poller: PRPoller
     @State private var inbox: InboxPoller
@@ -114,7 +114,7 @@ struct PRDeskApp: App {
         .defaultLaunchBehavior(showsMenuBar || isDebugRun ? .suppressed : .presented)
         .restorationBehavior(.disabled)
         .onChange(of: showsInDockAlways) { _, always in dockPresence.showsAlways = always }
-        .commands { PRDeskCommands(store: store, hub: hub, poller: poller, inbox: inbox, projects: projects, quickActions: quickActions) }
+        .commands { LGTMCommands(store: store, hub: hub, poller: poller, inbox: inbox, projects: projects, quickActions: quickActions) }
 
         WindowGroup("Quick Action", id: QuickActionWindow.id, for: QuickActionRequest.self) { $request in
             if let request {
@@ -138,7 +138,7 @@ struct PRDeskApp: App {
     }
 }
 
-extension PRDeskApp {
+extension LGTM {
     private var showsInDockAlways: Bool { DockMode.effective(dockMode, showsMenuBar: showsMenuBar) == .always }
 }
 

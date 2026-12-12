@@ -261,7 +261,7 @@ const state = {
 
 function post(message) {
   const handlers = window.webkit && window.webkit.messageHandlers;
-  if (handlers && handlers.prdesk) handlers.prdesk.postMessage(JSON.stringify(Object.assign({ key: state.key }, message)));
+  if (handlers && handlers.lgtm) handlers.lgtm.postMessage(JSON.stringify(Object.assign({ key: state.key }, message)));
 }
 
 function publishComments() {
@@ -300,7 +300,7 @@ function restoreViewState(saved, version) {
   state.draftText = sameDiff ? saved.draftText || "" : "";
 }
 
-window.prdesk = {
+window.lgtm = {
   render(doc) {
     const main = document.getElementById("main");
     const switching = doc.key !== state.key;

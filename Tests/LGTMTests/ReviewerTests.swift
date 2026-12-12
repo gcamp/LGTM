@@ -1,6 +1,6 @@
 import Foundation
 import Testing
-@testable import PRDesk
+@testable import LGTMApp
 
 struct ReviewerSuggestionTests {
     private func candidate(_ login: String, _ source: ReviewerCandidate.Source, name: String? = nil, avatar: String? = nil) -> ReviewerCandidate {
