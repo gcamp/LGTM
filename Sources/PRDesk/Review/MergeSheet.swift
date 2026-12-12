@@ -1,0 +1,286 @@
+import SwiftUI
+
+/// Opens the merge sheet for a listed PR.
+struct MergePrompt: Identifiable, Hashable {
+    var repo: String
+    var number: Int
+    var title: String
+    var id: String { "\(repo)#\(number)" }
+}
+
+extension AppStore {
+    /// The listed PR behind a review when merging is worth offering: not a draft, no conflicts.
+    func mergeablePR(_ target: ReviewTarget) -> RemotePR? {
+        guard case .pullRequest(let repo, let number) = target else { return nil }
+        return remotePRs.first { $0.repo == repo && $0.number == number && !$0.isDraft && !$0.hasConflicts }
+    }
+
+    func promptMerge(_ pr: RemotePR) {
+        mergePrompt = MergePrompt(repo: pr.repo, number: pr.number, title: pr.title)
+    }
+
+    /// Drops a merged PR from the lists now; the next poll would only catch up once search does.
+    func noteMerged(_ id: RemotePR.ID) {
+        mergedPRs.insert(id)
+        remotePRs.removeAll { $0.id == id }
+    }
+}
+
+/// Whether the conversation's action bar offers Merge, and how loudly.
+struct MergeOffer: Hashable {
+    var ready: Bool
+    var summary: String
+
+    /// Offered when GitHub would merge now, or auto-merge could wait out what blocks it.
+    init?(pr: RemotePR, conversation: PRConversation?) {
+        guard let conversation, conversation.state == "OPEN", !conversation.isDraft else { return nil }
+        let assessment = MergeAssessment(MergeStatus(conversation, baseRef: pr.baseRef))
+        guard assessment.canMergeNow || assessment.autoMergeCouldWait else { return nil }
+        ready = pr.section == .readyToMerge && assessment.canMergeNow
+        summary = ready ? "Ready to merge" : assessment.blockers.first?.message ?? "Can merge"
+    }
+}
+
+/// The merge sheet's state: the repo's settings, the user's choices and the merge's progress.
+@MainActor
+@Observable
+final class MergeModel {
+    enum Phase: Equatable {
+        case loading, ready, merging(auto: Bool), done(String), failed(String)
+    }
+
+    /// Debug runs print the commands instead of running them.
+    static var dryRun = false
+
+    let prompt: MergePrompt
+    private(set) var info: MergeInfo?
+    private(set) var cleanup: LocalCleanup?
+    var phase = Phase.loading
+    var method = MergeMethod.squash
+    var subject = ""
+    var body = ""
+    var deleteBranch = true
+    var removeWorktree = true
+    /// An empty body leaves GitHub's default (the commit messages) when the repo squashes that way.
+    private(set) var bodyDefaultsToCommits = false
+
+    init(prompt: MergePrompt) {
+        self.prompt = prompt
+    }
+
+    var canMerge: Bool { phase == .ready && info?.assessment.canMergeNow == true }
+    var canAutoMerge: Bool { phase == .ready && info?.offersAutoMerge == true }
+    var isFinished: Bool { if case .done = phase { true } else { false } }
+
+    func load() async {
+        do {
+            let info = try await MergeClient.fetch(repo: prompt.repo, number: prompt.number)
+            apply(info)
+            cleanup = await LocalCleanup.find(repo: info.repo, branch: info.headRef, headOid: info.headOid)
+            phase = .ready
+        } catch {
+            phase = .failed(GitHubClient.describe(error))
+        }
+    }
+
+    /// Prefills the method and squash message the way GitHub's merge box would.
+    func apply(_ info: MergeInfo) {
+        self.info = info
+        method = info.settings.defaultMethod ?? .squash
+        subject = info.settings.squashSubject(title: info.title, number: info.number, onlyCommit: info.onlyCommit)
+        let squashBody = info.settings.squashBody(prBody: info.body)
+        body = squashBody ?? ""
+        bodyDefaultsToCommits = squashBody == nil
+    }
+
+    func request(auto: Bool) -> MergeRequest? {
+        guard let info else { return nil }
+        return MergeRequest(
+            repo: info.repo, number: info.number, method: method, deleteBranch: deleteBranch, subject: subject,
+            body: bodyDefaultsToCommits && body.isEmpty ? nil : body, auto: auto, headOid: info.headOid)
+    }
+
+    func merge(auto: Bool, store: AppStore, poller: PRPoller) async {
+        guard let info, let request = request(auto: auto) else { return }
+        phase = .merging(auto: auto)
+        do {
+            if Self.dryRun {
+                print("would run: \(request.display)")
+            } else {
+                try await Shell.run(request.arguments)
+            }
+        } catch {
+            phase = .failed(GitHubClient.describe(error))
+            return
+        }
+        if auto {
+            phase = .done("Auto-merge is on: GitHub merges #\(info.number) once what blocks it clears.")
+            return
+        }
+        store.noteMerged("\(info.repo)#\(info.number)")
+        var message = "Merged #\(info.number) into \(info.status.baseRef)."
+        if let cleanup, removeWorktree { message += " " + (await remove(cleanup, headOid: info.headOid)) }
+        phase = .done(Self.dryRun ? message + " (dry run)" : message)
+        if !Self.dryRun { await poller.refresh() }
+    }
+
+    private func remove(_ cleanup: LocalCleanup, headOid: String) async -> String {
+        if Self.dryRun {
+            for command in cleanup.commands { print("would run in \(cleanup.clone): \(command.joined(separator: " "))") }
+            return "Removed \(cleanup.worktreeName)."
+        }
+        do {
+            try await cleanup.remove(headOid: headOid)
+            return "Removed \(cleanup.worktreeName) and its local branch."
+        } catch {
+            return GitHubClient.describe(error)
+        }
+    }
+}
+
+/// Confirms a merge: method, squash message, branch deletion, local cleanup and what stands in the way.
+struct MergeSheet: View {
+    @Environment(AppStore.self) private var store
+    @Environment(PRPoller.self) private var poller
+    @Environment(\.dismiss) private var dismiss
+    @State private var model: MergeModel
+
+    init(prompt: MergePrompt) {
+        _model = State(initialValue: MergeModel(prompt: prompt))
+    }
+
+    init(model: MergeModel) {
+        _model = State(initialValue: model)
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            VStack(alignment: .leading, spacing: 3) {
+                Text("Merge #\(String(model.prompt.number)) into \(model.info?.status.baseRef ?? "…")?").font(.headline)
+                Text("\(model.info?.title ?? model.prompt.title) · \(model.prompt.repo)")
+                    .foregroundStyle(.secondary)
+                    .lineLimit(2)
+            }
+            if let info = model.info {
+                options(info)
+                Divider()
+                blockers(info)
+            } else if model.phase == .loading {
+                ProgressView("Reading the repo’s merge settings…").controlSize(.small)
+            }
+            footer
+        }
+        .padding(20)
+        .frame(width: 560)
+        .task { if model.phase == .loading { await model.load() } }
+    }
+
+    @ViewBuilder private func options(_ info: MergeInfo) -> some View {
+        @Bindable var model = model
+        let editable = model.phase == .ready
+        Picker("Method", selection: $model.method) {
+            ForEach(info.settings.allowed, id: \.self) { method in Text(method.title).tag(method) }
+        }
+        .pickerStyle(.menu)
+        .fixedSize()
+        .disabled(!editable || info.settings.allowed.count < 2)
+        switch model.method {
+        case .squash:
+            VStack(alignment: .leading, spacing: 6) {
+                TextField("Commit title", text: $model.subject)
+                TextEditor(text: $model.body)
+                    .font(.callout)
+                    .frame(height: 110)
+                    .scrollContentBackground(.hidden)
+                    .padding(4)
+                    .background(.background.secondary, in: .rect(cornerRadius: 6))
+                    .overlay(alignment: .topLeading) {
+                        if model.body.isEmpty {
+                            Text(model.bodyDefaultsToCommits ? "Empty keeps GitHub’s default: the commit messages" : "No description")
+                                .foregroundStyle(.tertiary)
+                                .padding(9)
+                                .allowsHitTesting(false)
+                        }
+                    }
+            }
+            .disabled(!editable)
+        case .merge:
+            Text("GitHub writes the merge commit’s message.").font(.caption).foregroundStyle(.secondary)
+        case .rebase:
+            Text("Each commit lands on \(info.status.baseRef) as is.").font(.caption).foregroundStyle(.secondary)
+        }
+        VStack(alignment: .leading, spacing: 4) {
+            Toggle("Delete \(info.headRef) on GitHub", isOn: $model.deleteBranch)
+            if info.settings.deleteBranchOnMerge {
+                Text("The repo also deletes merged branches itself.").font(.caption).foregroundStyle(.secondary)
+            }
+            if let cleanup = model.cleanup {
+                Toggle("Remove the worktree \(cleanup.worktreeName) and the local branch", isOn: $model.removeWorktree)
+                    .help(cleanup.worktree)
+            }
+        }
+        .disabled(!editable)
+    }
+
+    @ViewBuilder private func blockers(_ info: MergeInfo) -> some View {
+        let assessment = info.assessment
+        VStack(alignment: .leading, spacing: 6) {
+            if assessment.blockers.isEmpty {
+                row("Checks pass and nothing blocks the merge.", symbol: "checkmark.circle.fill", color: .green)
+            }
+            ForEach(assessment.blockers, id: \.self) { blocker in
+                if blocker.blocking {
+                    row(blocker.message, symbol: "xmark.octagon.fill", color: .red)
+                } else {
+                    row(blocker.message, symbol: "exclamationmark.triangle.fill", color: .orange)
+                }
+            }
+            if info.autoMergeEnabled {
+                row("Auto-merge is already on.", symbol: "clock.arrow.circlepath", color: .secondary)
+            } else if info.offersAutoMerge {
+                row("Merge when ready turns on auto-merge: GitHub merges once these clear.", symbol: "clock.arrow.circlepath",
+                    color: .secondary)
+            }
+        }
+        .font(.callout)
+    }
+
+    private func row(_ text: String, symbol: String, color: Color) -> some View {
+        Label {
+            Text(text).fixedSize(horizontal: false, vertical: true)
+        } icon: {
+            Image(systemName: symbol).foregroundStyle(color)
+        }
+    }
+
+    @ViewBuilder private var footer: some View {
+        switch model.phase {
+        case .merging(let auto):
+            HStack(spacing: 6) {
+                ProgressView().controlSize(.small)
+                Text(auto ? "Turning on auto-merge…" : "Merging…").foregroundStyle(.secondary)
+            }
+        case .done(let message):
+            row(message, symbol: "arrow.triangle.merge", color: .purple)
+        case .failed(let message):
+            row(message, symbol: "exclamationmark.triangle.fill", color: .red).textSelection(.enabled)
+        case .loading, .ready:
+            EmptyView()
+        }
+        HStack {
+            Spacer()
+            if model.isFinished {
+                Button("Done") { dismiss() }.keyboardShortcut(.defaultAction)
+            } else {
+                Button("Cancel", role: .cancel) { dismiss() }
+                if model.canAutoMerge {
+                    Button("Merge When Ready") { Task { await model.merge(auto: true, store: store, poller: poller) } }
+                }
+                Button("Merge") { Task { await model.merge(auto: false, store: store, poller: poller) } }
+                    .buttonStyle(.borderedProminent)
+                    .keyboardShortcut(model.canMerge ? .defaultAction : nil)
+                    .disabled(!model.canMerge)
+            }
+        }
+    }
+}

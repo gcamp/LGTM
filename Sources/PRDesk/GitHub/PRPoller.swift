@@ -36,7 +36,7 @@ final class PRPoller {
             let fetched = try await GitHubClient.fetchOpenPRs()
             let handled = HandledReviews.apply(to: fetched)
             notifyTransitions(in: handled.prs, reopened: handled.reopened)
-            store.remotePRs = handled.prs
+            store.remotePRs = handled.prs.filter { !store.mergedPRs.contains($0.id) }
             store.lastError = nil
             lastRefreshed = .now
             onRefreshed?()
