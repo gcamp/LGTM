@@ -4,6 +4,9 @@ struct SettingsView: View {
     @AppStorage(Preferences.notificationsEnabledKey) private var notificationsEnabled = false
     @AppStorage(Preferences.pollIntervalKey) private var pollInterval = Preferences.defaultPollInterval
     @AppStorage(Preferences.inboxInBadgeKey) private var countsInboxInBadge = true
+    @AppStorage(Preferences.showsMenuBarKey) private var showsMenuBar = false
+    @AppStorage(Preferences.dockModeKey) private var dockMode = DockMode.always
+    @AppStorage(Preferences.badgesDockKey) private var badgesDock = true
     @State private var launchAtLogin = LaunchAtLogin.isEnabled
     @State private var launchError: String?
 
@@ -32,6 +35,18 @@ struct SettingsView: View {
                 .disabled(!notificationsEnabled)
             }
             Section("General") {
+                Toggle("Show in menu bar", isOn: $showsMenuBar)
+                Picker("Show in Dock", selection: $dockMode) {
+                    Text("Always").tag(DockMode.always)
+                    Text("Only while a window is open").tag(DockMode.whileWindowOpen)
+                }
+                .disabled(!showsMenuBar)
+                if !showsMenuBar {
+                    Text("Always, while the menu bar item is off, so \(AppName.display) stays reachable.")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+                Toggle("Badge the Dock icon", isOn: $badgesDock)
                 Toggle("Launch at login", isOn: $launchAtLogin)
                 if let launchError {
                     Text(launchError)
@@ -45,6 +60,9 @@ struct SettingsView: View {
         .fixedSize(horizontal: false, vertical: true)
         .onChange(of: notificationsEnabled) { _, enabled in
             if enabled { Task { await Notifier.requestAuthorization() } }
+        }
+        .onChange(of: showsMenuBar) { _, shown in
+            if !shown { dockMode = .always }
         }
         .onChange(of: launchAtLogin) { _, enabled in
             updateLaunchAtLogin(enabled)

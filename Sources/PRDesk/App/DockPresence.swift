@@ -1,29 +1,53 @@
 import AppKit
 import Observation
+import SwiftUI
 
-/// Shows PRDesk in the Dock and Cmd-Tab, with its main menu, while any of its windows is open.
+/// Where the app shows besides its windows. Without the menu bar item the Dock is the only way back, so it stays.
+enum DockMode: String, CaseIterable {
+    case always, whileWindowOpen
+
+    static func effective(_ mode: DockMode, showsMenuBar: Bool) -> DockMode {
+        showsMenuBar ? mode : .always
+    }
+}
+
+/// Shows the app in the Dock and Cmd-Tab, with its main menu, always or only while any of its windows is open.
 @MainActor
 @Observable
 final class DockPresence {
     typealias PolicySetter = @MainActor (NSApplication.ActivationPolicy) -> Void
 
+    /// Keeps the app regular with no window open.
+    var showsAlways = false {
+        didSet { update() }
+    }
+
     @ObservationIgnored private var openWindows: Set<String> = []
     @ObservationIgnored private let setPolicy: PolicySetter
+    /// LSUIElement starts the app as an accessory.
+    @ObservationIgnored private var applied: NSApplication.ActivationPolicy = .accessory
 
     init(setPolicy: @escaping PolicySetter = DockPresence.applyToApp) {
         self.setPolicy = setPolicy
     }
 
-    var isRegular: Bool { !openWindows.isEmpty }
+    var isRegular: Bool { showsAlways || !openWindows.isEmpty }
 
     func windowOpened(_ id: String) {
-        guard openWindows.insert(id).inserted, openWindows.count == 1 else { return }
-        setPolicy(.regular)
+        guard openWindows.insert(id).inserted else { return }
+        update()
     }
 
     func windowClosed(_ id: String) {
-        guard openWindows.remove(id) != nil, openWindows.isEmpty else { return }
-        setPolicy(.accessory)
+        guard openWindows.remove(id) != nil else { return }
+        update()
+    }
+
+    private func update() {
+        let policy: NSApplication.ActivationPolicy = isRegular ? .regular : .accessory
+        guard policy != applied else { return }
+        applied = policy
+        setPolicy(policy)
     }
 
     static func applyToApp(_ policy: NSApplication.ActivationPolicy) {
@@ -31,5 +55,73 @@ final class DockPresence {
         NSApp.setActivationPolicy(policy)
         // An accessory app that turns regular only shows its menu bar once activated again.
         if policy == .regular { DispatchQueue.main.async { NSApp.activate() } }
+    }
+}
+
+/// The Dock icon's badge: the menu bar's attention count, kept live.
+@MainActor
+final class DockBadge {
+    private let store: AppStore
+    private var defaultsObserver: NSObjectProtocol?
+
+    init(store: AppStore) {
+        self.store = store
+    }
+
+    static func label(count: Int, enabled: Bool) -> String? {
+        enabled && count > 0 ? "\(count)" : nil
+    }
+
+    func start() {
+        defaultsObserver = NotificationCenter.default.addObserver(
+            forName: UserDefaults.didChangeNotification, object: nil, queue: .main
+        ) { [weak self] _ in
+            MainActor.assumeIsolated { self?.update() }
+        }
+        update()
+    }
+
+    private func update() {
+        let label = withObservationTracking {
+            Self.label(count: store.attentionCount(countingInbox: Preferences.countsInboxInBadge), enabled: Preferences.badgesDock)
+        } onChange: { [weak self] in
+            Task { @MainActor in self?.update() }
+        }
+        if NSApp.dockTile.badgeLabel != label { NSApp.dockTile.badgeLabel = label }
+    }
+}
+
+/// Opens the main window from AppKit callbacks (a Dock click), with an `openWindow` a view handed over.
+@MainActor
+enum MainWindowOpener {
+    static var action: OpenWindowAction?
+
+    static func open() {
+        if let action {
+            action(id: MainWindow.id)
+        } else {
+            NSApp.windows.first { $0.identifier?.rawValue.hasPrefix("\(MainWindow.id)-") == true }?.makeKeyAndOrderFront(nil)
+        }
+        NSApp.activate()
+    }
+}
+
+/// Keeps the app alive without windows and brings the main window back on a Dock click.
+final class AppDelegate: NSObject, NSApplicationDelegate {
+    /// Set by the app before launch: applies the Dock settings once NSApp is ready.
+    @MainActor static var onLaunch: (() -> Void)?
+
+    func applicationDidFinishLaunching(_ notification: Notification) {
+        MainActor.assumeIsolated { Self.onLaunch?() }
+    }
+
+    func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool {
+        false
+    }
+
+    func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows: Bool) -> Bool {
+        guard !hasVisibleWindows else { return true }
+        MainActor.assumeIsolated { MainWindowOpener.open() }
+        return false
     }
 }

@@ -8,8 +8,13 @@ struct PRDeskApp: App {
     @State private var hub: ReviewHub
     @State private var projects: ProjectStore
     @State private var quickActions: QuickActionRunner
-    @State private var dockPresence = DockPresence()
+    @State private var dockPresence: DockPresence
+    @NSApplicationDelegateAdaptor(AppDelegate.self) private var appDelegate
+    @AppStorage(Preferences.showsMenuBarKey) private var showsMenuBar = false
+    @AppStorage(Preferences.dockModeKey) private var dockMode = DockMode.always
     private let trialStore: TrialStore
+    /// Debug runs render offscreen and must not open the real window.
+    private let isDebugRun: Bool
 
     init() {
         let store = AppStore()
@@ -25,13 +30,22 @@ struct PRDeskApp: App {
         _store = State(initialValue: store)
         _poller = State(initialValue: poller)
         _hub = State(initialValue: hub)
-        if ProcessInfo.processInfo.environment["PRDESK_DEBUG"] != nil {
+        let dockPresence = DockPresence()
+        _dockPresence = State(initialValue: dockPresence)
+        isDebugRun = ProcessInfo.processInfo.environment["PRDESK_DEBUG"] != nil
+        if isDebugRun {
             DebugCommands.runIfRequested(
                 store: store, trialStore: trialStore, poller: poller, inbox: inbox, hub: hub, projects: projects, quickActions: quickActions)
             return
         }
         Notifier.configure()
         LaunchAtLogin.restore()
+        Preferences.coerceDockMode()
+        let dockBadge = DockBadge(store: store)
+        AppDelegate.onLaunch = {
+            dockPresence.showsAlways = DockMode.effective(Preferences.dockMode, showsMenuBar: Preferences.showsMenuBar) == .always
+            dockBadge.start()
+        }
         poller.start()
         inbox.start()
         trialStore.start()
@@ -43,7 +57,7 @@ struct PRDeskApp: App {
     }
 
     var body: some Scene {
-        MenuBarExtra {
+        MenuBarExtra(isInserted: $showsMenuBar) {
             MenuContentView()
                 .environment(store)
                 .environment(poller)
@@ -52,7 +66,7 @@ struct PRDeskApp: App {
                 .environment(projects)
                 .environment(quickActions)
         } label: {
-            MenuBarLabel(store: store)
+            MenuBarLabel(store: store).modifier(CapturesOpenWindow())
         }
         .menuBarExtraStyle(.window)
 
@@ -64,12 +78,15 @@ struct PRDeskApp: App {
                 .environment(hub)
                 .environment(projects)
                 .environment(quickActions)
+                .modifier(CapturesOpenWindow())
                 .onAppear { dockPresence.windowOpened(MainWindow.id) }
                 .onDisappear { dockPresence.windowClosed(MainWindow.id) }
         }
         .defaultSize(width: 1500, height: 920)
-        .defaultLaunchBehavior(.suppressed)
+        // Without the menu bar item, launching the app is how the user gets to it.
+        .defaultLaunchBehavior(showsMenuBar || isDebugRun ? .suppressed : .presented)
         .restorationBehavior(.disabled)
+        .onChange(of: showsInDockAlways) { _, always in dockPresence.showsAlways = always }
         .commands { PRDeskCommands(store: store, hub: hub, poller: poller, inbox: inbox, projects: projects, quickActions: quickActions) }
 
         WindowGroup("Quick Action", id: QuickActionWindow.id, for: QuickActionRequest.self) { $request in
@@ -93,6 +110,10 @@ struct PRDeskApp: App {
     }
 }
 
+extension PRDeskApp {
+    private var showsInDockAlways: Bool { DockMode.effective(dockMode, showsMenuBar: showsMenuBar) == .always }
+}
+
 struct MenuBarLabel: View {
     let store: AppStore
     @AppStorage(Preferences.inboxInBadgeKey) private var countsInbox = true
@@ -105,5 +126,14 @@ struct MenuBarLabel: View {
         } else {
             Image(systemName: "arrow.triangle.pull")
         }
+    }
+}
+
+/// Hands `openWindow` to AppKit callbacks once the menu bar label or the main window exists.
+struct CapturesOpenWindow: ViewModifier {
+    @Environment(\.openWindow) private var openWindow
+
+    func body(content: Content) -> some View {
+        content.onAppear { MainWindowOpener.action = openWindow }
     }
 }

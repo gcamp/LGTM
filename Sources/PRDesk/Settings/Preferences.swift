@@ -8,12 +8,32 @@ enum Preferences {
     static let defaultPollInterval: Double = 120
     static let launchAtLoginKey = "launchAtLogin"
     static let inboxInBadgeKey = "inboxInBadge"
+    static let showsMenuBarKey = "showsMenuBarItem"
+    static let dockModeKey = "dockMode"
+    static let badgesDockKey = "badgesDock"
 
     static var notificationsEnabled: Bool { UserDefaults.standard.bool(forKey: notificationsEnabledKey) }
 
     static var pollInterval: Double {
         let value = UserDefaults.standard.double(forKey: pollIntervalKey)
         return value > 0 ? value : defaultPollInterval
+    }
+
+    static var countsInboxInBadge: Bool { bool(inboxInBadgeKey, default: true) }
+    static var badgesDock: Bool { bool(badgesDockKey, default: true) }
+    static var showsMenuBar: Bool { bool(showsMenuBarKey, default: false) }
+
+    static var dockMode: DockMode {
+        UserDefaults.standard.string(forKey: dockModeKey).flatMap(DockMode.init(rawValue:)) ?? .always
+    }
+
+    /// Never leaves the app with neither a menu bar item nor a Dock icon.
+    static func coerceDockMode() {
+        if !showsMenuBar && dockMode != .always { UserDefaults.standard.set(DockMode.always.rawValue, forKey: dockModeKey) }
+    }
+
+    private static func bool(_ key: String, default value: Bool) -> Bool {
+        UserDefaults.standard.object(forKey: key) as? Bool ?? value
     }
 
     static func isEnabled(_ kind: Notifier.Kind) -> Bool {
