@@ -29,3 +29,21 @@ struct Glyph {
         }
     }
 }
+
+extension Glyph {
+    /// The filter's symbol for a status, matching the row that shows it.
+    init(status: SidebarStatus) {
+        switch status {
+        case .notReviewed: self.init(symbol: "circle.dashed", color: .secondary)
+        case .waitingOnClaude: self.init(symbol: "hourglass", color: .blue)
+        case .newCommits: self.init(symbol: "arrow.triangle.branch", color: .green)
+        case .quickActionRunning: self.init(symbol: "gearshape.2", color: .blue)
+        case .draft: self.init(section: .draft)
+        case .ciFailing: self.init(section: .ciFailing)
+        case .changesRequested: self.init(section: .changesRequested)
+        case .handled: self.init(symbol: "checkmark.circle", color: .secondary)
+        case .awaitingReview: self.init(section: .awaitingReview)
+        case .readyToMerge: self.init(section: .readyToMerge)
+        }
+    }
+}

@@ -10,8 +10,8 @@ import WebKit
 /// exercises the handled-mark rules on synthetic PRs. <target> is trial:<id> or pr:<owner/name>#<n>.
 /// projects prints the sidebar grouping and suggestions; snapshot:project[:<id>] renders a project page (the first
 /// project without an id). PRDESK_DEBUG_ACCEPT=1 accepts every suggestion first, only when PRDESK_HOME points at a copy.
-/// PRDESK_DEBUG_FILTER=needs-me filters the sidebar of a project snapshot, which also renders every waiting tail expanded;
-/// PRDESK_DEBUG_NO_INBOX=1 hides the inbox so the projects fit. PRDESK_DEBUG_HANDLE=1 toggles a
+/// PRDESK_DEBUG_FILTER=needs-me filters the sidebar of a project snapshot, which also renders every waiting tail expanded
+/// and the filter popover open; PRDESK_DEBUG_NO_INBOX=1 hides the inbox so the projects fit. PRDESK_DEBUG_HANDLE=1 toggles a
 /// changes-requested PR's handled mark after its snapshot and renders it again, only when PRDESK_HOME points at a copy.
 /// inbox prints the GitHub notifications inbox, then the read/done `gh` commands it would run, without running them.
 /// snapshot:inbox renders the inbox, rows with and without hover, and the first thread opened, read-only.
@@ -247,9 +247,32 @@ enum DebugCommands {
             try await captureBoth(window, state: state, name: "project-")
             defaults.set((store.sidebar.groups.map(\.id) + ["prs"]).joined(separator: "\n"), forKey: tailsKey)
             try await captureBoth(window, state: state, name: "project-tails-")
+            window.orderOut(nil)
+            try await snapshotFilterPopover(root)
         } catch {
             print("error: \(error)")
         }
+    }
+
+    /// The main window again with the filter popover open, and the popover's own window.
+    private static func snapshotFilterPopover(_ root: some View) async throws {
+        DebugFilter.showsPopover = true
+        defer { DebugFilter.showsPopover = false }
+        let window = offscreenWindow(root)
+        try await Task.sleep(for: .seconds(2))
+        guard let popover = NSApp.windows.first(where: { $0.isVisible && String(describing: type(of: $0)).contains("Popover") }) else {
+            return print("no popover window")
+        }
+        for (appearanceName, appearance) in [("light", NSAppearance.Name.aqua), ("dark", .darkAqua)] {
+            window.appearance = NSAppearance(named: appearance)
+            popover.appearance = NSAppearance(named: appearance)
+            try await Task.sleep(for: .milliseconds(800))
+            for (name, shown) in [("filter-window", window), ("filter-popover", popover)] {
+                try await bitmap(of: shown, webView: nil)?.representation(using: .png, properties: [:])?
+                    .write(to: URL(fileURLWithPath: "/tmp/prdesk-snapshot-\(name)-\(appearanceName).png"))
+            }
+        }
+        print("wrote /tmp/prdesk-snapshot-filter-{window,popover}-{light,dark}.png")
     }
 
     static func offscreenWindow(_ root: some View, size: NSSize = NSSize(width: 1500, height: 920)) -> NSWindow {
