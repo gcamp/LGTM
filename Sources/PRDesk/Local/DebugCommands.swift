@@ -18,6 +18,7 @@ import WebKit
 /// PRDESK_DEBUG_SNOOZE=1 also renders the project alone with hover controls shown, and the snooze picker's modes.
 /// inbox prints the GitHub notifications inbox, then the read/done `gh` commands it would run, without running them.
 /// snapshot:inbox renders the inbox, rows with and without hover, and the first thread opened, read-only.
+/// claude-health runs the read-only Claude Code check and snapshots its Settings section.
 /// inbox-shelf loads a read thread's page, prints its notification bar's forms and presses Done with GitHub blocked;
 /// run it from a copy of LGTM.app so the web view is signed in.
 @MainActor
@@ -49,6 +50,8 @@ enum DebugCommands {
                     target, store: store, poller: poller, inbox: inbox, hub: hub, projects: projects, quickActions: quickActions)
             } else if command == "handled-check" {
                 checkHandledRules()
+            } else if command == "claude-health" {
+                await ClaudeHealthDebug.run(hub: hub)
             } else if command.hasPrefix("send:") {
                 await sendLive(String(command.dropFirst("send:".count)))
             } else if await QuickActionDebug.run(command, projects: projects) {

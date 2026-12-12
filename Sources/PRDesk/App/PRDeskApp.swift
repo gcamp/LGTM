@@ -9,6 +9,7 @@ struct PRDeskApp: App {
     @State private var projects: ProjectStore
     @State private var quickActions: QuickActionRunner
     @State private var dockPresence: DockPresence
+    @State private var claudeHealth = ClaudeHealthMonitor()
     @NSApplicationDelegateAdaptor(AppDelegate.self) private var appDelegate
     @AppStorage(Preferences.showsMenuBarKey) private var showsMenuBar = false
     @AppStorage(Preferences.dockModeKey) private var dockMode = DockMode.always
@@ -70,6 +71,7 @@ struct PRDeskApp: App {
             Task { await snoozeWaker.pullRequestsRefreshed() }
         }
         snoozeWaker.start()
+        claudeHealth.start()
         quickActions.resumeTracking()
         store.replyStore.onNewReplies = hub.repliesArrived
         store.replyStore.start()
@@ -97,6 +99,7 @@ struct PRDeskApp: App {
                 .environment(hub)
                 .environment(projects)
                 .environment(quickActions)
+                .environment(claudeHealth)
                 .modifier(CapturesOpenWindow())
                 .onAppear { dockPresence.windowOpened(MainWindow.id) }
                 .onDisappear { dockPresence.windowClosed(MainWindow.id) }
@@ -123,6 +126,7 @@ struct PRDeskApp: App {
 
         Settings {
             SettingsView()
+                .environment(claudeHealth)
                 .onAppear { dockPresence.windowOpened("settings") }
                 .onDisappear { dockPresence.windowClosed("settings") }
         }
