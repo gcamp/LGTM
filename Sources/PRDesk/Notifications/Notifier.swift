@@ -25,8 +25,8 @@ enum Notifier {
 
     private static let delegate = NotificationDelegate()
 
-    /// Called with the thread id when the user clicks a GitHub notification banner, after its page opened.
-    @MainActor static var onThreadOpened: ((String) -> Void)?
+    /// Called with the thread id when the user clicks a GitHub notification banner; false opens its page in the browser.
+    @MainActor static var onThreadOpened: ((String) -> Bool)?
 
     /// UNUserNotificationCenter traps without a bundle identifier.
     static var isAvailable: Bool { Bundle.main.bundleIdentifier != nil }
@@ -71,8 +71,8 @@ private final class NotificationDelegate: NSObject, UNUserNotificationCenterDele
         guard let string = info["url"] as? String, let url = URL(string: string) else { return }
         let thread = info["thread"] as? String
         await MainActor.run {
+            if let thread, Notifier.onThreadOpened?(thread) == true { return }
             _ = NSWorkspace.shared.open(url)
-            if let thread { Notifier.onThreadOpened?(thread) }
         }
     }
 

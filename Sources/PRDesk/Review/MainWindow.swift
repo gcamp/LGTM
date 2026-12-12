@@ -6,6 +6,7 @@ struct MainWindow: View {
 
     @Environment(AppStore.self) private var store
     @Environment(ReviewHub.self) private var hub
+    @Environment(InboxPoller.self) private var inbox
     @Environment(\.openURL) private var openURL
     @Environment(\.controlActiveState) private var controlActiveState
     @State private var window: MainWindowState
@@ -36,6 +37,7 @@ struct MainWindow: View {
         .onChange(of: hub.targets) { hub.reviewsChanged() }
         .onChange(of: store.projects) { hub.reviewsChanged() }
         .onChange(of: store.inbox.map(\.id)) { hub.reviewsChanged() }
+        .onChange(of: hub.inboxOpening, initial: true) { _, opening in show(opening) }
         .onChange(of: store.tipWatcher.tips) { _, tips in
             for (target, tip) in tips { hub.noteTip(tip, for: target) }
         }
@@ -59,6 +61,8 @@ struct MainWindow: View {
     @ViewBuilder private var detail: some View {
         if let model = hub.selectedModel {
             ReviewDetail(model: model, window: window)
+        } else if let item = shownInboxItem {
+            InboxPane(item: item, browser: window.inboxBrowser)
         } else if !hub.selectedInboxIDs.isEmpty {
             InboxDetail(items: store.inboxItems(hub.selectedInboxIDs))
         } else if let projectId = hub.selectedProject {
@@ -70,6 +74,19 @@ struct MainWindow: View {
                 "Nothing to review", systemImage: "arrow.triangle.pull",
                 description: Text("Branches Claude registers for review and your GitHub drafts show up here."))
         }
+    }
+
+    /// The selected thread when it is the one the browser shows; others wait for a click or Return.
+    private var shownInboxItem: InboxItem? {
+        let ids = hub.selectedInboxIDs
+        guard ids.count == 1, ids.first == window.inboxBrowser.threadId else { return nil }
+        return store.inboxItems(ids).first
+    }
+
+    private func show(_ opening: InboxOpening?) {
+        guard let opening, let item = inbox.item(opening.id) else { return }
+        if window.inboxBrowser.threadId != item.id { window.inboxBrowser.show(inbox.pageURL(for: item), threadId: item.id) }
+        if item.unread { inbox.markRead([item]) }
     }
 
     @ViewBuilder private var inspector: some View {

@@ -10,6 +10,7 @@ enum ReviewSheet: String, Identifiable {
 @Observable
 final class MainWindowState {
     let page = DiffPage()
+    let inboxBrowser = InboxBrowser()
     var showsInspector = true
     var sheet: ReviewSheet?
     var confirmingPublish = false

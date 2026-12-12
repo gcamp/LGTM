@@ -140,9 +140,9 @@ struct MenuContentView: View {
         Task { await inbox.refresh() }
     }
 
-    private func openNotification(_ item: InboxItem) {
-        inbox.open(item)
-        dismiss()
+    private func openNotification(_ id: InboxItem.ID) {
+        hub.openInbox(id)
+        openMainWindow()
     }
 
     private func openReview(_ target: ReviewTarget) {

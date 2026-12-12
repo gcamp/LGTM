@@ -46,6 +46,12 @@ struct PRDeskApp: App {
             dockPresence.showsAlways = DockMode.effective(Preferences.dockMode, showsMenuBar: Preferences.showsMenuBar) == .always
             dockBadge.start()
         }
+        Notifier.onThreadOpened = { id in
+            guard inbox.item(id) != nil else { return false }
+            hub.openInbox(id)
+            MainWindowOpener.open()
+            return true
+        }
         poller.start()
         inbox.start()
         trialStore.start()

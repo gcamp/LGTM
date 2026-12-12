@@ -24,7 +24,6 @@ final class InboxPoller {
     @ObservationIgnored private var overrides = InboxOverrides()
     /// Thread updates seen by the previous poll; nil until the first one, so launch doesn't notify.
     @ObservationIgnored private var seen: [InboxItem.ID: Date]?
-    @ObservationIgnored private var lastOpened: (id: InboxItem.ID, at: Date)?
     /// The user's numeric GitHub id, for the notification referrer; cached so pages open with it before the first poll.
     @ObservationIgnored private var userId = UserDefaults.standard.object(forKey: Preferences.githubUserIdKey) as? Int
     @ObservationIgnored private var checkedUserId = false
@@ -35,7 +34,6 @@ final class InboxPoller {
 
     func start() {
         guard defaultsObserver == nil else { return }
-        Notifier.onThreadOpened = { [weak self] id in self?.openedFromNotification(id) }
         defaultsObserver = NotificationCenter.default.addObserver(
             forName: UserDefaults.didChangeNotification, object: nil, queue: .main
         ) { [weak self] _ in
@@ -155,12 +153,9 @@ final class InboxPoller {
         store.inbox.first { $0.id == id }
     }
 
-    /// Opens the thread's page and marks it read on GitHub.
-    func open(_ item: InboxItem) {
-        // A double-click in the sidebar also delivers the single click.
-        if let lastOpened, lastOpened.id == item.id, Date.now.timeIntervalSince(lastOpened.at) < 1 { return }
-        lastOpened = (item.id, .now)
-        NSWorkspace.shared.open(pageURL(for: item))
+    /// Opens the thread's page, or `url` when the user navigated from it, in the default browser and marks it read.
+    func openInBrowser(_ item: InboxItem, at url: URL? = nil) {
+        NSWorkspace.shared.open(url ?? pageURL(for: item))
         if item.unread { markRead([item]) }
     }
 
@@ -191,12 +186,6 @@ final class InboxPoller {
     @discardableResult
     func markAllDone() -> Task<Void, Never> {
         markDone(store.inbox)
-    }
-
-    /// The system notification already opened the page.
-    private func openedFromNotification(_ id: InboxItem.ID) {
-        guard let item = fetched.first(where: { $0.id == id }) else { return }
-        markRead([item])
     }
 
     private func send(_ command: [String]) async -> Bool {

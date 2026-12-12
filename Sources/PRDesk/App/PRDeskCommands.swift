@@ -68,7 +68,10 @@ struct PRDeskCommands: Commands {
         }
         CommandMenu("Inbox") {
             let items = selectedInbox
-            Button("Open in Browser") { items.forEach(inbox.open) }
+            Button("Open") { if let item = items.first { hub.openInbox(item.id) } }
+                .disabled(items.count != 1)
+            Button("Open in Browser") { openInBrowser(items) }
+                .keyboardShortcut(items.isEmpty ? nil : Self.openInBrowserShortcut)
                 .disabled(items.isEmpty)
             Button("Mark as Read") { inbox.markRead(items) }
                 .keyboardShortcut("u", modifiers: [.command, .shift])
@@ -76,6 +79,17 @@ struct PRDeskCommands: Commands {
             Button("Mark as Done") { inbox.markDone(items) }
                 .keyboardShortcut("d", modifiers: [.command, .shift])
                 .disabled(items.isEmpty)
+        }
+    }
+
+    /// Shared with the Review menu, which only takes it while no notification is selected.
+    private static let openInBrowserShortcut = KeyboardShortcut("o", modifiers: [.command, .shift])
+
+    /// The open thread goes where the user navigated to in the window.
+    private func openInBrowser(_ items: [InboxItem]) {
+        for item in items {
+            let browser = window?.inboxBrowser
+            inbox.openInBrowser(item, at: browser?.threadId == item.id ? browser?.currentURL : nil)
         }
     }
 
@@ -107,7 +121,7 @@ struct PRDeskCommands: Commands {
             .keyboardShortcut("l", modifiers: [.command, .shift])
             .disabled(model?.canToggleSinceLastReview != true || model?.isLoading == true)
         Button("Open in Browser") { if let model { window?.openInBrowser(model) } }
-            .keyboardShortcut("o", modifiers: [.command, .shift])
+            .keyboardShortcut(selectedInbox.isEmpty ? Self.openInBrowserShortcut : nil)
             .disabled(model?.context?.pullRequest == nil)
         Button("Show Project Notes") { if let id = hub.selectedReviewProject?.id { hub.selectedProject = id } }
             .keyboardShortcut("n", modifiers: [.command, .shift])

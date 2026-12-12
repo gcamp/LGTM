@@ -87,14 +87,19 @@ struct InboxCaption: View {
     }
 }
 
-/// Open / Mark as Read / Mark as Done, for context menus.
+/// Open / Open in Browser / Mark as Read / Mark as Done, for context menus. `open` shows a thread in the main window.
 struct InboxActions: View {
     @Environment(InboxPoller.self) private var inbox
     let items: [InboxItem]
-    let open: (InboxItem) -> Void
+    let open: (InboxItem.ID) -> Void
 
     var body: some View {
-        Button("Open", systemImage: "safari") { items.forEach(open) }
+        if items.count == 1, let item = items.first {
+            Button("Open", systemImage: "macwindow") { open(item.id) }
+        }
+        Button(items.count == 1 ? "Open in Browser" : "Open All in Browser", systemImage: "safari") {
+            items.forEach { inbox.openInBrowser($0) }
+        }
         Button("Mark as Read", systemImage: "envelope.open") { inbox.markRead(items) }
             .disabled(!items.contains(where: \.unread))
         Button("Mark as Done", systemImage: "checkmark") { inbox.markDone(items) }
@@ -118,7 +123,7 @@ struct InboxDoneButton: View {
 struct InboxMenuSection: View {
     @Environment(AppStore.self) private var store
     @Environment(InboxPoller.self) private var inbox
-    let open: (InboxItem) -> Void
+    let open: (InboxItem.ID) -> Void
     @State private var confirmingAllDone = false
 
     var body: some View {
@@ -158,7 +163,7 @@ struct InboxMenuSection: View {
 
 private struct InboxMenuRow: View {
     let item: InboxItem
-    let open: (InboxItem) -> Void
+    let open: (InboxItem.ID) -> Void
     @State private var isHovered = false
 
     var body: some View {
@@ -180,14 +185,14 @@ private struct InboxMenuRow: View {
         .contentShape(.rect)
         .background(isHovered ? Color.primary.opacity(0.08) : .clear, in: .rect(cornerRadius: 6))
         .onHover { isHovered = $0 }
-        .onTapGesture { open(item) }
+        .onTapGesture { open(item.id) }
         .contextMenu { InboxActions(items: [item], open: open) }
     }
 }
 
-/// A notification in the main window's sidebar. A click opens it, like in the popover; selection drives the keyboard.
+/// A notification in the main window's sidebar. A click opens it in the window; keyboard selection waits for Return.
 struct InboxSidebarRow: View {
-    @Environment(InboxPoller.self) private var inbox
+    @Environment(ReviewHub.self) private var hub
     let item: InboxItem
     @State private var isHovered = false
 
@@ -211,13 +216,14 @@ struct InboxSidebarRow: View {
 
     private func openUnlessExtendingSelection() {
         guard NSEvent.modifierFlags.isDisjoint(with: [.command, .shift]) else { return }
-        inbox.open(item)
+        hub.openInbox(item.id)
     }
 }
 
-/// The main window's detail when notifications are selected.
+/// The main window's detail when notifications are selected but none is open.
 struct InboxDetail: View {
     @Environment(InboxPoller.self) private var inbox
+    @Environment(ReviewHub.self) private var hub
     let items: [InboxItem]
 
     var body: some View {
@@ -242,7 +248,11 @@ struct InboxDetail: View {
 
     private var actions: some View {
         HStack {
-            Button(items.count == 1 ? "Open in Browser" : "Open All") { items.forEach(inbox.open) }
+            if items.count == 1, let item = items.first {
+                Button("Open") { hub.openInbox(item.id) }
+                    .keyboardShortcut(.defaultAction)
+            }
+            Button(items.count == 1 ? "Open in Browser" : "Open All in Browser") { items.forEach { inbox.openInBrowser($0) } }
             Button("Mark as Read") { inbox.markRead(items) }
                 .disabled(!items.contains(where: \.unread))
             Button("Mark as Done") { inbox.markDone(items) }

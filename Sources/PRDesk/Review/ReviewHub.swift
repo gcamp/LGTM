@@ -15,6 +15,12 @@ enum SidebarSelection: Hashable {
     case inbox(InboxItem.ID)
 }
 
+/// An inbox thread to show as a page in the main window; `serial` tells opening it again apart.
+struct InboxOpening: Equatable {
+    var id: InboxItem.ID
+    var serial: Int
+}
+
 /// The reviews the main window lists, which one is selected, and a model per review so switching keeps its state.
 @MainActor
 @Observable
@@ -25,6 +31,7 @@ final class ReviewHub {
     private(set) var liveSessions: [LiveSession] = []
     /// `reviewedHead` of listed GitHub PRs whose model hasn't loaded, read from ~/.prdesk/prs.
     private(set) var draftReviewedHeads: [ReviewTarget: String] = [:]
+    private(set) var inboxOpening: InboxOpening?
 
     @ObservationIgnored private var models: [ReviewTarget: ReviewModel] = [:]
     @ObservationIgnored private var isRefreshing = false
@@ -60,6 +67,12 @@ final class ReviewHub {
             return nil
         }
         return ids.count == selectedItems.count ? ids : []
+    }
+
+    /// Selects the thread and shows its page in the main window, which marks it read.
+    func openInbox(_ id: InboxItem.ID) {
+        selectedItems = [.inbox(id)]
+        inboxOpening = InboxOpening(id: id, serial: (inboxOpening?.serial ?? 0) + 1)
     }
 
     /// Every review in sidebar order, collapsed projects included.
@@ -114,6 +127,7 @@ final class ReviewHub {
         let projects = Set(store.projects.map(\.id))
         let inbox = Set(store.inbox.map(\.id))
         let inboxIndex = selectedInboxIDs.compactMap { inboxOrder.firstIndex(of: $0) }.min()
+        let openedGone = inboxOpening.map { selectedInboxIDs.contains($0.id) && !inbox.contains($0.id) } ?? false
         defer { inboxOrder = store.inbox.map(\.id) }
         selectedItems = selectedItems.filter { item in
             switch item {
@@ -125,7 +139,9 @@ final class ReviewHub {
         guard selectedItems.isEmpty else { return }
         // A notification marked done hands the selection to the next one, so ⇧⌘D can work down the inbox.
         if let inboxIndex, !store.inbox.isEmpty {
-            selectedItems = [.inbox(store.inbox[min(inboxIndex, store.inbox.count - 1)].id)]
+            let next = store.inbox[min(inboxIndex, store.inbox.count - 1)].id
+            // Done with the open page: show the next one.
+            if openedGone { openInbox(next) } else { selectedItems = [.inbox(next)] }
         } else {
             selection = targets.first
         }

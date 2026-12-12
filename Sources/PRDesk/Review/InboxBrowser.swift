@@ -1,0 +1,170 @@
+import AppKit
+import Observation
+import SwiftUI
+import WebKit
+
+/// The GitHub page of the inbox thread opened in the main window. One web view on the default, persistent data store,
+/// so signing in to github.com once lasts.
+@MainActor
+@Observable
+final class InboxBrowser: NSObject, WKNavigationDelegate, WKUIDelegate {
+    private(set) var threadId: InboxItem.ID?
+    private(set) var canGoBack = false
+    private(set) var canGoForward = false
+    private(set) var isLoading = false
+    private(set) var currentURL: URL?
+    @ObservationIgnored private(set) lazy var webView: WKWebView = makeWebView()
+    @ObservationIgnored private var observations: [NSKeyValueObservation] = []
+
+    func show(_ url: URL, threadId: InboxItem.ID) {
+        self.threadId = threadId
+        webView.load(URLRequest(url: url))
+    }
+
+    private func makeWebView() -> WKWebView {
+        let configuration = WKWebViewConfiguration()
+        configuration.websiteDataStore = .default()
+        let webView = WKWebView(frame: .zero, configuration: configuration)
+        webView.navigationDelegate = self
+        webView.uiDelegate = self
+        webView.allowsBackForwardNavigationGestures = true
+        observations = [
+            watch(\.canGoBack, of: webView), watch(\.canGoForward, of: webView), watch(\.isLoading, of: webView),
+            watch(\.url, of: webView),
+        ]
+        return webView
+    }
+
+    private func watch<Value>(_ keyPath: KeyPath<WKWebView, Value>, of webView: WKWebView) -> NSKeyValueObservation {
+        webView.observe(keyPath) { [weak self] _, _ in
+            MainActor.assumeIsolated { self?.syncState() }
+        }
+    }
+
+    private func syncState() {
+        canGoBack = webView.canGoBack
+        canGoForward = webView.canGoForward
+        isLoading = webView.isLoading
+        currentURL = webView.url
+    }
+
+    /// github.com pages stay here; anything else opens in the default browser.
+    static func staysInView(_ url: URL) -> Bool {
+        guard url.scheme == "https", let host = url.host()?.lowercased() else { return false }
+        return host == "github.com" || host.hasSuffix(".github.com")
+    }
+
+    func webView(_ webView: WKWebView, decidePolicyFor action: WKNavigationAction) async -> WKNavigationActionPolicy {
+        guard action.targetFrame?.isMainFrame != false, let url = action.request.url, !Self.staysInView(url) else { return .allow }
+        // Only links the user follows leave: a sign-in may redirect through an identity provider and back.
+        guard action.navigationType == .linkActivated else { return .allow }
+        NSWorkspace.shared.open(url)
+        return .cancel
+    }
+
+    /// `target="_blank"` links: GitHub ones replace the page, others go to the browser.
+    func webView(
+        _ webView: WKWebView, createWebViewWith configuration: WKWebViewConfiguration, for action: WKNavigationAction,
+        windowFeatures: WKWindowFeatures
+    ) -> WKWebView? {
+        guard let url = action.request.url else { return nil }
+        if Self.staysInView(url) {
+            webView.load(action.request)
+        } else {
+            NSWorkspace.shared.open(url)
+        }
+        return nil
+    }
+
+    func webView(
+        _ webView: WKWebView, runJavaScriptConfirmPanelWithMessage message: String, initiatedByFrame frame: WKFrameInfo
+    ) async -> Bool {
+        await WebPanels.confirm(message, in: webView)
+    }
+
+    /// Attaching files to a comment.
+    func webView(
+        _ webView: WKWebView, runOpenPanelWith parameters: WKOpenPanelParameters, initiatedByFrame frame: WKFrameInfo
+    ) async -> [URL]? {
+        let panel = NSOpenPanel()
+        panel.allowsMultipleSelection = parameters.allowsMultipleSelection
+        panel.canChooseDirectories = false
+        return panel.runModal() == .OK ? panel.urls : nil
+    }
+}
+
+enum WebPanels {
+    /// WebKit answers `confirm()` with false unless the host shows the panel.
+    @MainActor static func confirm(_ message: String, in webView: WKWebView) async -> Bool {
+        let alert = NSAlert()
+        alert.messageText = message
+        alert.addButton(withTitle: "OK")
+        alert.addButton(withTitle: "Cancel")
+        guard let window = webView.window else { return alert.runModal() == .alertFirstButtonReturn }
+        return await alert.beginSheetModal(for: window) == .alertFirstButtonReturn
+    }
+}
+
+/// An opened inbox thread: a slim toolbar above its GitHub page.
+struct InboxPane: View {
+    @Environment(InboxPoller.self) private var inbox
+    let item: InboxItem
+    let browser: InboxBrowser
+
+    var body: some View {
+        VStack(spacing: 0) {
+            toolbar
+            Divider()
+            InboxWebView(browser: browser)
+        }
+    }
+
+    private var toolbar: some View {
+        HStack(spacing: 8) {
+            Group {
+                Button("Back", systemImage: "chevron.left") { browser.webView.goBack() }
+                    .disabled(!browser.canGoBack)
+                Button("Forward", systemImage: "chevron.right") { browser.webView.goForward() }
+                    .disabled(!browser.canGoForward)
+                if browser.isLoading {
+                    Button("Stop", systemImage: "xmark") { browser.webView.stopLoading() }
+                } else {
+                    Button("Reload", systemImage: "arrow.clockwise") { browser.webView.reload() }
+                }
+            }
+            .labelStyle(.iconOnly)
+            .buttonStyle(.borderless)
+            .frame(width: 22)
+            Image(systemName: item.glyph.symbol)
+                .foregroundStyle(item.glyph.color)
+                .padding(.leading, 4)
+            Text(item.title)
+                .fontWeight(.semibold)
+                .lineLimit(1)
+                .help(item.title)
+            Text(item.location)
+                .foregroundStyle(.secondary)
+                .lineLimit(1)
+                .fixedSize()
+            Spacer(minLength: 8)
+            Button("Open in Browser", systemImage: "safari") { inbox.openInBrowser(item, at: browser.currentURL) }
+                .help("Open in Browser (⇧⌘O)")
+            Button("Mark as Done", systemImage: "checkmark") { inbox.markDone([item]) }
+                .help("Mark as Done (⇧⌘D)")
+        }
+        .controlSize(.small)
+        .padding(.horizontal, 10)
+        .padding(.vertical, 6)
+    }
+}
+
+/// Hosts the browser's web view, which outlives this view so switching threads keeps one WKWebView.
+private struct InboxWebView: NSViewRepresentable {
+    let browser: InboxBrowser
+
+    func makeNSView(context: Context) -> WKWebView {
+        browser.webView
+    }
+
+    func updateNSView(_ webView: WKWebView, context: Context) {}
+}

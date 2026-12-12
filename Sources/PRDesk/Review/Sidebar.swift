@@ -71,7 +71,7 @@ struct Sidebar: View {
         .contextMenu(forSelectionType: SidebarSelection.self) { items in
             menu(for: items)
         } primaryAction: { items in
-            store.inboxItems(items.compactMap(Self.inboxId)).forEach(inbox.open)
+            openInbox(items.compactMap(Self.inboxId))
         }
         .overlay {
             if sidebar.groups.isEmpty && sidebar.loose.isEmpty && projects.suggestions.isEmpty && store.inbox.isEmpty {
@@ -120,7 +120,7 @@ struct Sidebar: View {
         let projectIds = items.compactMap(Self.projectId)
         let inboxIds = items.compactMap(Self.inboxId)
         if !inboxIds.isEmpty, inboxIds.count == items.count {
-            InboxActions(items: store.inboxItems(inboxIds), open: inbox.open)
+            InboxActions(items: store.inboxItems(inboxIds), open: hub.openInbox)
         }
         if reviews.count == 1, let target = reviews.first {
             quickActions(for: target)
@@ -131,6 +131,15 @@ struct Sidebar: View {
         }
         if projectIds.count == 1, reviews.isEmpty, let project = projects.project(projectIds[0]) {
             projectMenu(project)
+        }
+    }
+
+    /// Return or double-click: one thread opens in the window, several in the browser.
+    private func openInbox(_ ids: [InboxItem.ID]) {
+        if ids.count == 1 {
+            hub.openInbox(ids[0])
+        } else {
+            store.inboxItems(ids).forEach { inbox.openInBrowser($0) }
         }
     }
 

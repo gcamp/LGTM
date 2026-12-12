@@ -203,16 +203,10 @@ final class DiffPage: NSObject, WKScriptMessageHandler, WKNavigationDelegate, WK
         return .cancel
     }
 
-    /// WebKit answers `confirm()` with false unless the host shows the panel.
     func webView(
         _ webView: WKWebView, runJavaScriptConfirmPanelWithMessage message: String, initiatedByFrame frame: WKFrameInfo
     ) async -> Bool {
-        let alert = NSAlert()
-        alert.messageText = message
-        alert.addButton(withTitle: "OK")
-        alert.addButton(withTitle: "Cancel")
-        guard let window = webView.window else { return alert.runModal() == .alertFirstButtonReturn }
-        return await alert.beginSheetModal(for: window) == .alertFirstButtonReturn
+        await WebPanels.confirm(message, in: webView)
     }
 
     /// The content controller retains its handlers; this breaks the cycle back to the page.
