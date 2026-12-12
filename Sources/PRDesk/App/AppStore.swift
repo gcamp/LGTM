@@ -7,6 +7,8 @@ import Observation
 final class AppStore {
     var localTrials: [LocalTrial] = []
     var remotePRs: [RemotePR] = []
+    /// Unread GitHub notification threads, newest first.
+    var inbox: [InboxItem] = []
     var projects: [Project] = []
     var sessionIndex = SessionIndex()
     var showsArchivedProjects = false
@@ -40,8 +42,15 @@ final class AppStore {
         }
     }
 
-    /// Everything under "To review" plus PRs that need the user (CI failing, changes requested, ready to merge).
-    var attentionCount: Int {
-        localTrials.count + draftsToReview.count + remotePRs.filter(\.needsAttention).count
+    /// Everything under "To review", PRs that need the user (CI failing, changes requested, ready to merge)
+    /// and, when the setting is on, unread GitHub notifications.
+    func attentionCount(countingInbox: Bool) -> Int {
+        let reviews = localTrials.count + draftsToReview.count + remotePRs.filter(\.needsAttention).count
+        return reviews + (countingInbox ? inbox.filter(\.unread).count : 0)
+    }
+
+    func inboxItems(_ ids: some Sequence<InboxItem.ID>) -> [InboxItem] {
+        let ids = Set(ids)
+        return inbox.filter { ids.contains($0.id) }
     }
 }

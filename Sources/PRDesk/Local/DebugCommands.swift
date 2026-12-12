@@ -10,26 +10,29 @@ import WebKit
 /// exercises the handled-mark rules on synthetic PRs. <target> is trial:<id> or pr:<owner/name>#<n>.
 /// projects prints the sidebar grouping and suggestions; snapshot:project[:<id>] renders a project page (the first
 /// project without an id). PRDESK_DEBUG_ACCEPT=1 accepts every suggestion first, only when PRDESK_HOME points at a copy.
+/// inbox prints the GitHub notifications inbox, then the read/done `gh` commands it would run, without running them.
 @MainActor
 enum DebugCommands {
     static func runIfRequested(
-        store: AppStore, trialStore: TrialStore, poller: PRPoller, hub: ReviewHub, projects: ProjectStore,
+        store: AppStore, trialStore: TrialStore, poller: PRPoller, inbox: InboxPoller, hub: ReviewHub, projects: ProjectStore,
         quickActions: QuickActionRunner
     ) {
         guard let command = ProcessInfo.processInfo.environment["PRDESK_DEBUG"] else { return }
         Task {
-            if command == "projects" {
-                await loadProjectState(store: store, projects: projects)
+            if command == "inbox" {
+                await printInbox(inbox, store: store)
+            } else if command == "projects" {
+                await loadProjectState(store: store, projects: projects, inbox: inbox)
                 printGrouping(store: store, projects: projects)
             } else if command == "snapshot:project" || command.hasPrefix("snapshot:project:") {
-                await snapshotProject(String(command.dropFirst("snapshot:project".count).drop { $0 == ":" }), store: store, poller: poller, hub: hub, projects: projects, quickActions: quickActions)
+                await snapshotProject(String(command.dropFirst("snapshot:project".count).drop { $0 == ":" }), store: store, poller: poller, inbox: inbox, hub: hub, projects: projects, quickActions: quickActions)
             } else if command == "watch" {
                 await watch(store: store, trialStore: trialStore)
             } else if command.hasPrefix("review:"), let target = parseTarget(String(command.dropFirst("review:".count))) {
                 await printReview(for: target)
             } else if command.hasPrefix("snapshot:"), let target = parseTarget(String(command.dropFirst("snapshot:".count))) {
                 await snapshot(
-                    target, store: store, poller: poller, hub: hub, projects: projects, quickActions: quickActions)
+                    target, store: store, poller: poller, inbox: inbox, hub: hub, projects: projects, quickActions: quickActions)
             } else if command == "handled-check" {
                 checkHandledRules()
             } else if command.hasPrefix("send:") {
@@ -143,8 +146,9 @@ enum DebugCommands {
         """
 
     /// Real trials, PRs and projects, read-only unless PRDESK_DEBUG_ACCEPT=1 on a PRDESK_HOME copy.
-    private static func loadProjectState(store: AppStore, projects: ProjectStore) async {
+    private static func loadProjectState(store: AppStore, projects: ProjectStore, inbox: InboxPoller) async {
         store.localTrials = await TrialStore.loadLiveTrials()
+        await inbox.refresh()
         let fetched = (try? await GitHubClient.fetchOpenPRs()) ?? []
         store.remotePRs = HandledReviews.reconcile(fetched, records: HandledReviews.load()).prs
         projects.reload()
@@ -158,6 +162,33 @@ enum DebugCommands {
             print("accepting “\(suggestion.name)” (\(suggestion.members.count) items)")
             _ = projects.accept(suggestion, name: suggestion.name)
         }
+    }
+
+    /// Read-only: prints the mapped inbox, then the `gh` commands read and done would run, without running them.
+    private static func printInbox(_ inbox: InboxPoller, store: AppStore) async {
+        inbox.dryRun = true
+        let start = Date.now
+        await inbox.refresh()
+        if let error = inbox.lastError { return print("error: \(error)") }
+        print("\(store.inbox.count) unread in \(String(format: "%.1f", Date.now.timeIntervalSince(start)))s")
+        for item in store.inbox {
+            let details = item.details.map { "\($0.state.label)\($0.ci.map { ", \($0.label)" } ?? "")\($0.author.map { ", by \($0)" } ?? "")" } ?? "-"
+            print("  [\(item.id)] \(item.reasonLabel) · \(item.location) · \(item.kind) · \(details)\n    \(item.title)\n    \(item.url)")
+        }
+        let reasons = Dictionary(grouping: store.inbox, by: \.reasonLabel).mapValues(\.count)
+        print("by reason: \(reasons.sorted { $0.key < $1.key }.map { "\($0.key) \($0.value)" }.joined(separator: ", "))")
+        let ci = Dictionary(grouping: store.inbox.compactMap(\.visibleCI), by: \.label).mapValues(\.count)
+        print("CI: \(ci.sorted { $0.key < $1.key }.map { "\($0.key) \($0.value)" }.joined(separator: ", "))")
+        let before = Date.now
+        await inbox.refresh()
+        print("second poll: \(inbox.lastPollChanged ? "changed" : "not modified (304)"), \(store.inbox.count) items in \(String(format: "%.1f", Date.now.timeIntervalSince(before)))s")
+        guard let first = store.inbox.first else { return }
+        await inbox.markRead([first]).value
+        print("after mark read: \(first.id) unread=\(inbox.item(first.id)?.unread.description ?? "gone")")
+        await inbox.markDone([first]).value
+        print("after mark done: \(first.id) \(inbox.item(first.id) == nil ? "removed" : "still listed"), \(store.inbox.count) left")
+        await inbox.markAllDone().value
+        print("after mark all done: \(store.inbox.count) left")
     }
 
     private static func printGrouping(store: AppStore, projects: ProjectStore) {
@@ -174,16 +205,17 @@ enum DebugCommands {
     }
 
     private static func snapshotProject(
-        _ id: String, store: AppStore, poller: PRPoller, hub: ReviewHub, projects: ProjectStore, quickActions: QuickActionRunner
+        _ id: String, store: AppStore, poller: PRPoller, inbox: InboxPoller, hub: ReviewHub, projects: ProjectStore,
+        quickActions: QuickActionRunner
     ) async {
         do {
-            await loadProjectState(store: store, projects: projects)
+            await loadProjectState(store: store, projects: projects, inbox: inbox)
             printGrouping(store: store, projects: projects)
             guard let projectId = id.isEmpty ? store.sidebar.groups.first?.id : id else { return print("no project to show") }
             store.replyStore.start()
             hub.selectedProject = projectId
             let state = MainWindowState()
-            let root = MainWindow(state: state).environment(store).environment(poller).environment(hub).environment(projects)
+            let root = MainWindow(state: state).environment(store).environment(poller).environment(inbox).environment(hub).environment(projects)
                 .environment(quickActions)
             let window = offscreenWindow(root)
             await hub.refresh()
@@ -207,18 +239,18 @@ enum DebugCommands {
     }
 
     private static func snapshot(
-        _ target: ReviewTarget, store: AppStore, poller: PRPoller, hub: ReviewHub, projects: ProjectStore,
+        _ target: ReviewTarget, store: AppStore, poller: PRPoller, inbox: InboxPoller, hub: ReviewHub, projects: ProjectStore,
         quickActions: QuickActionRunner
     ) async {
         do {
             store.replyStore.start()
-            await loadProjectState(store: store, projects: projects)
+            await loadProjectState(store: store, projects: projects, inbox: inbox)
             if case .pullRequest(let repo, let number) = target, !store.remotePRs.contains(where: { $0.repo == repo && $0.number == number }) {
                 store.remotePRs.append(try await remoteDraft(repo: repo, number: number))
             }
             hub.selection = target
             let state = MainWindowState()
-            let root = MainWindow(state: state).environment(store).environment(poller).environment(hub).environment(projects)
+            let root = MainWindow(state: state).environment(store).environment(poller).environment(inbox).environment(hub).environment(projects)
                 .environment(quickActions)
             let window = offscreenWindow(root)
 

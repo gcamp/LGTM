@@ -9,6 +9,7 @@ struct PRDeskCommands: Commands {
     let store: AppStore
     let hub: ReviewHub
     let poller: PRPoller
+    let inbox: InboxPoller
     let projects: ProjectStore
     let quickActions: QuickActionRunner
     @FocusedValue(\.mainWindow) private var window
@@ -37,6 +38,7 @@ struct PRDeskCommands: Commands {
             Button("Refresh Pull Requests") {
                 Task {
                     await poller.refresh()
+                    await inbox.refresh()
                     await hub.refresh()
                 }
             }
@@ -58,6 +60,23 @@ struct PRDeskCommands: Commands {
             Divider()
             navigation
         }
+        CommandMenu("Inbox") {
+            let items = selectedInbox
+            Button("Open in Browser") { items.forEach(inbox.open) }
+                .disabled(items.isEmpty)
+            Button("Mark as Read") { inbox.markRead(items) }
+                .keyboardShortcut("u", modifiers: [.command, .shift])
+                .disabled(!items.contains(where: \.unread))
+            Button("Mark as Done") { inbox.markDone(items) }
+                .keyboardShortcut("d", modifiers: [.command, .shift])
+                .disabled(items.isEmpty)
+        }
+    }
+
+    /// Notifications selected in the main window, when it is focused and nothing modal covers it.
+    private var selectedInbox: [InboxItem] {
+        guard let window, !window.isPresenting else { return [] }
+        return store.inboxItems(hub.selectedInboxIDs)
     }
 
     @ViewBuilder private var reviewActions: some View {

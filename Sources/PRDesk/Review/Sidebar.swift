@@ -1,19 +1,30 @@
 import SwiftUI
 
-/// Every trial and open PR, grouped by project, then the ones in no project; suggested projects on top.
+/// GitHub notifications on top, then suggested projects, every trial and open PR grouped by project, and the ones in none.
 struct Sidebar: View {
     @Environment(AppStore.self) private var store
     @Environment(ProjectStore.self) private var projects
     @Environment(ReviewHub.self) private var hub
+    @Environment(InboxPoller.self) private var inbox
     @Binding var selection: Set<SidebarSelection>
     @AppStorage("collapsedProjects") private var collapsedList = ""
     @State private var renaming: Project?
     @State private var newName = ""
     @State private var deleting: Project?
+    @State private var confirmingAllDone = false
 
     var body: some View {
         let sidebar = store.sidebar
         List(selection: $selection) {
+            if !store.inbox.isEmpty {
+                Section {
+                    ForEach(store.inbox) { item in
+                        InboxSidebarRow(item: item).tag(SidebarSelection.inbox(item.id))
+                    }
+                } header: {
+                    inboxHeader
+                }
+            }
             let suggestions = projects.suggestions
             if !suggestions.isEmpty {
                 Section("Suggested Projects") {
@@ -53,9 +64,11 @@ struct Sidebar: View {
         }
         .contextMenu(forSelectionType: SidebarSelection.self) { items in
             menu(for: items)
+        } primaryAction: { items in
+            store.inboxItems(items.compactMap(Self.inboxId)).forEach(inbox.open)
         }
         .overlay {
-            if sidebar.groups.isEmpty && sidebar.loose.isEmpty && projects.suggestions.isEmpty {
+            if sidebar.groups.isEmpty && sidebar.loose.isEmpty && projects.suggestions.isEmpty && store.inbox.isEmpty {
                 Text("No reviews").foregroundStyle(.secondary)
             }
         }
@@ -63,6 +76,13 @@ struct Sidebar: View {
             TextField("Name", text: $newName)
             Button("Rename") { projects.rename(project.id, to: newName) }
             Button("Cancel", role: .cancel) {}
+        }
+        .confirmationDialog(
+            "Mark all \(store.inbox.count) notifications as done?", isPresented: $confirmingAllDone
+        ) {
+            Button("Mark All as Done") { inbox.markAllDone() }
+        } message: {
+            Text("They are marked done on GitHub too.")
         }
         .confirmationDialog(
             "Delete “\(deleting?.name ?? "")”?", isPresented: deletingBinding, presenting: deleting
@@ -73,11 +93,26 @@ struct Sidebar: View {
         }
     }
 
+    private var inboxHeader: some View {
+        HStack {
+            Text("Inbox")
+            Text("\(store.inbox.count)").monospacedDigit()
+            Spacer()
+            Button("Mark all as done") { confirmingAllDone = true }
+                .buttonStyle(.borderless)
+                .font(.caption)
+        }
+    }
+
     // MARK: - Context menus
 
     @ViewBuilder private func menu(for items: Set<SidebarSelection>) -> some View {
         let reviews = items.compactMap(Self.reviewTarget)
         let projectIds = items.compactMap(Self.projectId)
+        let inboxIds = items.compactMap(Self.inboxId)
+        if !inboxIds.isEmpty, inboxIds.count == items.count {
+            InboxActions(items: store.inboxItems(inboxIds), open: inbox.open)
+        }
         if reviews.count == 1, let target = reviews.first {
             quickActions(for: target)
         }
@@ -149,6 +184,11 @@ struct Sidebar: View {
 
     private static func projectId(_ item: SidebarSelection) -> ProjectID? {
         if case .project(let id) = item { return id }
+        return nil
+    }
+
+    private static func inboxId(_ item: SidebarSelection) -> InboxItem.ID? {
+        if case .inbox(let id) = item { return id }
         return nil
     }
 

@@ -7,6 +7,7 @@ enum Preferences {
     static let pollIntervalKey = "pollIntervalSeconds"
     static let defaultPollInterval: Double = 120
     static let launchAtLoginKey = "launchAtLogin"
+    static let inboxInBadgeKey = "inboxInBadge"
 
     static var notificationsEnabled: Bool { UserDefaults.standard.bool(forKey: notificationsEnabledKey) }
 
@@ -16,7 +17,7 @@ enum Preferences {
     }
 
     static func isEnabled(_ kind: Notifier.Kind) -> Bool {
-        notificationsEnabled && (UserDefaults.standard.object(forKey: kind.preferenceKey) as? Bool ?? true)
+        notificationsEnabled && (UserDefaults.standard.object(forKey: kind.preferenceKey) as? Bool ?? kind.isOnByDefault)
     }
 }
 

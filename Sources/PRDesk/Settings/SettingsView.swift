@@ -3,6 +3,7 @@ import SwiftUI
 struct SettingsView: View {
     @AppStorage(Preferences.notificationsEnabledKey) private var notificationsEnabled = false
     @AppStorage(Preferences.pollIntervalKey) private var pollInterval = Preferences.defaultPollInterval
+    @AppStorage(Preferences.inboxInBadgeKey) private var countsInboxInBadge = true
     @State private var launchAtLogin = LaunchAtLogin.isEnabled
     @State private var launchError: String?
 
@@ -16,6 +17,7 @@ struct SettingsView: View {
                         Text("\(Int(seconds) / 60) min").tag(seconds)
                     }
                 }
+                Toggle("Count GitHub notifications in the menu bar badge", isOn: $countsInboxInBadge)
             }
             Section("Notifications") {
                 Toggle("Show notifications", isOn: $notificationsEnabled)
@@ -65,7 +67,7 @@ private struct NotificationKindToggle: View {
 
     init(kind: Notifier.Kind) {
         self.kind = kind
-        _isOn = AppStorage(wrappedValue: true, kind.preferenceKey)
+        _isOn = AppStorage(wrappedValue: kind.isOnByDefault, kind.preferenceKey)
     }
 
     var body: some View {

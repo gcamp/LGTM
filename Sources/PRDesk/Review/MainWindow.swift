@@ -35,6 +35,7 @@ struct MainWindow: View {
         }
         .onChange(of: hub.targets) { hub.reviewsChanged() }
         .onChange(of: store.projects) { hub.reviewsChanged() }
+        .onChange(of: store.inbox.map(\.id)) { hub.reviewsChanged() }
         .onChange(of: store.tipWatcher.tips) { _, tips in
             for (target, tip) in tips { hub.noteTip(tip, for: target) }
         }
@@ -58,6 +59,8 @@ struct MainWindow: View {
     @ViewBuilder private var detail: some View {
         if let model = hub.selectedModel {
             ReviewDetail(model: model, window: window)
+        } else if !hub.selectedInboxIDs.isEmpty {
+            InboxDetail(items: store.inboxItems(hub.selectedInboxIDs))
         } else if let projectId = hub.selectedProject {
             ProjectPage(projectId: projectId).id(projectId)
         } else if hub.selectedItems.count > 1 {

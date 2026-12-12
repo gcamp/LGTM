@@ -4,6 +4,7 @@ import SwiftUI
 struct PRDeskApp: App {
     @State private var store: AppStore
     @State private var poller: PRPoller
+    @State private var inbox: InboxPoller
     @State private var hub: ReviewHub
     @State private var projects: ProjectStore
     @State private var quickActions: QuickActionRunner
@@ -13,6 +14,8 @@ struct PRDeskApp: App {
     init() {
         let store = AppStore()
         let poller = PRPoller(store: store)
+        let inbox = InboxPoller(store: store)
+        _inbox = State(initialValue: inbox)
         let hub = ReviewHub(store: store)
         trialStore = TrialStore(store: store)
         let projects = ProjectStore(store: store)
@@ -24,12 +27,13 @@ struct PRDeskApp: App {
         _hub = State(initialValue: hub)
         if ProcessInfo.processInfo.environment["PRDESK_DEBUG"] != nil {
             DebugCommands.runIfRequested(
-                store: store, trialStore: trialStore, poller: poller, hub: hub, projects: projects, quickActions: quickActions)
+                store: store, trialStore: trialStore, poller: poller, inbox: inbox, hub: hub, projects: projects, quickActions: quickActions)
             return
         }
         Notifier.configure()
         LaunchAtLogin.restore()
         poller.start()
+        inbox.start()
         trialStore.start()
         projects.start()
         poller.onRefreshed = { Task { await projects.refreshIndex() } }
@@ -43,11 +47,12 @@ struct PRDeskApp: App {
             MenuContentView()
                 .environment(store)
                 .environment(poller)
+                .environment(inbox)
                 .environment(hub)
                 .environment(projects)
                 .environment(quickActions)
         } label: {
-            MenuBarLabel(count: store.attentionCount)
+            MenuBarLabel(store: store)
         }
         .menuBarExtraStyle(.window)
 
@@ -55,6 +60,7 @@ struct PRDeskApp: App {
             MainWindow()
                 .environment(store)
                 .environment(poller)
+                .environment(inbox)
                 .environment(hub)
                 .environment(projects)
                 .environment(quickActions)
@@ -64,7 +70,7 @@ struct PRDeskApp: App {
         .defaultSize(width: 1500, height: 920)
         .defaultLaunchBehavior(.suppressed)
         .restorationBehavior(.disabled)
-        .commands { PRDeskCommands(store: store, hub: hub, poller: poller, projects: projects, quickActions: quickActions) }
+        .commands { PRDeskCommands(store: store, hub: hub, poller: poller, inbox: inbox, projects: projects, quickActions: quickActions) }
 
         WindowGroup("Quick Action", id: QuickActionWindow.id, for: QuickActionRequest.self) { $request in
             if let request {
@@ -88,9 +94,11 @@ struct PRDeskApp: App {
 }
 
 struct MenuBarLabel: View {
-    let count: Int
+    let store: AppStore
+    @AppStorage(Preferences.inboxInBadgeKey) private var countsInbox = true
 
     var body: some View {
+        let count = store.attentionCount(countingInbox: countsInbox)
         if count > 0 {
             Label("\(count)", systemImage: "arrow.triangle.pull")
                 .labelStyle(.titleAndIcon)

@@ -8,10 +8,11 @@ enum ReviewStatus: Equatable {
     case newCommits     // Claude committed after the last review
 }
 
-/// A sidebar row: a review, or a project's header, which shows the project page.
+/// A sidebar row: a review, a project's header, which shows the project page, or an inbox notification.
 enum SidebarSelection: Hashable {
     case review(ReviewTarget)
     case project(ProjectID)
+    case inbox(InboxItem.ID)
 }
 
 /// The reviews the main window lists, which one is selected, and a model per review so switching keeps its state.
@@ -27,6 +28,8 @@ final class ReviewHub {
 
     @ObservationIgnored private var models: [ReviewTarget: ReviewModel] = [:]
     @ObservationIgnored private var isRefreshing = false
+    /// The inbox as `reviewsChanged` last saw it, to select a removed notification's neighbour.
+    @ObservationIgnored private var inboxOrder: [InboxItem.ID] = []
     @ObservationIgnored private let store: AppStore
 
     init(store: AppStore) {
@@ -48,6 +51,15 @@ final class ReviewHub {
             return id
         }
         set { selectedItems = newValue.map { [.project($0)] } ?? [] }
+    }
+
+    /// Selected inbox notifications, when only notifications are selected.
+    var selectedInboxIDs: [InboxItem.ID] {
+        let ids = selectedItems.compactMap { item -> InboxItem.ID? in
+            if case .inbox(let id) = item { return id }
+            return nil
+        }
+        return ids.count == selectedItems.count ? ids : []
     }
 
     /// Every review in sidebar order, collapsed projects included.
@@ -100,13 +112,23 @@ final class ReviewHub {
         models = models.filter { current.contains($0.key) }
         for model in models.values { model.refreshTrial(from: store.localTrials) }
         let projects = Set(store.projects.map(\.id))
+        let inbox = Set(store.inbox.map(\.id))
+        let inboxIndex = selectedInboxIDs.compactMap { inboxOrder.firstIndex(of: $0) }.min()
+        defer { inboxOrder = store.inbox.map(\.id) }
         selectedItems = selectedItems.filter { item in
             switch item {
             case .review(let target): current.contains(target)
             case .project(let id): projects.contains(id)
+            case .inbox(let id): inbox.contains(id)
             }
         }
-        if selectedItems.isEmpty { selection = targets.first }
+        guard selectedItems.isEmpty else { return }
+        // A notification marked done hands the selection to the next one, so ⇧⌘D can work down the inbox.
+        if let inboxIndex, !store.inbox.isEmpty {
+            selectedItems = [.inbox(store.inbox[min(inboxIndex, store.inbox.count - 1)].id)]
+        } else {
+            selection = targets.first
+        }
     }
 
     /// Forgets a published or discarded review and selects its neighbour.

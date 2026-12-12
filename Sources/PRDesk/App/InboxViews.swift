@@ -1,0 +1,257 @@
+import SwiftUI
+
+extension InboxItem {
+    /// The subject's type, coloured by its state.
+    var glyph: Glyph {
+        let color = details.map { Self.color(of: $0.state) } ?? .secondary
+        switch kind {
+        case .pullRequest: return Glyph(symbol: details?.state == .merged ? "arrow.triangle.merge" : "arrow.triangle.pull", color: color)
+        case .issue: return Glyph(symbol: details?.state == .closed ? "checkmark.circle" : "smallcircle.filled.circle", color: color)
+        case .release: return Glyph(symbol: "tag", color: .secondary)
+        case .discussion: return Glyph(symbol: "bubble.left.and.bubble.right", color: .secondary)
+        case .commit: return Glyph(symbol: "chevron.left.forwardslash.chevron.right", color: .secondary)
+        case .checkSuite: return Glyph(symbol: "gearshape.2", color: .secondary)
+        case .securityAlert: return Glyph(symbol: "exclamationmark.shield", color: .orange)
+        case .other: return Glyph(symbol: "bell", color: .secondary)
+        }
+    }
+
+    private static func color(of state: InboxSubjectState) -> Color {
+        switch state {
+        case .open: .green
+        case .draft: .secondary
+        case .merged: .purple
+        case .closed: .red
+        }
+    }
+
+    /// CI only matters while the PR can still change.
+    var visibleCI: CIState? {
+        guard let details, details.state == .open || details.state == .draft else { return nil }
+        return details.ci
+    }
+}
+
+extension CIState {
+    var glyph: Glyph {
+        switch self {
+        case .passing: Glyph(symbol: "checkmark.circle.fill", color: .green)
+        case .failing: Glyph(symbol: "xmark.circle.fill", color: .red)
+        case .pending: Glyph(symbol: "clock.fill", color: .orange)
+        }
+    }
+
+    var label: String {
+        switch self {
+        case .passing: "CI passing"
+        case .failing: "CI failing"
+        case .pending: "CI running"
+        }
+    }
+}
+
+extension InboxSubjectState {
+    var label: String {
+        switch self {
+        case .open: "Open"
+        case .draft: "Draft"
+        case .merged: "Merged"
+        case .closed: "Closed"
+        }
+    }
+}
+
+/// "repo#12 · Review requested · CI · merged · 3h".
+struct InboxCaption: View {
+    let item: InboxItem
+
+    var body: some View {
+        HStack(spacing: 4) {
+            Text(item.location).lineLimit(1).layoutPriority(1)
+            Text("·")
+            Text(item.reasonLabel).lineLimit(1)
+            if let ci = item.visibleCI {
+                Image(systemName: ci.glyph.symbol).foregroundStyle(ci.glyph.color).help(ci.label)
+            }
+            if let state = item.details?.state, state == .merged || state == .closed || state == .draft {
+                Text(state.label.lowercased()).foregroundStyle(state == .draft ? Color.secondary : item.glyph.color)
+            }
+            Spacer(minLength: 4)
+            Text(item.updatedAt.formatted(.relative(presentation: .numeric, unitsStyle: .abbreviated)))
+                .fixedSize()
+        }
+        .font(.caption)
+        .foregroundStyle(.secondary)
+    }
+}
+
+/// Open / Mark as Read / Mark as Done, for context menus.
+struct InboxActions: View {
+    @Environment(InboxPoller.self) private var inbox
+    let items: [InboxItem]
+    let open: (InboxItem) -> Void
+
+    var body: some View {
+        Button("Open", systemImage: "safari") { items.forEach(open) }
+        Button("Mark as Read", systemImage: "envelope.open") { inbox.markRead(items) }
+            .disabled(!items.contains(where: \.unread))
+        Button("Mark as Done", systemImage: "checkmark") { inbox.markDone(items) }
+    }
+}
+
+/// The hover button that marks a row done.
+struct InboxDoneButton: View {
+    @Environment(InboxPoller.self) private var inbox
+    let item: InboxItem
+
+    var body: some View {
+        Button("Mark as done", systemImage: "checkmark") { inbox.markDone([item]) }
+            .labelStyle(.iconOnly)
+            .buttonStyle(.borderless)
+            .help("Mark as done")
+    }
+}
+
+/// The popover's Inbox: a header with "Mark all as done", confirmed inline since the popover can't host a dialog.
+struct InboxMenuSection: View {
+    @Environment(AppStore.self) private var store
+    @Environment(InboxPoller.self) private var inbox
+    let open: (InboxItem) -> Void
+    @State private var confirmingAllDone = false
+
+    var body: some View {
+        if !store.inbox.isEmpty || inbox.lastError != nil {
+            HStack(spacing: 8) {
+                Text("Inbox  \(store.inbox.count)")
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(.secondary)
+                Spacer()
+                if confirmingAllDone {
+                    Button("Mark \(store.inbox.count) as done") {
+                        inbox.markAllDone()
+                        confirmingAllDone = false
+                    }
+                    .foregroundStyle(.red)
+                    Button("Cancel") { confirmingAllDone = false }
+                } else if !store.inbox.isEmpty {
+                    Button("Mark all as done") { confirmingAllDone = true }
+                }
+            }
+            .font(.caption)
+            .buttonStyle(.borderless)
+            .padding(.horizontal, 8)
+            .padding(.top, 4)
+            if let error = inbox.lastError {
+                Text(error)
+                    .font(.caption)
+                    .foregroundStyle(.orange)
+                    .padding(.horizontal, 8)
+            }
+            ForEach(store.inbox) { item in
+                InboxMenuRow(item: item, open: open)
+            }
+        }
+    }
+}
+
+private struct InboxMenuRow: View {
+    let item: InboxItem
+    let open: (InboxItem) -> Void
+    @State private var isHovered = false
+
+    var body: some View {
+        HStack(alignment: .firstTextBaseline, spacing: 8) {
+            Image(systemName: item.glyph.symbol)
+                .foregroundStyle(item.glyph.color)
+                .frame(width: 16)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(item.title)
+                    .lineLimit(2)
+                InboxCaption(item: item)
+            }
+            if isHovered { InboxDoneButton(item: item) }
+        }
+        .opacity(item.unread ? 1 : 0.55)
+        .padding(.horizontal, 8)
+        .padding(.vertical, 5)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .contentShape(.rect)
+        .background(isHovered ? Color.primary.opacity(0.08) : .clear, in: .rect(cornerRadius: 6))
+        .onHover { isHovered = $0 }
+        .onTapGesture { open(item) }
+        .contextMenu { InboxActions(items: [item], open: open) }
+    }
+}
+
+/// A notification in the main window's sidebar. A click opens it, like in the popover; selection drives the keyboard.
+struct InboxSidebarRow: View {
+    @Environment(InboxPoller.self) private var inbox
+    let item: InboxItem
+    @State private var isHovered = false
+
+    var body: some View {
+        HStack(alignment: .firstTextBaseline, spacing: 6) {
+            Image(systemName: item.glyph.symbol)
+                .foregroundStyle(item.glyph.color)
+                .frame(width: 14)
+            VStack(alignment: .leading, spacing: 3) {
+                Text(item.title)
+                    .lineLimit(2)
+                InboxCaption(item: item)
+            }
+            if isHovered { InboxDoneButton(item: item) }
+        }
+        .padding(.vertical, 3)
+        .opacity(item.unread ? 1 : 0.55)
+        .onHover { isHovered = $0 }
+        .simultaneousGesture(TapGesture().onEnded(openUnlessExtendingSelection))
+    }
+
+    private func openUnlessExtendingSelection() {
+        guard NSEvent.modifierFlags.isDisjoint(with: [.command, .shift]) else { return }
+        inbox.open(item)
+    }
+}
+
+/// The main window's detail when notifications are selected.
+struct InboxDetail: View {
+    @Environment(InboxPoller.self) private var inbox
+    let items: [InboxItem]
+
+    var body: some View {
+        if items.count == 1, let item = items.first {
+            ContentUnavailableView {
+                Label(item.title, systemImage: item.glyph.symbol)
+            } description: {
+                Text(summary(of: item))
+            } actions: {
+                actions
+            }
+        } else if items.isEmpty {
+            ContentUnavailableView("Not in the inbox anymore", systemImage: "tray")
+        } else {
+            ContentUnavailableView {
+                Label("\(items.count) notifications selected", systemImage: "tray.full")
+            } actions: {
+                actions
+            }
+        }
+    }
+
+    private var actions: some View {
+        HStack {
+            Button(items.count == 1 ? "Open in Browser" : "Open All") { items.forEach(inbox.open) }
+            Button("Mark as Read") { inbox.markRead(items) }
+                .disabled(!items.contains(where: \.unread))
+            Button("Mark as Done") { inbox.markDone(items) }
+        }
+    }
+
+    private func summary(of item: InboxItem) -> String {
+        var parts = ["\(item.repo)\(item.number.map { "#\($0)" } ?? "")", item.reasonLabel]
+        if let author = item.details?.author { parts.append("by \(author)") }
+        if let state = item.details?.state { parts.append(state.label) }
+        if let ci = item.visibleCI { parts.append(ci.label) }
+        return parts.joined(separator: " · ")
+    }
+}

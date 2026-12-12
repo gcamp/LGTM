@@ -1,9 +1,10 @@
 import SwiftUI
 
-/// The menu bar popover: things to review locally, then the user's open PRs grouped by status.
+/// The menu bar popover: GitHub notifications, things to review locally, then the user's open PRs grouped by status.
 struct MenuContentView: View {
     @Environment(AppStore.self) private var store
     @Environment(PRPoller.self) private var poller
+    @Environment(InboxPoller.self) private var inbox
     @Environment(ReviewHub.self) private var hub
     @Environment(\.openWindow) private var openWindow
     @Environment(\.openURL) private var openURL
@@ -23,6 +24,7 @@ struct MenuContentView: View {
             }
             ScrollView {
                 VStack(alignment: .leading, spacing: 8) {
+                    InboxMenuSection(open: openNotification)
                     toReviewSection
                     ForEach(Self.githubSections, id: \.self) { section in
                         githubSection(section)
@@ -44,7 +46,7 @@ struct MenuContentView: View {
         .frame(width: 380)
     }
 
-    private var isEmpty: Bool { store.localTrials.isEmpty && store.remotePRs.isEmpty }
+    private var isEmpty: Bool { store.localTrials.isEmpty && store.remotePRs.isEmpty && store.inbox.isEmpty }
 
     @ViewBuilder
     private var toReviewSection: some View {
@@ -110,7 +112,7 @@ struct MenuContentView: View {
                     .foregroundStyle(.secondary)
             }
             Spacer()
-            if poller.isRefreshing {
+            if poller.isRefreshing || inbox.isRefreshing {
                 ProgressView().controlSize(.small)
             } else {
                 Button("Refresh", systemImage: "arrow.clockwise", action: refresh)
@@ -134,6 +136,12 @@ struct MenuContentView: View {
 
     private func refresh() {
         Task { await poller.refresh() }
+        Task { await inbox.refresh() }
+    }
+
+    private func openNotification(_ item: InboxItem) {
+        inbox.open(item)
+        dismiss()
     }
 
     private func openReview(_ target: ReviewTarget) {
