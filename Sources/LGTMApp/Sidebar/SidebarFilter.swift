@@ -137,7 +137,7 @@ extension ReviewHub {
 struct SidebarFilterBar: View {
     @Binding var filter: SidebarFilter
     let counts: SidebarStatusCounts
-    @State private var showsPopover = DebugFilter.showsPopover
+    @State private var showsPopover = DebugUI.showsFilterPopover
 
     var body: some View {
         HStack(spacing: 8) {
@@ -245,12 +245,6 @@ private struct PresetControl: NSViewRepresentable {
             selection.wrappedValue = FilterPreset(rawValue: control.selectedSegment)
         }
     }
-}
-
-/// Debug snapshots open the filter popover.
-@MainActor
-enum DebugFilter {
-    static var showsPopover = false
 }
 
 /// The statuses as toggle chips with counts, grouped by whose move it is.

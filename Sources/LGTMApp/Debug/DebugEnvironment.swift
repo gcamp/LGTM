@@ -1,0 +1,58 @@
+import Foundation
+
+/// Every environment variable a debug run reads. `LGTM_DEBUG` names the command (see `DebugCommands`); the others tune
+/// it. `LGTM_HOME`, read by LGTMCore, points the run at a copy of the state; commands that write need it.
+enum DebugEnvironment {
+    private static let values = ProcessInfo.processInfo.environment
+
+    /// LGTM_DEBUG: the command to run instead of launching normally.
+    static var command: String? { values["LGTM_DEBUG"] }
+    /// LGTM_HOME is set, so writes land in a copy rather than the real database.
+    static var usesCopy: Bool { values["LGTM_HOME"] != nil }
+
+    // MARK: - Snapshots
+
+    /// LGTM_DEBUG_WIDTH=<pt>: the main window's width, e.g. 1000 for its minimum.
+    static var width: Double { number("LGTM_DEBUG_WIDTH") ?? 1500 }
+    /// LGTM_DEBUG_COMMENT=<text>: the comment typed on a trial's diff.
+    static var comment: String { values["LGTM_DEBUG_COMMENT"] ?? "Simulated comment" }
+    /// LGTM_DEBUG_EXPAND=1: unfolds every long body in the Conversation view.
+    static var expandsConversation: Bool { flag("LGTM_DEBUG_EXPAND") }
+    /// LGTM_DEBUG_SCROLL=<px>: scrolls the Conversation view before its snapshot.
+    static var scroll: String? { values["LGTM_DEBUG_SCROLL"] }
+    /// LGTM_DEBUG_WEBPANE=1: also opens the timeline's first GitHub link over the review.
+    static var opensWebPane: Bool { flag("LGTM_DEBUG_WEBPANE") }
+    /// LGTM_DEBUG_HANDLE=1: toggles a changes-requested PR's handled mark and renders it again. Needs LGTM_HOME.
+    static var togglesHandled: Bool { flag("LGTM_DEBUG_HANDLE") }
+    /// LGTM_DEBUG_FILTER=needs-me, or comma-separated statuses: filters a project snapshot's sidebar.
+    static var filter: String? { values["LGTM_DEBUG_FILTER"] }
+    /// LGTM_DEBUG_NO_INBOX=1: hides the inbox so a project snapshot's projects fit.
+    static var hidesInbox: Bool { flag("LGTM_DEBUG_NO_INBOX") }
+    /// LGTM_DEBUG_SNOOZE=1: a project snapshot also renders hover controls and the snooze picker's modes.
+    static var snapshotsSnooze: Bool { flag("LGTM_DEBUG_SNOOZE") }
+    /// LGTM_DEBUG_ACCEPT=1: accepts every project suggestion before printing or rendering. Needs LGTM_HOME.
+    static var acceptsSuggestions: Bool { flag("LGTM_DEBUG_ACCEPT") }
+    /// LGTM_DEBUG_QUERY=<text>: what the reviewer search types.
+    static var reviewerQuery: String? { values["LGTM_DEBUG_QUERY"] }
+
+    // MARK: - Delivery and quick actions
+
+    /// LGTM_DEBUG_SEND=1 prints the review a snapshot would send; =live really delivers it.
+    static var send: String? { values["LGTM_DEBUG_SEND"] }
+    /// LGTM_DEBUG_WAIT=<s>: how long to wait for Claude's replies, or for a quick action to finish.
+    static var wait: Double? { number("LGTM_DEBUG_WAIT") }
+    /// LGTM_DEBUG_FOLLOWUP=<text>: after the replies, answers the first thread with this.
+    static var followUp: String? { values["LGTM_DEBUG_FOLLOWUP"] }
+    /// LGTM_DEBUG_PROMPT=<text>: a quick action's instructions.
+    static var prompt: String? { values["LGTM_DEBUG_PROMPT"] }
+    /// LGTM_DEBUG_MODEL=<model>: the model a quick-action end-to-end run uses (default haiku).
+    static var model: String? { values["LGTM_DEBUG_MODEL"] }
+
+    private static func flag(_ name: String) -> Bool {
+        values[name] == "1"
+    }
+
+    private static func number(_ name: String) -> Double? {
+        values[name].flatMap(Double.init)
+    }
+}

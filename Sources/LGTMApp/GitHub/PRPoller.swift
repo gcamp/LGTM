@@ -21,10 +21,6 @@ final class PRPoller {
 
     func start() {
         guard loop == nil else { return }
-        if ProcessInfo.processInfo.environment["PRDESK_DUMP"] == "1" {
-            loop = Task { await Self.dumpAndExit() }
-            return
-        }
         loop = Task { await self.run() }
     }
 
@@ -71,30 +67,5 @@ final class PRPoller {
         case .readyToMerge: .readyToMerge
         case .draft, .awaitingReview: nil
         }
-    }
-
-    /// Debug path: PRDESK_DUMP=1 prints the classified PRs and exits.
-    private static func dumpAndExit() async {
-        do {
-            let fetched = try await GitHubClient.fetchOpenPRs()
-            let prs = HandledReviews.reconcile(fetched, records: HandledReviews.load()).prs
-            for section in PRSection.allCases {
-                let matching = prs.filter { $0.section == section }
-                print("\(section.title): \(matching.count)")
-                for pr in matching {
-                    print("  \(pr.repo)#\(pr.number)\(pr.hasConflicts ? " [conflicts]" : "")\(dumpDetail(pr)) \(pr.title)")
-                }
-            }
-            exit(0)
-        } catch {
-            print("error: \(GitHubClient.describe(error))")
-            exit(1)
-        }
-    }
-
-    private static func dumpDetail(_ pr: RemotePR) -> String {
-        guard pr.section == .changesRequested else { return "" }
-        let requested = pr.changesRequestedAt?.ISO8601Format() ?? "-"
-        return " [requested \(requested) head \(pr.headOid?.prefix(8) ?? "-")\(pr.handled ? " handled" : "")]"
     }
 }

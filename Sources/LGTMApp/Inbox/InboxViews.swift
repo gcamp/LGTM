@@ -144,16 +144,10 @@ struct InboxActions: View {
     }
 }
 
-/// Debug snapshots show every hover control, to compare against the plain rows.
-@MainActor
-enum DebugHover {
-    static var forced = false
-}
-
 extension View {
     /// A hover-only control keeps its place in the layout, so revealing it never reflows the row.
     func revealed(_ shown: Bool) -> some View {
-        let visible = shown || DebugHover.forced
+        let visible = shown || DebugUI.forcesHover
         return opacity(visible ? 1 : 0).allowsHitTesting(visible).accessibilityHidden(!visible)
     }
 }

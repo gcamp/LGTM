@@ -20,11 +20,6 @@ final class TrialStore {
         scheduleReload()
     }
 
-    func stop() {
-        pruneTimer?.invalidate()
-        pruneTimer = nil
-    }
-
     func scheduleReload() {
         reloadTask?.cancel()
         reloadTask = Task { [weak self] in

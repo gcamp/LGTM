@@ -1,8 +1,8 @@
 import AppKit
 import SwiftUI
 
-/// PRDESK_DEBUG=claude-health runs the read-only Claude Code check, prints it, and snapshots the Settings section with
-/// this machine's result and a broken one, and a delivery banner carrying the warning.
+/// `claude-health` prints the read-only Claude Code check and snapshots the Settings section with this machine's result
+/// and a broken one, above a delivery banner carrying the warning.
 @MainActor
 enum ClaudeHealthDebug {
     static func run(hub: ReviewHub) async {
@@ -24,15 +24,9 @@ enum ClaudeHealthDebug {
             DeliveryBanner(model: model, phase: .live(name: "debug-session")) {}
                 .environment(ClaudeHealthMonitor(report: broken))
         }
-        let window = DebugCommands.offscreenWindow(view, size: NSSize(width: 560, height: 640))
+        let window = DebugSnapshot.window(view, size: NSSize(width: 560, height: 640))
         do {
-            for (name, appearance) in [("light", NSAppearance.Name.aqua), ("dark", .darkAqua)] {
-                window.appearance = NSAppearance(named: appearance)
-                try await Task.sleep(for: .milliseconds(800))
-                try await DebugCommands.bitmap(of: window, webView: nil)?.representation(using: .png, properties: [:])?
-                    .write(to: URL(fileURLWithPath: "/tmp/prdesk-snapshot-claude-health-\(name).png"))
-            }
-            print("wrote /tmp/prdesk-snapshot-claude-health-{light,dark}.png")
+            try await DebugSnapshot.capture(window, name: "claude-health")
         } catch {
             print("error: \(error)")
         }

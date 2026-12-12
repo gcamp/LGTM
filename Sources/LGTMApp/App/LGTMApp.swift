@@ -40,10 +40,11 @@ struct LGTM: App {
         _hub = State(initialValue: hub)
         let dockPresence = DockPresence()
         _dockPresence = State(initialValue: dockPresence)
-        isDebugRun = ProcessInfo.processInfo.environment["PRDESK_DEBUG"] != nil
-        if isDebugRun {
-            DebugCommands.runIfRequested(
+        isDebugRun = DebugEnvironment.command != nil
+        if let command = DebugEnvironment.command {
+            let app = DebugApp(
                 store: store, trialStore: trialStore, poller: poller, inbox: inbox, hub: hub, projects: projects, quickActions: quickActions)
+            DebugCommands.run(command, app: app)
             return
         }
         Notifier.configure()

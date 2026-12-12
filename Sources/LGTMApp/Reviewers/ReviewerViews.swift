@@ -1,16 +1,9 @@
 import SwiftUI
 
-/// Debug snapshots open the Add Reviewer popover with a query typed.
-@MainActor
-enum ReviewerDebug {
-    static var showsPicker = false
-    static var query = ""
-}
-
 /// The inspector's Reviewers section: who is asked and where they stand, with add, remove and re-request.
 struct ReviewersSection: View {
     let model: ReviewModel
-    @State private var showsPicker = ReviewerDebug.showsPicker
+    @State private var showsPicker = DebugUI.showsReviewerPicker
     @State private var removing: ReviewerEntry?
 
     var body: some View {
@@ -166,7 +159,7 @@ struct AddReviewerPicker: View {
     let reviewers: ReviewersModel
     let excluded: Set<String>
     let onAdd: (ReviewerCandidate) -> Void
-    @State private var query = ReviewerDebug.query
+    @State private var query = DebugUI.reviewerQuery
     @State private var found: [ReviewerCandidate] = []
     @State private var isSearching = false
     @State private var highlighted = 0
