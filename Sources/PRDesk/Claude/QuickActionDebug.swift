@@ -34,7 +34,7 @@ enum QuickActionDebug {
             print("----- prompt -----")
             print(plan.prompt.text(instructions: ProcessInfo.processInfo.environment["PRDESK_DEBUG_PROMPT"] ?? ""))
         } catch {
-            print("error: \(QuickActionWindow.describe(error))")
+            print("error: \(QuickActionRunner.describe(error))")
         }
     }
 
@@ -86,7 +86,7 @@ enum QuickActionDebug {
             }
             print("final: \(String(describing: runner.runs.last))")
         } catch {
-            print("error: \(QuickActionWindow.describe(error))")
+            print("error: \(QuickActionRunner.describe(error))")
         }
     }
 }

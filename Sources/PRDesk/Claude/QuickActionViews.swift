@@ -1,11 +1,29 @@
 import SwiftUI
 
-/// What the confirmation window opens on.
+/// What the quick action window opens on.
 struct QuickActionRequest: Codable, Hashable, Identifiable {
     var action: QuickAction
     var target: ReviewTarget
+    /// Shows the full prompt for editing, not just the instructions field.
+    var editsPrompt = false
 
-    var id: String { "\(action.rawValue)-\(target.storageKey)" }
+    var id: String { "\(action.rawValue)-\(target.storageKey)\(editsPrompt ? "-prompt" : "")" }
+}
+
+extension QuickActionRunner {
+    /// Starts an action that needs no input right away, or opens the window for one that does or when `editsPrompt`.
+    func trigger(
+        _ action: QuickAction, on target: ReviewTarget, store: AppStore, editsPrompt: Bool, openWindow: OpenWindowAction
+    ) {
+        guard let subject = store.quickActionSubject(for: target) else { return }
+        if action.takesInstructions || editsPrompt {
+            let request = QuickActionRequest(action: action, target: target, editsPrompt: editsPrompt)
+            openWindow(id: QuickActionWindow.id, value: request)
+            NSApp.activate()
+        } else {
+            launch(action, on: subject)
+        }
+    }
 }
 
 /// Menu items for the quick actions available on a PR or trial, or what is already running there.
@@ -26,21 +44,34 @@ struct QuickActionMenu: View {
     var body: some View {
         if let run = quickActions.activeRun(for: target) {
             Button(run.action.runningLabel) {}.disabled(true)
+        } else if quickActions.isBusy(target) {
+            Button("Starting…") {}.disabled(true)
         } else if let subject = store.quickActionSubject(for: target) {
             let inProject = quickActions.project(for: subject) != nil
             ForEach(QuickAction.allCases.filter { $0.isAvailable(for: subject, inProject: inProject) }) { action in
-                Button(action.menuTitle, systemImage: action.symbol) { open(action) }
+                item(action)
             }
         }
     }
 
-    private func open(_ action: QuickAction) {
-        openWindow(id: QuickActionWindow.id, value: QuickActionRequest(action: action, target: target))
-        NSApp.activate()
+    @ViewBuilder private func item(_ action: QuickAction) -> some View {
+        if action.takesInstructions {
+            Button(action.menuTitle, systemImage: action.symbol) { trigger(action, editsPrompt: false) }
+        } else {
+            Button(action.menuTitle, systemImage: action.symbol) { trigger(action, editsPrompt: false) }
+                .modifierKeyAlternate(.option) {
+                    Button("\(action.title) with Prompt…", systemImage: action.symbol) { trigger(action, editsPrompt: true) }
+                }
+        }
+    }
+
+    private func trigger(_ action: QuickAction, editsPrompt: Bool) {
+        quickActions.trigger(action, on: target, store: store, editsPrompt: editsPrompt, openWindow: openWindow)
     }
 }
 
-/// Confirms a quick action: gathers its context, shows the exact prompt for editing, then starts the session.
+/// Takes the instructions of Continue Project and Custom Prompt, or with `editsPrompt` shows the exact prompt for
+/// editing; the run then starts in the background and reports in the review's banner.
 struct QuickActionWindow: View {
     static let id = "quick-action"
 
@@ -52,8 +83,6 @@ struct QuickActionWindow: View {
     @State private var loadError: String?
     @State private var instructions = ""
     @State private var prompt = ""
-    @State private var isStarting = false
-    @State private var startError: String?
 
     private var action: QuickAction { request.action }
     private var subject: QuickActionSubject? { store.quickActionSubject(for: request.target) }
@@ -70,7 +99,7 @@ struct QuickActionWindow: View {
             buttons
         }
         .padding(20)
-        .frame(width: 760)
+        .frame(width: request.editsPrompt ? 760 : 480)
         .navigationTitle("\(action.title) · \(subject?.shortName ?? "")")
         .task(id: request) { await prepare() }
         .onChange(of: instructions) { old, new in regeneratePrompt(from: old, to: new) }
@@ -84,6 +113,10 @@ struct QuickActionWindow: View {
                 .frame(height: 90)
                 .border(.separator)
         }
+        if request.editsPrompt { promptEditor }
+    }
+
+    @ViewBuilder private var promptEditor: some View {
         if let plan {
             Text("Prompt").font(.subheadline.weight(.semibold))
             TextEditor(text: $prompt)
@@ -104,24 +137,24 @@ struct QuickActionWindow: View {
         } else {
             ProgressView(loadingMessage).controlSize(.small).frame(maxWidth: .infinity, minHeight: 120)
         }
-        if let startError { Text(startError).font(.callout).foregroundStyle(.red).textSelection(.enabled) }
     }
 
     private var buttons: some View {
         HStack {
-            if isStarting { ProgressView().controlSize(.small) }
             Spacer()
             Button("Cancel", role: .cancel) { dismiss() }
                 .keyboardShortcut(.cancelAction)
-            Button("Start Claude") { Task { await start() } }
+            Button("Start Claude") { start() }
                 .keyboardShortcut(.defaultAction)
                 .disabled(!canStart)
         }
     }
 
     private var canStart: Bool {
-        guard let plan, plan.problem == nil, !isStarting else { return false }
+        guard let subject, !quickActions.isBusy(subject.reviewTarget) else { return false }
         if action.takesInstructions && instructions.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { return false }
+        guard request.editsPrompt else { return true }
+        guard let plan, plan.problem == nil else { return false }
         return !prompt.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
     }
 
@@ -144,13 +177,13 @@ struct QuickActionWindow: View {
     }
 
     private func prepare() async {
-        guard let subject else { return }
+        guard request.editsPrompt, let subject else { return }
         do {
             let plan = try await quickActions.prepare(action, on: subject)
             self.plan = plan
             prompt = plan.prompt.text(instructions: instructions)
         } catch {
-            loadError = Self.describe(error)
+            loadError = QuickActionRunner.describe(error)
         }
     }
 
@@ -160,21 +193,54 @@ struct QuickActionWindow: View {
         prompt = plan.prompt.text(instructions: new)
     }
 
-    private func start() async {
-        guard let plan else { return }
-        isStarting = true
-        defer { isStarting = false }
-        do {
-            _ = try await quickActions.start(plan, prompt: prompt)
-            dismiss()
-        } catch {
-            startError = Self.describe(error)
+    /// The run continues in the background; its progress and errors show in the review's banner.
+    private func start() {
+        if let plan {
+            quickActions.launch(plan, prompt: prompt)
+        } else if let subject {
+            quickActions.launch(action, on: subject, instructions: instructions)
         }
+        dismiss()
     }
+}
 
-    static func describe(_ error: Error) -> String {
-        if let failure = error as? Shell.Failure { return failure.message }
-        return (error as? LocalizedError)?.errorDescription ?? String(describing: error)
+/// A strip above a review between a quick action's click and its session starting, or with the reason it didn't.
+struct QuickActionLaunchBanner: View {
+    @Environment(QuickActionRunner.self) private var quickActions
+    let target: ReviewTarget
+    let launch: QuickActionLaunch
+
+    var body: some View {
+        HStack(spacing: 10) {
+            Group {
+                if launch.error == nil {
+                    ProgressView().controlSize(.small)
+                } else {
+                    Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(.red)
+                }
+            }
+            .font(.title3)
+            .frame(width: 22)
+            VStack(alignment: .leading, spacing: 1) {
+                Text(launch.error == nil ? "Starting \(launch.action.title)…" : "\(launch.action.title) didn't start")
+                    .font(.callout.weight(.semibold))
+                if let error = launch.error {
+                    Text(error).font(.caption).foregroundStyle(.secondary).lineLimit(3).textSelection(.enabled)
+                }
+            }
+            Spacer(minLength: 8)
+            if launch.error != nil {
+                Button("Dismiss", systemImage: "xmark") { quickActions.dismissLaunch(on: target) }
+                    .labelStyle(.iconOnly)
+                    .buttonStyle(.borderless)
+                    .controlSize(.small)
+            }
+        }
+        .padding(.horizontal, 12)
+        .padding(.vertical, 8)
+        .background((launch.error == nil ? Color.accentColor : .red).opacity(0.14))
+        .overlay(alignment: .bottom) { Divider() }
+        .background(.bar)
     }
 }
 
@@ -243,7 +309,7 @@ struct QuickActionBanner: View {
             try await BackgroundSessions.showInClaudeApp(sessionId: sessionId, directory: run.sessionDirectory ?? run.directory)
             openError = nil
         } catch {
-            openError = QuickActionWindow.describe(error)
+            openError = QuickActionRunner.describe(error)
         }
     }
 }

@@ -26,6 +26,9 @@ struct ConversationActionBar: View {
                 if let run = quickActions.activeRun(for: model.target) {
                     ProgressView().controlSize(.small)
                     Text(run.action.runningLabel).foregroundStyle(.secondary)
+                } else if quickActions.isBusy(model.target) {
+                    ProgressView().controlSize(.small)
+                    Text("Starting…").foregroundStyle(.secondary)
                 } else {
                     if needsReviewWork { quickActionButton(.addressReviews, title: "Address Review Comments with Claude") }
                     if ciFailing { quickActionButton(.fixCI, title: "Fix CI with Claude") }
@@ -44,10 +47,10 @@ struct ConversationActionBar: View {
     @ViewBuilder private func quickActionButton(_ action: QuickAction, title: String) -> some View {
         if store.quickActionSubject(for: model.target) != nil {
             Button(title, systemImage: action.symbol) {
-                openWindow(id: QuickActionWindow.id, value: QuickActionRequest(action: action, target: model.target))
-                NSApp.activate()
+                let editsPrompt = NSEvent.modifierFlags.contains(.option)
+                quickActions.trigger(action, on: model.target, store: store, editsPrompt: editsPrompt, openWindow: openWindow)
             }
-            .help("Review the prompt, then start a background Claude session")
+            .help("Start a background Claude session; Option-click to edit the prompt first")
         }
     }
 

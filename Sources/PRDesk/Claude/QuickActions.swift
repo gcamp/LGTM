@@ -16,8 +16,8 @@ enum QuickAction: String, Codable, CaseIterable, Identifiable, Sendable {
         }
     }
 
-    /// Every action opens a confirmation window first.
-    var menuTitle: String { "\(title)…" }
+    /// Only the actions that take instructions open a window first.
+    var menuTitle: String { takesInstructions ? "\(title)…" : title }
 
     var symbol: String {
         switch self {

@@ -89,7 +89,9 @@ struct ReviewDetail: View {
                     if let phase = model.deliveryPhase {
                         DeliveryBanner(model: model, phase: phase) { window.sheet = .log }
                     }
-                    if let run = quickActions.latestRun(for: model.target) {
+                    if let launch = quickActions.launches[model.target] {
+                        QuickActionLaunchBanner(target: model.target, launch: launch)
+                    } else if let run = quickActions.latestRun(for: model.target) {
                         QuickActionBanner(run: run) { window.sheet = .runLog }
                     }
                     if pane == .conversation {

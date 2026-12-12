@@ -172,6 +172,12 @@ struct QuickActionRun: Codable, Hashable, Identifiable, Sendable {
     }
 }
 
+/// A run between the click and its session starting, or the reason it didn't start.
+struct QuickActionLaunch: Hashable, Sendable {
+    var action: QuickAction
+    var error: String?
+}
+
 enum QuickActionError: LocalizedError {
     case noClone(String)
     case blocked(String)
@@ -196,6 +202,7 @@ final class QuickActionRunner {
     static let keptRuns = 200
 
     private(set) var runs: [QuickActionRun]
+    private(set) var launches: [ReviewTarget: QuickActionLaunch] = [:]
     @ObservationIgnored private let projects: any ProjectLookup
     @ObservationIgnored private let runsFile: URL
     /// Model override for debug runs, e.g. "haiku".
@@ -227,6 +234,54 @@ final class QuickActionRunner {
     /// Follows runs that were still going when PRDesk last quit.
     func resumeTracking() {
         if runs.contains(where: \.isActive) { startPolling() }
+    }
+
+    /// Whether a run is starting or running on `target`, so another can't start.
+    func isBusy(_ target: ReviewTarget) -> Bool {
+        activeRun(for: target) != nil || (launches[target].map { $0.error == nil } ?? false)
+    }
+
+    /// Prepares and starts `action` without confirmation; progress and errors show in `launches`.
+    func launch(_ action: QuickAction, on subject: QuickActionSubject, instructions: String = "") {
+        let target = subject.reviewTarget
+        guard !isBusy(target) else { return }
+        launches[target] = QuickActionLaunch(action: action)
+        Task { await prepareAndStart(action, on: subject, instructions: instructions) }
+    }
+
+    /// Starts a plan whose prompt the user edited.
+    func launch(_ plan: QuickActionPlan, prompt: String) {
+        let target = plan.subject.reviewTarget
+        guard !isBusy(target) else { return }
+        launches[target] = QuickActionLaunch(action: plan.action)
+        Task { await startLaunched(plan, prompt: prompt) }
+    }
+
+    func dismissLaunch(on target: ReviewTarget) {
+        launches[target] = nil
+    }
+
+    private func prepareAndStart(_ action: QuickAction, on subject: QuickActionSubject, instructions: String) async {
+        do {
+            let plan = try await prepare(action, on: subject)
+            await startLaunched(plan, prompt: plan.prompt.text(instructions: instructions))
+        } catch {
+            launches[subject.reviewTarget] = QuickActionLaunch(action: action, error: Self.describe(error))
+        }
+    }
+
+    private func startLaunched(_ plan: QuickActionPlan, prompt: String) async {
+        let target = plan.subject.reviewTarget
+        do {
+            _ = try await start(plan, prompt: prompt)
+        } catch {
+            launches[target] = QuickActionLaunch(action: plan.action, error: Self.describe(error))
+        }
+    }
+
+    nonisolated static func describe(_ error: Error) -> String {
+        if let failure = error as? Shell.Failure { return failure.message }
+        return (error as? LocalizedError)?.errorDescription ?? String(describing: error)
     }
 
     func dismiss(_ run: QuickActionRun) {
@@ -282,6 +337,7 @@ final class QuickActionRunner {
             url: plan.subject.url, directory: directory, sessionDirectory: started.directory, projectId: project?.id,
             startedAt: .now, phase: .working)
         runs = Array((runs + [run]).suffix(Self.keptRuns))
+        launches[target] = nil
         save()
         startPolling()
         return run
