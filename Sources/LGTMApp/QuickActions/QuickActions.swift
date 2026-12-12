@@ -60,7 +60,7 @@ enum QuickActionSubject: Hashable, Sendable {
 
     var reviewTarget: ReviewTarget {
         switch self {
-        case .pullRequest(let pr): .pullRequest(repo: pr.repo, number: pr.number)
+        case .pullRequest(let pr): pr.target
         case .trial(let trial): .trial(trial.id)
         }
     }

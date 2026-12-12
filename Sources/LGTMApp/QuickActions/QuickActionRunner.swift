@@ -452,8 +452,8 @@ extension AppStore {
         switch target {
         case .trial(let id):
             return localTrials.first { $0.id == id }.map(QuickActionSubject.trial)
-        case .pullRequest(let repo, let number):
-            return remotePRs.first { $0.repo == repo && $0.number == number }.map(QuickActionSubject.pullRequest)
+        case .pullRequest:
+            return listedPR(target).map(QuickActionSubject.pullRequest)
         }
     }
 }

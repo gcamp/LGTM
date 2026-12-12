@@ -11,8 +11,7 @@ struct MergePrompt: Identifiable, Hashable {
 extension AppStore {
     /// The listed PR behind a review when merging is worth offering: not a draft, no conflicts.
     func mergeablePR(_ target: ReviewTarget) -> RemotePR? {
-        guard case .pullRequest(let repo, let number) = target else { return nil }
-        return remotePRs.first { $0.repo == repo && $0.number == number && !$0.isDraft && !$0.hasConflicts }
+        listedPR(target).flatMap { !$0.isDraft && !$0.hasConflicts ? $0 : nil }
     }
 
     func promptMerge(_ pr: RemotePR) {

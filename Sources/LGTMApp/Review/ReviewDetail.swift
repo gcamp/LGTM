@@ -227,7 +227,7 @@ struct ReviewDetail: View {
     private func age(of context: ReviewContext) -> String? {
         if let trial = context.trial { return "created \(trial.createdAt.formatted(.relative(presentation: .named)))" }
         guard let pullRequest = context.pullRequest,
-              let remote = store.remotePRs.first(where: { $0.repo == pullRequest.repo && $0.number == pullRequest.number })
+              let remote = store.listedPR(.pullRequest(repo: pullRequest.repo, number: pullRequest.number))
         else { return nil }
         return "updated \(remote.updatedAt.formatted(.relative(presentation: .named)))"
     }
@@ -235,7 +235,7 @@ struct ReviewDetail: View {
     /// The listed PR behind this review, whose `updatedAt` tells when the conversation is stale.
     private var remotePR: RemotePR? {
         guard let ref = model.pullRequestRef else { return nil }
-        return store.remotePRs.first { $0.repo == ref.repo && $0.number == ref.number }
+        return store.listedPR(.pullRequest(repo: ref.repo, number: ref.number))
     }
 
     /// The Conversation view only needs the review's context; the page shows the timeline's own loading state.

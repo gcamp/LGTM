@@ -99,8 +99,7 @@ extension AppStore {
 
     /// The listed PR behind a review, when it has changes requested and so can be marked handled.
     func handleablePR(_ target: ReviewTarget) -> RemotePR? {
-        guard case .pullRequest(let repo, let number) = target else { return nil }
-        return remotePRs.first { $0.repo == repo && $0.number == number && $0.section == .changesRequested }
+        listedPR(target).flatMap { $0.section == .changesRequested ? $0 : nil }
     }
 
     /// Marks them all handled, or unmarks them when every one already is.

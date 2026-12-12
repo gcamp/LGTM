@@ -38,7 +38,7 @@ struct QuickActionMenu: View {
     }
 
     init(pr: RemotePR) {
-        target = .pullRequest(repo: pr.repo, number: pr.number)
+        target = pr.target
     }
 
     var body: some View {

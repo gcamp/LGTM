@@ -168,9 +168,6 @@ extension ReviewTarget {
     }
 }
 
-extension RemotePR {
-    var target: ReviewTarget { .pullRequest(repo: repo, number: number) }
-}
 
 /// The snooze choices offered everywhere, computed in `calendar`'s time zone.
 enum SnoozePreset: CaseIterable, Identifiable {

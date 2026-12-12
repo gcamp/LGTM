@@ -42,6 +42,12 @@ final class AppStore {
     }
 
     /// The project holding a review, archived ones included.
+    /// The open PR behind `target`, as last polled.
+    func listedPR(_ target: ReviewTarget) -> RemotePR? {
+        guard case .pullRequest(let repo, let number) = target else { return nil }
+        return remotePRs.first { $0.repo == repo && $0.number == number }
+    }
+
     func project(for target: ReviewTarget) -> Project? {
         switch target {
         case .trial(let id):

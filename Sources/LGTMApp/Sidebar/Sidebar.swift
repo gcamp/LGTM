@@ -279,11 +279,7 @@ extension AppStore {
     /// The sidebar row for a review, wherever it is grouped.
     func sidebarItem(_ target: ReviewTarget) -> ProjectItem? {
         if case .trial(let id) = target, let trial = localTrials.first(where: { $0.id == id }) { return .trial(trial) }
-        if case .pullRequest(let repo, let number) = target,
-           let pr = remotePRs.first(where: { $0.repo == repo && $0.number == number }) {
-            return .pullRequest(pr)
-        }
-        return nil
+        return listedPR(target).map(ProjectItem.pullRequest)
     }
 }
 
@@ -438,7 +434,7 @@ struct ItemRow: View {
                     Text("·")
                     Text(branch).lineLimit(1).truncationMode(.middle)
                     Spacer(minLength: 4)
-                    Text(item.date.formatted(.relative(presentation: .numeric, unitsStyle: .abbreviated)))
+                    Text(item.date.shortAge)
                 }
                 .font(.caption)
                 .foregroundStyle(.secondary)

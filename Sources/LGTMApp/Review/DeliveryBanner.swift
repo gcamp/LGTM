@@ -165,12 +165,7 @@ private struct SessionLogRow: View {
             Text(entry.text).font(.callout).padding(8).frame(maxWidth: .infinity, alignment: .leading)
                 .background(.quaternary, in: .rect(cornerRadius: 6)).lineLimit(12)
         case .assistant:
-            Text(markdown(entry.text)).font(.callout)
+            Text(AttributedString(inlineMarkdown: entry.text)).font(.callout)
         }
-    }
-
-    private func markdown(_ text: String) -> AttributedString {
-        let options = AttributedString.MarkdownParsingOptions(interpretedSyntax: .inlineOnlyPreservingWhitespace)
-        return (try? AttributedString(markdown: text, options: options)) ?? AttributedString(text)
     }
 }

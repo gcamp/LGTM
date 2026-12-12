@@ -236,13 +236,8 @@ private struct CommentRow: View {
                 Text(message.author == "claude" ? "Claude" : (message.pending ? "You (queued)" : "You"))
                     .font(.caption2.weight(.semibold))
                     .foregroundStyle(message.author == "claude" ? Color.green : Color.secondary)
-                Text(Self.markdown(message.body)).font(.caption)
+                Text(AttributedString(inlineMarkdown: message.body)).font(.caption)
             }
         }
-    }
-
-    private static func markdown(_ text: String) -> AttributedString {
-        let options = AttributedString.MarkdownParsingOptions(interpretedSyntax: .inlineOnlyPreservingWhitespace)
-        return (try? AttributedString(markdown: text, options: options)) ?? AttributedString(text)
     }
 }

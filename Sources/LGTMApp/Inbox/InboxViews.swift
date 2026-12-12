@@ -84,7 +84,7 @@ struct InboxCaption: View {
                 Text(state.label.lowercased()).fixedSize().foregroundStyle(state == .draft ? Color.secondary : item.glyph.color)
             }
             Spacer(minLength: 4)
-            Text(item.updatedAt.formatted(.relative(presentation: .numeric, unitsStyle: .abbreviated)))
+            Text(item.updatedAt.shortAge)
                 .fixedSize()
         }
         .font(.caption)

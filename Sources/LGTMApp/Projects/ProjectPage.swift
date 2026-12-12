@@ -241,19 +241,19 @@ struct MarkdownView: View {
     @ViewBuilder private func view(for block: MarkdownBlock) -> some View {
         switch block {
         case .heading(let level, let text):
-            Text(inline(text))
+            Text(AttributedString(inlineMarkdown: text))
                 .font(level == 1 ? .title2.weight(.semibold) : level == 2 ? .title3.weight(.semibold) : .headline)
                 .padding(.top, level <= 2 ? 6 : 2)
         case .paragraph(let text):
-            Text(inline(text))
+            Text(AttributedString(inlineMarkdown: text))
         case .bullet(let indent, let marker, let text):
             HStack(alignment: .firstTextBaseline, spacing: 6) {
                 Text(marker).foregroundStyle(.secondary)
-                Text(inline(text))
+                Text(AttributedString(inlineMarkdown: text))
             }
             .padding(.leading, CGFloat(indent) * 16)
         case .quote(let text):
-            Text(inline(text))
+            Text(AttributedString(inlineMarkdown: text))
                 .foregroundStyle(.secondary)
                 .padding(.leading, 10)
                 .overlay(alignment: .leading) { Rectangle().fill(.quaternary).frame(width: 3) }
@@ -266,11 +266,6 @@ struct MarkdownView: View {
         case .rule:
             Divider()
         }
-    }
-
-    private func inline(_ text: String) -> AttributedString {
-        (try? AttributedString(markdown: text, options: .init(interpretedSyntax: .inlineOnlyPreservingWhitespace)))
-            ?? AttributedString(text)
     }
 }
 

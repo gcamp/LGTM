@@ -66,10 +66,10 @@ struct MenuContentView: View {
                 let snoozed = store.isSnoozed(pr.target)
                 PRRow(
                     glyph: snoozed ? .snoozed : Glyph(section: .draft), title: pr.title,
-                    project: store.project(for: .pullRequest(repo: pr.repo, number: pr.number)), openProject: openProject,
+                    project: store.project(for: pr.target), openProject: openProject,
                     repo: pr.shortRepo, branch: pr.headRef,
-                    date: pr.updatedAt, browserURL: pr.url, isDimmed: snoozed, target: .pullRequest(repo: pr.repo, number: pr.number)
-                ) { openReview(.pullRequest(repo: pr.repo, number: pr.number)) }
+                    date: pr.updatedAt, browserURL: pr.url, isDimmed: snoozed, target: pr.target
+                ) { openReview(pr.target) }
             }
         }
     }
@@ -107,7 +107,7 @@ struct MenuContentView: View {
             glyph: store.isSnoozed(pr.target) ? .snoozed : Glyph(section: pr.section), title: pr.title, repo: pr.shortRepo,
             branch: pr.headRef, date: pr.updatedAt, hasConflicts: pr.hasConflicts,
             isDimmed: pr.handled || store.isSnoozed(pr.target), handledToggle: handledToggle(for: pr),
-            target: .pullRequest(repo: pr.repo, number: pr.number)
+            target: pr.target
         ) { open(pr.url) }
     }
 
@@ -241,7 +241,7 @@ private struct PRRow: View {
                             .help("Merge conflicts")
                     }
                     Spacer(minLength: 4)
-                    Text(date.formatted(.relative(presentation: .numeric, unitsStyle: .abbreviated)))
+                    Text(date.shortAge)
                 }
                 .font(.caption)
                 .foregroundStyle(.secondary)

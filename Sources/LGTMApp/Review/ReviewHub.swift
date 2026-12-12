@@ -217,14 +217,14 @@ final class ReviewHub {
         liveSessions = LiveSessionRegistry.sessions()
         let pullRequests = listedPullRequests
         for pr in pullRequests {
-            let target = ReviewTarget.pullRequest(repo: pr.repo, number: pr.number)
+            let target = pr.target
             draftReviewedHeads[target] = PullRequestState.load(repo: pr.repo, number: pr.number).reviewedHead
         }
         for trial in store.localTrials where trial.reviewedHead != nil {
             noteTip(await DiffLoader.currentTip(of: ReviewContext.forTrial(trial)), for: .trial(trial.id))
         }
         for pr in pullRequests {
-            let target = ReviewTarget.pullRequest(repo: pr.repo, number: pr.number)
+            let target = pr.target
             guard reviewedHead(for: target) != nil else { continue }
             noteTip(await Self.pullRequestTip(pr), for: target)
         }

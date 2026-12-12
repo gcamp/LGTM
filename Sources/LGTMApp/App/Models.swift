@@ -25,6 +25,7 @@ struct RemotePR: Codable, Identifiable, Hashable {
     var id: String { "\(repo)#\(number)" }
     var draftKey: String { Project.pullRequestKey(repo: repo, number: number) }
     var shortRepo: String { GitHubRepo.shortName(repo) }
+    var target: ReviewTarget { .pullRequest(repo: repo, number: number) }
     var repo: String            // "owner/name"
     var number: Int
     var title: String
@@ -74,7 +75,7 @@ enum ProjectItem: Hashable, Identifiable {
     var target: ReviewTarget {
         switch self {
         case .trial(let trial): .trial(trial.id)
-        case .pullRequest(let pr): .pullRequest(repo: pr.repo, number: pr.number)
+        case .pullRequest(let pr): pr.target
         }
     }
 

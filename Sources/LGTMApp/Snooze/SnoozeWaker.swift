@@ -83,11 +83,6 @@ extension AppStore {
     var snoozeBlockers: Set<PullRequestRef> {
         Set(snoozes.values.filter(\.isActive).compactMap(\.blocker))
     }
-
-    func listedPR(_ target: ReviewTarget) -> RemotePR? {
-        guard case .pullRequest(let repo, let number) = target else { return nil }
-        return remotePRs.first { $0.repo == repo && $0.number == number }
-    }
 }
 
 /// Looks up the state of every PR a snooze waits on, in one GraphQL request.
