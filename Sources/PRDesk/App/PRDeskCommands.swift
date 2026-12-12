@@ -133,6 +133,13 @@ struct PRDeskCommands: Commands {
         }
         .keyboardShortcut("h", modifiers: [.command, .shift])
         .disabled(handleable == nil)
+        let snoozable = window?.isPresenting == false && store.snoozePrompt == nil ? model?.target : nil
+        Button("Snooze…") { if let snoozable { store.snoozePrompt = SnoozePrompt(targets: [snoozable]) } }
+            .keyboardShortcut("s", modifiers: [.command, .option])
+            .disabled(snoozable == nil)
+        Button("Unsnooze") { if let snoozable { store.unsnooze([snoozable]) } }
+            .keyboardShortcut("s", modifiers: [.command, .option, .shift])
+            .disabled(snoozable.map { !store.isSnoozed($0) } ?? true)
         Button("Open in Browser") { if let model { window?.openInBrowser(model) } }
             .keyboardShortcut(selectedInbox.isEmpty ? Self.openInBrowserShortcut : nil)
             .disabled(model?.context?.pullRequest == nil)

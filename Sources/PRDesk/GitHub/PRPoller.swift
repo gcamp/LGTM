@@ -52,11 +52,11 @@ final class PRPoller {
         }
     }
 
-    /// `reopened` PRs were handled until a newer changes-requested review arrived, so they notify again.
+    /// `reopened` PRs were handled until a newer changes-requested review arrived, so they notify again. Snoozed PRs stay quiet.
     private func notifyTransitions(in prs: [RemotePR], reopened: Set<RemotePR.ID>) {
         defer { previousSections = Dictionary(uniqueKeysWithValues: prs.map { ($0.id, $0.section) }) }
         guard let previousSections else { return }
-        for pr in prs where !pr.handled {
+        for pr in prs where !pr.handled && !store.isSnoozed(pr.target) {
             let wasReopened = pr.section == .changesRequested && reopened.contains(pr.id)
             guard previousSections[pr.id] != pr.section || wasReopened,
                   let kind = Self.notificationKind(for: pr.section) else { continue }

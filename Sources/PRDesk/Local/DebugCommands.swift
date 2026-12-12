@@ -15,6 +15,7 @@ import WebKit
 /// changes-requested PR's handled mark after its snapshot and renders it again, only when PRDESK_HOME points at a copy.
 /// A PR's snapshot renders its Conversation view, expanded with PRDESK_DEBUG_EXPAND=1 and scrolled by
 /// PRDESK_DEBUG_SCROLL=<px>, then its Changes view.
+/// PRDESK_DEBUG_SNOOZE=1 also renders the project alone with hover controls shown, and the snooze picker's modes.
 /// inbox prints the GitHub notifications inbox, then the read/done `gh` commands it would run, without running them.
 /// snapshot:inbox renders the inbox, rows with and without hover, and the first thread opened, read-only.
 /// inbox-shelf loads a read thread's page, prints its notification bar's forms and presses Done with GitHub blocked;
@@ -251,6 +252,10 @@ enum DebugCommands {
             try await captureBoth(window, state: state, name: "project-tails-")
             window.orderOut(nil)
             try await snapshotFilterPopover(root)
+            if ProcessInfo.processInfo.environment["PRDESK_DEBUG_SNOOZE"] == "1" {
+                defaults.set((store.sidebar.groups.map(\.id) + ["prs"]).joined(separator: "\n"), forKey: tailsKey)
+                try await snapshotSnoozePicker(root, store: store, project: projectId)
+            }
         } catch {
             print("error: \(error)")
         }
@@ -275,6 +280,41 @@ enum DebugCommands {
             }
         }
         print("wrote /tmp/prdesk-snapshot-filter-{window,popover}-{light,dark}.png")
+    }
+
+    /// The project alone expanded with its hover controls shown, then the snooze picker in each of its modes.
+    private static func snapshotSnoozePicker(_ root: some View, store: AppStore, project: ProjectID) async throws {
+        let defaults = UserDefaults.standard
+        let collapsedKey = "collapsedProjects"
+        let collapsed = defaults.string(forKey: collapsedKey)
+        defaults.set(store.sidebar.groups.map(\.id).filter { $0 != project }.joined(separator: "\n"), forKey: collapsedKey)
+        DebugHover.forced = true
+        defer {
+            DebugHover.forced = false
+            defaults.set(collapsed, forKey: collapsedKey)
+        }
+        let window = offscreenWindow(root)
+        try await Task.sleep(for: .seconds(2))
+        try await captureAppearances(window, name: "snooze-window")
+        window.orderOut(nil)
+        guard let target = store.sidebar.groups.first(where: { $0.id == project })?.items.first?.target else { return }
+        let modes: [(String, SnoozePickerMode, CGFloat)] = [("presets", .presets, 290), ("date", .date, 420), ("blocker", .blocker, 200)]
+        for (name, mode, height) in modes {
+            let picker = SnoozePicker(targets: [target], mode: mode, note: "waiting on Juan's deploy") {}.environment(store)
+            let shown = offscreenWindow(picker, size: NSSize(width: 300, height: height))
+            try await captureAppearances(shown, name: "snooze-\(name)")
+            shown.orderOut(nil)
+        }
+    }
+
+    private static func captureAppearances(_ window: NSWindow, name: String) async throws {
+        for (appearanceName, appearance) in [("light", NSAppearance.Name.aqua), ("dark", .darkAqua)] {
+            window.appearance = NSAppearance(named: appearance)
+            try await Task.sleep(for: .milliseconds(800))
+            try await bitmap(of: window, webView: nil)?.representation(using: .png, properties: [:])?
+                .write(to: URL(fileURLWithPath: "/tmp/prdesk-snapshot-\(name)-\(appearanceName).png"))
+        }
+        print("wrote /tmp/prdesk-snapshot-\(name)-{light,dark}.png")
     }
 
     static func offscreenWindow(_ root: some View, size: NSSize = NSSize(width: 1500, height: 920)) -> NSWindow {

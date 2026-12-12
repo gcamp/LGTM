@@ -170,6 +170,7 @@ struct ReviewDetail: View {
             items.append(.init(text: author.login, avatar: author.avatarURL))
         }
         if let age = age(of: context) { items.append(.init(text: age)) }
+        items.append(store.snoozeHeaderItem(for: model.target))
         if let project = store.project(for: model.target) {
             items.append(.init(text: "Project: \(project.name)", linkTitle: "Notes", linkAction: "open-project", minor: true))
         }

@@ -13,6 +13,9 @@ final class AppStore {
     var sessionIndex = SessionIndex()
     var showsArchivedProjects = false
     var lastError: String?
+    /// Snoozed PRs and trials by `ReviewTarget.snoozeKey`, and the snooze sheet the window shows.
+    var snoozes: [String: SnoozeRecord] = SnoozedItems.load()
+    var snoozePrompt: SnoozePrompt?
     @ObservationIgnored let tipWatcher = BranchTipWatcher()
     @ObservationIgnored let replyStore = ReplyStore()
     @ObservationIgnored let runTracker = BackgroundRunTracker()
@@ -43,9 +46,11 @@ final class AppStore {
     }
 
     /// Everything under "To review", PRs that need the user (CI failing, changes requested, ready to merge)
-    /// and, when the setting is on, unread GitHub notifications.
+    /// and, when the setting is on, unread GitHub notifications. Snoozed items don't count.
     func attentionCount(countingInbox: Bool) -> Int {
-        let reviews = localTrials.count + draftsToReview.count + remotePRs.filter(\.needsAttention).count
+        let trials = localTrials.filter { !isSnoozed(.trial($0.id)) }.count
+        let drafts = draftsToReview.filter { !isSnoozed($0.target) }.count
+        let reviews = trials + drafts + remotePRs.filter { $0.needsAttention && !isSnoozed($0.target) }.count
         return reviews + (countingInbox ? unreadInbox.count : 0)
     }
 

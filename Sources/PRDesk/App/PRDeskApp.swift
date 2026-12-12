@@ -13,6 +13,7 @@ struct PRDeskApp: App {
     @AppStorage(Preferences.showsMenuBarKey) private var showsMenuBar = false
     @AppStorage(Preferences.dockModeKey) private var dockMode = DockMode.always
     private let trialStore: TrialStore
+    private let snoozeWaker: SnoozeWaker
     /// Debug runs render offscreen and must not open the real window.
     private let isDebugRun: Bool
 
@@ -23,6 +24,8 @@ struct PRDeskApp: App {
         _inbox = State(initialValue: inbox)
         let hub = ReviewHub(store: store)
         trialStore = TrialStore(store: store)
+        let snoozeWaker = SnoozeWaker(store: store)
+        self.snoozeWaker = snoozeWaker
         let projects = ProjectStore(store: store)
         _projects = State(initialValue: projects)
         let quickActions = QuickActionRunner(projects: projects)
@@ -52,11 +55,21 @@ struct PRDeskApp: App {
             MainWindowOpener.open()
             return true
         }
+        Notifier.onReviewOpened = { key in
+            guard let target = ReviewTarget(snoozeKey: key), store.sidebarItem(target) != nil else { return false }
+            hub.selection = target
+            MainWindowOpener.open()
+            return true
+        }
         poller.start()
         inbox.start()
         trialStore.start()
         projects.start()
-        poller.onRefreshed = { Task { await projects.refreshIndex() } }
+        poller.onRefreshed = {
+            Task { await projects.refreshIndex() }
+            Task { await snoozeWaker.pullRequestsRefreshed() }
+        }
+        snoozeWaker.start()
         quickActions.resumeTracking()
         store.replyStore.onNewReplies = hub.repliesArrived
         store.replyStore.start()

@@ -29,12 +29,6 @@ enum ReviewPane: String, CaseIterable, Identifiable, Sendable {
     }
 }
 
-/// A GitHub PR by repo and number.
-struct PullRequestRef: Hashable, Sendable {
-    var repo: String            // "owner/name"
-    var number: Int
-}
-
 /// Someone on GitHub; bots are drawn more quietly.
 struct GitHubActor: Encodable, Hashable, Sendable {
     var login: String
