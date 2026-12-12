@@ -20,6 +20,7 @@ REPO=$(cd "$(git rev-parse --path-format=absolute --git-common-dir)/.." && pwd)
 BRANCH=$(git rev-parse --abbrev-ref HEAD)
 BASE=origin/main   # the branch the PR would target
 DRAFT_PR=          # number of the GitHub draft this branch already has, if any
+FOLLOWS=           # "owner/name#n" of the PR this branch follows up, if any
 DRAFT_REPO=$([ -n "$DRAFT_PR" ] && gh repo view --json nameWithOwner -q .nameWithOwner || true)
 ID="$(basename "$REPO")-$(printf %s "$BRANCH" | tr -c 'A-Za-z0-9._-' '-')"
 TITLE='…'
@@ -28,7 +29,7 @@ BODY=$(cat <<'MD'
 MD
 )
 FILE=~/.prdesk/trials/$ID.json
-mkdir -p ~/.prdesk/trials
+mkdir -p ~/.prdesk/trials ~/.prdesk/projects
 NEW=$(jq -n --arg id "$ID" --arg repo "$REPO" --arg wt "$WORKTREE" --arg branch "$BRANCH" --arg base "$BASE" \
   --arg title "$TITLE" --arg body "$BODY" --arg session "${CLAUDE_CODE_SESSION_ID:-}" --arg pr "$DRAFT_PR" \
   --arg prrepo "$DRAFT_REPO" \
@@ -40,9 +41,61 @@ NEW=$(jq -n --arg id "$ID" --arg repo "$REPO" --arg wt "$WORKTREE" --arg branch 
 # Re-registering keeps createdAt and reviewedHead from the existing record.
 if [ -f "$FILE" ]; then jq --argjson new "$NEW" '. + ($new | del(.createdAt))' "$FILE"; else echo "$NEW"; fi > "$FILE.tmp"
 mv "$FILE.tmp" "$FILE"
+
+# join_project <id> [trial id…]: creates the project if new (named $NAME), adds this session, the trials and
+# the space-separated "owner/name#n" keys in $PRS, and tags the trials. Atomic and safe to rerun.
+join_project() {
+  local id=$1 dir=~/.prdesk/projects/$1; shift
+  mkdir -p "$dir"
+  [ -f "$dir/NOTES.md" ] || printf '# %s\n' "${NAME:-$id}" > "$dir/NOTES.md"
+  [ -f "$dir/project.json" ] || echo '{}' > "$dir/project.json"
+  jq --arg id "$id" --arg name "${NAME:-$id}" --arg s "${CLAUDE_CODE_SESSION_ID:-}" --arg prs "${PRS:-}" \
+    --arg now "$(date -u +%Y-%m-%dT%H:%M:%SZ)" --args \
+    '.id = $id | .name //= $name | .createdAt //= $now | .archived //= false
+     | .sessionIds = ((.sessionIds // []) + ([$s] - [""]) | unique)
+     | .trialIds = ((.trialIds // []) + $ARGS.positional | unique)
+     | .pullRequests = ((.pullRequests // []) + ($prs | ascii_downcase | split(" ") - [""]) | unique)' \
+    "$@" < "$dir/project.json" > "$dir/project.json.tmp" && mv "$dir/project.json.tmp" "$dir/project.json"
+  local t f
+  for t in "$@"; do
+    f=~/.prdesk/trials/$t.json
+    jq --arg p "$id" '.projectId = $p' "$f" > "$f.tmp" && mv "$f.tmp" "$f"
+  done
+}
+
+# Join this session's project, else the project of the PR this branch follows up.
+PROJECT=$(find ~/.prdesk/projects -maxdepth 2 -name project.json -exec cat {} + 2>/dev/null \
+  | jq -rs --arg s "${CLAUDE_CODE_SESSION_ID:-}" --arg pr "$(printf %s "$FOLLOWS" | tr A-Z a-z)" \
+    '(map(select($s != "" and ((.sessionIds // []) | index($s)))) + map(select($pr != "" and ((.pullRequests // []) | index($pr)))))[0].id // empty')
+if [ -n "$PROJECT" ]; then
+  join_project "$PROJECT" "$ID" && echo "project: $PROJECT"
+else  # this session's other trials that are in no project
+  find ~/.prdesk/trials -name '*.json' -exec cat {} + | jq -r --arg s "${CLAUDE_CODE_SESSION_ID:-}" --arg id "$ID" \
+    'select($s != "" and .sessionId == $s and .id != $id and .projectId == null) | "other trial: \(.id)\t\(.title)"'
+fi
 ```
 
-4. Tell the user in one line that the branch is ready for review in PRDesk.
+4. If it printed `other trial:` lines, or this session already opened other PRs, follow **Starting a project**.
+5. Tell the user in one line that the branch is ready for review in PRDesk (and in which project, if any).
+
+## Starting a project
+
+A project groups one body of work's trials and PRs in PRDesk, with a shared `NOTES.md`. Once this session has made more than one trial or PR and they're in no project, **ask the user** whether to start one, proposing a short name for the session's overall work (e.g. "widgetLib bug hunt"). Never create one for a single trial unless the user asks. Only if they say yes, run this with the `join_project` definition from the script above:
+
+```bash
+NAME='…'                                                  # the name they agreed to
+PRS='owner/name#12 owner/name#13'                         # PRs this session opened, if any
+PROJECT=$(printf %s "$NAME" | tr A-Z a-z | tr -cs 'a-z0-9' '-' | sed 's/^-//; s/-$//')
+[ -d ~/.prdesk/projects/$PROJECT ] && PROJECT="$PROJECT-$(date +%s)"
+join_project "$PROJECT" $(find ~/.prdesk/trials -name '*.json' -exec cat {} + \
+  | jq -r --arg s "$CLAUDE_CODE_SESSION_ID" 'select(.sessionId == $s and .projectId == null) | .id')
+```
+
+Then write the notes (below).
+
+## Project notes
+
+Whenever you work in a project (you joined one above, or a "Review from PRDesk" message or a prompt from PRDesk names one), read its `~/.prdesk/projects/<id>/NOTES.md` first. Before you finish, update it with what a future session needs: decisions and why, measurements, gotchas, open questions, and one line per PR or trial on what it does. It is not a log of the conversation: keep it tidy by rewriting sections rather than appending forever.
 
 ## Receiving a review
 
@@ -51,6 +104,7 @@ A message starting with "Review from PRDesk" is the user's own review, sent from
 - Address every comment with **new commits** on the same branch. Never amend, rebase, squash or force-push.
 - For a local trial, don't push. If the change warrants it, update `title`/`body` in `~/.prdesk/trials/<id>.json` (edit those fields only).
 - For a GitHub PR, push the new commits with a plain `git push` and update the title/body with `gh pr edit` if warranted.
+- If the message names a PRDesk project, read and update its notes as **Project notes** says.
 - Then answer **every** comment in the replies file the message names, one line per comment id. Answer questions directly even when no code changes; when you changed code, say what and list the commits. PRDesk shows each answer under its comment:
 
 ```bash
