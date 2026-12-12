@@ -167,6 +167,16 @@ struct InboxTests {
         #expect(overrides.done.isEmpty && overrides.read.keys.sorted() == ["2"])
     }
 
+    // GitHub keeps listing threads marked done, so the marks have to survive a restart.
+    @Test func doneMarksSurviveARestart() throws {
+        let now = Date(timeIntervalSince1970: 1_800_000_000)
+        let file = FileManager.default.temporaryDirectory.appendingPathComponent("inbox-done-\(UUID().uuidString).json")
+        try StateCoding.save(["1": now] as [InboxItem.ID: Date], to: file)
+        let restored = InboxOverrides(done: try #require(StateCoding.load([InboxItem.ID: Date].self, from: file)))
+        #expect(restored.apply(to: [item("1", at: now), item("2", at: now)]).map(\.id) == ["2"])
+        #expect(restored.apply(to: [item("1", at: now.addingTimeInterval(60))]).map(\.id) == ["1"])
+    }
+
     @Test func mapsReadAndUnreadThreads() throws {
         let json = Self.threadJSON.replacingOccurrences(of: #""id": "1", "unread": true"#, with: #""id": "1", "unread": false"#)
         let items = try NotificationThread.decodeList(Data(json.utf8)).map(\.item)
