@@ -6,6 +6,7 @@ struct PRDeskApp: App {
     @State private var poller: PRPoller
     @State private var hub: ReviewHub
     @State private var projects: ProjectStore
+    @State private var quickActions: QuickActionRunner
     @State private var dockPresence = DockPresence()
     private let trialStore: TrialStore
 
@@ -16,11 +17,14 @@ struct PRDeskApp: App {
         trialStore = TrialStore(store: store)
         let projects = ProjectStore(store: store)
         _projects = State(initialValue: projects)
+        let quickActions = QuickActionRunner(projects: projects)
+        _quickActions = State(initialValue: quickActions)
         _store = State(initialValue: store)
         _poller = State(initialValue: poller)
         _hub = State(initialValue: hub)
         if ProcessInfo.processInfo.environment["PRDESK_DEBUG"] != nil {
-            DebugCommands.runIfRequested(store: store, trialStore: trialStore, poller: poller, hub: hub, projects: projects)
+            DebugCommands.runIfRequested(
+                store: store, trialStore: trialStore, poller: poller, hub: hub, projects: projects, quickActions: quickActions)
             return
         }
         Notifier.configure()
@@ -28,6 +32,7 @@ struct PRDeskApp: App {
         trialStore.start()
         projects.start()
         poller.onRefreshed = { Task { await projects.refreshIndex() } }
+        quickActions.resumeTracking()
         store.replyStore.onNewReplies = hub.repliesArrived
         store.replyStore.start()
     }
@@ -39,6 +44,7 @@ struct PRDeskApp: App {
                 .environment(poller)
                 .environment(hub)
                 .environment(projects)
+                .environment(quickActions)
         } label: {
             MenuBarLabel(count: store.attentionCount)
         }
@@ -50,13 +56,27 @@ struct PRDeskApp: App {
                 .environment(poller)
                 .environment(hub)
                 .environment(projects)
+                .environment(quickActions)
                 .onAppear { dockPresence.windowOpened(MainWindow.id) }
                 .onDisappear { dockPresence.windowClosed(MainWindow.id) }
         }
         .defaultSize(width: 1500, height: 920)
         .defaultLaunchBehavior(.suppressed)
         .restorationBehavior(.disabled)
-        .commands { PRDeskCommands(store: store, hub: hub, poller: poller, projects: projects) }
+        .commands { PRDeskCommands(store: store, hub: hub, poller: poller, projects: projects, quickActions: quickActions) }
+
+        WindowGroup("Quick Action", id: QuickActionWindow.id, for: QuickActionRequest.self) { $request in
+            if let request {
+                QuickActionWindow(request: request)
+                    .environment(store)
+                    .environment(quickActions)
+                    .onAppear { dockPresence.windowOpened(request.id) }
+                    .onDisappear { dockPresence.windowClosed(request.id) }
+            }
+        }
+        .windowResizability(.contentSize)
+        .defaultLaunchBehavior(.suppressed)
+        .restorationBehavior(.disabled)
 
         Settings {
             SettingsView()

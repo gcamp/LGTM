@@ -1,7 +1,7 @@
 import SwiftUI
 
 enum ReviewSheet: String, Identifiable {
-    case send, discard, log
+    case send, discard, log, runLog
     var id: String { rawValue }
 }
 
@@ -42,6 +42,7 @@ final class MainWindowState {
 /// The selected review: its header and diff in the page, the toolbar, and the send/discard/publish flows.
 struct ReviewDetail: View {
     @Environment(AppStore.self) private var store
+    @Environment(QuickActionRunner.self) private var quickActions
     @Environment(ReviewHub.self) private var hub
     @Environment(PRPoller.self) private var poller
     @Environment(\.controlActiveState) private var controlActiveState
@@ -52,8 +53,13 @@ struct ReviewDetail: View {
         DiffWebView(page: window.page, document: model.document, header: header)
             .overlay { placeholder }
             .safeAreaInset(edge: .top, spacing: 0) {
-                if let phase = model.deliveryPhase {
-                    DeliveryBanner(model: model, phase: phase) { window.sheet = .log }
+                VStack(spacing: 0) {
+                    if let phase = model.deliveryPhase {
+                        DeliveryBanner(model: model, phase: phase) { window.sheet = .log }
+                    }
+                    if let run = quickActions.latestRun(for: model.target) {
+                        QuickActionBanner(run: run) { window.sheet = .runLog }
+                    }
                 }
             }
             .safeAreaInset(edge: .bottom, spacing: 0) { statusBar }
@@ -169,6 +175,8 @@ struct ReviewDetail: View {
                 if model.context?.pullRequest != nil {
                     Button("Open in Browser") { window.openInBrowser(model) }
                 }
+                Divider()
+                Menu("Quick Actions", systemImage: "bolt") { QuickActionMenu(target: model.target) }
             }
         }
         ToolbarItem(placement: .primaryAction) {
@@ -187,6 +195,8 @@ struct ReviewDetail: View {
             if let context = model.context { DiscardSheet(context: context, onDiscard: discard) }
         case .log:
             if let sessionId = model.deliverySessionId { SessionLogSheet(sessionId: sessionId) }
+        case .runLog:
+            if let sessionId = quickActions.latestRun(for: model.target)?.sessionId { SessionLogSheet(sessionId: sessionId) }
         }
     }
 

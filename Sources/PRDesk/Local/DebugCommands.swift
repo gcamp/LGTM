@@ -12,24 +12,30 @@ import WebKit
 /// project without an id). PRDESK_DEBUG_ACCEPT=1 accepts every suggestion first, only when PRDESK_HOME points at a copy.
 @MainActor
 enum DebugCommands {
-    static func runIfRequested(store: AppStore, trialStore: TrialStore, poller: PRPoller, hub: ReviewHub, projects: ProjectStore) {
+    static func runIfRequested(
+        store: AppStore, trialStore: TrialStore, poller: PRPoller, hub: ReviewHub, projects: ProjectStore,
+        quickActions: QuickActionRunner
+    ) {
         guard let command = ProcessInfo.processInfo.environment["PRDESK_DEBUG"] else { return }
         Task {
             if command == "projects" {
                 await loadProjectState(store: store, projects: projects)
                 printGrouping(store: store, projects: projects)
             } else if command == "snapshot:project" || command.hasPrefix("snapshot:project:") {
-                await snapshotProject(String(command.dropFirst("snapshot:project".count).drop { $0 == ":" }), store: store, poller: poller, hub: hub, projects: projects)
+                await snapshotProject(String(command.dropFirst("snapshot:project".count).drop { $0 == ":" }), store: store, poller: poller, hub: hub, projects: projects, quickActions: quickActions)
             } else if command == "watch" {
                 await watch(store: store, trialStore: trialStore)
             } else if command.hasPrefix("review:"), let target = parseTarget(String(command.dropFirst("review:".count))) {
                 await printReview(for: target)
             } else if command.hasPrefix("snapshot:"), let target = parseTarget(String(command.dropFirst("snapshot:".count))) {
-                await snapshot(target, store: store, poller: poller, hub: hub, projects: projects)
+                await snapshot(
+                    target, store: store, poller: poller, hub: hub, projects: projects, quickActions: quickActions)
             } else if command == "handled-check" {
                 checkHandledRules()
             } else if command.hasPrefix("send:") {
                 await sendLive(String(command.dropFirst("send:".count)))
+            } else if await QuickActionDebug.run(command, projects: projects) {
+                // Handled there.
             } else {
                 print("Unknown PRDESK_DEBUG command: \(command)")
             }
@@ -37,7 +43,7 @@ enum DebugCommands {
         }
     }
 
-    private static func parseTarget(_ string: String) -> ReviewTarget? {
+    static func parseTarget(_ string: String) -> ReviewTarget? {
         if string.hasPrefix("trial:") { return .trial(String(string.dropFirst("trial:".count))) }
         guard string.hasPrefix("pr:") else { return nil }
         let parts = string.dropFirst("pr:".count).split(separator: "#")
@@ -167,7 +173,9 @@ enum DebugCommands {
         for item in sidebar.loose { print("  \(item.member.key)  \(item.title)") }
     }
 
-    private static func snapshotProject(_ id: String, store: AppStore, poller: PRPoller, hub: ReviewHub, projects: ProjectStore) async {
+    private static func snapshotProject(
+        _ id: String, store: AppStore, poller: PRPoller, hub: ReviewHub, projects: ProjectStore, quickActions: QuickActionRunner
+    ) async {
         do {
             await loadProjectState(store: store, projects: projects)
             printGrouping(store: store, projects: projects)
@@ -176,6 +184,7 @@ enum DebugCommands {
             hub.selectedProject = projectId
             let state = MainWindowState()
             let root = MainWindow(state: state).environment(store).environment(poller).environment(hub).environment(projects)
+                .environment(quickActions)
             let window = offscreenWindow(root)
             await hub.refresh()
             try await Task.sleep(for: .seconds(2))
@@ -197,7 +206,10 @@ enum DebugCommands {
         return window
     }
 
-    private static func snapshot(_ target: ReviewTarget, store: AppStore, poller: PRPoller, hub: ReviewHub, projects: ProjectStore) async {
+    private static func snapshot(
+        _ target: ReviewTarget, store: AppStore, poller: PRPoller, hub: ReviewHub, projects: ProjectStore,
+        quickActions: QuickActionRunner
+    ) async {
         do {
             store.replyStore.start()
             await loadProjectState(store: store, projects: projects)
@@ -207,6 +219,7 @@ enum DebugCommands {
             hub.selection = target
             let state = MainWindowState()
             let root = MainWindow(state: state).environment(store).environment(poller).environment(hub).environment(projects)
+                .environment(quickActions)
             let window = offscreenWindow(root)
 
             let model = hub.model(for: target)

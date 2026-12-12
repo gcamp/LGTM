@@ -10,6 +10,7 @@ struct PRDeskCommands: Commands {
     let hub: ReviewHub
     let poller: PRPoller
     let projects: ProjectStore
+    let quickActions: QuickActionRunner
     @FocusedValue(\.mainWindow) private var window
     @Environment(\.openWindow) private var openWindow
 
@@ -47,6 +48,13 @@ struct PRDeskCommands: Commands {
         }
         CommandMenu("Review") {
             reviewActions
+            Divider()
+            Menu("Quick Actions") {
+                if let target = model?.target {
+                    QuickActionMenu(target: target).environment(store).environment(quickActions)
+                }
+            }
+            .disabled(model == nil)
             Divider()
             navigation
         }

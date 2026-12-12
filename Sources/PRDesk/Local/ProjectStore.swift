@@ -84,7 +84,16 @@ final class ProjectStore {
         ProjectMembership.project(for: trial, in: store.projects)
     }
 
+    func notesURL(for id: ProjectID) -> URL {
+        PRDeskPaths.projectNotes(id)
+    }
+
     // MARK: - Edits
+
+    /// Records a session PRDesk started for the project, e.g. a quick action's.
+    func addSession(_ sessionId: String, to id: ProjectID) {
+        saveChanged(ProjectMembership.adding(session: sessionId, to: id, in: store.projects))
+    }
 
     @discardableResult
     func create(name: String, members: [ProjectMember] = [], sessionIds: [String] = []) -> ProjectID? {

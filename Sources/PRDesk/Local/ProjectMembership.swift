@@ -171,6 +171,15 @@ enum ProjectMembership {
         }
     }
 
+    static func adding(session sessionId: String, to id: ProjectID, in projects: [Project]) -> [Project] {
+        projects.map { original in
+            guard original.id == id, !original.sessionIds.contains(sessionId) else { return original }
+            var project = original
+            project.sessionIds.append(sessionId)
+            return project
+        }
+    }
+
     /// `source`'s sessions and items folded into `target`; the result no longer contains `source`.
     static func merge(_ source: ProjectID, into target: ProjectID, in projects: [Project]) -> [Project] {
         guard source != target, let from = projects.first(where: { $0.id == source }) else { return projects }
