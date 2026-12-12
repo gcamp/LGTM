@@ -1,9 +1,8 @@
 import AppKit
 import SwiftUI
 
-/// `reviewers:<target>` prints the reviewers, every suggestion source and the `gh` commands adding, removing and
-/// re-requesting would run. `snapshot:reviewers:<target>` renders the Add Reviewer popover, then after a dry-run add.
-/// A trial's picks are written to its record, so trial targets need LGTM_HOME.
+/// `reviewers:` prints the reviewers, suggestions and the `gh` commands edits would run; `snapshot:reviewers:` renders
+/// the Add Reviewer popover, then a dry-run add. A trial's picks are written to its record, so trials need LGTM_HOME.
 @MainActor
 enum ReviewerDebug {
     static func run(_ command: String, app: DebugApp) async -> Bool {

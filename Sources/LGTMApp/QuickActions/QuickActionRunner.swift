@@ -91,9 +91,8 @@ enum WorktreePlanner {
         String(branch.map { $0.isLetter || $0.isNumber || $0 == "." || $0 == "_" || $0 == "-" ? $0 : "-" })
     }
 
-    /// For a PR (`pushesToOrigin`): a clean prdesk-* worktree for it, then a clean linked worktree on `branch`;
-    /// if `branch` is only checked out where LGTM can't work, a new worktree on its own `lgtm/` branch off origin.
-    /// Trials, which have no remote, keep their checkout even when dirty; the runner refuses those.
+    /// A PR prefers a clean prdesk-* worktree, then a clean one on `branch`, else a new one (on an `lgtm/` branch if
+    /// `branch` is checked out elsewhere). Trials have no remote, so they keep their checkout even when dirty.
     static func plan(branch: String, clone: String, state: CloneState, pushesToOrigin: Bool) -> WorkingDirectory {
         let onBranch = state.worktrees.filter { $0.branch == branch }
         let base = "\(clone)/.claude/worktrees/\(ownWorktreePrefix)\(slug(branch))"

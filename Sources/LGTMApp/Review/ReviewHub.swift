@@ -192,7 +192,7 @@ final class ReviewHub {
         return tip == reviewed ? .waiting : .newCommits
     }
 
-    /// Notifies about replies Claude appended to a review's replies file.
+    /// Notifies about replies Claude added to a review.
     func repliesArrived(_ storageKey: String, _ replies: [ClaudeReply]) {
         guard let first = replies.first else { return }
         let body = String(first.body.prefix(200))

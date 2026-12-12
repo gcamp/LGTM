@@ -183,16 +183,17 @@ enum ReviewDebug {
     /// Counts timeline cards with a descendant drawn past their right edge.
     /// Counts cards with something past their right edge, as laid out and squeezed to 360px.
     private static let overflowCheck = """
-        const count = () => [...document.querySelectorAll('.tl-card')].filter((card) => {
-          const edge = card.getBoundingClientRect().right;
-          return [...card.querySelectorAll('*')].some((e) => e.getBoundingClientRect().right > edge + 0.5);
-        }).length;
         const timeline = document.getElementById('timeline');
-        const wide = count();
-        timeline.style.maxWidth = '360px';
-        const narrow = count();
+        const counts = [];
+        for (const width of ['', '360px']) {
+          timeline.style.maxWidth = width;
+          counts.push([...document.querySelectorAll('.tl-card')].filter((card) => {
+            const edge = card.getBoundingClientRect().right;
+            return [...card.querySelectorAll('*')].some((e) => e.getBoundingClientRect().right > edge + 0.5);
+          }).length);
+        }
         timeline.style.maxWidth = '';
-        return `${wide}, ${narrow} at 360px`;
+        return `${counts[0]}, ${counts[1]} at 360px`;
         """
 
     private static func printDelivery(_ model: ReviewModel, sent: Bool) {
