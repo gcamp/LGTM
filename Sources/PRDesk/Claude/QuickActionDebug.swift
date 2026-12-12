@@ -1,7 +1,7 @@
 import Foundation
 
 /// PRDESK_DEBUG=quick-action:<action>:<target> prints the plan and prompt without starting anything.
-/// quick-action-e2e:<repo>:<branch> starts a custom action on a throwaway repo, with projects and runs kept in
+/// quick-action-e2e:<repo>:<branch> starts a custom action on a throwaway prdesk-e2e* repo, with projects and runs kept in
 /// /tmp/prdesk-e2e, and waits for it to finish; PRDESK_DEBUG_PROMPT is the instruction, PRDESK_DEBUG_MODEL the model.
 @MainActor
 enum QuickActionDebug {
@@ -53,8 +53,9 @@ enum QuickActionDebug {
 
     private static func endToEnd(_ argument: String) async {
         let parts = argument.split(separator: ":", maxSplits: 1).map(String.init)
-        guard parts.count == 2, parts[0].hasPrefix("/tmp/") || parts[0].hasPrefix("/private/tmp/") else {
-            return print("usage: PRDESK_DEBUG=quick-action-e2e:/tmp/<repo>:<branch>")
+        // `claude --bg` needs a trusted workspace, so the throwaway repo may live under a trusted folder like ~/Dev.
+        guard parts.count == 2, URL(fileURLWithPath: parts[0]).lastPathComponent.hasPrefix("prdesk-e2e") else {
+            return print("usage: PRDESK_DEBUG=quick-action-e2e:<path ending in prdesk-e2e…>:<branch>")
         }
         let environment = ProcessInfo.processInfo.environment
         let trial = LocalTrial(
