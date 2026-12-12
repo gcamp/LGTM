@@ -175,7 +175,7 @@ enum DebugCommands {
         let start = Date.now
         await inbox.refresh()
         if let error = inbox.lastError { return print("error: \(error)") }
-        print("\(store.inbox.count) unread in \(String(format: "%.1f", Date.now.timeIntervalSince(start)))s")
+        print("\(store.inbox.count) listed, \(store.unreadInbox.count) unread, in \(String(format: "%.1f", Date.now.timeIntervalSince(start)))s")
         for item in store.inbox {
             let details = item.details.map { "\($0.state.label)\($0.ci.map { ", \($0.label)" } ?? "")\($0.author.map { ", by \($0)" } ?? "")" } ?? "-"
             print("  [\(item.id)] \(item.reasonLabel) · \(item.location) · \(item.kind) · \(details)\n    \(item.title)\n    \(item.url)")

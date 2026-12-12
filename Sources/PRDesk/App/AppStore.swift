@@ -7,7 +7,7 @@ import Observation
 final class AppStore {
     var localTrials: [LocalTrial] = []
     var remotePRs: [RemotePR] = []
-    /// Unread GitHub notification threads, newest first.
+    /// GitHub notification threads, read and unread, newest first.
     var inbox: [InboxItem] = []
     var projects: [Project] = []
     var sessionIndex = SessionIndex()
@@ -46,8 +46,10 @@ final class AppStore {
     /// and, when the setting is on, unread GitHub notifications.
     func attentionCount(countingInbox: Bool) -> Int {
         let reviews = localTrials.count + draftsToReview.count + remotePRs.filter(\.needsAttention).count
-        return reviews + (countingInbox ? inbox.filter(\.unread).count : 0)
+        return reviews + (countingInbox ? unreadInbox.count : 0)
     }
+
+    var unreadInbox: [InboxItem] { inbox.filter(\.unread) }
 
     func inboxItems(_ ids: some Sequence<InboxItem.ID>) -> [InboxItem] {
         let ids = Set(ids)

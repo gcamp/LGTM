@@ -131,6 +131,50 @@ struct InboxTests {
         #expect(overrides.done.isEmpty && overrides.read.keys.sorted() == ["2"])
     }
 
+    @Test func mapsReadAndUnreadThreads() throws {
+        let json = Self.threadJSON.replacingOccurrences(of: #""id": "1", "unread": true"#, with: #""id": "1", "unread": false"#)
+        let items = try NotificationThread.decodeList(Data(json.utf8)).map(\.item)
+        #expect(items.map(\.unread) == [true, false])
+        #expect(items.map(\.rowOpacity) == [1, 0.6])
+        #expect(items.allSatisfy { !$0.doneOnGitHub })
+        #expect(NotificationsClient.firstPage.contains("all=true"))
+    }
+
+    @Test func keepsTheHeldThreadWhenAPollDropsIt() {
+        let now = Date(timeIntervalSince1970: 1_800_000_000)
+        let newest = item("1", at: now.addingTimeInterval(120)), open = item("2", at: now.addingTimeInterval(60)), oldest = item("3", at: now)
+        var overrides = InboxOverrides()
+        overrides.read["2"] = open.updatedAt
+        let previous = overrides.apply(to: [newest, open, oldest], holding: ["2"], previous: [])
+        #expect(previous.map(\.unread) == [true, false, true])
+
+        // Done on github.com: the next poll no longer lists it, but it stays in place, read, while selected.
+        let polled = overrides.apply(to: [newest, oldest], holding: ["2"], previous: previous)
+        #expect(polled.map(\.id) == ["1", "2", "3"])
+        #expect(polled.map(\.doneOnGitHub) == [false, true, false])
+        #expect(polled[1].unread == false)
+        #expect(overrides.apply(to: [newest, oldest], holding: ["2"], previous: polled).map(\.id) == ["1", "2", "3"])
+
+        // Selecting another thread lets it go; marking it done here removes it even while held.
+        #expect(overrides.apply(to: [newest, oldest], holding: ["1"], previous: polled).map(\.id) == ["1", "3"])
+        overrides.done["2"] = open.updatedAt
+        #expect(overrides.apply(to: [newest, oldest], holding: ["2"], previous: polled).map(\.id) == ["1", "3"])
+    }
+
+    @MainActor @Test func badgeCountsUnreadThreadsOnly() {
+        let now = Date(timeIntervalSince1970: 1_800_000_000)
+        var read = item("2", at: now)
+        read.unread = false
+        var gone = item("3", at: now)
+        gone.unread = false
+        gone.doneOnGitHub = true
+        let store = AppStore()
+        store.inbox = [item("1", at: now), read, gone, item("4", at: now)]
+        #expect(store.unreadInbox.map(\.id) == ["1", "4"])
+        #expect(store.attentionCount(countingInbox: true) == 2)
+        #expect(store.attentionCount(countingInbox: false) == 0)
+    }
+
     @Test func announcesOnlyNewOrUpdatedThreads() {
         let now = Date(timeIntervalSince1970: 1_800_000_000)
         let items = [item("1", at: now), item("2", at: now.addingTimeInterval(60)), item("3", at: now)]

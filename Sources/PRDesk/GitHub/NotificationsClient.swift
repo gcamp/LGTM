@@ -2,8 +2,10 @@ import Foundation
 
 /// GitHub's notifications inbox through `gh api`, with the same token as the PR search.
 enum NotificationsClient {
-    static let firstPage = "notifications?all=false&per_page=50"
-    static let maxPages = 10
+    /// Read threads too, like github.com/notifications; done ones aren't listed.
+    static let firstPage = "notifications?all=true&per_page=50"
+    /// 200 threads: read ones stay until done, so the tail can grow; 50 is the API's page maximum.
+    static let maxPages = 4
     static let enrichmentBatch = 50
 
     enum Fetch: Sendable {
@@ -11,7 +13,7 @@ enum NotificationsClient {
         case modified([InboxItem], validators: InboxValidators, pollInterval: Double)
     }
 
-    /// Unread threads, newest first; `validators` from the last fetch make an unchanged inbox a 304.
+    /// Inbox threads, read and unread, newest first; `validators` from the last fetch make an unchanged inbox a 304.
     static func fetch(since validators: InboxValidators?) async throws -> Fetch {
         let first = try await get(firstPage, validators: validators)
         let interval = InboxPolling.interval(header: first.headers["x-poll-interval"])

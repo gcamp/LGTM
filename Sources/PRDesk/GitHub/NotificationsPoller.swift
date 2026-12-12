@@ -17,11 +17,14 @@ final class InboxPoller {
     @ObservationIgnored private var loop: Task<Void, Never>?
     @ObservationIgnored private var defaultsObserver: NSObjectProtocol?
     @ObservationIgnored private var validators: InboxValidators?
+    @ObservationIgnored private var lastFullFetch: Date?
     @ObservationIgnored private var pollInterval = InboxPolling.defaultInterval
     /// What GitHub last listed, before the user's local marks.
     @ObservationIgnored private var fetched: [InboxItem] = []
     @ObservationIgnored private var detailsCache: [String: InboxDetails] = [:]
     @ObservationIgnored private var overrides = InboxOverrides()
+    /// Threads selected in the main window, which stay listed when GitHub drops them.
+    @ObservationIgnored private var held: Set<InboxItem.ID> = []
     /// Thread updates seen by the previous poll; nil until the first one, so launch doesn't notify.
     @ObservationIgnored private var seen: [InboxItem.ID: Date]?
     /// The user's numeric GitHub id, for the notification referrer; cached so pages open with it before the first poll.
@@ -52,6 +55,7 @@ final class InboxPoller {
             self.loop = nil
             fetched = []
             validators = nil
+            lastFullFetch = nil
             seen = nil
             overrides = InboxOverrides()
             detailsCache = [:]
@@ -74,7 +78,7 @@ final class InboxPoller {
         defer { isRefreshing = false }
         if !checkedUserId { await loadUserId() }
         do {
-            let result = try await NotificationsClient.fetch(since: validators)
+            let result = try await NotificationsClient.fetch(since: currentValidators)
             // Turned off while this poll was in flight.
             guard Preferences.showsInbox else { return }
             switch result {
@@ -85,6 +89,7 @@ final class InboxPoller {
                 fetched = items
                 lastPollChanged = true
                 self.validators = validators
+                lastFullFetch = .now
                 pollInterval = interval
                 overrides.prune(keeping: items)
             }
@@ -97,6 +102,12 @@ final class InboxPoller {
         } catch {
             lastError = GitHubClient.describe(error)
         }
+    }
+
+    /// A 304 only vouches for the first page, so every few minutes all pages are refetched to drop threads done further down.
+    private var currentValidators: InboxValidators? {
+        guard let lastFullFetch, Date.now.timeIntervalSince(lastFullFetch) < InboxPolling.fullFetchInterval else { return nil }
+        return validators
     }
 
     /// Once per launch, in case `gh` switched accounts.
@@ -131,8 +142,15 @@ final class InboxPoller {
         }
     }
 
+    /// Call when the main window's selection changes; a thread GitHub dropped leaves once the user moves off it.
+    func hold(_ ids: Set<InboxItem.ID>) {
+        guard held != ids else { return }
+        held = ids
+        publish()
+    }
+
     private func publish() {
-        let items = overrides.apply(to: fetched)
+        let items = overrides.apply(to: fetched, holding: held, previous: store.inbox)
         if store.inbox != items { store.inbox = items }
     }
 
@@ -145,6 +163,13 @@ final class InboxPoller {
                 title: "\(item.reasonLabel): \(item.location)", body: item.title, url: pageURL(for: item), kind: .githubNotification,
                 threadId: item.id)
         }
+    }
+
+    /// Debug snapshots: shows `unread` as unread and drops `done` as if marked done on github.com.
+    func simulate(unread: Set<InboxItem.ID>, done: Set<InboxItem.ID>) {
+        for index in fetched.indices where unread.contains(fetched[index].id) { fetched[index].unread = true }
+        fetched.removeAll { done.contains($0.id) }
+        publish()
     }
 
     // MARK: - Actions

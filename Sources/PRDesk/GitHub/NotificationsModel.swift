@@ -43,7 +43,7 @@ struct InboxDetails: Hashable, Sendable {
     var author: String?
 }
 
-/// An unread GitHub notification thread.
+/// A GitHub notification thread in the inbox, read or unread.
 struct InboxItem: Identifiable, Hashable, Sendable {
     var id: String              // thread id
     var reason: String          // API reason, e.g. "review_requested"
@@ -55,6 +55,8 @@ struct InboxItem: Identifiable, Hashable, Sendable {
     var updatedAt: Date
     var unread: Bool
     var details: InboxDetails?
+    /// GitHub stopped listing it, almost always because it was marked done there; kept while the user is on it.
+    var doneOnGitHub = false
 
     var shortRepo: String { repo.split(separator: "/").last.map(String.init) ?? repo }
     var location: String { number.map { "\(shortRepo)#\($0)" } ?? shortRepo }
@@ -260,6 +262,7 @@ struct InboxValidators: Equatable, Sendable {
 
 enum InboxPolling {
     static let defaultInterval: Double = 60
+    static let fullFetchInterval: Double = 300
 
     /// GitHub's X-Poll-Interval is the minimum wait between polls.
     static func interval(header: String?) -> Double {
@@ -272,6 +275,20 @@ enum InboxPolling {
 struct InboxOverrides: Equatable {
     var read: [InboxItem.ID: Date] = [:]    // thread id → its updatedAt when marked
     var done: [InboxItem.ID: Date] = [:]
+
+    /// `items` with these marks, plus threads of `previous` in `held` that GitHub no longer lists, so the one the user
+    /// is on doesn't vanish; marking it done here still removes it.
+    func apply(to items: [InboxItem], holding held: Set<InboxItem.ID>, previous: [InboxItem]) -> [InboxItem] {
+        var result = apply(to: items)
+        let listed = Set(items.map(\.id))
+        for var item in previous where held.contains(item.id) && !listed.contains(item.id) && done[item.id] == nil {
+            item.doneOnGitHub = true
+            item.unread = false
+            let index = result.firstIndex { $0.updatedAt < item.updatedAt } ?? result.endIndex
+            result.insert(item, at: index)
+        }
+        return result
+    }
 
     func apply(to items: [InboxItem]) -> [InboxItem] {
         items.compactMap { item in

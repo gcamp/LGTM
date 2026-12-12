@@ -38,6 +38,7 @@ struct MainWindow: View {
         .onChange(of: store.projects) { hub.reviewsChanged() }
         .onChange(of: store.inbox.map(\.id)) { hub.reviewsChanged() }
         .onChange(of: hub.inboxOpening, initial: true) { _, opening in show(opening) }
+        .onChange(of: hub.selectedInboxIDs, initial: true) { _, ids in inbox.hold(Set(ids)) }
         .onChange(of: store.tipWatcher.tips) { _, tips in
             for (target, tip) in tips { hub.noteTip(tip, for: target) }
         }
