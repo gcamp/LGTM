@@ -155,7 +155,7 @@ struct QuickActionTests {
     @Test func branchesOffOriginWhenTheBranchsWorktreeIsDirtyLockedOrTheMainCheckout() {
         let foreign = WorktreeEntry(path: "/r/.claude/worktrees/agent-1", branch: "gcamp/fix")
         let expected = WorkingDirectory.create(
-            path: "/r/.claude/worktrees/prdesk-gcamp-fix", branch: "lgtm/gcamp/fix", upstream: "gcamp/fix")
+            path: "/r/.claude/worktrees/lgtm-gcamp-fix", branch: "lgtm/gcamp/fix", upstream: "gcamp/fix")
         let dirty = CloneState(worktrees: [WorktreeEntry(path: "/r", branch: "main"), foreign], dirty: [foreign.path])
         #expect(WorktreePlanner.plan(branch: "gcamp/fix", clone: "/r", state: dirty, pushesToOrigin: true) == expected)
 
@@ -170,16 +170,16 @@ struct QuickActionTests {
 
     @Test func skipsTakenPathsAndBranchesForANewOwnWorktree() {
         var state = CloneState(worktrees: [WorktreeEntry(path: "/r", branch: "gcamp/fix")])
-        state.occupied = ["/r/.claude/worktrees/prdesk-gcamp-fix"]
+        state.occupied = ["/r/.claude/worktrees/lgtm-gcamp-fix"]
         state.branches = ["gcamp/fix": "origin/gcamp/fix", "lgtm/gcamp/fix-2": ""]
         #expect(WorktreePlanner.plan(branch: "gcamp/fix", clone: "/r", state: state, pushesToOrigin: true)
-            == .create(path: "/r/.claude/worktrees/prdesk-gcamp-fix-3", branch: "lgtm/gcamp/fix-3", upstream: "gcamp/fix"))
+            == .create(path: "/r/.claude/worktrees/lgtm-gcamp-fix-3", branch: "lgtm/gcamp/fix-3", upstream: "gcamp/fix"))
     }
 
     @Test func reusesItsOwnCleanWorktreeForThePR() {
         let foreign = WorktreeEntry(path: "/r/.claude/worktrees/agent-1", branch: "gcamp/fix")
-        let own = WorktreeEntry(path: "/r/.claude/worktrees/prdesk-gcamp-fix-2", branch: "lgtm/gcamp/fix-2")
-        let otherPR = WorktreeEntry(path: "/r/.claude/worktrees/prdesk-gcamp-fix", branch: "lgtm/gcamp/fix")
+        let own = WorktreeEntry(path: "/r/.claude/worktrees/lgtm-gcamp-fix-2", branch: "lgtm/gcamp/fix-2")
+        let otherPR = WorktreeEntry(path: "/r/.claude/worktrees/lgtm-gcamp-fix", branch: "lgtm/gcamp/fix")
         let worktrees = [WorktreeEntry(path: "/r", branch: "main"), otherPR, foreign, own]
         var state = CloneState(worktrees: worktrees, dirty: [foreign.path])
         state.branches = ["lgtm/gcamp/fix": "origin/gcamp/other", "lgtm/gcamp/fix-2": "origin/gcamp/fix"]
@@ -188,18 +188,18 @@ struct QuickActionTests {
 
         state.dirty.insert(own.path)
         #expect(WorktreePlanner.plan(branch: "gcamp/fix", clone: "/r", state: state, pushesToOrigin: true)
-            == .create(path: "/r/.claude/worktrees/prdesk-gcamp-fix-3", branch: "lgtm/gcamp/fix-3", upstream: "gcamp/fix"))
+            == .create(path: "/r/.claude/worktrees/lgtm-gcamp-fix-3", branch: "lgtm/gcamp/fix-3", upstream: "gcamp/fix"))
     }
 
     @Test func createsAWorktreeOnTheBranchWhenNoneHasIt() {
         let state = CloneState(worktrees: [WorktreeEntry(path: "/r", branch: "main")])
         #expect(WorktreePlanner.plan(branch: "gcamp/fix ci", clone: "/r", state: state, pushesToOrigin: true)
-            == .create(path: "/r/.claude/worktrees/prdesk-gcamp-fix-ci", branch: "gcamp/fix ci", upstream: "gcamp/fix ci"))
+            == .create(path: "/r/.claude/worktrees/lgtm-gcamp-fix-ci", branch: "gcamp/fix ci", upstream: "gcamp/fix ci"))
         var local = state
         local.branches = ["gcamp/fix": ""]
-        local.occupied = ["/r/.claude/worktrees/prdesk-gcamp-fix"]
+        local.occupied = ["/r/.claude/worktrees/lgtm-gcamp-fix"]
         #expect(WorktreePlanner.plan(branch: "gcamp/fix", clone: "/r", state: local, pushesToOrigin: true)
-            == .create(path: "/r/.claude/worktrees/prdesk-gcamp-fix-2", branch: "gcamp/fix", upstream: nil))
+            == .create(path: "/r/.claude/worktrees/lgtm-gcamp-fix-2", branch: "gcamp/fix", upstream: nil))
     }
 
     @Test func trialsKeepTheirCheckoutEvenWhenDirty() {
@@ -226,7 +226,7 @@ struct QuickActionTests {
 
     /// On a throwaway repo: a foreign dirty worktree on the PR branch gets an lgtm/ worktree tracking origin.
     @Test func materializesAnOwnWorktreeBesideADirtyForeignOne() async throws {
-        let root = FileManager.default.temporaryDirectory.appendingPathComponent("prdesk-plan-\(UUID().uuidString)")
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent("lgtm-plan-\(UUID().uuidString)")
         defer { try? FileManager.default.removeItem(at: root) }
         let origin = root.appendingPathComponent("origin.git").path
         let clone = FilePaths.canonical(root.appendingPathComponent("clone").path)
@@ -241,7 +241,7 @@ struct QuickActionTests {
         try await git(["add", "tracked"], in: foreign)
 
         let directory = try await QuickActionRunner.resolveDirectory(branch: "gcamp/fix", clone: clone, pushesToOrigin: true)
-        let own = "\(clone)/.claude/worktrees/prdesk-gcamp-fix"
+        let own = "\(clone)/.claude/worktrees/lgtm-gcamp-fix"
         #expect(directory == .create(path: own, branch: "lgtm/gcamp/fix", upstream: "gcamp/fix"))
         #expect(try await QuickActionRunner.materialize(directory, clone: clone) == own)
         let upstream = try await Shell.run(["git", "rev-parse", "--abbrev-ref", "@{upstream}"], in: own)
@@ -273,7 +273,7 @@ struct QuickActionTests {
 
     @Test func confinesASessionStartedAtTheCloneToItsWorktree() {
         let clone = "/r"
-        let worktree = "/r/.claude/worktrees/prdesk-fix"
+        let worktree = "/r/.claude/worktrees/lgtm-fix"
         let text = BackgroundSessions.confining("Fix it.", to: worktree, branch: "gcamp/fix", clone: clone)
         #expect(text.hasPrefix("Work only in the worktree at \(worktree) (branch gcamp/fix); `cd` there"))
         #expect(text.hasSuffix("\n\nFix it."))

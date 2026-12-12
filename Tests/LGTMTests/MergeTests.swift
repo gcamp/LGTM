@@ -161,7 +161,7 @@ struct MergeTests {
 
     @Test func cleanupOnlyTakesLGTMsOwnWorktrees() {
         let clone = "/Users/me/Dev/widgetLib"
-        let own = "\(clone)/.claude/worktrees/prdesk-gcamp-cap"
+        let own = "\(clone)/.claude/worktrees/lgtm-gcamp-cap"
         let worktrees = [
             WorktreeEntry(path: clone, branch: "main"),
             WorktreeEntry(path: own, branch: "gcamp/cap"),
@@ -181,10 +181,10 @@ struct MergeTests {
         let worktrees = "/Users/me/Dev/widgetLib/.claude/worktrees"
         let entries = [
             WorktreeEntry(path: "\(clone)", branch: "gcamp/fix"),
-            WorktreeEntry(path: "\(worktrees)/prdesk-gcamp-fix", branch: "lgtm/gcamp/fix"),
-            WorktreeEntry(path: "\(worktrees)/prdesk-gcamp-fix-2", branch: "lgtm/gcamp/fix-2"),
-            WorktreeEntry(path: "\(worktrees)/prdesk-gcamp-fix-3", branch: "lgtm/gcamp/fix-3"),
-            WorktreeEntry(path: "\(worktrees)/prdesk-gcamp-fixer", branch: "lgtm/gcamp/fixer"),
+            WorktreeEntry(path: "\(worktrees)/lgtm-gcamp-fix", branch: "lgtm/gcamp/fix"),
+            WorktreeEntry(path: "\(worktrees)/lgtm-gcamp-fix-2", branch: "lgtm/gcamp/fix-2"),
+            WorktreeEntry(path: "\(worktrees)/lgtm-gcamp-fix-3", branch: "lgtm/gcamp/fix-3"),
+            WorktreeEntry(path: "\(worktrees)/lgtm-gcamp-fixer", branch: "lgtm/gcamp/fixer"),
             WorktreeEntry(path: "\(worktrees)/bridge-1", branch: "lgtm/gcamp/fix-4"),
         ]
         let upstreams = [

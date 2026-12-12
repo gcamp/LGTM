@@ -26,8 +26,6 @@ fi
 # The CLI is signed on its own first: signing the bundle doesn't sign nested executables.
 codesign --force --sign "$IDENTITY" "$APP/Contents/Helpers/lgtm"
 codesign --force --sign "$IDENTITY" "$APP"
-# The app was called PRDesk before; drop that bundle so only one copy launches.
-rm -rf build/PRDesk.app ~/Applications/PRDesk.app
 mkdir -p ~/Applications && rm -rf ~/Applications/"$NAME.app" && cp -R "$APP" ~/Applications/
 mkdir -p ~/.local/bin && ln -sfn ~/Applications/"$NAME.app/Contents/Helpers/lgtm" ~/.local/bin/lgtm
 echo "Installed ~/Applications/$NAME.app and ~/.local/bin/lgtm"

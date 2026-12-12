@@ -40,7 +40,7 @@ struct LocalCleanup: Hashable, Sendable {
         [["git", "worktree", "remove", worktree], ["git", "branch", "-D", branch]]
     }
 
-    /// Only LGTM's own `<clone>/.claude/worktrees/prdesk-*` worktrees for the PR: on its branch, or on the
+    /// Only LGTM's own `<clone>/.claude/worktrees/lgtm-*` worktrees for the PR: on its branch, or on the
     /// `lgtm/<branch>[-n]` branch a quick action made to track it. Never the main checkout or another worktree.
     static func candidates(
         branch: String, clone: String, worktrees: [WorktreeEntry], upstreams: [String: String]
