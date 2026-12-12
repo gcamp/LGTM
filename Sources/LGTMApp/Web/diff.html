@@ -860,12 +860,12 @@ function cardHTML(item) {
   const head = `<div class="tl-head">${unseenHTML(item.at, item.actor)}${actorHTML(item.actor)} ${action}` +
     `<span>·</span>${timeHTML(item.at)}<span class="spacer"></span>${linkHTML(item.url, "Open on GitHub")}</div>`;
   const body = item.body ? `<div class="tl-body">${bodyHTML(item.id, item.body, bot)}</div>` : "";
-  const threads = item.threads.map(threadHTML).join("");
+  const threads = item.threads.map(timelineThreadHTML).join("");
   return `<div class="tl-item">${avatarHTML(item.actor)}` +
     `<div class="tl-card${bot ? " bot" : ""}">${head}${body}${threads}</div></div>`;
 }
 
-function threadHTML(thread) {
+function timelineThreadHTML(thread) {
   const location = thread.line != null ? `${thread.path}:${thread.line}` : thread.path;
   const tags = (thread.isResolved ? `<span class="tag resolved">resolved</span>` : "") +
     (thread.isOutdated ? `<span class="tag outdated">outdated</span>` : "");
