@@ -135,7 +135,7 @@ enum InboxDebug {
         inbox.dryRun = true
         await inbox.refresh()
         guard let item = app.store.inbox.first(where: { !$0.unread && $0.kind == .pullRequest }) else { return print("no read PR thread") }
-        let browser = InboxBrowser()
+        let browser = GitHubBrowser()
         let window = DebugSnapshot.window(Color.clear)
         window.contentView = browser.webView
         browser.show(inbox.pageURL(for: item), threadId: item.id)

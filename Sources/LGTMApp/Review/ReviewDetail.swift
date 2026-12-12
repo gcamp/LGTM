@@ -10,9 +10,9 @@ enum ReviewSheet: String, Identifiable {
 @Observable
 final class MainWindowState {
     let page = DiffPage()
-    let inboxBrowser = InboxBrowser()
+    let inboxBrowser = GitHubBrowser()
     /// GitHub pages opened from a review's links, shown in place of that review until Back to Review.
-    let reviewBrowser = InboxBrowser()
+    let reviewBrowser = GitHubBrowser()
     private(set) var webPageTarget: ReviewTarget?
     var showsInspector = true
     var sheet: ReviewSheet?
@@ -39,7 +39,7 @@ final class MainWindowState {
 
     /// GitHub links open in the window over the selected review; others, and ⌘-clicks, in the browser.
     func openLink(_ url: URL, hub: ReviewHub, inBrowser: Bool = false) {
-        guard !inBrowser, InboxBrowser.staysInView(url), let target = hub.selection else {
+        guard !inBrowser, GitHubBrowser.staysInView(url), let target = hub.selection else {
             NSWorkspace.shared.open(url)
             return
         }

@@ -2,14 +2,14 @@ import SwiftUI
 
 /// A GitHub page opened from a review's link, in place of the review, with the way back to it.
 struct ReviewWebPane: View {
-    let browser: InboxBrowser
+    let browser: GitHubBrowser
     let close: () -> Void
 
     var body: some View {
         VStack(spacing: 0) {
             toolbar
             Divider()
-            InboxWebView(browser: browser)
+            GitHubWebView(browser: browser)
         }
     }
 
