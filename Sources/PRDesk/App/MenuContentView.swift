@@ -53,7 +53,7 @@ struct MenuContentView: View {
             SectionHeader(title: "To review", count: store.localTrials.count + drafts.count)
             ForEach(store.localTrials) { trial in
                 PRRow(
-                    glyph: .trial, title: trial.title, project: store.project(for: .trial(trial.id))?.name,
+                    glyph: .trial, title: trial.title, project: store.project(for: .trial(trial.id)), openProject: openProject,
                     repo: URL(fileURLWithPath: trial.repoPath).lastPathComponent, branch: trial.branch,
                     date: trial.createdAt, target: .trial(trial.id)
                 ) { openReview(.trial(trial.id)) }
@@ -61,8 +61,8 @@ struct MenuContentView: View {
             ForEach(drafts) { pr in
                 PRRow(
                     glyph: Glyph(section: .draft), title: pr.title,
-                    project: store.project(for: .pullRequest(repo: pr.repo, number: pr.number))?.name, repo: pr.shortRepo,
-                    branch: pr.headRef,
+                    project: store.project(for: .pullRequest(repo: pr.repo, number: pr.number)), openProject: openProject,
+                    repo: pr.shortRepo, branch: pr.headRef,
                     date: pr.updatedAt, browserURL: pr.url, target: .pullRequest(repo: pr.repo, number: pr.number)
                 ) { openReview(.pullRequest(repo: pr.repo, number: pr.number)) }
             }
@@ -141,6 +141,11 @@ struct MenuContentView: View {
         openMainWindow()
     }
 
+    private func openProject(_ id: ProjectID) {
+        hub.selectedProject = id
+        openMainWindow()
+    }
+
     private func openMainWindow() {
         openWindow(id: MainWindow.id)
         NSApp.activate()
@@ -178,7 +183,8 @@ private struct HandledToggle {
 private struct PRRow: View {
     let glyph: Glyph
     let title: String
-    var project: String?
+    var project: Project?
+    var openProject: ((ProjectID) -> Void)?
     let repo: String
     let branch: String
     let date: Date
@@ -203,7 +209,7 @@ private struct PRRow: View {
                     .lineLimit(2)
                 HStack(spacing: 4) {
                     if let project {
-                        Text(project).fontWeight(.medium).lineLimit(1)
+                        projectLink(project)
                         Text("·")
                     }
                     Text(repo)
@@ -254,6 +260,18 @@ private struct PRRow: View {
                 Divider()
                 QuickActionMenu(target: target)
             }
+        }
+    }
+
+    @ViewBuilder private func projectLink(_ project: Project) -> some View {
+        if let openProject {
+            Button(project.name) { openProject(project.id) }
+                .buttonStyle(.plain)
+                .fontWeight(.medium)
+                .lineLimit(1)
+                .help("Show the project and its notes")
+        } else {
+            Text(project.name).fontWeight(.medium).lineLimit(1)
         }
     }
 }

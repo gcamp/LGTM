@@ -84,6 +84,9 @@ struct PRDeskCommands: Commands {
         Button("Open in Browser") { if let model { window?.openInBrowser(model) } }
             .keyboardShortcut("o", modifiers: [.command, .shift])
             .disabled(model?.context?.pullRequest == nil)
+        Button("Show Project Notes") { if let id = hub.selectedReviewProject?.id { hub.selectedProject = id } }
+            .keyboardShortcut("n", modifiers: [.command, .shift])
+            .disabled(window == nil || window?.isPresenting == true || hub.selectedReviewProject == nil)
     }
 
     @ViewBuilder private var navigation: some View {
