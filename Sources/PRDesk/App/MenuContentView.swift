@@ -53,14 +53,16 @@ struct MenuContentView: View {
             SectionHeader(title: "To review", count: store.localTrials.count + drafts.count)
             ForEach(store.localTrials) { trial in
                 PRRow(
-                    glyph: .trial, title: trial.title,
+                    glyph: .trial, title: trial.title, project: store.project(for: .trial(trial.id))?.name,
                     repo: URL(fileURLWithPath: trial.repoPath).lastPathComponent, branch: trial.branch,
                     date: trial.createdAt
                 ) { openReview(.trial(trial.id)) }
             }
             ForEach(drafts) { pr in
                 PRRow(
-                    glyph: Glyph(section: .draft), title: pr.title, repo: pr.shortRepo, branch: pr.headRef,
+                    glyph: Glyph(section: .draft), title: pr.title,
+                    project: store.project(for: .pullRequest(repo: pr.repo, number: pr.number))?.name, repo: pr.shortRepo,
+                    branch: pr.headRef,
                     date: pr.updatedAt, browserURL: pr.url
                 ) { openReview(.pullRequest(repo: pr.repo, number: pr.number)) }
             }
@@ -175,6 +177,7 @@ private struct HandledToggle {
 private struct PRRow: View {
     let glyph: Glyph
     let title: String
+    var project: String?
     let repo: String
     let branch: String
     let date: Date
@@ -196,6 +199,10 @@ private struct PRRow: View {
                 Text(title)
                     .lineLimit(2)
                 HStack(spacing: 4) {
+                    if let project {
+                        Text(project).fontWeight(.medium).lineLimit(1)
+                        Text("·")
+                    }
                     Text(repo)
                     Text("·")
                     Text(branch).lineLimit(1).truncationMode(.middle)
