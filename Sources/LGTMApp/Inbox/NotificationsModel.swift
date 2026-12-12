@@ -123,9 +123,8 @@ struct NotificationThread: Decodable, Sendable {
     }
 
     static func decodeList(_ data: Data) throws -> [NotificationThread] {
-        let decoder = JSONDecoder()
+        let decoder = StateCoding.decoder()
         decoder.keyDecodingStrategy = .convertFromSnakeCase
-        decoder.dateDecodingStrategy = .iso8601
         return try decoder.decode([NotificationThread].self, from: data)
     }
 }

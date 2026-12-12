@@ -26,8 +26,7 @@ enum GitHubClient {
     static func fetchOpenPRs() async throws -> [RemotePR] {
         var prs: [RemotePR] = []
         var cursor: String?
-        let decoder = JSONDecoder()
-        decoder.dateDecodingStrategy = .iso8601
+        let decoder = StateCoding.decoder()
         repeat {
             let output = if let cursor {
                 try await GraphQL.run(graphQL, ["q": searchQuery, "cursor": cursor])

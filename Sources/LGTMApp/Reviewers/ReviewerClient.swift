@@ -147,9 +147,7 @@ enum ReviewerClient {
         allowed.remove(charactersIn: "&+=?")
         let encoded = path.addingPercentEncoding(withAllowedCharacters: allowed) ?? path
         let output = try await Shell.run(["gh", "api", "repos/\(repo)/commits?path=\(encoded)&per_page=20"])
-        let decoder = JSONDecoder()
-        decoder.dateDecodingStrategy = .iso8601
-        return try decoder.decode([RESTCommit].self, from: Data(output.utf8)).compactMap { commit in
+        return try StateCoding.decoder().decode([RESTCommit].self, from: Data(output.utf8)).compactMap { commit in
             guard let author = commit.author else { return nil }
             return FileCommit(
                 path: path, login: author.login, isBot: GitHubActor.isBot(login: author.login, typename: author.type),
