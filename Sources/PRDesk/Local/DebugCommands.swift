@@ -10,7 +10,8 @@ import WebKit
 /// exercises the handled-mark rules on synthetic PRs. <target> is trial:<id> or pr:<owner/name>#<n>.
 /// projects prints the sidebar grouping and suggestions; snapshot:project[:<id>] renders a project page (the first
 /// project without an id). PRDESK_DEBUG_ACCEPT=1 accepts every suggestion first, only when PRDESK_HOME points at a copy.
-/// PRDESK_DEBUG_FILTER=needs-me filters the sidebar of a project snapshot. PRDESK_DEBUG_HANDLE=1 toggles a
+/// PRDESK_DEBUG_FILTER=needs-me filters the sidebar of a project snapshot, which also renders every waiting tail expanded;
+/// PRDESK_DEBUG_NO_INBOX=1 hides the inbox so the projects fit. PRDESK_DEBUG_HANDLE=1 toggles a
 /// changes-requested PR's handled mark after its snapshot and renders it again, only when PRDESK_HOME points at a copy.
 /// inbox prints the GitHub notifications inbox, then the read/done `gh` commands it would run, without running them.
 /// snapshot:inbox renders the inbox, rows with and without hover, and the first thread opened, read-only.
@@ -228,7 +229,13 @@ enum DebugCommands {
                 UserDefaults.standard.set(value.rawValue, forKey: SidebarFilter.storageKey)
                 print("filter: \(value.summary)")
             }
-            defer { UserDefaults.standard.removeObject(forKey: SidebarFilter.storageKey) }
+            let defaults = UserDefaults.standard
+            let tailsKey = "expandedWaitingTails"
+            defaults.removeObject(forKey: tailsKey)
+            if ProcessInfo.processInfo.environment["PRDESK_DEBUG_NO_INBOX"] == "1" { defaults.set(false, forKey: Preferences.showsInboxKey) }
+            defer {
+                for key in [SidebarFilter.storageKey, tailsKey, Preferences.showsInboxKey] { defaults.removeObject(forKey: key) }
+            }
             store.replyStore.start()
             hub.selectedProject = projectId
             let state = MainWindowState()
@@ -238,6 +245,8 @@ enum DebugCommands {
             await hub.refresh()
             try await Task.sleep(for: .seconds(2))
             try await captureBoth(window, state: state, name: "project-")
+            defaults.set((store.sidebar.groups.map(\.id) + ["prs"]).joined(separator: "\n"), forKey: tailsKey)
+            try await captureBoth(window, state: state, name: "project-tails-")
         } catch {
             print("error: \(error)")
         }

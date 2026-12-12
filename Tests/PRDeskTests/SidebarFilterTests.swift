@@ -48,6 +48,44 @@ struct SidebarFilterTests {
         #expect(counts.needsMe == 2)
     }
 
+    @Test func waitingItemsGoToTheTail() {
+        #expect(SidebarTail.isWaiting([.awaitingReview]) && SidebarTail.isWaiting([.handled]))
+        #expect(SidebarTail.isWaiting([.draft, .waitingOnClaude]) && SidebarTail.isWaiting([.waitingOnClaude, .quickActionRunning]))
+        #expect(!SidebarTail.isWaiting([.draft, .notReviewed]) && !SidebarTail.isWaiting([.ciFailing, .quickActionRunning]))
+        #expect(!SidebarTail.isWaiting([.draft]) && !SidebarTail.isWaiting([]))
+
+        let failing = ProjectItem.pullRequest(pr(.ciFailing, number: 1))
+        let awaiting = ProjectItem.pullRequest(pr(.awaitingReview, number: 2))
+        let replied = ProjectItem.pullRequest(pr(.draft, number: 3))
+        let ready = ProjectItem.pullRequest(pr(.readyToMerge, number: 4))
+        let handled = ProjectItem.pullRequest(pr(.changesRequested, number: 5))
+        let items = [failing, awaiting, replied, ready, handled]
+        let statuses: [ReviewTarget: Set<SidebarStatus>] = [
+            failing.target: [.ciFailing], awaiting.target: [.awaitingReview], replied.target: [.draft, .waitingOnClaude],
+            ready.target: [.readyToMerge], handled.target: [.handled],
+        ]
+        let tail = SidebarTail(items, statuses: statuses, needsUser: [replied.target], filtering: false)
+        #expect(tail.actionable == [failing, replied, ready])
+        #expect(tail.waiting == [awaiting, handled])
+
+        let flat = SidebarTail(items, statuses: statuses, needsUser: [], filtering: true)
+        #expect(flat.actionable == items && flat.waiting.isEmpty)
+    }
+
+    @Test func collapsedTailKeepsTheSelectedItem() {
+        let awaiting = ProjectItem.pullRequest(pr(.awaitingReview, number: 1))
+        let handled = ProjectItem.pullRequest(pr(.changesRequested, number: 2))
+        let statuses: [ReviewTarget: Set<SidebarStatus>] = [awaiting.target: [.awaitingReview], handled.target: [.handled]]
+        let tail = SidebarTail([awaiting, handled], statuses: statuses, needsUser: [], filtering: false)
+        #expect(tail.actionable.isEmpty)
+        #expect(tail.shownWaiting(expanded: false, selection: []).isEmpty && tail.hiddenCount(expanded: false, selection: []) == 2)
+        let selected: Set<SidebarSelection> = [.review(handled.target)]
+        #expect(tail.shownWaiting(expanded: false, selection: selected) == [handled])
+        #expect(tail.hiddenCount(expanded: false, selection: selected) == 1)
+        #expect(tail.shownWaiting(expanded: true, selection: selected) == [awaiting, handled])
+        #expect(tail.hiddenCount(expanded: true, selection: selected) == 0)
+    }
+
     @MainActor @Test func onlyChangesRequestedPRsCanBeMarkedHandled() {
         let store = AppStore()
         var handled = pr(.changesRequested, number: 2)

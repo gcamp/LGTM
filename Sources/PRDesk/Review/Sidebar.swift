@@ -11,6 +11,7 @@ struct Sidebar: View {
     @Binding var selection: Set<SidebarSelection>
     @AppStorage(SidebarFilter.storageKey) private var filter = SidebarFilter()
     @AppStorage("collapsedProjects") private var collapsedList = ""
+    @AppStorage("expandedWaitingTails") private var expandedTailList = ""
     @AppStorage(Preferences.showsInboxKey) private var showsInbox = true
     @State private var renaming: Project?
     @State private var newName = ""
@@ -20,6 +21,7 @@ struct Sidebar: View {
         let full = store.sidebar
         let statuses = hub.sidebarStatuses(full, quickActions: quickActions)
         let sidebar = filter.apply(to: full, statuses: statuses, keeping: selection)
+        let needsUser = hub.needsUser(statuses, quickActions: quickActions)
         List(selection: $selection) {
             if showsInbox && !store.inbox.isEmpty {
                 Section {
@@ -53,21 +55,18 @@ struct Sidebar: View {
             if !sidebar.groups.isEmpty {
                 Section("Projects") {
                     ForEach(sidebar.groups) { group in
+                        let tail = SidebarTail(group.items, statuses: statuses, needsUser: needsUser, filtering: filter.isActive)
                         DisclosureGroup(isExpanded: expansion(of: group.id)) {
-                            ForEach(group.items) { item in
-                                ItemRow(item: item).tag(SidebarSelection.review(item.target))
-                            }
+                            rows(tail, key: group.id)
                         } label: {
-                            ProjectHeader(group: group).tag(SidebarSelection.project(group.id))
+                            ProjectHeader(group: group, tail: tail).tag(SidebarSelection.project(group.id))
                         }
                     }
                 }
             }
             if !sidebar.loose.isEmpty {
                 Section("PRs") {
-                    ForEach(sidebar.loose) { item in
-                        ItemRow(item: item).tag(SidebarSelection.review(item.target))
-                    }
+                    rows(SidebarTail(sidebar.loose, statuses: statuses, needsUser: needsUser, filtering: filter.isActive), key: Self.looseKey)
                 }
             }
             let archived = store.projects.filter(\.archived).count
@@ -103,6 +102,21 @@ struct Sidebar: View {
             Button("Delete Project", role: .destructive) { projects.delete(project.id) }
         } message: { _ in
             Text("Its notes are deleted. Its branches and PRs stay as they are and move to PRs.")
+        }
+    }
+
+    /// A group's items the user can act on, then the toggle for those waiting on others and, when expanded, them.
+    @ViewBuilder private func rows(_ tail: SidebarTail, key: String) -> some View {
+        ForEach(tail.actionable) { item in
+            ItemRow(item: item).tag(SidebarSelection.review(item.target))
+        }
+        let expanded = expandedTails.contains(key)
+        let hidden = tail.hiddenCount(expanded: expanded, selection: selection)
+        if expanded || hidden > 0 {
+            WaitingTailToggle(count: expanded ? tail.waiting.count : hidden, expanded: expanded) { toggleTail(key) }
+        }
+        ForEach(tail.shownWaiting(expanded: expanded, selection: selection)) { item in
+            ItemRow(item: item).tag(SidebarSelection.review(item.target))
         }
     }
 
@@ -211,6 +225,19 @@ struct Sidebar: View {
 
     // MARK: - State
 
+    /// The "PRs" group's key among project ids for the expanded tails.
+    private static let looseKey = "prs"
+
+    private var expandedTails: Set<String> {
+        Set(expandedTailList.split(separator: "\n").map(String.init))
+    }
+
+    private func toggleTail(_ key: String) {
+        var keys = expandedTails
+        if keys.remove(key) == nil { keys.insert(key) }
+        expandedTailList = keys.sorted().joined(separator: "\n")
+    }
+
     private var collapsed: Set<ProjectID> {
         Set(collapsedList.split(separator: "\n").map(String.init))
     }
@@ -244,11 +271,12 @@ extension AppStore {
     }
 }
 
-/// A project's row: name, whether it has notes, item count and whether anything in it needs the user.
+/// A project's row: name, whether it has notes, how many items the user can act on and whether any needs them.
 private struct ProjectHeader: View {
     @Environment(ReviewHub.self) private var hub
     @Environment(ProjectStore.self) private var projects
     let group: ProjectGroup
+    let tail: SidebarTail
 
     var body: some View {
         let hasNotes = projects.projectsWithNotes.contains(group.id)
@@ -264,13 +292,16 @@ private struct ProjectHeader: View {
                     .foregroundStyle(.secondary)
             }
             Spacer(minLength: 4)
-            if hub.needsAttention(group.items) {
+            if hub.needsAttention(tail.actionable) {
                 Circle().fill(.orange).frame(width: 7, height: 7)
                     .help("Something here needs you")
             }
-            Text("\(group.items.count)")
-                .font(.caption.monospacedDigit())
-                .foregroundStyle(.secondary)
+            if !tail.actionable.isEmpty {
+                Text("\(tail.actionable.count)")
+                    .font(.caption.monospacedDigit())
+                    .foregroundStyle(.secondary)
+                    .help(tail.waiting.isEmpty ? "" : "\(tail.waiting.count) more waiting on others")
+            }
         }
         .help(hasNotes ? "Click to see notes" : "")
     }
@@ -283,6 +314,55 @@ extension ReviewHub {
             if case .pullRequest(let pr) = item, pr.section != .draft { return pr.needsAttention }
             return status(for: item.target) != .waiting
         }
+    }
+}
+
+extension ReviewHub {
+    /// Waiting items that still want a look: Claude replied, got stuck, or the review never reached it.
+    func needsUser(_ statuses: [ReviewTarget: Set<SidebarStatus>], quickActions: QuickActionRunner) -> Set<ReviewTarget> {
+        var result: Set<ReviewTarget> = []
+        for (target, set) in statuses where SidebarTail.isWaiting(set) && needsUser(target, quickActions: quickActions) {
+            result.insert(target)
+        }
+        return result
+    }
+
+    private func needsUser(_ target: ReviewTarget, quickActions: QuickActionRunner) -> Bool {
+        if quickActions.activeRun(for: target)?.phase == .blocked { return true }
+        switch model(for: target).deliveryPhase {
+        case .replied?, .failed?, .background(.blocked?)?: return true
+        default: return false
+        }
+    }
+}
+
+/// The full-width row that shows or hides a group's items waiting on others; quieter than "Mark all as done".
+private struct WaitingTailToggle: View {
+    let count: Int
+    let expanded: Bool
+    let toggle: () -> Void
+    @State private var isHovered = false
+
+    var body: some View {
+        Button(action: toggle) {
+            HStack(spacing: 6) {
+                Image(systemName: expanded ? "chevron.up" : "chevron.down")
+                    .font(.caption2.weight(.semibold))
+                    .frame(width: 14)
+                Text("\(expanded ? "Hide" : "Show") \(count) waiting on others")
+                Spacer(minLength: 0)
+            }
+            .font(.callout)
+            .foregroundStyle(.secondary)
+            .padding(.vertical, 5)
+            .padding(.horizontal, 6)
+            .contentShape(.rect)
+            .background(.primary.opacity(isHovered ? 0.09 : 0.045), in: .rect(cornerRadius: 6))
+            .padding(.vertical, 2)
+        }
+        .buttonStyle(.plain)
+        .onHover { isHovered = $0 }
+        .help(expanded ? "Hide items waiting on a reviewer or Claude" : "Show items waiting on a reviewer or Claude")
     }
 }
 
