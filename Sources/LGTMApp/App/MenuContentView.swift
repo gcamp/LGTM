@@ -301,8 +301,3 @@ private struct PRRow: View {
         }
     }
 }
-
-extension RemotePR {
-    /// "owner/name" → "name".
-    var shortRepo: String { repo.split(separator: "/").last.map(String.init) ?? repo }
-}

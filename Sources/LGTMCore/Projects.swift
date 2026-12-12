@@ -43,6 +43,11 @@ public struct Project: Codable, Identifiable, Hashable, Sendable {
         return candidate
     }
 
+    /// "owner/name#n", lowercased: how a project, a trial's draft and the sidebar name a PR.
+    public static func pullRequestKey(repo: String, number: Int) -> String {
+        "\(repo.lowercased())#\(number)"
+    }
+
     /// "owner/name#n", lowercased, or nil when `text` isn't one.
     public static func pullRequestKey(_ text: String) -> String? {
         let halves = text.trimmingCharacters(in: .whitespaces).lowercased().split(separator: "#")

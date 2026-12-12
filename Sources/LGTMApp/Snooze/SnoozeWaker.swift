@@ -98,9 +98,8 @@ enum BlockerLookup {
         guard !ordered.isEmpty else { return [] }
         var args = ["gh", "api", "graphql", "-f", "query=\(query(count: ordered.count))"]
         for (index, blocker) in ordered.enumerated() {
-            let parts = blocker.repo.split(separator: "/").map(String.init)
-            guard parts.count == 2 else { continue }
-            args += ["-f", "o\(index)=\(parts[0])", "-f", "n\(index)=\(parts[1])", "-F", "p\(index)=\(blocker.number)"]
+            guard let (owner, name) = GitHubRepo.split(blocker.repo) else { continue }
+            args += ["-f", "o\(index)=\(owner)", "-f", "n\(index)=\(name)", "-F", "p\(index)=\(blocker.number)"]
         }
         let output: String
         do {

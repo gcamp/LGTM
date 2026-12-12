@@ -97,7 +97,7 @@ enum Publishing {
     static func pullRequestKey(_ url: URL) -> String? {
         let parts = url.pathComponents.filter { $0 != "/" }
         guard parts.count >= 4, parts[2] == "pull", let number = Int(parts[3]) else { return nil }
-        return "\(parts[0])/\(parts[1])".lowercased() + "#\(number)"
+        return Project.pullRequestKey(repo: "\(parts[0])/\(parts[1])", number: number)
     }
 
     private static func discardTrial(_ trial: LocalTrial, options: DiscardOptions) async throws {

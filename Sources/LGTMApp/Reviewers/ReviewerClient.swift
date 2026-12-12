@@ -34,7 +34,7 @@ enum ReviewerCommands {
         """
 
     static func idLookup(_ ref: PullRequestRef, login: String) -> [String]? {
-        guard let (owner, name) = GraphQL.split(ref.repo) else { return nil }
+        guard let (owner, name) = GitHubRepo.split(ref.repo) else { return nil }
         return GraphQL.arguments(idLookup, ["owner": owner, "name": name, "number": ref.number, "login": login])
     }
 
@@ -117,7 +117,7 @@ enum ReviewerClient {
         """
 
     @concurrent static func searchUsers(repo: String, query: String) async throws -> [ReviewerCandidate] {
-        guard let (owner, name) = GraphQL.split(repo) else { return [] }
+        guard let (owner, name) = GitHubRepo.split(repo) else { return [] }
         let response = try GraphQLResponse<UsersPayload>.decode(await GraphQL.run(usersQuery, ["owner": owner, "name": name, "q": query]))
         return (response.data?.repository?.assignableUsers.nodes ?? []).map {
             ReviewerCandidate(login: $0.login, name: $0.name, avatarURL: $0.avatarUrl, source: .search)

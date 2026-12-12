@@ -191,7 +191,7 @@ struct ReviewerCommandTests {
     @Test func graphQLSendsStringsRawAndNumbersTyped() {
         #expect(GraphQL.arguments("q", ["owner": "123", "number": 4])
             == ["gh", "api", "graphql", "-f", "query=q", "-f", "owner=123", "-F", "number=4"])
-        #expect(GraphQL.split("o/r")?.name == "r" && GraphQL.split("o") == nil)
+        #expect(GitHubRepo.split("o/r")?.name == "r" && GitHubRepo.split("o") == nil)
     }
 
     @Test func displayQuotesWhatTheShellWouldSplit() {

@@ -5,7 +5,7 @@ struct PullRequestRef: Codable, Hashable, Sendable {
     var repo: String    // "owner/name"
     var number: Int
 
-    var label: String { "\(repo.split(separator: "/").last.map(String.init) ?? repo)#\(number)" }
+    var label: String { "\(GitHubRepo.shortName(repo))#\(number)" }
 
     /// Accepts `owner/repo#n`, `repo#n` or `#n` resolved against `defaultRepo`'s owner and repo, or a GitHub PR URL.
     static func parse(_ text: String, defaultRepo: String?) -> PullRequestRef? {

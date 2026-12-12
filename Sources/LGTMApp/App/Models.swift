@@ -23,7 +23,8 @@ enum PRSection: String, Codable, CaseIterable {
 /// An open PR authored by the user, from GitHub.
 struct RemotePR: Codable, Identifiable, Hashable {
     var id: String { "\(repo)#\(number)" }
-    var draftKey: String { "\(repo.lowercased())#\(number)" }
+    var draftKey: String { Project.pullRequestKey(repo: repo, number: number) }
+    var shortRepo: String { GitHubRepo.shortName(repo) }
     var repo: String            // "owner/name"
     var number: Int
     var title: String

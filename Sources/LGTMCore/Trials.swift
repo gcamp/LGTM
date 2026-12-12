@@ -45,7 +45,7 @@ public struct LocalTrial: Codable, Identifiable, Hashable, Sendable {
     /// "owner/name#n" (lowercased) of the mirrored draft, the same form as `RemotePR.draftKey`.
     public var draftKey: String? {
         guard let draftPRNumber, let draftPRRepo else { return nil }
-        return "\(draftPRRepo.lowercased())#\(draftPRNumber)"
+        return Project.pullRequestKey(repo: draftPRRepo, number: draftPRNumber)
     }
 
     /// "<repo folder>-<branch>", with every character outside `A-Za-z0-9._-` turned into "-".

@@ -18,14 +18,8 @@ enum GraphQL {
 
     /// A query on one pull request, taking `$owner`, `$name` and `$number`.
     @concurrent static func pullRequest(_ query: String, repo: String, number: Int) async throws -> Data {
-        guard let (owner, name) = split(repo) else { throw GitHubError.graphQL("bad repo \(repo)") }
+        guard let (owner, name) = GitHubRepo.split(repo) else { throw GitHubError.graphQL("bad repo \(repo)") }
         return try await run(query, ["owner": owner, "name": name, "number": number])
-    }
-
-    /// "owner/name" as its two parts.
-    static func split(_ repo: String) -> (owner: String, name: String)? {
-        let parts = repo.split(separator: "/").map(String.init)
-        return parts.count == 2 ? (parts[0], parts[1]) : nil
     }
 }
 

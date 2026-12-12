@@ -58,7 +58,7 @@ struct InboxItem: Identifiable, Hashable, Sendable {
     /// GitHub stopped listing it, almost always because it was marked done there; kept while the user is on it.
     var doneOnGitHub = false
 
-    var shortRepo: String { repo.split(separator: "/").last.map(String.init) ?? repo }
+    var shortRepo: String { GitHubRepo.shortName(repo) }
     var location: String { number.map { "\(shortRepo)#\($0)" } ?? shortRepo }
     var reasonLabel: String { InboxReason.label(reason) }
 

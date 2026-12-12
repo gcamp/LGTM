@@ -120,7 +120,7 @@ actor SessionIndexer {
     private static func pullRequestLink(_ object: [String: Any], sessionId: String) -> TranscriptFacts.PullRequestLink? {
         guard let repo = object["prRepository"] as? String, let number = object["prNumber"] as? Int else { return nil }
         return TranscriptFacts.PullRequestLink(
-            key: "\(repo.lowercased())#\(number)", sessionId: object["sessionId"] as? String ?? sessionId,
+            key: Project.pullRequestKey(repo: repo, number: number), sessionId: object["sessionId"] as? String ?? sessionId,
             at: object["timestamp"] as? String ?? "")
     }
 }

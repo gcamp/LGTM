@@ -47,7 +47,7 @@ final class AppStore {
         case .trial(let id):
             return localTrials.first { $0.id == id }.flatMap { ProjectMembership.project(for: $0, in: projects) }
         case .pullRequest(let repo, let number):
-            let key = "\(repo.lowercased())#\(number)"
+            let key = Project.pullRequestKey(repo: repo, number: number)
             let pr = remotePRs.first { $0.draftKey == key }
             return ProjectMembership.project(forPullRequest: key, creator: pr.flatMap(sessionIndex.creator), in: projects)
         }

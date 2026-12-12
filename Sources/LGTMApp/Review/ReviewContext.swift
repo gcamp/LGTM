@@ -66,7 +66,7 @@ struct ReviewContext: Hashable, Sendable {
         let session = SessionLocator.mostRecentSession(onBranch: view.headRefName)
         let sessionDirectory = session?.cwd.flatMap { FileManager.default.fileExists(atPath: $0) ? $0 : nil }
         let project = ProjectMembership.project(
-            forPullRequest: "\(repo.lowercased())#\(number)", creator: session?.sessionId, in: ProjectStore.loadProjects())
+            forPullRequest: Project.pullRequestKey(repo: repo, number: number), creator: session?.sessionId, in: ProjectStore.loadProjects())
         return ReviewContext(
             target: .pullRequest(repo: repo, number: number), title: state.title ?? view.title,
             body: state.body ?? view.body, branch: view.headRefName, baseRef: "origin/\(view.baseRefName)",

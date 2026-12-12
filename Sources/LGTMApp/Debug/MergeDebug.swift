@@ -57,7 +57,7 @@ enum MergeDebug {
         let model = MergeModel(prompt: prompt)
         await model.load()
         guard model.info != nil else { return print("error: \(model.phase)") }
-        let name = "merge-\(prompt.repo.split(separator: "/").last ?? "")-\(prompt.number)"
+        let name = "merge-\(GitHubRepo.shortName(prompt.repo))-\(prompt.number)"
         let sheet = MergeSheet(model: model).environment(app.store).environment(app.poller)
         let window = DebugSnapshot.window(sheet, size: NSSize(width: 560, height: 560))
         try await DebugSnapshot.capture(window, name: name)
