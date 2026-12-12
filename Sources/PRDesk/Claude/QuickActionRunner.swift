@@ -1,0 +1,331 @@
+import Foundation
+import Observation
+
+extension PRDeskPaths {
+    static let quickActionRuns = root.appendingPathComponent("runs.json")
+}
+
+/// One entry of `git worktree list --porcelain`.
+struct WorktreeEntry: Hashable, Sendable {
+    var path: String
+    var branch: String?     // short name; nil when detached or bare
+}
+
+/// Where a quick action's session works.
+enum WorkingDirectory: Hashable, Sendable {
+    case existing(String)
+    /// A new worktree; `fromRemote` creates the local branch tracking origin.
+    case create(path: String, branch: String, fromRemote: Bool)
+
+    var path: String {
+        switch self {
+        case .existing(let path): path
+        case .create(let path, _, _): path
+        }
+    }
+}
+
+/// Picks the checkout a session works in without ever switching the branch of an existing one.
+enum WorktreePlanner {
+    static func parse(porcelain: String) -> [WorktreeEntry] {
+        var entries: [WorktreeEntry] = []
+        for block in porcelain.components(separatedBy: "\n\n") {
+            var entry: WorktreeEntry?
+            for line in block.split(separator: "\n") {
+                if line.hasPrefix("worktree ") {
+                    entry = WorktreeEntry(path: String(line.dropFirst("worktree ".count)))
+                } else if line.hasPrefix("branch refs/heads/") {
+                    entry?.branch = String(line.dropFirst("branch refs/heads/".count))
+                }
+            }
+            if let entry { entries.append(entry) }
+        }
+        return entries
+    }
+
+    /// "gcamp/fix ci" → "gcamp-fix-ci".
+    static func slug(_ branch: String) -> String {
+        String(branch.map { $0.isLetter || $0.isNumber || $0 == "." || $0 == "_" || $0 == "-" ? $0 : "-" })
+    }
+
+    /// A linked worktree on `branch` first, then the main checkout if it is already on it, else a new worktree under
+    /// `<clone>/.claude/worktrees`. `occupied` holds paths already taken on disk.
+    static func plan(
+        branch: String, clone: String, worktrees: [WorktreeEntry], localBranchExists: Bool, occupied: Set<String>
+    ) -> WorkingDirectory {
+        let onBranch = worktrees.filter { $0.branch == branch }
+        if let linked = onBranch.first(where: { $0.path != clone }) { return .existing(linked.path) }
+        if !onBranch.isEmpty { return .existing(clone) }
+        let taken = occupied.union(worktrees.map(\.path))
+        let base = "\(clone)/.claude/worktrees/prdesk-\(slug(branch))"
+        var path = base
+        var suffix = 2
+        while taken.contains(path) {
+            path = "\(base)-\(suffix)"
+            suffix += 1
+        }
+        return .create(path: path, branch: branch, fromRemote: !localBranchExists)
+    }
+}
+
+/// Everything the confirmation window shows before a run starts.
+struct QuickActionPlan: Hashable, Sendable {
+    var prompt: QuickActionPrompt
+    var clone: String
+    var directory: WorkingDirectory
+    /// Why the run can't start here, e.g. the worktree has uncommitted changes.
+    var problem: String?
+
+    var action: QuickAction { prompt.action }
+    var subject: QuickActionSubject { prompt.subject }
+}
+
+/// A quick action's background session, persisted in ~/.prdesk/runs.json.
+struct QuickActionRun: Codable, Hashable, Identifiable, Sendable {
+    enum Phase: String, Codable, Sendable { case working, blocked, finished, ended }
+
+    var id: String { jobId }
+    var jobId: String
+    var sessionId: String?
+    var action: QuickAction
+    var target: ReviewTarget
+    var title: String
+    var url: URL?
+    var directory: String
+    var projectId: ProjectID?
+    var startedAt: Date
+    var phase: Phase
+    var finishedAt: Date?
+    var dismissed: Bool?
+
+    var isActive: Bool { phase == .working || phase == .blocked }
+
+    var statusTitle: String {
+        switch phase {
+        case .working: action.runningLabel
+        case .blocked: "\(action.title) is waiting for input"
+        case .finished: "\(action.title) finished"
+        case .ended: "\(action.title) session ended"
+        }
+    }
+}
+
+enum QuickActionError: LocalizedError {
+    case noClone(String)
+    case blocked(String)
+    case alreadyRunning(String)
+
+    var errorDescription: String? {
+        switch self {
+        case .noClone(let repo): "No local clone of \(repo) in ~/Dev."
+        case .blocked(let problem): problem
+        case .alreadyRunning(let label): "A quick action is already running here (\(label))"
+        }
+    }
+}
+
+/// Starts quick actions and follows their sessions through `claude agents --json --all`.
+@MainActor
+@Observable
+final class QuickActionRunner {
+    static let pollInterval: Duration = .seconds(4)
+    /// A new job can read idle for a moment before it picks up its first message.
+    nonisolated static let startupGrace: TimeInterval = 10
+    static let keptRuns = 200
+
+    private(set) var runs: [QuickActionRun]
+    @ObservationIgnored let projects: any ProjectLookup
+    @ObservationIgnored private let runsFile: URL
+    /// Model override for debug runs, e.g. "haiku".
+    @ObservationIgnored var model: String?
+    @ObservationIgnored private var pollTask: Task<Void, Never>?
+
+    init(projects: any ProjectLookup = ProjectFileLookup(), runsFile: URL = PRDeskPaths.quickActionRuns) {
+        self.projects = projects
+        self.runsFile = runsFile
+        runs = StateCoding.load([QuickActionRun].self, from: runsFile) ?? []
+    }
+
+    /// The newest run on `target` the user hasn't dismissed.
+    func latestRun(for target: ReviewTarget) -> QuickActionRun? {
+        runs.last { $0.target == target && $0.dismissed != true }
+    }
+
+    func activeRun(for target: ReviewTarget) -> QuickActionRun? {
+        runs.last { $0.target == target && $0.isActive }
+    }
+
+    func project(for subject: QuickActionSubject) -> Project? {
+        switch subject {
+        case .pullRequest(let pr): projects.project(forPR: pr.draftKey)
+        case .trial(let trial): projects.project(forTrial: trial.id)
+        }
+    }
+
+    /// Follows runs that were still going when PRDesk last quit.
+    func resumeTracking() {
+        if runs.contains(where: \.isActive) { startPolling() }
+    }
+
+    func dismiss(_ run: QuickActionRun) {
+        guard let index = runs.firstIndex(where: { $0.id == run.id }) else { return }
+        runs[index].dismissed = true
+        save()
+    }
+
+    /// Gathers the prompt's context and picks the working directory; reads only, so it is safe for previews.
+    func prepare(_ action: QuickAction, on subject: QuickActionSubject) async throws -> QuickActionPlan {
+        let brief = project(for: subject).map(brief(of:))
+        return try await Self.plan(action, on: subject, project: brief)
+    }
+
+    @concurrent private static func plan(
+        _ action: QuickAction, on subject: QuickActionSubject, project: ProjectBrief?
+    ) async throws -> QuickActionPlan {
+        let clone: String
+        switch subject {
+        case .pullRequest(let pr):
+            guard let found = RepoLocator.clone(of: pr.repo) else { throw QuickActionError.noClone(pr.repo) }
+            clone = found
+        case .trial(let trial):
+            clone = trial.repoPath
+        }
+        let directory = try await resolveDirectory(branch: subject.branch, clone: clone)
+        var problem: String?
+        if case .existing(let path) = directory, await hasUncommittedChanges(path) {
+            problem = "\(path) has uncommitted changes; commit or stash them first."
+        }
+        let details = try await QuickActionGathering.details(for: action, subject: subject)
+        let prompt = QuickActionPrompt(action: action, subject: subject, project: project, details: details)
+        return QuickActionPlan(prompt: prompt, clone: clone, directory: directory, problem: problem)
+    }
+
+    /// Creates the worktree if needed, starts the session and records the run.
+    func start(_ plan: QuickActionPlan, prompt: String) async throws -> QuickActionRun {
+        if let problem = plan.problem { throw QuickActionError.blocked(problem) }
+        let target = plan.subject.reviewTarget
+        if let running = activeRun(for: target) { throw QuickActionError.alreadyRunning(running.action.runningLabel) }
+        let directory = try await Self.materialize(plan.directory, clone: plan.clone)
+        let name = "\(plan.action.title): \(plan.subject.title)"
+        let started = try await BackgroundSessions.start(message: prompt, in: directory, name: name, model: model)
+        let project = project(for: plan.subject)
+        if let project, let sessionId = started.sessionId {
+            try? projects.addSession(sessionId, to: project.id)
+        }
+        let run = QuickActionRun(
+            jobId: started.jobId, sessionId: started.sessionId, action: plan.action, target: target, title: plan.subject.title,
+            url: plan.subject.url, directory: directory, projectId: project?.id, startedAt: .now, phase: .working)
+        runs = Array((runs + [run]).suffix(Self.keptRuns))
+        save()
+        startPolling()
+        return run
+    }
+
+    private func brief(of project: Project) -> ProjectBrief {
+        let url = projects.notesURL(for: project.id)
+        let notes = (try? String(contentsOf: url, encoding: .utf8)) ?? ""
+        return ProjectBrief(id: project.id, name: project.name, notesPath: url.path, notes: notes)
+    }
+
+    // MARK: - Working directory
+
+    private static func resolveDirectory(branch: String, clone: String) async throws -> WorkingDirectory {
+        let clone = canonical(clone)
+        let porcelain = try await Shell.run(["git", "worktree", "list", "--porcelain"], in: clone)
+        let worktrees = WorktreePlanner.parse(porcelain: porcelain).map { WorktreeEntry(path: canonical($0.path), branch: $0.branch) }
+        let localBranchExists = (try? await Shell.run(
+            ["git", "rev-parse", "--verify", "--quiet", "refs/heads/\(branch)"], in: clone)) != nil
+        let parent = URL(fileURLWithPath: clone).appendingPathComponent(".claude/worktrees")
+        let existing = (try? FileManager.default.contentsOfDirectory(atPath: parent.path)) ?? []
+        let occupied = Set(existing.map { parent.appendingPathComponent($0).path })
+        return WorktreePlanner.plan(
+            branch: branch, clone: clone, worktrees: worktrees, localBranchExists: localBranchExists, occupied: occupied)
+    }
+
+    /// git prints resolved paths (/private/tmp), the registry may not.
+    private static func canonical(_ path: String) -> String {
+        URL(fileURLWithPath: path).resolvingSymlinksInPath().path
+    }
+
+    /// Untracked files don't count: they are often build output a session can work around.
+    private static func hasUncommittedChanges(_ path: String) async -> Bool {
+        let status = try? await Shell.run(["git", "status", "--porcelain", "--untracked-files=no"], in: path)
+        return status.map { !$0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty } ?? true
+    }
+
+    private static func materialize(_ directory: WorkingDirectory, clone: String) async throws -> String {
+        guard case .create(let path, let branch, let fromRemote) = directory else { return directory.path }
+        try FileManager.default.createDirectory(
+            at: URL(fileURLWithPath: path).deletingLastPathComponent(), withIntermediateDirectories: true)
+        if fromRemote {
+            try await Shell.run(["git", "fetch", "origin", branch], in: clone)
+            try await Shell.run(["git", "worktree", "add", "--track", "-b", branch, path, "origin/\(branch)"], in: clone)
+        } else {
+            try await Shell.run(["git", "worktree", "add", path, branch], in: clone)
+        }
+        return path
+    }
+
+    // MARK: - Tracking
+
+    private func startPolling() {
+        guard pollTask == nil else { return }
+        pollTask = Task { [weak self] in
+            while !Task.isCancelled {
+                try? await Task.sleep(for: Self.pollInterval)
+                guard let self, await self.poll() else { return }
+            }
+        }
+    }
+
+    /// Updates every active run; returns false, ending the loop, once none is left.
+    private func poll() async -> Bool {
+        let entries = await BackgroundSessions.agents()
+        var changed = false
+        for index in runs.indices where runs[index].isActive {
+            let state = entries.first { $0.id == runs[index].jobId }?.backgroundState ?? .gone
+            let phase = Self.phase(for: state, startedAt: runs[index].startedAt)
+            guard phase != runs[index].phase else { continue }
+            runs[index].phase = phase
+            if !runs[index].isActive { runs[index].finishedAt = .now }
+            notify(runs[index])
+            changed = true
+        }
+        if changed { save() }
+        guard runs.contains(where: \.isActive) else {
+            pollTask = nil
+            return false
+        }
+        return true
+    }
+
+    nonisolated static func phase(for state: BackgroundState, startedAt: Date, now: Date = .now) -> QuickActionRun.Phase {
+        switch state {
+        case .working: .working
+        case .blocked: .blocked
+        case .idle: now.timeIntervalSince(startedAt) < startupGrace ? .working : .finished
+        case .gone: .ended
+        }
+    }
+
+    private func notify(_ run: QuickActionRun) {
+        guard run.phase != .working else { return }
+        Notifier.post(title: run.statusTitle, body: run.title, url: run.url, kind: .quickActionFinished)
+    }
+
+    private func save() {
+        try? StateCoding.save(runs, to: runsFile)
+    }
+}
+
+extension AppStore {
+    /// The PR or trial behind a review target, from what PRDesk already loaded.
+    func quickActionSubject(for target: ReviewTarget) -> QuickActionSubject? {
+        switch target {
+        case .trial(let id):
+            return localTrials.first { $0.id == id }.map(QuickActionSubject.trial)
+        case .pullRequest(let repo, let number):
+            return remotePRs.first { $0.repo == repo && $0.number == number }.map(QuickActionSubject.pullRequest)
+        }
+    }
+}

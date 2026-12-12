@@ -54,9 +54,10 @@ enum BackgroundSessions {
     }
 
     /// Starts a new background session in `directory` whose first turn is `message`.
-    static func start(message: String, in directory: String, name: String) async throws -> BackgroundRun {
+    static func start(message: String, in directory: String, name: String, model: String? = nil) async throws -> BackgroundRun {
+        let modelFlags = model.map { ["--model", $0] } ?? []
         let output = try await Shell.run(
-            ["claude", "--bg", "--permission-mode", "auto", "--name", name, message], in: directory,
+            ["claude", "--bg", "--permission-mode", "auto", "--name", name] + modelFlags + [message], in: directory,
             environment: .withoutClaudeSession)
         let jobId = try jobId(in: output)
         return BackgroundRun(jobId: jobId, sessionId: await lookUpSessionId(ofJob: jobId), directory: directory, resumed: false)

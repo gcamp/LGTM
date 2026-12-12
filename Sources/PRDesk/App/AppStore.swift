@@ -11,6 +11,7 @@ final class AppStore {
     @ObservationIgnored let tipWatcher = BranchTipWatcher()
     @ObservationIgnored let replyStore = ReplyStore()
     @ObservationIgnored let runTracker = BackgroundRunTracker()
+    @ObservationIgnored let quickActions = QuickActionRunner()
 
     /// GitHub drafts the user reviews locally, minus those a local trial already mirrors.
     var draftsToReview: [RemotePR] {
