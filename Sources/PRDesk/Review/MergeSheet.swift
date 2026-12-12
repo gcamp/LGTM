@@ -22,6 +22,7 @@ extension AppStore {
     /// Drops a merged PR from the lists now; the next poll would only catch up once search does.
     func noteMerged(_ id: RemotePR.ID) {
         mergedPRs.insert(id)
+        RecentMerges.invalidate()
         remotePRs.removeAll { $0.id == id }
     }
 }
