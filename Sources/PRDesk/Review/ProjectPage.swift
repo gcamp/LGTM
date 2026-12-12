@@ -173,6 +173,7 @@ struct ProjectPage: View {
                     .background(.background.secondary, in: .rect(cornerRadius: 8))
                     .contentShape(.rect)
                     .onTapGesture { hub.selection = item.target }
+                    .contextMenu { QuickActionMenu(target: item.target) }
             }
         }
     }

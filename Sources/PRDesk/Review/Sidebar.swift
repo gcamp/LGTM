@@ -90,9 +90,9 @@ struct Sidebar: View {
         }
     }
 
-    /// Placeholder for the quick actions menu on a review row.
     @ViewBuilder private func quickActions(for target: ReviewTarget) -> some View {
-        // Quick actions
+        QuickActionMenu(target: target)
+        Divider()
     }
 
     @ViewBuilder private func moveMenu(_ targets: [ReviewTarget]) -> some View {
@@ -257,6 +257,7 @@ private struct SuggestionRow: View {
 /// A trial or PR: title, where it lives, and where its review stands.
 struct ItemRow: View {
     @Environment(ReviewHub.self) private var hub
+    @Environment(QuickActionRunner.self) private var quickActions
     let item: ProjectItem
 
     var body: some View {
@@ -277,6 +278,7 @@ struct ItemRow: View {
                 }
                 .font(.caption)
                 .foregroundStyle(.secondary)
+                if let run = quickActions.activeRun(for: item.target) { RunningLabel(run: run) }
                 HStack(spacing: 8) {
                     statusLabel
                     let model = hub.model(for: item.target)
@@ -333,6 +335,24 @@ struct ItemRow: View {
                 Label("New commits", systemImage: "arrow.triangle.branch").foregroundStyle(.green)
             }
         }
+    }
+}
+
+/// A quick action still running on the item, e.g. "Fixing CI…".
+private struct RunningLabel: View {
+    let run: QuickActionRun
+
+    var body: some View {
+        HStack(spacing: 5) {
+            if run.phase == .blocked {
+                Image(systemName: "exclamationmark.bubble.fill")
+            } else {
+                ProgressView().controlSize(.mini)
+            }
+            Text(run.phase == .blocked ? "\(run.action.title) needs input" : run.action.runningLabel)
+        }
+        .font(.caption)
+        .foregroundStyle(run.phase == .blocked ? .orange : .blue)
     }
 }
 
