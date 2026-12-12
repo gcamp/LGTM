@@ -129,3 +129,23 @@ struct ProjectTests {
         #expect(index.creatorByPullRequest["o/r#7"] == "s1" && index.sessionByBranch["gcamp/a"] == "s1")
     }
 }
+
+struct ProjectReviewMessageTests {
+    @Test func namesTheProjectAndItsNotes() {
+        var context = ReviewContext(
+            target: .trial("t"), title: "T", body: "", branch: "gcamp/t", baseRef: "origin/main", repoPath: nil,
+            workingDirectory: nil, sessionId: nil, reviewedHead: nil, pullRequest: nil, trial: nil)
+        let plain = ReviewFormatter.message(for: context, overall: "Looks good", comments: [], followUps: [], threads: [])
+        #expect(!plain.contains("PRDesk project"))
+        context.projectId = "bug-hunt"
+        context.projectName = "Bug hunt"
+        let message = ReviewFormatter.message(for: context, overall: "Looks good", comments: [], followUps: [], threads: [])
+        #expect(message.contains("PRDesk project “Bug hunt” (`bug-hunt`)"))
+        #expect(message.contains(PRDeskPaths.projectNotes("bug-hunt").path))
+    }
+
+    @Test func readsThePullRequestKeyFromItsURL() {
+        #expect(Publishing.pullRequestKey(URL(string: "https://github.com/Acme/namedstruct/pull/106")!) == "acme/namedstruct#106")
+        #expect(Publishing.pullRequestKey(URL(string: "https://github.com/Acme/namedstruct")!) == nil)
+    }
+}

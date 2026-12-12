@@ -24,6 +24,8 @@ struct ReviewContext: Hashable, Sendable {
     var reviewedHead: String?
     var pullRequest: PullRequestInfo?
     var trial: LocalTrial?
+    var projectId: ProjectID? = nil
+    var projectName: String? = nil
 
     var baseBranch: String {
         baseRef.hasPrefix("origin/") ? String(baseRef.dropFirst("origin/".count)) : baseRef
@@ -45,11 +47,13 @@ struct ReviewContext: Hashable, Sendable {
 
     static func forTrial(_ trial: LocalTrial) -> ReviewContext {
         let worktreeExists = FileManager.default.fileExists(atPath: trial.worktreePath)
+        let project = ProjectMembership.project(for: trial, in: ProjectStore.loadProjects())
         return ReviewContext(
             target: .trial(trial.id), title: trial.title, body: trial.body, branch: trial.branch,
             baseRef: trial.baseRef, repoPath: trial.repoPath,
             workingDirectory: worktreeExists ? trial.worktreePath : trial.repoPath,
-            sessionId: trial.sessionId, reviewedHead: trial.reviewedHead, pullRequest: nil, trial: trial)
+            sessionId: trial.sessionId, reviewedHead: trial.reviewedHead, pullRequest: nil, trial: trial,
+            projectId: project?.id, projectName: project?.name)
     }
 
     private static func forPullRequest(repo: String, number: Int) async throws -> ReviewContext {
@@ -65,11 +69,13 @@ struct ReviewContext: Hashable, Sendable {
         let clone = RepoLocator.clone(of: repo)
         let session = SessionLocator.mostRecentSession(onBranch: view.headRefName)
         let sessionDirectory = session?.cwd.flatMap { FileManager.default.fileExists(atPath: $0) ? $0 : nil }
+        let project = ProjectMembership.project(
+            forPullRequest: "\(repo.lowercased())#\(number)", creator: session?.sessionId, in: ProjectStore.loadProjects())
         return ReviewContext(
             target: .pullRequest(repo: repo, number: number), title: state.title ?? view.title,
             body: state.body ?? view.body, branch: view.headRefName, baseRef: "origin/\(view.baseRefName)",
             repoPath: clone, workingDirectory: sessionDirectory ?? clone, sessionId: session?.sessionId,
-            reviewedHead: state.reviewedHead, pullRequest: info, trial: nil)
+            reviewedHead: state.reviewedHead, pullRequest: info, trial: nil, projectId: project?.id, projectName: project?.name)
     }
 
     private struct PullRequestView: Decodable {
