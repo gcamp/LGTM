@@ -11,6 +11,7 @@ struct MainWindow: View {
     @Environment(\.controlActiveState) private var controlActiveState
     @AppStorage(Preferences.inboxViewModeKey) private var inboxMode = InboxViewMode.native
     @State private var window: MainWindowState
+    @State private var inspectorHeld = false
 
     init(state: MainWindowState = MainWindowState()) {
         _window = State(initialValue: state)
@@ -27,6 +28,7 @@ struct MainWindow: View {
                     inspector
                         .inspectorColumnWidth(min: 220, ideal: 290, max: 460)
                 }
+                .task(id: isInspectable) { await holdInspector(isInspectable) }
         }
         .navigationTitle(AppName.display)
         .frame(minWidth: 1000, minHeight: 560)
@@ -138,11 +140,27 @@ struct MainWindow: View {
     }
 
     /// Only a review, or a PR or issue in the inbox, has a summary; a project page gets the full width.
+    private var isInspectable: Bool { hub.selectedModel != nil || inspectedInboxItem != nil }
+
     private var inspectorBinding: Binding<Bool> {
-        let inspectable = hub.selectedModel != nil || inspectedInboxItem != nil
-        return Binding(get: { window.showsInspector && inspectable }, set: { shown in
+        let inspectable = isInspectable
+        return Binding(get: { window.showsInspector && inspectorHeld }, set: { shown in
             if inspectable { window.showsInspector = shown }
         })
+    }
+
+    /// Opens the inspector at once but closes it only once nothing inspectable stayed selected for a moment, unanimated:
+    /// marking inbox threads done quickly flipped it within one collapse animation, which crashed AppKit's split view.
+    private func holdInspector(_ inspectable: Bool) async {
+        if inspectable {
+            inspectorHeld = true
+            return
+        }
+        try? await Task.sleep(for: .milliseconds(400))
+        guard !Task.isCancelled else { return }
+        var transaction = Transaction()
+        transaction.disablesAnimations = true
+        withTransaction(transaction) { inspectorHeld = false }
     }
 
     private var mergePromptBinding: Binding<MergePrompt?> {
