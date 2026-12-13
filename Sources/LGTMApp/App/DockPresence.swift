@@ -24,10 +24,11 @@ final class DockPresence {
 
     @ObservationIgnored private var openWindows: Set<String> = []
     @ObservationIgnored private let setPolicy: PolicySetter
-    /// LSUIElement starts the app as an accessory.
-    @ObservationIgnored private var applied: NSApplication.ActivationPolicy = .accessory
+    /// The app launches regular, so LaunchServices brings it to the front; menu bar mode turns it accessory after.
+    @ObservationIgnored private var applied: NSApplication.ActivationPolicy
 
-    init(setPolicy: @escaping PolicySetter = DockPresence.applyToApp) {
+    init(launchPolicy: NSApplication.ActivationPolicy = .regular, setPolicy: @escaping PolicySetter = DockPresence.applyToApp) {
+        applied = launchPolicy
         self.setPolicy = setPolicy
     }
 

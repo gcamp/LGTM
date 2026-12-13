@@ -15,7 +15,7 @@ struct DockPresenceTests {
 
     @Test func turnsRegularWithTheFirstWindowAndAccessoryAfterTheLast() {
         let log = PolicyLog()
-        let presence = DockPresence(setPolicy: log.record)
+        let presence = DockPresence(launchPolicy: .accessory, setPolicy: log.record)
         presence.windowOpened("main")
         presence.windowOpened("settings")
         presence.windowClosed("main")
@@ -27,7 +27,7 @@ struct DockPresenceTests {
 
     @Test func ignoresRepeatedAppearAndStrayDisappear() {
         let log = PolicyLog()
-        let presence = DockPresence(setPolicy: log.record)
+        let presence = DockPresence(launchPolicy: .accessory, setPolicy: log.record)
         presence.windowClosed("main")
         presence.windowOpened("main")
         presence.windowOpened("main")
@@ -40,7 +40,7 @@ struct DockPresenceTests {
 
     @Test func alwaysModeStaysRegularWithoutWindows() {
         let log = PolicyLog()
-        let presence = DockPresence(setPolicy: log.record)
+        let presence = DockPresence(launchPolicy: .accessory, setPolicy: log.record)
         presence.showsAlways = true
         presence.windowOpened("main")
         presence.windowClosed("main")
@@ -52,13 +52,22 @@ struct DockPresenceTests {
 
     @Test func leavingAlwaysModeWithAWindowOpenWaitsForItToClose() {
         let log = PolicyLog()
-        let presence = DockPresence(setPolicy: log.record)
+        let presence = DockPresence(launchPolicy: .accessory, setPolicy: log.record)
         presence.showsAlways = true
         presence.windowOpened("main")
         presence.showsAlways = false
         #expect(log.policies == [.regular])
         presence.windowClosed("main")
         #expect(log.policies == [.regular, .accessory])
+    }
+
+    @Test func launchesRegularAndTurnsAccessoryOnlyForMenuBarMode() {
+        let log = PolicyLog()
+        let presence = DockPresence(setPolicy: log.record)
+        presence.showsAlways = true
+        #expect(log.policies.isEmpty)
+        presence.showsAlways = false
+        #expect(log.policies == [.accessory])
     }
 
     @Test func withoutTheMenuBarTheDockIsAlwaysShown() {
