@@ -195,10 +195,12 @@ struct ReviewDetail: View {
                 .help("Show the PR's conversation (⌘1) or its changes (⌘2)")
             }
         }
-        ToolbarItemGroup(placement: .primaryAction) {
-            if model.canSubmitToGitHub {
+        if model.canSubmitToGitHub {
+            ToolbarItem(placement: .primaryAction) {
                 DestinationPicker(model: model)
             }
+        }
+        ToolbarItemGroup(placement: .primaryAction) {
             Button(model.destination.sendTitle, systemImage: model.destination == .claude ? "paperplane" : "checkmark.bubble") {
                 window.sheet = .send
             }

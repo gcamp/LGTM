@@ -158,13 +158,18 @@ struct DestinationPicker: View {
     let model: ReviewModel
 
     var body: some View {
-        Picker("Send to", selection: Binding(get: { model.destination }, set: { model.setDestination($0) })) {
-            ForEach(ReviewDestination.allCases) { destination in
-                Text(destination.title).tag(destination)
+        HStack(spacing: 6) {
+            Text("Send to")
+                .foregroundStyle(.secondary)
+                .padding(.leading, 8)
+            Picker("Send to", selection: Binding(get: { model.destination }, set: { model.setDestination($0) })) {
+                ForEach(ReviewDestination.allCases) { destination in
+                    Text(destination.title).tag(destination)
+                }
             }
+            .pickerStyle(.segmented)
+            .labelsHidden()
         }
-        .pickerStyle(.segmented)
-        .labelsHidden()
         .fixedSize()
         .help("Where your new comments go: the Claude session on this branch, or GitHub as a pull request review")
     }
