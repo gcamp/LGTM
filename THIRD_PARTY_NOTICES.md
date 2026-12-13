@@ -2,7 +2,7 @@
 
 ## Octicons
 
-`Sources/LGTMApp/Shared/Octicon.swift` holds path data from [Octicons](https://github.com/primer/octicons).
+`Sources/LGTMApp/Shared/Octicon.swift` and `scripts/make-icon.swift` hold path data from [Octicons](https://github.com/primer/octicons).
 
 ```
 MIT License

@@ -1,6 +1,14 @@
 #!/usr/bin/env swift
-// Renders Resources/AppIcon.icns: the menu bar symbol on a rounded-rect gradient. Run from the repo root.
+// Renders Resources/AppIcon.icns: the Octicon git-merge glyph on a rounded-rect gradient. Run from the repo root.
 import AppKit
+
+// Octicons' git-merge-24 (MIT, github.com/primer/octicons), filled white.
+let glyph = NSImage(data: Data("""
+    <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="white">\
+    <path d="M15 13.25a3.25 3.25 0 1 1 6.5 0 3.25 3.25 0 0 1-6.5 0Zm-12.5 6a3.25 3.25 0 1 1 6.5 0 3.25 3.25 0 0 1-6.5 0Zm0-14.5a3.25 3.25 0 1 1 6.5 0 3.25 3.25 0 0 1-6.5 0ZM5.75 6.5a1.75 1.75 0 1 0-.001-3.501A1.75 1.75 0 0 0 5.75 6.5Zm0 14.5a1.75 1.75 0 1 0-.001-3.501A1.75 1.75 0 0 0 5.75 21Zm12.5-6a1.75 1.75 0 1 0-.001-3.501A1.75 1.75 0 0 0 18.25 15Z"/>\
+    <path d="M6.5 7.25c0 2.9 2.35 5.25 5.25 5.25h4.5V14h-4.5A6.75 6.75 0 0 1 5 7.25Z"/>\
+    <path d="M5.75 16.75A.75.75 0 0 1 5 16V8a.75.75 0 0 1 1.5 0v8a.75.75 0 0 1-.75.75Z"/></svg>
+    """.utf8))!
 
 func renderIcon(pixels: Int) -> Data {
     let size = CGFloat(pixels)
@@ -19,14 +27,9 @@ func renderIcon(pixels: Int) -> Data {
         ending: NSColor(srgbRed: 0.55, green: 0.25, blue: 0.85, alpha: 1))!
     gradient.draw(in: shape, angle: -60)
 
-    let configuration = NSImage.SymbolConfiguration(pointSize: size * 0.42, weight: .semibold)
-        .applying(.init(paletteColors: [.white]))
-    if let symbol = NSImage(systemSymbolName: "arrow.triangle.pull", accessibilityDescription: nil)?
-        .withSymbolConfiguration(configuration) {
-        let symbolSize = symbol.size
-        let origin = NSPoint(x: (size - symbolSize.width) / 2, y: (size - symbolSize.height) / 2)
-        symbol.draw(in: NSRect(origin: origin, size: symbolSize))
-    }
+    // The glyph's bounds are centred in its 24pt view box; nudge it right to balance its heavier left column.
+    let glyphSize = size * 0.48, nudge = glyphSize * 0.75 / 24
+    glyph.draw(in: NSRect(x: (size - glyphSize) / 2 + nudge, y: (size - glyphSize) / 2, width: glyphSize, height: glyphSize))
     NSGraphicsContext.restoreGraphicsState()
     return bitmap.representation(using: .png, properties: [:])!
 }
