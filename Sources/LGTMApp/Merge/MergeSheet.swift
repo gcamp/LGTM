@@ -31,21 +31,6 @@ extension AppStore {
     }
 }
 
-/// Whether the conversation's action bar offers Merge, and how loudly.
-struct MergeOffer: Hashable {
-    var ready: Bool
-    var summary: String
-
-    /// Offered when GitHub would merge now, or auto-merge could wait out what blocks it.
-    init?(pr: RemotePR, conversation: PRConversation?) {
-        guard let conversation, conversation.state == "OPEN", !conversation.isDraft else { return nil }
-        let assessment = MergeAssessment(MergeStatus(conversation, baseRef: pr.baseRef))
-        guard assessment.canMergeNow || assessment.autoMergeCouldWait else { return nil }
-        ready = pr.section == .readyToMerge && assessment.canMergeNow
-        summary = ready ? "Ready to merge" : assessment.blockers.first?.message ?? "Can merge"
-    }
-}
-
 /// The merge sheet's state: the repo's settings, the user's choices and the merge's progress.
 @MainActor
 @Observable

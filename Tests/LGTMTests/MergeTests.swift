@@ -196,33 +196,6 @@ struct MergeTests {
         #expect(found.last?.commands.last == ["git", "branch", "-D", "lgtm/gcamp/fix-2"])
     }
 
-    // MARK: - Action bar
-
-    @Test func actionBarOffersMergeLoudlyOnlyWhenReady() {
-        let pr = RemotePR(
-            repo: "o/r", number: 3, title: "T", url: URL(string: "https://github.com/o/r/pull/3")!, headRef: "b",
-            isDraft: false, section: .readyToMerge, updatedAt: .now, baseRef: "main")
-        var conversation = PRConversation(
-            url: "", updatedAt: .now, viewer: "me", state: "OPEN", isDraft: false, mergeable: "MERGEABLE",
-            mergeStateStatus: "CLEAN", reviewDecision: "APPROVED")
-        conversation.reviewers = [ReviewerVerdict(reviewer: GitHubActor(login: "a", isBot: false), verdict: "APPROVED")]
-        let ready = MergeOffer(pr: pr, conversation: conversation)
-        #expect(ready?.ready == true)
-        #expect(ready?.summary == "Ready to merge")
-
-        var awaiting = pr
-        awaiting.section = .awaitingReview
-        conversation.reviewDecision = nil
-        conversation.reviewers = []
-        let offer = MergeOffer(pr: awaiting, conversation: conversation)
-        #expect(offer?.ready == false)
-        #expect(offer?.summary == "No one approved it yet; the branch doesn't require it.")
-
-        conversation.mergeStateStatus = "BEHIND"
-        #expect(MergeOffer(pr: awaiting, conversation: conversation) == nil)
-        #expect(MergeOffer(pr: pr, conversation: nil) == nil)
-    }
-
     // MARK: - Recent merges
 
     @Test func recentMergesSkipNonPRHitsNewestFirst() throws {
