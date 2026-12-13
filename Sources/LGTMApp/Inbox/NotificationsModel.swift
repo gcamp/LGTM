@@ -1,7 +1,7 @@
 import Foundation
 
 /// What a notification thread is about.
-enum InboxSubjectKind: Hashable, Sendable {
+enum InboxSubjectKind: Codable, Hashable, Sendable {
     case pullRequest, issue, release, discussion, commit, checkSuite, securityAlert, other
 
     init(apiType: String) {
@@ -18,11 +18,11 @@ enum InboxSubjectKind: Hashable, Sendable {
     }
 }
 
-enum InboxSubjectState: Hashable, Sendable {
+enum InboxSubjectState: Codable, Hashable, Sendable {
     case open, draft, merged, closed
 }
 
-enum CIState: Hashable, Sendable {
+enum CIState: Codable, Hashable, Sendable {
     case passing, failing, pending
 
     /// A PR head commit's `statusCheckRollup.state`; nil when it has no checks.
@@ -37,14 +37,14 @@ enum CIState: Hashable, Sendable {
 }
 
 /// What the notifications API leaves out about a PR or issue, from GraphQL.
-struct InboxDetails: Hashable, Sendable {
+struct InboxDetails: Codable, Hashable, Sendable {
     var state: InboxSubjectState
     var ci: CIState?
     var author: String?
 }
 
 /// A GitHub notification thread in the inbox, read or unread.
-struct InboxItem: Identifiable, Hashable, Sendable {
+struct InboxItem: Codable, Identifiable, Hashable, Sendable {
     var id: String              // thread id
     var reason: String          // API reason, e.g. "review_requested"
     var kind: InboxSubjectKind

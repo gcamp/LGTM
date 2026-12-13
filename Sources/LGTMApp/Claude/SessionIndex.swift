@@ -19,8 +19,8 @@ struct SessionIndex: Sendable, Equatable {
 }
 
 /// What one transcript file says; subagent transcripts count for the session that spawned them.
-struct TranscriptFacts: Sendable, Equatable {
-    struct PullRequestLink: Sendable, Equatable {
+struct TranscriptFacts: Codable, Sendable, Equatable {
+    struct PullRequestLink: Codable, Sendable, Equatable {
         var key: String
         var sessionId: String
         var at: String          // ISO-8601, so plain string order is time order
@@ -33,28 +33,34 @@ struct TranscriptFacts: Sendable, Equatable {
     var title: String?
 }
 
-/// Scans transcripts once and rescans only the files that changed since.
+/// Scans transcripts once and rescans only the files that changed since, across launches too.
 actor SessionIndexer {
     static let shared = SessionIndexer()
 
-    private struct Entry {
+    private struct Entry: Codable {
         var modified: Date
         var size: Int
         var facts: TranscriptFacts
     }
 
-    private var cache: [URL: Entry] = [:]
+    /// Transcript path → what it said; read from the launch cache on first use, since a full scan takes seconds.
+    private var cache: [String: Entry]?
 
     func index() -> SessionIndex {
-        var seen: Set<URL> = []
+        var cache = self.cache ?? LaunchCache.load([String: Entry].self, from: LaunchCache.transcriptFacts) ?? [:]
+        var seen: Set<String> = []
+        var changed = false
         for (file, modified, created, size) in Self.transcriptFiles() {
-            seen.insert(file)
-            if let entry = cache[file], entry.modified == modified, entry.size == size { continue }
+            seen.insert(file.path)
+            if let entry = cache[file.path], entry.modified == modified, entry.size == size { continue }
             guard let facts = Self.facts(of: file, created: created) else { continue }
-            cache[file] = Entry(modified: modified, size: size, facts: facts)
+            cache[file.path] = Entry(modified: modified, size: size, facts: facts)
+            changed = true
         }
-        cache = cache.filter { seen.contains($0.key) }
-        return Self.merge(cache.values.map(\.facts))
+        let live = cache.filter { seen.contains($0.key) }
+        if changed || live.count != cache.count { LaunchCache.save(live, as: LaunchCache.transcriptFacts) }
+        self.cache = live
+        return Self.merge(live.values.map(\.facts))
     }
 
     /// The earliest link wins: later sessions that touch a PR are follow-ups, not its creator.

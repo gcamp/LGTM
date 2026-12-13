@@ -21,7 +21,14 @@ final class PRPoller {
 
     func start() {
         guard loop == nil else { return }
+        showCachedPRs()
         loop = Task { await self.run() }
+    }
+
+    /// Until the first poll answers, which takes seconds, the PRs the last one returned.
+    private func showCachedPRs() {
+        guard store.remotePRs.isEmpty, let cached = LaunchCache.load([RemotePR].self, from: LaunchCache.openPullRequests) else { return }
+        store.remotePRs = HandledReviews.reconcile(cached, records: HandledReviews.load()).prs
     }
 
     func refresh() async {
@@ -30,6 +37,7 @@ final class PRPoller {
         defer { isRefreshing = false }
         do {
             let fetched = try await GitHubClient.fetchOpenPRs()
+            LaunchCache.save(fetched, as: LaunchCache.openPullRequests)
             let handled = HandledReviews.apply(to: fetched)
             notifyTransitions(in: handled.prs, reopened: handled.reopened)
             store.remotePRs = handled.prs.filter { !store.mergedPRs.contains($0.id) }

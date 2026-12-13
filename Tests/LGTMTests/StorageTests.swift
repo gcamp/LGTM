@@ -116,3 +116,24 @@ struct ChangeReloadTests {
         withExtendedLifetime(observer) {}
     }
 }
+
+struct RefFilesTests {
+    /// Loose and packed branches are found without git; a deleted one, or a prefix of another, is left to git.
+    @Test func findsLooseAndPackedBranches() async throws {
+        let repo = FileManager.default.temporaryDirectory.appendingPathComponent("lgtm-refs-\(UUID().uuidString)").path
+        defer { try? FileManager.default.removeItem(atPath: repo) }
+        try FileManager.default.createDirectory(atPath: repo, withIntermediateDirectories: true)
+        for args in [
+            ["git", "init", "-q", "-b", "main"], ["git", "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "--allow-empty", "-m", "x"],
+            ["git", "branch", "packed/one"], ["git", "branch", "gone"], ["git", "pack-refs", "--all"], ["git", "branch", "-D", "gone"],
+            ["git", "branch", "loose/two"],
+        ] {
+            try await Shell.run(args, in: repo)
+        }
+        var refs = RefFiles()
+        let found = ["packed/one", "loose/two", "main", "gone", "loose"].filter { refs.contains($0, in: repo) }
+        #expect(found == ["packed/one", "loose/two", "main"])
+        let inMissingRepo = refs.contains("main", in: repo + "/missing")
+        #expect(!inMissingRepo)
+    }
+}

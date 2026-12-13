@@ -18,6 +18,7 @@ import Foundation
 ///   Acme/actions-playground, the only repo it writes to, then closes them and deletes its branches
 /// - `inbox-shelf`: GitHub's notification bar forms on a thread page, and Done pressed with GitHub blocked
 /// - `send:<cwd>:<text>`: delivers <text> live to the only Claude session in <cwd>
+/// - `launch`: when each source arrives at launch and how the sidebar's rows fill, in ms since the process started
 @MainActor
 enum DebugCommands {
     static func run(_ command: String, app: DebugApp) {
@@ -35,6 +36,7 @@ enum DebugCommands {
         if await ReviewerDebug.run(command, app: app) { return true }
         if await QuickActionDebug.run(command, app: app) { return true }
         if await LiveActionsDebug.run(command, app: app) { return true }
+        if await LaunchDebug.run(command, app: app) { return true }
         guard command == "claude-health" else { return false }
         await ClaudeHealthDebug.run(hub: app.hub)
         return true

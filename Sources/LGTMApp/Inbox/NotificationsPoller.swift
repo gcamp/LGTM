@@ -54,6 +54,7 @@ final class InboxPoller {
     private func followSetting() {
         if Preferences.showsInbox {
             guard loop == nil else { return }
+            showCachedInbox()
             loop = Task { await self.run() }
         } else if let loop {
             loop.cancel()
@@ -70,6 +71,13 @@ final class InboxPoller {
             lastRefreshed = nil
             publish()
         }
+    }
+
+    /// Until the first poll answers, which takes seconds, the threads the last one listed.
+    private func showCachedInbox() {
+        guard fetched.isEmpty, let cached = LaunchCache.load([InboxItem].self, from: LaunchCache.inbox) else { return }
+        fetched = cached
+        publish()
     }
 
     private func run() async {
@@ -119,6 +127,7 @@ final class InboxPoller {
             await enrich()
             guard Preferences.showsInbox else { return }
             publish()
+            LaunchCache.save(fetched, as: LaunchCache.inbox)
             notifyNewThreads()
             lastError = nil
             lastRefreshed = .now
