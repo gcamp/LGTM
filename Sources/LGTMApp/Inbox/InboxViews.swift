@@ -270,10 +270,12 @@ struct InboxSidebarRow: View {
             InboxUnreadDot(item: item)
             GlyphImage(item.glyph.symbol)
                 .foregroundStyle(item.glyph.color)
-                .frame(width: 14)
+                .frame(width: 18)
             InboxRowText(item: item, spacing: 3)
             InboxDoneButton(item: item).revealed(isHovered)
         }
+        // The dot sits in the projects' chevron column, so the glyph and title line up with a project's folder and name.
+        .padding(.leading, -13)
         .padding(.vertical, 3)
         .opacity(item.rowOpacity)
         .onHover { isHovered = $0 }

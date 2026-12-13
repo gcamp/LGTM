@@ -1,64 +1,61 @@
 import SwiftUI
 
-/// A sidebar section's header: a full-width toggle with an always-visible chevron, its count and an optional badge.
+/// A sidebar section's header: a quiet full-width toggle, a chevron shown on hover or while collapsed, its count or badge.
 struct SidebarSectionHeader: View {
     let title: String
-    /// An SF Symbol name, or an `Octicon.symbol`.
-    let symbol: String
     @Binding var isExpanded: Bool
     var count = 0
     /// Shown instead of the count, in an accent capsule, when above zero.
     var badge = 0
     var badgeHelp = ""
     @State private var isHovered = false
-    private static let chevronShift: CGFloat = 20
+    /// Puts the title in the projects' disclosure chevron column.
+    private static let leadingShift: CGFloat = 20
 
     var body: some View {
         Button {
             withAnimation(.snappy(duration: 0.2)) { isExpanded.toggle() }
         } label: {
             HStack(spacing: 6) {
+                Text(title)
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
                 Image(systemName: "chevron.right")
-                    .font(.caption.weight(.bold))
+                    .font(.caption2.weight(.bold))
                     .foregroundStyle(.secondary)
                     .rotationEffect(.degrees(isExpanded ? 90 : 0))
-                    .frame(width: 14)
-                GlyphImage(symbol)
-                    .font(.callout)
-                    .foregroundStyle(.secondary)
-                    .frame(width: 18)
-                Text(title)
-                    .font(.headline)
-                    .foregroundStyle(.primary)
-                    .lineLimit(1)
+                    .frame(width: 12)
+                    .opacity(isHovered || !isExpanded ? 1 : 0)
                 Spacer(minLength: 4)
                 if badge > 0 {
                     Text("\(badge)")
                         .font(.caption.weight(.semibold).monospacedDigit())
                         .foregroundStyle(.white)
                         .padding(.horizontal, 7)
-                        .padding(.vertical, 2)
+                        .padding(.vertical, 1)
                         .background(Color.accentColor, in: .capsule)
                         .help(badgeHelp)
                 } else if count > 0 {
                     Text("\(count)")
-                        .font(.callout.monospacedDigit())
-                        .foregroundStyle(.secondary)
+                        .font(.caption.monospacedDigit())
+                        .foregroundStyle(.tertiary)
                 }
             }
             .padding(.horizontal, 6)
-            .padding(.vertical, 4)
+            .padding(.vertical, 3)
             .background(.primary.opacity(isHovered ? 0.07 : 0), in: .rect(cornerRadius: 6))
             .contentShape(.rect)
-            // Puts the chevron in the same column as the projects' disclosure chevrons.
-            .padding(.leading, -Self.chevronShift)
+            // Keeps the count in the column of the projects' counts.
+            .padding(.leading, -Self.leadingShift)
+            .padding(.trailing, -6)
         }
         .buttonStyle(.plain)
         .onHover { isHovered = $0 }
         .help(isExpanded ? "Collapse \(title)" : "Expand \(title)")
         .accessibilityValue(isExpanded ? "Expanded" : "Collapsed")
         .accessibilityAddTraits(.isHeader)
-        .padding(.top, 8)
+        .padding(.top, 10)
     }
 }
 
@@ -69,14 +66,16 @@ struct ProjectHeader: View {
     @Environment(ProjectStore.self) private var projects
     let group: ProjectGroup
     let tail: SidebarTail
+    var isSelected = false
 
     var body: some View {
         let hasNotes = projects.projectsWithNotes.contains(group.id)
         HStack(spacing: 6) {
             Image(systemName: group.project.archived ? "archivebox" : "folder")
-                .foregroundStyle(.secondary)
+                .foregroundStyle(folderStyle)
+                .frame(width: 18)
             Text(group.project.name)
-                .fontWeight(.semibold)
+                .fontWeight(.medium)
                 .lineLimit(1)
             if hasNotes {
                 Image(systemName: "note.text")
@@ -96,6 +95,11 @@ struct ProjectHeader: View {
             }
         }
         .help(hasNotes ? "Click to see notes" : "")
+    }
+
+    /// Accent-tinted, except archived or selected, where it would vanish into the accent highlight.
+    private var folderStyle: AnyShapeStyle {
+        group.project.archived || isSelected ? AnyShapeStyle(.secondary) : AnyShapeStyle(.tint)
     }
 }
 
@@ -175,7 +179,7 @@ struct ItemRow: View {
             let glyph = snooze == nil ? Glyph(item: item) : .snoozed
             Image(systemName: glyph.symbol)
                 .foregroundStyle(glyph.color)
-                .frame(width: 14)
+                .frame(width: 18)
             VStack(alignment: .leading, spacing: 3) {
                 Text(item.title)
                     .lineLimit(2)

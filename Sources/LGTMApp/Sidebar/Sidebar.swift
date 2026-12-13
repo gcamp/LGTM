@@ -30,7 +30,7 @@ struct Sidebar: View {
             if showsInbox && !store.inbox.isEmpty {
                 let unread = store.unreadInbox.count
                 SidebarSectionHeader(
-                    title: "Inbox", symbol: "tray", isExpanded: sectionExpansion(.inbox), count: store.inbox.count, badge: unread,
+                    title: "Inbox", isExpanded: sectionExpansion(.inbox), count: store.inbox.count, badge: unread,
                     badgeHelp: "\(unread) unread of \(store.inbox.count)")
                 if !collapsedSections.contains(.inbox) {
                     ForEach(store.inbox) { item in
@@ -49,7 +49,7 @@ struct Sidebar: View {
             let suggestions = projects.suggestions
             if !suggestions.isEmpty {
                 SidebarSectionHeader(
-                    title: "Suggested Projects", symbol: "sparkles", isExpanded: sectionExpansion(.suggestions), count: suggestions.count)
+                    title: "Suggested Projects", isExpanded: sectionExpansion(.suggestions), count: suggestions.count)
                 if !collapsedSections.contains(.suggestions) {
                     ForEach(suggestions) { suggestion in
                         SuggestionRow(suggestion: suggestion, titles: titles(of: suggestion, in: sidebar.loose))
@@ -57,14 +57,15 @@ struct Sidebar: View {
                 }
             }
             if !layout.groups.isEmpty {
-                SidebarSectionHeader(title: "Projects", symbol: "rectangle.stack", isExpanded: sectionExpansion(.projects), count: layout.groups.count)
+                SidebarSectionHeader(title: "Projects", isExpanded: sectionExpansion(.projects), count: layout.groups.count)
                 if !collapsedSections.contains(.projects) {
                     ForEach(layout.groups) { section in
                         if let group = section.group {
                             DisclosureGroup(isExpanded: expansion(of: group.id)) {
                                 rows(section)
                             } label: {
-                                ProjectHeader(group: group, tail: section.tail).tag(SidebarSelection.project(group.id))
+                                ProjectHeader(group: group, tail: section.tail, isSelected: selection.contains(.project(group.id)))
+                                    .tag(SidebarSelection.project(group.id))
                             }
                         }
                     }
@@ -72,7 +73,7 @@ struct Sidebar: View {
             }
             if let loose = layout.loose {
                 SidebarSectionHeader(
-                    title: "PRs", symbol: Octicon.gitPullRequest.symbol, isExpanded: sectionExpansion(.prs), count: loose.tail.actionable.count)
+                    title: "PRs", isExpanded: sectionExpansion(.prs), count: loose.tail.actionable.count)
                 if !loose.isCollapsed { rows(loose) }
             }
             let archived = store.projects.filter(\.archived).count
@@ -117,18 +118,21 @@ struct Sidebar: View {
     }
 
     /// A group's items the user can act on, then the toggle for those waiting on others and, when expanded, them.
+    /// A project's rows sit one step further in than the disclosure gives them, so they read as its children.
     @ViewBuilder private func rows(_ section: SidebarLayout.Section) -> some View {
         let tail = section.tail
+        let indent: CGFloat = section.group == nil ? 0 : 10
         ForEach(tail.actionable) { item in
-            ItemRow(item: item).tag(SidebarSelection.review(item.target))
+            ItemRow(item: item).padding(.leading, indent).tag(SidebarSelection.review(item.target))
         }
         let expanded = section.isTailExpanded
         let hidden = tail.hiddenCount(expanded: expanded, selection: selection)
         if expanded || hidden > 0 {
             WaitingTailToggle(count: expanded ? tail.waiting.count : hidden, expanded: expanded) { toggleTail(section.id) }
+                .padding(.leading, indent)
         }
         ForEach(tail.shownWaiting(expanded: expanded, selection: selection)) { item in
-            ItemRow(item: item).tag(SidebarSelection.review(item.target))
+            ItemRow(item: item).padding(.leading, indent).tag(SidebarSelection.review(item.target))
         }
     }
 
