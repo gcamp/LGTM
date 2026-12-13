@@ -105,12 +105,20 @@ final class ReviewHub {
     }
 
     /// Routes a page event to the review it came from, which may no longer be the selected one.
+    /// The review a page event names by its key.
+    func model(key: String?) -> ReviewModel? {
+        guard let key else { return nil }
+        return models.values.first { $0.target.storageKey == key }
+    }
+
     func handle(_ event: DiffWebEvent) {
-        guard let key = event.key, let model = models.values.first(where: { $0.target.storageKey == key }) else { return }
+        guard let model = model(key: event.key) else { return }
         if event.type == "openProject" {
             showProject(of: model.target)
         } else if event.type == "snooze" {
             store.snoozePrompt = SnoozePrompt(targets: [model.target])
+        } else if event.type == "merge", let ref = model.pullRequestRef {
+            store.promptMerge(ref, title: model.conversation.conversation?.title ?? model.context?.title ?? "")
         } else {
             model.handle(event)
         }

@@ -1,8 +1,8 @@
 "use strict";
 
-// The Conversation view (GitHub's timeline, read-only) and the header above both views.
+// The Conversation view (GitHub's timeline) and the header above both views; discussion.js acts on the timeline.
 
-// MARK: - Conversation view (GitHub timeline, read-only)
+// MARK: - Conversation view (GitHub timeline)
 
 function setView(view) {
   if (view === state.view) return;
@@ -17,7 +17,7 @@ function setView(view) {
 // A thread's file opens the Changes view there; Swift records the switch as the user's pick.
 function showPath(path) {
   const index = state.files.findIndex((file) => file.path === path);
-  if (index < 0) return;
+  if (index < 0 || state.diffless) return;
   setView("changes");
   post({ type: "view", view: "changes" });
   jumpToFile(index);
@@ -115,10 +115,27 @@ function renderTimeline() {
     element.innerHTML = message ? `<div class="tl-status">${message}</div>` : "";
     return;
   }
+  const focus = focusedField(element);
   const items = doc.conversation.items;
   const list = items.length ? items.map(timelineItemHTML).join("") : `<div class="tl-status">No activity yet.</div>`;
-  element.innerHTML = `<div class="tl-title">Activity<span class="muted">newest first</span></div><div class="tl-list">${list}</div>`;
+  element.innerHTML = `<div class="tl-list tl-actions">${discussionHTML(doc.conversation)}</div>` +
+    `<div class="tl-title">Activity<span class="muted">newest first</span></div><div class="tl-list">${list}</div>`;
   clampBodies(element);
+  restoreFocus(focus);
+}
+
+// Re-rendering replaces the text boxes; the one being typed in keeps its focus and caret.
+function focusedField(root) {
+  const active = document.activeElement;
+  if (!active || !active.id || !root.contains(active) || active.tagName !== "TEXTAREA") return null;
+  return { id: active.id, start: active.selectionStart, end: active.selectionEnd };
+}
+
+function restoreFocus(focus) {
+  const element = focus && document.getElementById(focus.id);
+  if (!element) return;
+  element.focus();
+  element.setSelectionRange(focus.start, focus.end);
 }
 
 function timelineItemHTML(item) {
@@ -141,12 +158,18 @@ function cardHTML(item) {
     const count = item.threads.length;
     action = `${replied ? "replied" : "commented"} on ${count === 1 ? "a thread" : `${count} threads`}`;
   }
+  const editable = item.kind !== "threadComments";
+  const tools = editable ? commentToolsHTML(item.id, commentKind(item.kind), item.can, item.pending) : "";
   const head = `<div class="tl-head">${unseenHTML(item.at, item.actor)}${actorHTML(item.actor)} ${action}` +
-    `<span>·</span>${timeHTML(item.at)}<span class="spacer"></span>${linkHTML(item.url, "Open on GitHub")}</div>`;
-  const body = item.body ? `<div class="tl-body">${bodyHTML(item.id, item.body, bot)}</div>` : "";
+    `<span>·</span>${timeHTML(item.at)}<span class="spacer"></span>${item.pending ? "" : linkHTML(item.url, "Open on GitHub")}` +
+    `${tools ? `<span class="tools">${tools}</span>` : ""}</div>`;
+  const reactions = editable ? reactionsHTML(item.id, item.reactions, (item.can || {}).react) : "";
+  let body = item.body ? `<div class="tl-body">${bodyHTML(item.id, item.body, bot)}${reactions}</div>` : "";
+  if (editable && isEditing(item.id)) body = `<div class="tl-body">${editFormHTML()}</div>`;
+  else if (!item.body && reactions) body = `<div class="tl-body">${reactions}</div>`;
   const threads = item.threads.map(timelineThreadHTML).join("");
   return `<div class="tl-item">${avatarHTML(item.actor)}` +
-    `<div class="tl-card${bot ? " bot" : ""}">${head}${body}${threads}</div></div>`;
+    `<div class="tl-card${bot ? " bot" : ""}${item.pending ? " pending" : ""}">${head}${body}${threads}</div></div>`;
 }
 
 function timelineThreadHTML(thread) {
@@ -157,18 +180,20 @@ function timelineThreadHTML(thread) {
   const toggle = thread.isResolved
     ? `<button class="link" data-action="timeline-toggle" data-id="${escapeHTML(thread.id)}">${open ? "Hide" : "Show"}</button>` : "";
   const head = `<div class="th-head"><a class="th-loc" data-action="show-path" data-path="${escapeHTML(thread.path)}" ` +
-    `title="Show in Changes">${escapeHTML(location)}</a>${tags}<span class="spacer"></span>${toggle}</div>`;
+    `${state.diffless ? "" : `title="Show in Changes"`}>${escapeHTML(location)}</a>${tags}<span class="spacer"></span>${toggle}</div>`;
   const first = thread.comments[0];
   if (!open) {
     const summary = first ? `<b>${escapeHTML(first.author.login)}</b>: ${escapeHTML(firstLine(first.body))}` : "";
-    return `<div class="thread resolved">${head}<div class="th-summary">${summary}</div></div>`;
+    const count = thread.comments.length;
+    const more = count > 1 ? `<span class="th-count">${count} comments</span>` : "";
+    return `<div class="thread resolved collapsed">${head}<div class="th-summary">${summary}</div>${more}</div>`;
   }
   const replyTo = thread.replyTo
     ? `<div class="th-replyto">In reply to <b>${escapeHTML(thread.replyTo.author.login)}</b>: ${escapeHTML(firstLine(thread.replyTo.body))}</div>` : "";
   const lang = languageFor(thread.path);
   const hunk = thread.hunk.length ? `<div class="hunk">${thread.hunk.map((line) => hunkLineHTML(line, lang)).join("")}</div>` : "";
   const comments = thread.comments.map(threadCommentHTML).join("");
-  return `<div class="thread${thread.isResolved ? " resolved" : ""}">${head}${replyTo}${hunk}${comments}</div>`;
+  return `<div class="thread${thread.isResolved ? " resolved" : ""}">${head}${replyTo}${hunk}${comments}${threadFooterHTML(thread)}</div>`;
 }
 
 function hunkLineHTML(line, lang) {
@@ -177,9 +202,14 @@ function hunkLineHTML(line, lang) {
 }
 
 function threadCommentHTML(comment) {
+  const pending = comment.id.startsWith("pending-");
+  const tools = commentToolsHTML(comment.id, "PullRequestReviewComment", comment.can, pending);
   const meta = `<div class="tc-meta">${avatarHTML(comment.author, true)}${unseenHTML(comment.at, comment.author)}` +
-    `${actorHTML(comment.author)}<span>·</span>${timeHTML(comment.at)}<span class="spacer"></span>${linkHTML(comment.url, "↗")}</div>`;
-  return `<div class="tc">${meta}${bodyHTML(comment.id, comment.body, comment.author.isBot)}</div>`;
+    `${actorHTML(comment.author)}<span>·</span>${timeHTML(comment.at)}<span class="spacer"></span>${pending ? "" : linkHTML(comment.url, "↗")}` +
+    `${tools ? `<span class="tools">${tools}</span>` : ""}</div>`;
+  const body = isEditing(comment.id) ? `<div class="tc-edit">${editFormHTML()}</div>`
+    : bodyHTML(comment.id, comment.body, comment.author.isBot) + reactionsHTML(comment.id, comment.reactions, (comment.can || {}).react);
+  return `<div class="tc${pending ? " pending" : ""}">${meta}${body}</div>`;
 }
 
 function firstLine(text) {
@@ -212,7 +242,12 @@ function eventHTML(item) {
     case "readyForReview": text = "marked this ready for review"; dot = "ready"; break;
     case "convertedToDraft": text = "converted this to a draft"; break;
     case "merged": text = `merged this${detail ? ` as <code>${detail}</code>` : ""}`; dot = "merged"; break;
-    case "closed": text = "closed this"; dot = "closed"; break;
+    case "closed":
+      // An issue's closing carries its reason: done reads as completed, otherwise as not planned.
+      if (item.detail === "COMPLETED") { text = "closed this as completed"; dot = "merged"; }
+      else if (item.detail === "NOT_PLANNED") { text = "closed this as not planned"; dot = "not-planned"; }
+      else { text = "closed this"; dot = "closed"; }
+      break;
     case "reopened": text = "reopened this"; dot = "reopened"; break;
     case "forcePushed": text = `force-pushed <code>${detail}</code>`; break;
     case "labeled":
@@ -246,11 +281,21 @@ function renderHeader() {
     ? `<div class="md clamp" data-clamp="${escapeHTML(descId)}" style="--clamp: 420px"${state.timelineOpen.has(descId) ? ` data-open="1"` : ""}>` +
       `${renderMarkdown(githubMarkdown(header.body))}</div>`
     : `<div class="h-empty">No description.</div>`;
-  element.innerHTML = `<div class="h-top"><h1 class="h-title">${escapeHTML(header.title)}${number}</h1>
-      <button data-action="edit-header" title="Edit the title and description">Edit</button></div>
-    <div class="h-meta">${pill}${items}</div><div class="h-desc">${body}</div>`;
+  const edit = header.editable === false ? "" : `<button data-action="edit-header" title="Edit the title and description">Edit</button>`;
+  element.innerHTML = `<div class="h-top"><h1 class="h-title">${escapeHTML(header.title)}${number}</h1>${edit}</div>
+    <div class="h-meta">${pill}${items}</div><div class="h-desc">${body}${descriptionReactionsHTML()}</div>`;
   clampBodies(element);
   watchMetaWrapping(element.querySelector(".h-meta"));
+}
+
+// The PR's or issue's own reactions, under its description, once the conversation has loaded.
+function descriptionReactionsHTML() {
+  const conv = conversationDoc();
+  if (!conv || !conv.id) return "";
+  const can = (conv.can || {}).react;
+  const groups = reactionsHTML(conv.id, conv.reactions, can);
+  if (!groups && !can) return "";
+  return `<div class="desc-reactions">${can ? reactionPickerHTML(conv.id) : ""}${groups}</div>`;
 }
 
 // The metadata wraps item by item; a separator left at the end of a line is hidden.
@@ -271,7 +316,10 @@ function markLineEnds(meta) {
   });
 }
 
-const STATE_LABELS = { open: "Open", draft: "Draft", merged: "Merged", closed: "Closed", trial: "Local trial" };
+const STATE_LABELS = {
+  open: "Open", draft: "Draft", merged: "Merged", closed: "Closed", trial: "Local trial", completed: "Closed",
+  "not-planned": "Not planned",
+};
 
 function middleTruncate(text, max) {
   if (text.length <= max) return text;

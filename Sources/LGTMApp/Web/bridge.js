@@ -29,6 +29,8 @@ const state = {
   scrolls: { changes: 0, conversation: 0 },
   timeline: null,         // the PR's GitHub conversation, newest first
   timelineOpen: new Set(), // resolved threads, long bodies and commit lists the user expanded
+  destination: "claude",  // where pending comments go: "claude", or "github" as a PR review
+  diffless: false,        // an inbox thread: review threads don't lead to a diff
 };
 
 // MARK: - Bridge
@@ -89,6 +91,7 @@ window.lgtm = {
       state.expanded = new Set();
       state.timeline = null;
       state.timelineOpen = new Set();
+      resetDiscussion();
       renderHeader();
       renderTimeline();
     } else {
@@ -100,6 +103,8 @@ window.lgtm = {
     state.scrolls = { changes: diffScroll, conversation: scroll };
     state.key = doc.key;
     state.version = doc.version;
+    state.diffless = !!doc.diffless;
+    document.body.classList.toggle("diffless", state.diffless);
     state.patchLoaded = doc.patch != null;
     state.files = parsePatch(doc.patch || "");
     state.comments = doc.comments || [];
@@ -140,7 +145,7 @@ window.lgtm = {
     if (!state.editingHeader) renderHeader();
   },
   editHeader() {
-    if (!state.header) return;
+    if (!state.header || state.header.editable === false) return;
     document.getElementById("main").scrollTop = 0;
     startHeaderEdit();
   },
@@ -158,5 +163,8 @@ window.lgtm = {
     if (doc.key !== state.key) return;
     state.timeline = doc;
     renderTimeline();
+    // The description's reactions come with the conversation.
+    if (!state.editingHeader) renderHeader();
   },
+  actionDone(result) { actionDone(result); },
 };

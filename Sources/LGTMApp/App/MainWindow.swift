@@ -9,6 +9,7 @@ struct MainWindow: View {
     @Environment(InboxPoller.self) private var inbox
     @Environment(\.openURL) private var openURL
     @Environment(\.controlActiveState) private var controlActiveState
+    @AppStorage(Preferences.inboxViewModeKey) private var inboxMode = InboxViewMode.native
     @State private var window: MainWindowState
 
     init(state: MainWindowState = MainWindowState()) {
@@ -34,6 +35,8 @@ struct MainWindow: View {
             window.page.onEvent = { [window, hub] event in window.handle(event, hub: hub) }
             window.page.onOpenLink = { [window, hub] url, inBrowser in window.openLink(url, hub: hub, inBrowser: inBrowser) }
             window.inboxBrowser.onDone = inbox.doneOnPage
+            window.inboxPage.onOpenLink = { [window] url, inBrowser in window.openInboxLink(url, inBrowser: inBrowser) }
+            window.inboxPage.onEvent = { [window, store] event in window.handleInbox(event, store: store) }
             window.reviewBrowser.onDone = inbox.doneOnPage
             hub.reviewsChanged()
         }
@@ -77,7 +80,7 @@ struct MainWindow: View {
         if let model = hub.selectedModel {
             ReviewDetail(model: model, window: window)
         } else if let item = shownInboxItem {
-            InboxPane(item: item, browser: window.inboxBrowser)
+            InboxPane(item: item, window: window)
         } else if !hub.selectedInboxIDs.isEmpty {
             InboxDetail(items: store.inboxItems(hub.selectedInboxIDs))
         } else if let projectId = hub.selectedProject {
@@ -91,16 +94,25 @@ struct MainWindow: View {
         }
     }
 
-    /// The selected thread when it is the one the browser shows; others wait for a click or Return.
+    /// The selected thread when it is the one opened; others wait for a click or Return.
     private var shownInboxItem: InboxItem? {
         let ids = hub.selectedInboxIDs
-        guard ids.count == 1, ids.first == window.inboxBrowser.threadId else { return nil }
+        guard ids.count == 1, ids.first == window.openedThreadId else { return nil }
         return store.inboxItems(ids).first
     }
 
+    /// A PR or issue open in native mode has a summary for the inspector.
+    private var inspectedInboxItem: InboxItem? {
+        guard let item = shownInboxItem, window.inboxMode(for: item.id, preferred: inboxMode) == .native,
+              InboxSubject(item) != .summary
+        else { return nil }
+        return item
+    }
+
+    /// Opening marks the thread read through the API, which a GitHub page would also do, so native mode does too.
     private func show(_ opening: InboxOpening?) {
         guard let opening, let item = inbox.item(opening.id) else { return }
-        if window.inboxBrowser.threadId != item.id { window.inboxBrowser.show(inbox.pageURL(for: item), threadId: item.id) }
+        window.openThread(item.id)
         if item.unread { inbox.markRead([item]) }
         inbox.refreshAllSoon()
     }
@@ -116,15 +128,18 @@ struct MainWindow: View {
             } else {
                 FileInspector(model: model, page: window.page)
             }
+        } else if let item = inspectedInboxItem {
+            InboxInspector(item: item, threads: window.inboxThreads)
         } else {
             ContentUnavailableView("No files", systemImage: "doc.on.doc")
         }
     }
 
-    /// Only a review has files to list; a project page gets the full width.
+    /// Only a review, or a PR or issue in the inbox, has a summary; a project page gets the full width.
     private var inspectorBinding: Binding<Bool> {
-        Binding(get: { window.showsInspector && hub.selectedModel != nil }, set: { shown in
-            if hub.selectedModel != nil { window.showsInspector = shown }
+        let inspectable = hub.selectedModel != nil || inspectedInboxItem != nil
+        return Binding(get: { window.showsInspector && inspectable }, set: { shown in
+            if inspectable { window.showsInspector = shown }
         })
     }
 

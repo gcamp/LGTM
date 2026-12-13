@@ -1,17 +1,21 @@
 import Foundation
 
 /// `LGTM_DEBUG=<command>` runs one of these instead of launching normally, prints what it finds and exits. Snapshots
-/// render offscreen to /tmp/lgtm-snapshot-*.png; nothing writes to GitHub. <target> is trial:<id> or pr:<owner/name>#<n>.
+/// render offscreen to /tmp/lgtm-snapshot-*.png; nothing writes to GitHub except `live-actions`. <target> is trial:<id> or pr:<owner/name>#<n>.
 ///
 /// - `review:<target>`: the diffs and the formatted review
 /// - `snapshot:<target>`: the main window on it (a PR's Conversation, then Changes; a comment typed on a trial)
 /// - `snapshot:project[:<id>]`: a project page, its waiting tails and the filter popover
-/// - `snapshot:inbox`: the inbox, its rows with and without hover, and a thread opened in the window
+/// - `snapshot:inbox`: the inbox, its rows with and without hover, a PR, an issue and a summary in native mode, and a
+///   thread's GitHub page; then a PR's and an issue's actions (composer, reply, resolve, reactions, close menu), dry run.
+///   `snapshot:inbox-actions` renders only those
 /// - `projects`, `prs`, `inbox`, `storage`, `recent-merges`: the grouping, the PRs, the inbox and the database, read-only
 /// - `merge:<pr>`, `snapshot:merge:<pr>`: the merge settings and blockers, the sheet before and after a dry-run merge
 /// - `reviewers:<target>`, `snapshot:reviewers:<target>`: the reviewer suggestions, and the Add Reviewer popover
 /// - `quick-action:<action>:<target>`: a quick action's plan and prompt; `quick-action-e2e:<repo>:<branch>` really runs one
 /// - `claude-health`: the Claude Code check and its Settings section
+/// - `live-actions`: with LGTM_DEBUG_LIVE=1, really runs every conversation action on a throwaway PR and issue in
+///   Acme/actions-playground, the only repo it writes to, then closes them and deletes its branches
 /// - `inbox-shelf`: GitHub's notification bar forms on a thread page, and Done pressed with GitHub blocked
 /// - `send:<cwd>:<text>`: delivers <text> live to the only Claude session in <cwd>
 @MainActor
@@ -30,6 +34,7 @@ enum DebugCommands {
         if await MergeDebug.run(command, app: app) { return true }
         if await ReviewerDebug.run(command, app: app) { return true }
         if await QuickActionDebug.run(command, app: app) { return true }
+        if await LiveActionsDebug.run(command, app: app) { return true }
         guard command == "claude-health" else { return false }
         await ClaudeHealthDebug.run(hub: app.hub)
         return true

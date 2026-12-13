@@ -1,22 +1,46 @@
 import SwiftUI
 
-/// An opened inbox thread: a slim toolbar above its GitHub page.
+/// An opened inbox thread: a slim toolbar above LGTM's rendering of it, or its GitHub page.
 struct InboxPane: View {
     @Environment(InboxPoller.self) private var inbox
+    @AppStorage(Preferences.inboxViewModeKey) private var preferredMode = InboxViewMode.native
     let item: InboxItem
-    let browser: GitHubBrowser
+    let window: MainWindowState
 
     var body: some View {
+        let mode = window.inboxMode(for: item.id, preferred: preferredMode)
         VStack(spacing: 0) {
-            toolbar
+            toolbar(mode)
             Divider()
-            GitHubWebView(browser: browser)
+            if mode == .web {
+                GitHubWebView(browser: window.inboxBrowser)
+            } else {
+                InboxNativeView(item: item, window: window)
+            }
+        }
+        // The page loads only when shown, so native mode never touches github.com.
+        .onChange(of: mode == .web ? item.id : nil, initial: true) { _, id in
+            if id != nil { window.loadPage(of: item, at: inbox.pageURL(for: item)) }
+        }
+        .toolbar {
+            if mode == .native && InboxSubject(item) != .summary {
+                ToolbarItem(placement: .primaryAction) {
+                    Button(window.showsInspector ? "Hide Summary" : "Show Summary", systemImage: "sidebar.trailing") {
+                        window.showsInspector.toggle()
+                    }
+                    .help("Show or hide the inspector (⌥⌘0)")
+                }
+            }
         }
     }
 
-    private var toolbar: some View {
+    private func toolbar(_ mode: InboxViewMode) -> some View {
         HStack(spacing: 8) {
-            BrowserNavigation(browser: browser)
+            if mode == .web {
+                BrowserNavigation(browser: window.inboxBrowser)
+            } else {
+                InboxReloadButton(item: item, threads: window.inboxThreads)
+            }
             Image(systemName: item.glyph.symbol)
                 .foregroundStyle(item.glyph.color)
                 .padding(.leading, 4)
@@ -34,13 +58,61 @@ struct InboxPane: View {
                     .fixedSize()
             }
             Spacer(minLength: 8)
-            Button("Open in Browser", systemImage: "safari") { inbox.openInBrowser(item, at: browser.currentURL) }
+            Picker("Show", selection: modeBinding(mode)) {
+                Label(InboxSubject(item).title, systemImage: "text.bubble").tag(InboxViewMode.native)
+                Label("GitHub", systemImage: "globe").tag(InboxViewMode.web)
+            }
+            .pickerStyle(.segmented)
+            .labelsHidden()
+            .fixedSize()
+            .help("Show the thread in \(AppName.display) or as its GitHub page (⌥⌘G)")
+            Button("Open in Browser", systemImage: "safari") { inbox.openInBrowser(item, at: window.browserURL(for: item)) }
                 .help("Open in Browser (⇧⌘O)")
+            subscriptionButton
             Button("Mark as Done", systemImage: "checkmark") { inbox.markDone([item]) }
                 .help("Mark as Done (⇧⌘D)")
         }
         .controlSize(.small)
         .padding(.horizontal, 10)
         .padding(.vertical, 6)
+    }
+
+    /// GitHub's Unsubscribe: muted until the user comments or is mentioned again.
+    @ViewBuilder private var subscriptionButton: some View {
+        let threads = window.inboxThreads
+        if threads.unsubscribed.contains(item.id) {
+            Button("Subscribe", systemImage: "bell") { Task { await threads.setSubscribed(true, item, inbox: inbox) } }
+                .help("Get notified about this thread again")
+        } else {
+            Button("Unsubscribe", systemImage: "bell.slash") { Task { await threads.setSubscribed(false, item, inbox: inbox) } }
+                .help("Stop notifications for this thread until you comment or are mentioned")
+        }
+    }
+
+    private func modeBinding(_ mode: InboxViewMode) -> Binding<InboxViewMode> {
+        Binding(get: { mode }, set: { window.setInboxMode($0) })
+    }
+}
+
+/// Native mode's stand-in for the browser's reload: fetches the conversation again.
+private struct InboxReloadButton: View {
+    let item: InboxItem
+    let threads: InboxThreadModel
+
+    var body: some View {
+        let subject = InboxSubject(item)
+        Group {
+            if subject == .summary {
+                EmptyView()
+            } else if threads.isLoading(subject) {
+                ProgressView().controlSize(.mini).frame(width: 22)
+            } else {
+                Button("Reload", systemImage: "arrow.clockwise") { Task { await threads.load(subject) } }
+                    .labelStyle(.iconOnly)
+                    .buttonStyle(.borderless)
+                    .frame(width: 22)
+                    .help("Reload the conversation")
+            }
+        }
     }
 }

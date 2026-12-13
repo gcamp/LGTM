@@ -12,6 +12,13 @@ enum ReviewSheet: String, Identifiable {
 final class MainWindowState {
     let page = DiffPage()
     let inboxBrowser = GitHubBrowser()
+    /// The page an inbox thread's conversation renders in, apart from the review's so neither loses its state.
+    let inboxPage = DiffPage()
+    let inboxThreads = InboxThreadModel()
+    /// The inbox thread open in the window, in either mode.
+    private(set) var openedThreadId: InboxItem.ID?
+    /// A thread shown as its GitHub page this once, from its summary or a followed link, whatever the preference.
+    private(set) var pageOnceThreadId: InboxItem.ID?
     /// GitHub pages opened from a review's links, shown in place of that review until Back to Review.
     let reviewBrowser = GitHubBrowser()
     private(set) var webPageTarget: ReviewTarget?
@@ -57,11 +64,49 @@ final class MainWindowState {
         if event.type == "view", let pane = event.view.flatMap(ReviewPane.init(rawValue:)), let target = hub.selection {
             chosenPanes[target] = pane
         } else if event.type == "copy", let text = event.text {
-            NSPasteboard.general.clearContents()
-            NSPasteboard.general.setString(text, forType: .string)
+            Self.copy(text)
+        } else if event.type == "conversation", let request = event.request, let model = hub.model(key: event.key) {
+            perform(request, on: model.conversation, page: page)
         } else {
             hub.handle(event)
         }
+    }
+
+    /// The inbox page's events: a thread's conversation is changed in place, its header edited on GitHub directly.
+    func handleInbox(_ event: DiffWebEvent, store: AppStore) {
+        guard let key = event.key, let model = inboxThreads.model(key: key) else {
+            if event.type == "copy", let text = event.text { Self.copy(text) }
+            return
+        }
+        switch event.type {
+        case "copy":
+            if let text = event.text { Self.copy(text) }
+        case "conversation":
+            if let request = event.request { perform(request, on: model, page: inboxPage) }
+        case "saveHeader":
+            guard let conversation = model.conversation, let title = event.title, let body = event.body else { return }
+            let edit: ConversationMutation = conversation.isIssue
+                ? .editIssue(id: conversation.id, title: title, body: body)
+                : .editPullRequest(id: conversation.id, title: title, body: body)
+            Task { _ = await model.perform([edit]) }
+        case "merge":
+            if case .pullRequest(let ref) = model.subject { store.promptMerge(ref, title: model.conversation?.title ?? "") }
+        default:
+            break
+        }
+    }
+
+    /// Runs a page's request, then tells the page whether to clear the form it came from.
+    private func perform(_ request: ConversationRequest, on model: ConversationModel, page: DiffPage) {
+        Task {
+            let ok = await model.perform(request)
+            if let token = request.token { page.call("actionDone", ["token": token, "ok": ok] as [String: Any]) }
+        }
+    }
+
+    private static func copy(_ text: String) {
+        NSPasteboard.general.clearContents()
+        NSPasteboard.general.setString(text, forType: .string)
     }
 
     /// Reloads what the current view shows: the conversation, or the diff.
@@ -83,6 +128,50 @@ final class MainWindowState {
 
     func stepFile(_ delta: Int) {
         page.call("stepFile", delta)
+    }
+
+    // MARK: - Inbox
+
+    /// Views pass their `@AppStorage` copy of the preference so they follow it.
+    func inboxMode(for id: InboxItem.ID, preferred: InboxViewMode = .preferred) -> InboxViewMode {
+        InboxViewMode.resolve(preferred: preferred, showsPageOnce: pageOnceThreadId == id)
+    }
+
+    /// Opens a thread; its GitHub page only loads once the pane shows it in web mode.
+    func openThread(_ id: InboxItem.ID) {
+        if pageOnceThreadId != id { pageOnceThreadId = nil }
+        openedThreadId = id
+    }
+
+    /// The toggle and the menu: the choice sticks for every thread.
+    func setInboxMode(_ mode: InboxViewMode) {
+        UserDefaults.standard.set(mode.rawValue, forKey: Preferences.inboxViewModeKey)
+        pageOnceThreadId = nil
+    }
+
+    func showPageOnce(_ id: InboxItem.ID) {
+        pageOnceThreadId = id
+    }
+
+    /// The thread's page in the browser, unless it already shows it or a page navigated to from it.
+    func loadPage(of item: InboxItem, at url: URL) {
+        if inboxBrowser.threadId != item.id { inboxBrowser.show(url, threadId: item.id) }
+    }
+
+    /// A GitHub link followed in a thread's conversation opens in the pane, as the thread's page would.
+    func openInboxLink(_ url: URL, inBrowser: Bool) {
+        guard !inBrowser, GitHubBrowser.staysInView(url), let id = openedThreadId else {
+            NSWorkspace.shared.open(url)
+            return
+        }
+        inboxBrowser.show(url, threadId: id)
+        pageOnceThreadId = id
+    }
+
+    /// Where Open in Browser goes for a thread: the page the user navigated to in web mode, else the thread's own.
+    func browserURL(for item: InboxItem) -> URL? {
+        guard inboxMode(for: item.id) == .web, inboxBrowser.threadId == item.id else { return nil }
+        return inboxBrowser.currentURL
     }
 
     /// The GitHub page shown over the review, else the PR.

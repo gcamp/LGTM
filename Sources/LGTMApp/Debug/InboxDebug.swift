@@ -8,6 +8,7 @@ enum InboxDebug {
         switch command {
         case "inbox": await printInbox(app)
         case "snapshot:inbox": await snapshot(app)
+        case "snapshot:inbox-actions": await snapshotActionsOnly(app)
         case "inbox-shelf": await dumpShelf(app)
         default: return false
         }
@@ -43,12 +44,18 @@ enum InboxDebug {
         print("after mark all done: \(store.inbox.count) left")
     }
 
-    /// The sidebar and popover with and without hover controls, then the second thread opened in the window and dropped
-    /// as if done on github.com. With fewer than two unread threads, every third one is shown unread.
+    /// The sidebar and popover, a PR, an issue and another thread in native mode, then a thread's GitHub page dropped
+    /// as if done on github.com.
     private static func snapshot(_ app: DebugApp) async {
         let store = app.store
         let inbox = app.inbox
         inbox.dryRun = true
+        ConversationModel.dryRun = true
+        ReviewersModel.dryRun = true
+        MergeModel.dryRun = true
+        let defaults = UserDefaults.standard
+        let savedMode = defaults.object(forKey: Preferences.inboxViewModeKey)
+        defer { defaults.set(savedMode, forKey: Preferences.inboxViewModeKey) }
         do {
             await app.loadProjectState()
             print("\(store.inbox.count) in the inbox, \(store.unreadInbox.count) unread, \(store.remotePRs.count) PRs")
@@ -68,8 +75,14 @@ enum InboxDebug {
             let window = DebugSnapshot.window(app.mainWindow(state))
             try await Task.sleep(for: .seconds(1.5))
             try await DebugSnapshot.capture(window, name: "inbox", webView: state.page.webView)
-            guard store.inbox.count >= 2 else { return print("fewer than two threads, none to open") }
-            let opened = store.inbox[1]
+            defaults.set(InboxViewMode.native.rawValue, forKey: Preferences.inboxViewModeKey)
+            await simulateMissingKinds(app)
+            try await snapshotNative(app, state: state, window: window)
+            try await snapshotActions(app)
+            defaults.set(InboxViewMode.web.rawValue, forKey: Preferences.inboxViewModeKey)
+            let real = store.inbox.filter { !$0.id.hasPrefix("debug-") }
+            guard real.count >= 2 else { return print("fewer than two threads, none to open") }
+            let opened = real[1]
             app.hub.openInbox(opened.id)
             print("opening \(inbox.pageURL(for: opened))")
             try await Task.sleep(for: .seconds(1))
@@ -85,6 +98,235 @@ enum InboxDebug {
             print("error: \(error)")
         }
     }
+
+    /// An issue the user took part in and a workflow run, listed as threads when the inbox has none; nothing is sent.
+    private static func simulateMissingKinds(_ app: DebugApp) async {
+        let inbox = app.store.inbox
+        var added: [InboxItem] = []
+        if !inbox.contains(where: { $0.kind == .issue }),
+           let output = try? await Shell.run([
+               "gh", "api", "search/issues?q=is:issue+involves:@me+comments:>2&sort=updated&per_page=1",
+               "--jq", ".items[0] | [.repository_url, .number, .title, .html_url] | @tsv"]),
+           case let fields = output.trimmingCharacters(in: .whitespacesAndNewlines).components(separatedBy: "\t"),
+           fields.count == 4, let number = Int(fields[1]), let url = URL(string: fields[3]) {
+            let repo = fields[0].replacingOccurrences(of: "https://api.github.com/repos/", with: "")
+            added.append(InboxItem(
+                id: "debug-issue", reason: "mention", kind: .issue, title: fields[2], repo: repo, number: number, url: url,
+                updatedAt: .now.addingTimeInterval(-3600), unread: true))
+        }
+        if !inbox.contains(where: { InboxSubject($0) == .summary }), let repo = inbox.first?.repo {
+            added.append(InboxItem(
+                id: "debug-run", reason: "ci_activity", kind: .checkSuite, title: "CI workflow run failed for main branch",
+                repo: repo, number: nil, url: URL(string: "https://github.com/\(repo)/actions")!,
+                updatedAt: .now.addingTimeInterval(-7200), unread: true))
+        }
+        guard !added.isEmpty else { return }
+        print("simulated threads: \(added.map { "\($0.kind) \($0.location)" }.joined(separator: ", "))")
+        app.inbox.simulate(adding: added)
+    }
+
+    /// The first PR, issue and thread of another kind, each opened in native mode; the browser must stay unused.
+    private static func snapshotNative(_ app: DebugApp, state: MainWindowState, window: NSWindow) async throws {
+        let inbox = app.store.inbox
+        let picks: [(String, InboxItem?)] = [
+            ("pr", inbox.first { $0.kind == .pullRequest }), ("issue", inbox.first { $0.kind == .issue }),
+            ("summary", inbox.first { InboxSubject($0) == .summary }),
+        ]
+        for (name, item) in picks {
+            guard let item else {
+                print("native \(name): no such thread in the inbox")
+                continue
+            }
+            let subject = InboxSubject(item)
+            app.hub.openInbox(item.id)
+            try await Task.sleep(for: .milliseconds(500))
+            try await DebugSnapshot.wait(seconds: 30) {
+                subject == .summary || state.inboxThreads.conversation(for: subject) != nil || state.inboxThreads.error(for: subject) != nil
+            }
+            try await Task.sleep(for: .seconds(2))
+            let loaded = state.inboxThreads.conversation(for: subject)
+                .map { "\($0.items.count) timeline items, \($0.state)\($0.isIssue ? " issue" : "")" }
+                ?? state.inboxThreads.error(for: subject).map { "error: \($0)" } ?? "summary card"
+            print("native \(name): \(item.location) “\(item.title)” (\(item.kind)), \(loaded)")
+            try await DebugSnapshot.capture(window, name: "inbox-native-\(name)", webView: subject == .summary ? nil : state.inboxPage.webView)
+        }
+        print("browser after native mode: \(state.inboxBrowser.currentURL?.absoluteString ?? "never loaded")")
+    }
+
+    // MARK: - Acting on a conversation
+
+    /// Only the actions part of `snapshot:inbox`, for iterating on it.
+    private static func snapshotActionsOnly(_ app: DebugApp) async {
+        app.inbox.dryRun = true
+        ConversationModel.dryRun = true
+        ReviewersModel.dryRun = true
+        MergeModel.dryRun = true
+        let defaults = UserDefaults.standard
+        let savedMode = defaults.object(forKey: Preferences.inboxViewModeKey)
+        defer { defaults.set(savedMode, forKey: Preferences.inboxViewModeKey) }
+        defaults.set(InboxViewMode.native.rawValue, forKey: Preferences.inboxViewModeKey)
+        await app.inbox.refresh()
+        do {
+            try await snapshotActions(app)
+        } catch {
+            print("error: \(error)")
+        }
+    }
+
+    /// A PR's threads, reactions, status box and composer, then an issue's close menu, each in a fresh window.
+    /// Every mutation only prints its command.
+    private static func snapshotActions(_ app: DebugApp) async throws {
+        let inbox = app.store.inbox
+        guard let pr = await prWithThreads(inbox) ?? inbox.first(where: { $0.kind == .pullRequest }) else {
+            return print("actions: no PR in the inbox")
+        }
+        let subject = InboxSubject(pr)
+        app.hub.openInbox(pr.id)
+        var state = MainWindowState()
+        state.openThread(pr.id)
+        var window = DebugSnapshot.window(app.mainWindow(state))
+        try await Task.sleep(for: .milliseconds(500))
+        try await DebugSnapshot.wait(seconds: 30) { state.inboxThreads.conversation(for: subject) != nil }
+        guard let model = state.inboxThreads.model(for: subject), var conversation = model.conversation else {
+            return print("actions: \(pr.location) didn't load")
+        }
+        if !conversation.items.contains(where: { !$0.threads.isEmpty }) {
+            conversation.items.insert(simulatedThreads(conversation), at: 0)
+            model.simulate(conversation)
+            print("actions: \(pr.location) has no review threads, showing made-up ones")
+        }
+        let can = conversation.can
+        print("actions: \(pr.location) “\(conversation.title)”, viewer can \(can), authored \(conversation.viewerDidAuthor)")
+        let threads = conversation.items.flatMap(\.threads)
+        print("  threads: \(threads.map { "\($0.path) resolved=\($0.isResolved) can=\($0.can)" })")
+        if let open = threads.filter({ !$0.isResolved && $0.can.resolve }).dropFirst().first {
+            _ = await model.perform([.resolve(threadId: open.threadId)])
+        }
+        if can.react { _ = await model.perform([.react(subjectId: conversation.id, content: "THUMBS_UP")]) }
+        if let comment = conversation.items.first(where: { ($0.kind == .comment || $0.kind == .review) && $0.can.react }) {
+            _ = await model.perform([.react(subjectId: comment.id, content: "HEART"), .react(subjectId: comment.id, content: "ROCKET")])
+        }
+        try await Task.sleep(for: .seconds(1))
+        let replyTo = threads.first { !$0.isResolved && $0.can.reply }?.id ?? ""
+        try await run(Self.openReply, on: state, ["part": replyTo, "text": "Good catch — renamed it in the next commit."])
+        try await DebugSnapshot.capture(window, name: "inbox-actions-threads", webView: state.inboxPage.webView)
+        try await run(Self.typeComment, on: state, ["text": "Thanks! One more thought on the **retry policy** below.", "mode": "comment"])
+        try await DebugSnapshot.capture(window, name: "inbox-actions-composer", webView: state.inboxPage.webView)
+        if let reviewable = await reviewablePR(inbox) {
+            window.orderOut(nil)
+            app.hub.openInbox(reviewable.id)
+            state = MainWindowState()
+            state.openThread(reviewable.id)
+            window = DebugSnapshot.window(app.mainWindow(state))
+            try await DebugSnapshot.wait(seconds: 30) { state.inboxThreads.conversation(for: InboxSubject(reviewable)) != nil }
+            try await Task.sleep(for: .seconds(1.5))
+            print("actions: reviewing \(reviewable.location)")
+            try await run(Self.typeComment, on: state, ["text": "Ship it once CI is green.", "mode": "review"])
+            try await DebugSnapshot.capture(window, name: "inbox-actions-review", webView: state.inboxPage.webView)
+        }
+        guard let issue = await openIssue(app) ?? inbox.first(where: { $0.kind == .issue }) else {
+            return print("actions: no issue in the inbox")
+        }
+        window.orderOut(nil)
+        app.hub.openInbox(issue.id)
+        state = MainWindowState()
+        state.openThread(issue.id)
+        window = DebugSnapshot.window(app.mainWindow(state))
+        try await Task.sleep(for: .milliseconds(500))
+        try await DebugSnapshot.wait(seconds: 30) { state.inboxThreads.conversation(for: InboxSubject(issue)) != nil }
+        try await Task.sleep(for: .seconds(1.5))
+        let issueCan = state.inboxThreads.conversation(for: InboxSubject(issue))?.can
+        print("actions: issue \(issue.location), viewer can \(issueCan.map { "\($0)" } ?? "-")")
+        try await run(Self.openCloseMenu, on: state, [:])
+        try await DebugSnapshot.capture(window, name: "inbox-actions-issue", webView: state.inboxPage.webView)
+        window.orderOut(nil)
+    }
+
+    /// An open issue the user takes part in, listed as a thread so its close menu has something to close; read-only.
+    private static func openIssue(_ app: DebugApp) async -> InboxItem? {
+        guard let output = try? await Shell.run([
+                "gh", "api", "search/issues?q=is:issue+is:open+involves:@me&sort=updated&per_page=1",
+                "--jq", ".items[0] | [.repository_url, .number, .title, .html_url] | @tsv"]),
+              case let fields = output.trimmingCharacters(in: .whitespacesAndNewlines).components(separatedBy: "\t"),
+              fields.count == 4, let number = Int(fields[1]), let url = URL(string: fields[3])
+        else { return nil }
+        let repo = fields[0].replacingOccurrences(of: "https://api.github.com/repos/", with: "")
+        let item = InboxItem(
+            id: "debug-open-issue", reason: "author", kind: .issue, title: fields[2], repo: repo, number: number, url: url,
+            updatedAt: .now, unread: false)
+        app.inbox.simulate(adding: [item])
+        return item
+    }
+
+    /// An open inbox PR someone else wrote, which the viewer can review; read-only fetches.
+    private static func reviewablePR(_ inbox: [InboxItem]) async -> InboxItem? {
+        for item in inbox.filter({ $0.kind == .pullRequest && $0.details?.state == .open }).prefix(8) {
+            guard let ref = InboxSubject(item).ref, let conversation = try? await ConversationClient.fetch(ref) else { continue }
+            if conversation.can.review { return item }
+        }
+        return nil
+    }
+
+    /// The first inbox PR, of the first eight, whose conversation has review threads; read-only fetches.
+    private static func prWithThreads(_ inbox: [InboxItem]) async -> InboxItem? {
+        for item in inbox.filter({ $0.kind == .pullRequest }).prefix(8) {
+            guard let ref = InboxSubject(item).ref, let conversation = try? await ConversationClient.fetch(ref) else { continue }
+            let threads = conversation.items.flatMap(\.threads)
+            if threads.count >= 2 && threads.contains(where: { $0.can.reply }) { return item }
+        }
+        return nil
+    }
+
+    private static func simulatedThreads(_ conversation: PRConversation) -> TimelineItem {
+        let reviewer = GitHubActor(login: "octocat", isBot: false, avatarURL: "https://github.com/octocat.png?size=48")
+        let can = ThreadAbilities(reply: true, resolve: true, unresolve: false)
+        let first = ConversationComment(
+            id: "debug-c1", author: reviewer, body: "Should this retry forever? A cap would keep a dead endpoint from spinning.",
+            at: .now.addingTimeInterval(-1800), can: CommentAbilities(react: true))
+        let second = ConversationComment(
+            id: "debug-c2", author: reviewer, body: "Nit: `delay` reads better as `backoff`.", at: .now.addingTimeInterval(-1700),
+            can: CommentAbilities(react: true))
+        let threads = [
+            ConversationThread(
+                id: "debug-t1-r", threadId: "debug-t1", can: can, path: "Sources/Retry.swift", line: 42, isResolved: false,
+                isOutdated: false, hunk: [" func retry() {", "-    delay *= 2", "+    delay = min(delay * 2, maxDelay)"], comments: [first]),
+            ConversationThread(
+                id: "debug-t2-r", threadId: "debug-t2", can: can, path: "Sources/Retry.swift", line: 51, isResolved: false,
+                isOutdated: false, hunk: [], comments: [second]),
+        ]
+        return TimelineItem(
+            id: "debug-review", kind: .review, at: .now.addingTimeInterval(-1800), actor: reviewer, body: "",
+            verdict: "COMMENTED", threads: threads)
+    }
+
+    private static func run(_ script: String, on state: MainWindowState, _ arguments: [String: Any]) async throws {
+        _ = try await state.inboxPage.webView.callAsyncJavaScript(script, arguments: arguments, contentWorld: .page)
+        try await Task.sleep(for: .milliseconds(400))
+    }
+
+    private static let openReply = """
+        if (part) discussion.replies[part] = text;
+        renderTimeline();
+        const box = part && document.getElementById("rp-" + part);
+        const thread = box ? box.closest(".tl-card") : document.querySelector(".thread");
+        if (thread) document.getElementById("main").scrollTop += thread.getBoundingClientRect().top - 60;
+        """
+
+    private static let typeComment = """
+        discussion.composer = text;
+        discussion.mode = mode;
+        discussion.verdict = mode === "review" ? "APPROVE" : "COMMENT";
+        renderTimeline();
+        const box = document.querySelector(".tl-actions");
+        if (box) document.getElementById("main").scrollTop += box.getBoundingClientRect().top - 24;
+        """
+
+    private static let openCloseMenu = """
+        discussion.menu = "close";
+        renderTimeline();
+        const box = document.querySelector(".tl-actions");
+        if (box) document.getElementById("main").scrollTop += box.getBoundingClientRect().top - 24;
+        """
 
     /// Hover state is read when a row is built, so each state gets its own window.
     private static func render(

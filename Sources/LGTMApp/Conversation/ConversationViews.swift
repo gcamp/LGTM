@@ -93,29 +93,42 @@ struct ConversationActionBar: View {
     }
 }
 
-/// The Conversation view's inspector: merge state, checks, reviewers, labels and the project's notes.
+/// What GitHub refused when the user last acted on the conversation, over the page until dismissed.
+struct ConversationErrorBanner: View {
+    let model: ConversationModel
+
+    var body: some View {
+        if let error = model.actionError {
+            HStack(spacing: 10) {
+                Image(systemName: "exclamationmark.triangle.fill")
+                    .foregroundStyle(.red)
+                    .bannerIcon()
+                Text(error)
+                    .font(.callout)
+                    .lineLimit(2)
+                    .textSelection(.enabled)
+                Spacer(minLength: 8)
+                Button("Dismiss") { model.actionError = nil }
+            }
+            .controlSize(.small)
+            .bannerStrip(.red, dense: true)
+        }
+    }
+}
+
+/// The Conversation view's inspector: merge state, checks, reviewers, assignees, labels and the project's notes.
 struct ConversationInspector: View {
     @Environment(AppStore.self) private var store
     let model: ReviewModel
-    @State private var showsPassedChecks = false
 
     var body: some View {
         List {
             if let conversation = model.conversation.conversation {
                 Section("Status") { StatusRows(conversation: conversation) }
-                checks(conversation)
+                ChecksSection(conversation: conversation)
                 ReviewersSection(model: model)
-                if !conversation.labels.isEmpty {
-                    Section("Labels") {
-                        ForEach(conversation.labels, id: \.name) { label in
-                            Label {
-                                Text(label.name)
-                            } icon: {
-                                Circle().fill(Color(hex: label.color) ?? .secondary).frame(width: 9, height: 9)
-                            }
-                        }
-                    }
-                }
+                AssigneesSection(model: model.conversation, repo: model.pullRequestRef?.repo)
+                LabelsSection(model: model.conversation, repo: model.pullRequestRef?.repo)
             } else if let error = model.conversation.errorMessage {
                 Text(error).font(.caption).foregroundStyle(.secondary)
             } else {
@@ -126,9 +139,14 @@ struct ConversationInspector: View {
             }
         }
     }
+}
 
-    /// Failing and running checks are listed; passed and skipped ones fold into one row.
-    @ViewBuilder private func checks(_ conversation: PRConversation) -> some View {
+/// Failing and running checks are listed; passed and skipped ones fold into one row.
+struct ChecksSection: View {
+    let conversation: PRConversation
+    @State private var showsPassedChecks = false
+
+    var body: some View {
         let quiet = conversation.checks.filter { $0.state == .passed || $0.state == .skipped }
         let shown = conversation.checks.filter { $0.state == .failed || $0.state == .pending }
         Section("Checks  \(conversation.checks.count)") {
@@ -153,7 +171,284 @@ struct ConversationInspector: View {
     }
 }
 
-private struct StatusRows: View {
+/// The labels, with add and remove when GitHub lets the viewer label.
+struct LabelsSection: View {
+    let model: ConversationModel
+    let repo: String?
+    @State private var showsPicker = DebugUI.showsLabelPicker
+
+    var body: some View {
+        if let conversation = model.conversation, let repo, !conversation.labels.isEmpty || conversation.can.label {
+            Section("Labels") {
+                if conversation.labels.isEmpty {
+                    Text("None yet").font(.caption).foregroundStyle(.secondary)
+                }
+                ForEach(conversation.labels, id: \.name) { label in
+                    HStack(spacing: 6) {
+                        LabelChip(label: label)
+                        Spacer(minLength: 4)
+                        if conversation.can.label, label.id != nil {
+                            RemoveButton(help: "Remove the \(label.name) label") { toggle(label, in: conversation) }
+                        }
+                    }
+                    .help(label.description ?? label.name)
+                }
+                if conversation.can.label {
+                    Button("Edit Labels…", systemImage: "tag") { showsPicker = true }
+                        .buttonStyle(.borderless)
+                        .popover(isPresented: $showsPicker, arrowEdge: .leading) {
+                            LabelPicker(repo: repo, applied: Set(conversation.labels.compactMap(\.id))) { label in
+                                toggle(label, in: conversation)
+                            }
+                        }
+                }
+            }
+        }
+    }
+
+    private func toggle(_ label: PRLabel, in conversation: PRConversation) {
+        let applied = conversation.labels.contains { $0.id == label.id }
+        let mutation: ConversationMutation = applied
+            ? .removeLabel(subjectId: conversation.id, label: label) : .addLabel(subjectId: conversation.id, label: label)
+        Task { _ = await model.perform([mutation]) }
+    }
+}
+
+/// Who the PR or issue is assigned to, with assign and unassign when GitHub allows.
+struct AssigneesSection: View {
+    let model: ConversationModel
+    let repo: String?
+    @State private var showsPicker = false
+
+    var body: some View {
+        if let conversation = model.conversation, let repo {
+            Section("Assignees") {
+                if conversation.assignees.isEmpty {
+                    if conversation.can.assign, conversation.id.isEmpty == false {
+                        Button("Assign Yourself") { Task { await assignViewer(conversation, repo: repo) } }
+                            .buttonStyle(.link)
+                            .font(.callout)
+                    } else {
+                        Text("No one").font(.caption).foregroundStyle(.secondary)
+                    }
+                }
+                ForEach(conversation.assignees, id: \.login) { user in
+                    HStack(spacing: 6) {
+                        ReviewerAvatar(url: user.avatarURL, isTeam: false, size: 18)
+                        Text(user.login).lineLimit(1).truncationMode(.middle)
+                        Spacer(minLength: 4)
+                        if conversation.can.assign, user.id != nil {
+                            RemoveButton(help: "Unassign \(user.login)") { toggle(user, in: conversation) }
+                        }
+                    }
+                }
+                if conversation.can.assign {
+                    Button("Edit Assignees…", systemImage: "person.crop.circle.badge.plus") { showsPicker = true }
+                        .buttonStyle(.borderless)
+                        .popover(isPresented: $showsPicker, arrowEdge: .leading) {
+                            AssigneePicker(repo: repo, assigned: Set(conversation.assignees.map(\.login))) { user in
+                                toggle(user, in: conversation)
+                            }
+                        }
+                }
+            }
+        }
+    }
+
+    private func toggle(_ user: GitHubActor, in conversation: PRConversation) {
+        let assigned = conversation.assignees.contains { $0.login == user.login }
+        let mutation: ConversationMutation = assigned
+            ? .removeAssignee(subjectId: conversation.id, user: user) : .addAssignee(subjectId: conversation.id, user: user)
+        Task { _ = await model.perform([mutation]) }
+    }
+
+    private func assignViewer(_ conversation: PRConversation, repo: String) async {
+        do {
+            guard let viewer = try await ConversationClient.assignable(repo: repo, query: conversation.viewer)
+                .first(where: { $0.login == conversation.viewer })
+            else { return }
+            toggle(viewer, in: conversation)
+        } catch {
+            model.actionError = "Couldn't assign you: \(GitHubClient.describe(error))"
+        }
+    }
+}
+
+/// A label as GitHub draws it: its color as a tinted pill.
+struct LabelChip: View {
+    let label: PRLabel
+
+    var body: some View {
+        let color = Color(hex: label.color) ?? .secondary
+        Text(label.name)
+            .font(.caption.weight(.semibold))
+            .lineLimit(1)
+            .padding(.horizontal, 7)
+            .padding(.vertical, 1.5)
+            .background(color.opacity(0.22), in: .capsule)
+            .overlay(Capsule().strokeBorder(color.opacity(0.7), lineWidth: 1))
+    }
+}
+
+/// The inspector rows' trailing remove control.
+struct RemoveButton: View {
+    let help: String
+    let action: () -> Void
+
+    var body: some View {
+        Button("Remove", systemImage: "xmark.circle.fill", action: action)
+            .labelStyle(.iconOnly)
+            .buttonStyle(.borderless)
+            .foregroundStyle(.secondary)
+            .help(help)
+    }
+}
+
+/// The repo's labels with the applied ones checked; each click adds or removes one on GitHub.
+struct LabelPicker: View {
+    let repo: String
+    let applied: Set<String>
+    let toggle: (PRLabel) -> Void
+    @State private var labels: [PRLabel] = []
+    @State private var query = ""
+    @State private var isLoading = true
+    @State private var error: String?
+
+    var body: some View {
+        let shown = labels.filter { query.isEmpty || $0.name.localizedCaseInsensitiveContains(query) }
+        ChecklistPicker(
+            prompt: "Filter labels", query: $query, isLoading: isLoading, isEmpty: shown.isEmpty, empty: error ?? "No labels match."
+        ) {
+            ForEach(shown, id: \.name) { label in
+                ChecklistRow(checked: label.id.map(applied.contains) ?? false) {
+                    toggle(label)
+                } content: {
+                    Circle().fill(Color(hex: label.color) ?? .secondary).frame(width: 12, height: 12)
+                    VStack(alignment: .leading, spacing: 1) {
+                        Text(label.name).fontWeight(.medium)
+                        if let description = label.description, !description.isEmpty {
+                            Text(description).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                        }
+                    }
+                }
+            }
+        }
+        .task {
+            do {
+                labels = try await ConversationClient.labels(repo: repo)
+            } catch {
+                self.error = GitHubClient.describe(error)
+            }
+            isLoading = false
+        }
+    }
+}
+
+/// People who can be assigned, the viewer first; each click assigns or unassigns on GitHub.
+struct AssigneePicker: View {
+    let repo: String
+    let assigned: Set<String>
+    let toggle: (GitHubActor) -> Void
+    @State private var users: [GitHubActor] = []
+    @State private var query = ""
+    @State private var isLoading = true
+
+    var body: some View {
+        ChecklistPicker(prompt: "Search people", query: $query, isLoading: isLoading, isEmpty: users.isEmpty, empty: "No one matches.") {
+            ForEach(users, id: \.login) { user in
+                ChecklistRow(checked: assigned.contains(user.login)) {
+                    toggle(user)
+                } content: {
+                    ReviewerAvatar(url: user.avatarURL, isTeam: false, size: 20)
+                    Text(user.login).fontWeight(.medium)
+                }
+            }
+        }
+        .task(id: query) { await search() }
+    }
+
+    private func search() async {
+        if !users.isEmpty { try? await Task.sleep(for: .milliseconds(250)) }
+        guard !Task.isCancelled else { return }
+        isLoading = true
+        let found = (try? await ConversationClient.assignable(repo: repo, query: query)) ?? []
+        if !Task.isCancelled {
+            users = found
+            isLoading = false
+        }
+    }
+}
+
+/// A popover list of checkable rows under a search field.
+struct ChecklistPicker<Rows: View>: View {
+    let prompt: String
+    @Binding var query: String
+    let isLoading: Bool
+    let isEmpty: Bool
+    let empty: String
+    @ViewBuilder let rows: Rows
+    @FocusState private var focused: Bool
+
+    var body: some View {
+        VStack(spacing: 0) {
+            HStack(spacing: 6) {
+                Image(systemName: "magnifyingglass").foregroundStyle(.secondary)
+                TextField(prompt, text: $query)
+                    .textFieldStyle(.plain)
+                    .focused($focused)
+                if isLoading { ProgressView().controlSize(.small) }
+            }
+            .padding(10)
+            Divider()
+            ScrollView {
+                LazyVStack(alignment: .leading, spacing: 0) {
+                    rows
+                }
+                .padding(.vertical, 4)
+                if isEmpty && !isLoading {
+                    Text(empty)
+                        .font(.callout)
+                        .foregroundStyle(.secondary)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(12)
+                }
+            }
+        }
+        .frame(width: 300, height: 340)
+        .onAppear { focused = true }
+    }
+}
+
+struct ChecklistRow<Content: View>: View {
+    let checked: Bool
+    let action: () -> Void
+    @ViewBuilder let content: Content
+    @State private var hovered = false
+
+    var body: some View {
+        Button(action: action) {
+            HStack(spacing: 8) {
+                Image(systemName: "checkmark")
+                    .font(.caption.weight(.bold))
+                    .foregroundStyle(Color.accentColor)
+                    .opacity(checked ? 1 : 0)
+                    .frame(width: 12)
+                content
+                Spacer(minLength: 0)
+            }
+            .padding(.horizontal, 10)
+            .padding(.vertical, 5)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(hovered ? Color.accentColor.opacity(0.15) : .clear, in: .rect(cornerRadius: 6))
+            .padding(.horizontal, 4)
+            .contentShape(.rect)
+        }
+        .buttonStyle(.plain)
+        .onHover { hovered = $0 }
+    }
+}
+
+struct StatusRows: View {
     let conversation: PRConversation
 
     var body: some View {
@@ -183,7 +478,8 @@ private struct StatusRows: View {
     private var stateTitle: String {
         switch conversation.state {
         case "MERGED": "Merged"
-        case "CLOSED": "Closed"
+        case "CLOSED" where conversation.stateReason == "NOT_PLANNED": "Closed as not planned"
+        case "CLOSED": conversation.isIssue ? "Closed as completed" : "Closed"
         default: conversation.isDraft ? "Draft" : "Open"
         }
     }
@@ -191,14 +487,16 @@ private struct StatusRows: View {
     private var stateSymbol: String {
         switch conversation.state {
         case "MERGED": "arrow.triangle.merge"
+        case "CLOSED" where conversation.isIssue: conversation.stateReason == "NOT_PLANNED" ? "nosign" : "checkmark.circle"
         case "CLOSED": "xmark.circle"
-        default: conversation.isDraft ? "pencil.circle" : "arrow.triangle.pull"
+        default: conversation.isDraft ? "pencil.circle" : conversation.isIssue ? "smallcircle.filled.circle" : "arrow.triangle.pull"
         }
     }
 
     private var stateColor: Color {
         switch conversation.state {
         case "MERGED": .purple
+        case "CLOSED" where conversation.isIssue: conversation.stateReason == "NOT_PLANNED" ? .secondary : .purple
         case "CLOSED": .red
         default: conversation.isDraft ? .secondary : .green
         }

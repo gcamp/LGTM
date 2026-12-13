@@ -9,6 +9,7 @@ struct DiffDocument: Encodable, Equatable {
     var comments: [ReviewComment]
     var threads: DiffThreads
     var viewState: String?      // opaque JSON the page saved when the user last switched away
+    var diffless: Bool?         // an inbox thread: its review threads don't lead into a diff
 
     var identity: String { "\(key)#\(version)" }
 }
@@ -67,6 +68,7 @@ struct DiffThreads: Encodable, Equatable {
     var comments: [ReviewComment]
     var threads: [String: [Message]]    // by ReviewComment.id
     var overall: [Message]
+    var destination = ReviewDestination.claude.rawValue    // where pending comments go: "claude" or "github"
 }
 
 /// The title, description and metadata shown above the diff.
@@ -89,6 +91,7 @@ struct DiffHeader: Encodable, Equatable {
     var editNote: String?
     var number: String?         // "#16315", muted after the title
     var state: String?          // the pill before the metadata: open, draft, merged, closed or trial
+    var editable: Bool?         // false hides Edit, when GitHub won't let the viewer change the title
 }
 
 /// One file of the rendered diff, as the page reports it.
@@ -116,6 +119,7 @@ struct DiffWebEvent: Decodable {
     var send: Bool?
     var resolved: Bool?
     var view: String?           // "view": the pane the page switched to itself
+    var request: ConversationRequest?   // "conversation": an action on the GitHub conversation
 }
 
 /// Owns the single web view that shows whichever review is selected, and bridges it to Swift.

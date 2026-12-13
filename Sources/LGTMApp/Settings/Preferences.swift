@@ -13,6 +13,9 @@ enum Preferences {
     static let badgesDockKey = "badgesDock"
     static let githubUserIdKey = "githubUserId"
     static let showsInboxKey = "showsInbox"
+    static let inboxViewModeKey = "inboxViewMode"
+    /// A review's destination the user picked, by review key: "claude" or "github".
+    static let reviewDestinationsKey = "reviewDestinations"
 
     static var notificationsEnabled: Bool { UserDefaults.standard.bool(forKey: notificationsEnabledKey) }
 

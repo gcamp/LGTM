@@ -148,12 +148,13 @@ function applyThreads(payload) {
   state.comments = payload.comments || state.comments;
   state.threads = payload.threads || {};
   state.overall = payload.overall || [];
+  state.destination = payload.destination || "claude";
 }
 
 // What a file's comment rows show, to re-render only the files a thread update touched.
 function fileSignatures() {
   return state.files.map((file) => JSON.stringify(state.comments.filter((c) => c.path === file.path)
-    .map((c) => [c.id, c.shortId, !!c.sentAt, !!c.resolved, c.text, state.threads[c.id] || []])));
+    .map((c) => [c.id, c.shortId, !!c.sentAt, !!c.resolved, c.text, state.threads[c.id] || [], c.sentAt ? "" : state.destination])));
 }
 
 function rerenderFileKeepingFocus(index) {
@@ -258,11 +259,18 @@ function commentHTML(comment) {
     </div>`;
   }
   return `<div class="comment" id="c-${comment.id}">
-    <div class="meta"><span>${idLabel(comment)}${escapeHTML(commentLocation(comment))}<span class="tag pending">pending</span></span>
+    <div class="meta"><span>${idLabel(comment)}${escapeHTML(commentLocation(comment))}${destinationTag()}</span>
       <span><button class="link" data-action="edit" data-id="${comment.id}">Edit</button>
       <button class="link danger" data-action="delete" data-id="${comment.id}">Delete</button></span></div>
     <div class="text">${escapeHTML(comment.text)}</div>
   </div>`;
+}
+
+// Where the next send takes a pending comment: the Claude session, or GitHub as a review comment.
+function destinationTag() {
+  return state.destination === "github"
+    ? `<span class="tag pending dest github" title="Posted as a review comment when you submit the review">pending · GitHub review</span>`
+    : `<span class="tag pending dest" title="Sent to the Claude session with your review">pending · for Claude</span>`;
 }
 
 function idLabel(comment) {
@@ -327,8 +335,8 @@ function renderConversation() {
 
 function newCommentHTML() {
   return `<div class="comment">
-    <textarea id="new-text" placeholder="Comment for Claude (⌘↩ saves; shift-click another line for a range)">${escapeHTML(state.draftText)}</textarea>
-    <div class="actions"><button data-action="cancel-new">Cancel</button>
-      <button class="primary" data-action="save-new">Comment</button></div>
+    <textarea id="new-text" placeholder="${state.destination === "github" ? "Review comment for GitHub" : "Comment for Claude"} (⌘↩ saves; shift-click another line for a range)">${escapeHTML(state.draftText)}</textarea>
+    <div class="actions">${destinationTag()}<span class="spacer"></span><button data-action="cancel-new">Cancel</button>
+      <button class="primary" data-action="save-new">${state.destination === "github" ? "Add review comment" : "Comment"}</button></div>
   </div>`;
 }

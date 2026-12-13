@@ -195,6 +195,11 @@ final class ReviewersModel {
     var errorMessage: String?
     @ObservationIgnored private var suggestionsLoaded = false
 
+    /// An inbox PR: nothing is held, people are searched in its repo.
+    func prepare(repo: String) {
+        self.repo = repo
+    }
+
     /// Reads the held picks and Claude's suggestions from the record.
     func prepare(_ context: ReviewContext) {
         repo = ReviewerDestination.repo(of: context)
@@ -222,7 +227,7 @@ final class ReviewersModel {
     }
 
     /// GitHub's suggestions for the PR, then the files' recent committers when Claude suggested nobody.
-    func loadSuggestions(context: ReviewContext, ref: PullRequestRef?, files: [DiffFile]) async {
+    func loadSuggestions(ref: PullRequestRef?, files: [DiffFile]) async {
         guard !suggestionsLoaded else { return }
         suggestionsLoaded = true
         isLoadingSuggestions = true

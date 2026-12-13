@@ -14,6 +14,7 @@ struct LGTMCommands: Commands {
     let quickActions: QuickActionRunner
     @FocusedValue(\.mainWindow) private var window
     @AppStorage(SidebarFilter.storageKey) private var filter = SidebarFilter()
+    @AppStorage(Preferences.inboxViewModeKey) private var inboxMode = InboxViewMode.native
     @Environment(\.openWindow) private var openWindow
 
     /// The selected review when the main window is focused and nothing modal covers it.
@@ -77,6 +78,9 @@ struct LGTMCommands: Commands {
             Button("Open in Browser") { openInBrowser(items) }
                 .keyboardShortcut(items.isEmpty ? nil : Self.openInBrowserShortcut)
                 .disabled(items.isEmpty)
+            Toggle("Show GitHub Page", isOn: githubPageBinding)
+                .keyboardShortcut("g", modifiers: [.command, .option])
+                .disabled(window == nil || window?.isPresenting == true)
             Button("Mark as Read") { inbox.markRead(items) }
                 .keyboardShortcut("u", modifiers: [.command, .shift])
                 .disabled(!items.contains(where: \.unread))
@@ -95,9 +99,18 @@ struct LGTMCommands: Commands {
     /// The open thread goes where the user navigated to in the window.
     private func openInBrowser(_ items: [InboxItem]) {
         for item in items {
-            let browser = window?.inboxBrowser
-            inbox.openInBrowser(item, at: browser?.threadId == item.id ? browser?.currentURL : nil)
+            inbox.openInBrowser(item, at: window?.browserURL(for: item))
         }
+    }
+
+    /// Checked while threads open as their GitHub page; the open thread counts its one-off page too.
+    private var githubPageBinding: Binding<Bool> {
+        Binding(get: {
+            let opened = window?.openedThreadId.flatMap { window?.inboxMode(for: $0, preferred: inboxMode) }
+            return (opened ?? inboxMode) == .web
+        }, set: { on in
+            window?.setInboxMode(on ? .web : .native)
+        })
     }
 
     /// Notifications selected in the main window, when it is focused and nothing modal covers it.
@@ -108,7 +121,7 @@ struct LGTMCommands: Commands {
 
     @ViewBuilder private var reviewActions: some View {
         let hasContext = model?.context != nil
-        Button("Send Review to Claude…") { window?.sheet = .send }
+        Button(model?.destination == .github ? "Submit Review on GitHub…" : "Send Review to Claude…") { window?.sheet = .send }
             .keyboardShortcut(.return)
             .disabled(!hasContext)
         Button("Publish…") { window?.confirmingPublish = true }

@@ -34,10 +34,28 @@ struct GitHubActor: Encodable, Hashable, Sendable {
     var login: String
     var isBot: Bool
     var avatarURL: String?
+    var id: String? = nil           // the node id, fetched only where a mutation needs it (assignees)
 
     static func isBot(login: String, typename: String?) -> Bool {
         typename == "Bot" || login.hasSuffix("[bot]")
     }
+}
+
+/// One emoji's reactions on a comment or description; only those with a count are kept.
+struct ReactionGroup: Encodable, Hashable, Sendable {
+    /// GitHub's `ReactionContent` values, in the order its picker shows them.
+    static let contents = ["THUMBS_UP", "THUMBS_DOWN", "LAUGH", "HOORAY", "CONFUSED", "HEART", "ROCKET", "EYES"]
+
+    var content: String
+    var count: Int
+    var viewerHasReacted: Bool
+}
+
+/// What GitHub lets the viewer do to one comment, review or description, from its `viewerCan*` fields.
+struct CommentAbilities: Encodable, Hashable, Sendable {
+    var update = false
+    var delete = false
+    var react = false
 }
 
 struct ConversationComment: Encodable, Hashable, Sendable {
@@ -46,11 +64,22 @@ struct ConversationComment: Encodable, Hashable, Sendable {
     var body: String
     var at: Date
     var url: String?
+    var can = CommentAbilities()
+    var reactions: [ReactionGroup] = []
+}
+
+/// What GitHub lets the viewer do to a review thread.
+struct ThreadAbilities: Encodable, Hashable, Sendable {
+    var reply = false
+    var resolve = false
+    var unresolve = false
 }
 
 /// An inline review thread, or the part of one a single review added.
 struct ConversationThread: Encodable, Hashable, Sendable {
     var id: String
+    var threadId = ""               // GitHub's id for the whole thread, which replies and resolving take
+    var can = ThreadAbilities()
     var path: String
     var line: Int?
     var isResolved: Bool
@@ -86,6 +115,9 @@ struct TimelineItem: Encodable, Hashable, Identifiable, Sendable {
     var commits: [CommitEntry] = []             // newest first
     var detail: String?                         // the reviewer requested, the label, "abc1234 → def5678"
     var color: String?                          // a label's hex color
+    var can = CommentAbilities()                // a comment's or review's
+    var reactions: [ReactionGroup] = []
+    var pending = false                         // added by the viewer and not yet confirmed by a refetch
 }
 
 enum CheckState: String, Encodable, Sendable, Comparable {
@@ -128,15 +160,48 @@ struct ReviewerVerdict: Encodable, Hashable, Sendable {
 struct PRLabel: Encodable, Hashable, Sendable {
     var name: String
     var color: String
+    var id: String? = nil
+    var description: String? = nil
 }
 
-/// What GitHub knows about a PR's discussion: the timeline newest first, plus the summary the inspector shows.
+/// What GitHub lets the viewer do to the PR or issue itself.
+struct ViewerAbilities: Encodable, Hashable, Sendable {
+    var update = false              // title, description, draft state
+    var react = false
+    var comment = false
+    var close = false
+    var reopen = false
+    var label = false
+    var assign = false
+    var merge = false               // write access to the repo
+    var review = false              // a PR the viewer didn't open
+
+    /// `viewerPermission` values that can push, and so merge.
+    static func canWrite(_ permission: String?) -> Bool {
+        ["ADMIN", "MAINTAIN", "WRITE"].contains(permission ?? "")
+    }
+}
+
+/// What GitHub knows about a PR's discussion: the timeline newest first, plus the summary the inspector shows. An
+/// issue's discussion fills the same shape, with no checks, reviews or merge state.
 struct PRConversation: Encodable, Hashable, Sendable {
     var url: String
     var updatedAt: Date
     var viewer: String
+    var id = ""                     // the node id mutations take
+    var viewerAvatarURL: String?
+    var can = ViewerAbilities()
+    var viewerDidAuthor = false
+    var reactions: [ReactionGroup] = []
+    var assignees: [GitHubActor] = []
     var state: String               // OPEN, MERGED or CLOSED
     var isDraft: Bool
+    var isIssue = false
+    var stateReason: String?        // an issue's COMPLETED, NOT_PLANNED or REOPENED
+    var title = ""
+    var body = ""
+    var headRef: String?
+    var baseRef: String?
     var mergeable: String           // MERGEABLE, CONFLICTING or UNKNOWN
     var mergeStateStatus: String?
     var reviewDecision: String?
@@ -167,38 +232,121 @@ struct ConversationVisit: Equatable {
     var pane: ReviewPane
 }
 
-/// A review's GitHub conversation: fetched on selection, kept until the PR list reports a newer update.
+/// What a conversation is about: the PR or issue it is fetched from.
+enum ConversationSubject: Hashable, Sendable {
+    case pullRequest(PullRequestRef)
+    case issue(PullRequestRef)
+
+    var ref: PullRequestRef {
+        switch self {
+        case .pullRequest(let ref), .issue(let ref): ref
+        }
+    }
+
+    @concurrent func fetch() async throws -> PRConversation {
+        switch self {
+        case .pullRequest(let ref): try await ConversationClient.fetch(ref)
+        case .issue(let ref): try await ConversationClient.fetchIssue(repo: ref.repo, number: ref.number)
+        }
+    }
+}
+
+/// A PR's or issue's GitHub conversation: fetched on selection, kept until the PR list reports a newer update, and
+/// changed through `perform`.
 @MainActor
 @Observable
 final class ConversationModel {
+    /// Debug runs print the `gh` commands that would change GitHub instead of running them.
+    static var dryRun = false
+
     private(set) var conversation: PRConversation?
     private(set) var isLoading = false
     private(set) var errorMessage: String?
+    /// The last change GitHub refused, for the banner over the page.
+    var actionError: String?
     /// When the user last looked at this conversation before the current visit.
     private(set) var seenBefore: Date?
+    private(set) var subject: ConversationSubject?
 
     func load(_ ref: PullRequestRef) async {
+        await load(.pullRequest(ref))
+    }
+
+    func load(_ subject: ConversationSubject) async {
+        self.subject = subject
         guard !isLoading else { return }
         isLoading = true
         defer { isLoading = false }
         do {
-            conversation = try await ConversationClient.fetch(ref)
+            conversation = try await subject.fetch()
             errorMessage = nil
         } catch {
             errorMessage = GitHubClient.describe(error)
         }
     }
 
+    func reload() async {
+        if let subject { await load(subject) }
+    }
+
     /// Fetches unless the cached copy is at least as new as the PR list's `updatedAt`.
     func loadIfStale(_ ref: PullRequestRef, updatedAt: Date?) async {
-        if let conversation, updatedAt.map({ $0 <= conversation.updatedAt }) ?? true { return }
-        await load(ref)
+        await loadIfStale(.pullRequest(ref), updatedAt: updatedAt)
+    }
+
+    func loadIfStale(_ subject: ConversationSubject, updatedAt: Date?) async {
+        if let conversation, self.subject == subject, updatedAt.map({ $0 <= conversation.updatedAt }) ?? true { return }
+        await load(subject)
     }
 
     /// A poll reported a newer update, or CI changing, which doesn't move `updatedAt`.
     func isStale(comparedWith pr: RemotePR?) -> Bool {
         guard let conversation, let pr, !isLoading else { return false }
         return pr.updatedAt > conversation.updatedAt || pr.checksFailed != conversation.checksFailing
+    }
+
+    /// Runs what the page asked for when the viewer may; false when it wasn't allowed or GitHub refused.
+    func perform(_ request: ConversationRequest) async -> Bool {
+        guard let conversation, let mutations = request.mutations(for: conversation) else {
+            actionError = "GitHub doesn't let you do that here."
+            return false
+        }
+        return await perform(mutations)
+    }
+
+    /// Shows the change at once, runs it, then refetches; a refusal refetches too, which undoes the optimistic copy.
+    func perform(_ mutations: [ConversationMutation]) async -> Bool {
+        guard var updated = conversation else { return false }
+        for mutation in mutations { updated = updated.applying(mutation) }
+        conversation = updated
+        actionError = nil
+        for mutation in mutations {
+            do {
+                try await Self.run(mutation, dryRun: Self.dryRun)
+            } catch {
+                actionError = "Couldn't \(mutation.verb): \(GitHubClient.describe(error))"
+                await reload()
+                return false
+            }
+        }
+        if !Self.dryRun { await reload() }
+        return true
+    }
+
+    @concurrent static func run(_ mutation: ConversationMutation, dryRun: Bool) async throws {
+        if dryRun {
+            print("dry run: \(Shell.displayLine(mutation.arguments))\(mutation.input.map { " <<< \($0)" } ?? "")")
+            return
+        }
+        let output = try await Shell.run(mutation.arguments, stdin: mutation.input)
+        _ = try GraphQLResponse<MutationPayload>.decode(Data(output.utf8)).payload()
+    }
+
+    private struct MutationPayload: Decodable {}
+
+    /// Debug snapshots: shows a conversation with parts the real one lacks, e.g. a review thread.
+    func simulate(_ conversation: PRConversation) {
+        self.conversation = conversation
     }
 
     /// Starts a visit: dots stay on what is newer than the previous visit until the next one.

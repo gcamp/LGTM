@@ -2,44 +2,69 @@ import SwiftUI
 
 /// The inspector's Reviewers section: who is asked and where they stand, with add, remove and re-request.
 struct ReviewersSection: View {
-    let model: ReviewModel
+    let reviewers: ReviewersModel
+    let conversation: ConversationModel
+    /// Where picks go; nil when the viewer can't change reviewers, which leaves the list read-only.
+    let destination: ReviewerDestination?
+    let ref: PullRequestRef?
+    var context: ReviewContext?
+    var files: [DiffFile] = []
     @State private var showsPicker = DebugUI.showsReviewerPicker
     @State private var removing: ReviewerEntry?
 
+    init(
+        reviewers: ReviewersModel, conversation: ConversationModel, destination: ReviewerDestination?, ref: PullRequestRef?,
+        context: ReviewContext? = nil, files: [DiffFile] = []
+    ) {
+        self.reviewers = reviewers
+        self.conversation = conversation
+        self.destination = destination
+        self.ref = ref
+        self.context = context
+        self.files = files
+    }
+
+    /// A review's: a trial or draft holds picks until it is published.
+    init(model: ReviewModel) {
+        let destination = model.context.flatMap { ReviewerDestination.resolve($0, isDraft: model.conversation.conversation?.isDraft) }
+        let editable = model.conversation.conversation.map(\.can.update) ?? true
+        self.init(
+            reviewers: model.reviewers, conversation: model.conversation, destination: editable ? destination : nil,
+            ref: model.pullRequestRef, context: model.context, files: model.files)
+    }
+
     var body: some View {
-        let reviewers = model.reviewers
-        let conversation = model.conversation.conversation
-        let destination = model.context.flatMap { ReviewerDestination.resolve($0, isDraft: conversation?.isDraft) }
-        let entries = reviewers.entries(conversation: conversation, destination: destination)
+        let github = conversation.conversation
+        let entries = reviewers.entries(conversation: github, destination: destination)
         Section("Reviewers") {
             if entries.isEmpty {
                 Text("No reviewers").font(.caption).foregroundStyle(.secondary)
             }
             ForEach(entries) { entry in
-                ReviewerRow(entry: entry) {
-                    if entry.status == .held {
-                        remove(entry, destination: destination)
-                    } else {
-                        removing = entry
+                if destination == nil {
+                    ReviewerRow(entry: entry)
+                } else {
+                    ReviewerRow(entry: entry) {
+                        if entry.status == .held {
+                            remove(entry, destination: destination)
+                        } else {
+                            removing = entry
+                        }
+                    } rerequest: {
+                        guard let ref else { return }
+                        Task { await reviewers.rerequest(entry.actor.login, on: ref, conversation: conversation) }
                     }
-                } rerequest: {
-                    guard let ref = model.pullRequestRef else { return }
-                    Task { await reviewers.rerequest(entry.actor.login, on: ref, conversation: model.conversation) }
                 }
             }
-            if let destination, conversation.map({ $0.state == "OPEN" }) ?? true {
+            if let destination, github.map({ $0.state == "OPEN" }) ?? true {
                 Button("Add Reviewer…", systemImage: "plus") { showsPicker = true }
                     .buttonStyle(.borderless)
                     .popover(isPresented: $showsPicker, arrowEdge: .leading) {
-                        AddReviewerPicker(reviewers: reviewers, excluded: reviewers.excluded(entries, conversation: conversation)) {
+                        AddReviewerPicker(reviewers: reviewers, excluded: reviewers.excluded(entries, conversation: github)) {
                             candidate in
-                            Task { await reviewers.add(candidate, to: destination, conversation: model.conversation) }
+                            Task { await reviewers.add(candidate, to: destination, conversation: conversation) }
                         }
-                        .task {
-                            if let context = model.context {
-                                await reviewers.loadSuggestions(context: context, ref: model.pullRequestRef, files: model.files)
-                            }
-                        }
+                        .task { await reviewers.loadSuggestions(ref: ref, files: files) }
                     }
                 if destination.holdsReviewers && entries.contains(where: { $0.status == .held }) {
                     Text("Will be requested when published. GitHub doesn't notify reviewers of a draft.")
@@ -51,8 +76,8 @@ struct ReviewersSection: View {
                 Text(error).font(.caption).foregroundStyle(.red)
             }
         }
-        .task(id: model.context?.trial) {
-            if let context = model.context { reviewers.prepare(context) }
+        .task(id: context?.trial) {
+            if let context { reviewers.prepare(context) }
         }
         .confirmationDialog(
             "Remove the review request for \(removing?.actor.login ?? "")?", isPresented: removingBinding, presenting: removing
@@ -65,10 +90,7 @@ struct ReviewersSection: View {
 
     private func remove(_ entry: ReviewerEntry, destination: ReviewerDestination?) {
         guard let destination else { return }
-        Task {
-            await model.reviewers.remove(
-                entry.actor.login, from: destination, ref: model.pullRequestRef, conversation: model.conversation)
-        }
+        Task { await reviewers.remove(entry.actor.login, from: destination, ref: ref, conversation: conversation) }
     }
 
     private var removingBinding: Binding<Bool> {
@@ -76,10 +98,11 @@ struct ReviewersSection: View {
     }
 }
 
-private struct ReviewerRow: View {
+/// A reviewer and their status; without `remove` and `rerequest` it only shows them, as in the inbox.
+struct ReviewerRow: View {
     let entry: ReviewerEntry
-    let remove: () -> Void
-    let rerequest: () -> Void
+    var remove: (() -> Void)?
+    var rerequest: (() -> Void)?
 
     var body: some View {
         HStack(spacing: 6) {
@@ -94,13 +117,13 @@ private struct ReviewerRow: View {
                 .foregroundStyle(style.color)
             if entry.isPending {
                 ProgressView().controlSize(.mini)
-            } else if entry.canRemove {
+            } else if let remove, entry.canRemove {
                 Button("Remove", systemImage: "xmark.circle.fill", action: remove)
                     .labelStyle(.iconOnly)
                     .buttonStyle(.borderless)
                     .foregroundStyle(.secondary)
                     .help(entry.status == .held ? "Don't request \(entry.actor.login)" : "Remove the review request")
-            } else if entry.canRerequest {
+            } else if let rerequest, entry.canRerequest {
                 Button("Re-request Review", systemImage: "arrow.clockwise", action: rerequest)
                     .labelStyle(.iconOnly)
                     .buttonStyle(.borderless)
@@ -108,8 +131,8 @@ private struct ReviewerRow: View {
             }
         }
         .contextMenu {
-            if entry.canRerequest { Button("Re-request Review", action: rerequest) }
-            if entry.canRemove { Button(entry.status == .held ? "Don't Request" : "Remove Request", action: remove) }
+            if let rerequest, entry.canRerequest { Button("Re-request Review", action: rerequest) }
+            if let remove, entry.canRemove { Button(entry.status == .held ? "Don't Request" : "Remove Request", action: remove) }
         }
     }
 }

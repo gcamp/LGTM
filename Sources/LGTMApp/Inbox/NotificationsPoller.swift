@@ -195,6 +195,12 @@ final class InboxPoller {
         publish()
     }
 
+    /// Debug snapshots: lists made-up threads, e.g. kinds the account's inbox doesn't have.
+    func simulate(adding items: [InboxItem]) {
+        fetched = (fetched + items).sorted { $0.updatedAt > $1.updatedAt }
+        publish()
+    }
+
     // MARK: - Actions
 
     func item(_ id: InboxItem.ID) -> InboxItem? {
@@ -242,6 +248,11 @@ final class InboxPoller {
     func doneOnPage(_ id: InboxItem.ID) {
         guard let item = item(id) else { return }
         markDone([item])
+    }
+
+    /// Subscribes to or mutes the thread; false when GitHub refused.
+    func setSubscribed(_ subscribed: Bool, _ item: InboxItem) async -> Bool {
+        await send(subscribed ? NotificationsClient.subscribeCommand(item.id) : NotificationsClient.unsubscribeCommand(item.id))
     }
 
     @discardableResult

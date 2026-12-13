@@ -2,11 +2,16 @@ import Foundation
 
 /// Queries through `gh api graphql`.
 enum GraphQL {
-    /// Strings go with -f, so none is read as a number or an @file; ints with -F, so gh sends them as numbers.
+    /// Strings go with -f, so none is read as a number or an @file; ints with -F, so gh sends them as numbers; string
+    /// arrays as repeated `key[]=` fields.
     static func arguments(_ query: String, _ variables: KeyValuePairs<String, any Sendable> = [:]) -> [String] {
         var args = ["gh", "api", "graphql", "-f", "query=\(query)"]
         for (key, value) in variables {
-            args += [value is Int ? "-F" : "-f", "\(key)=\(value)"]
+            if let values = value as? [String] {
+                args += values.flatMap { ["-f", "\(key)[]=\($0)"] }
+            } else {
+                args += [value is Int ? "-F" : "-f", "\(key)=\(value)"]
+            }
         }
         return args
     }

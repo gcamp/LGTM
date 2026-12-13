@@ -1,0 +1,176 @@
+import Foundation
+import Observation
+
+/// How an opened inbox thread shows: rendered by LGTM, or as its github.com page.
+enum InboxViewMode: String, CaseIterable, Identifiable, Sendable {
+    case native, web
+
+    var id: String { rawValue }
+
+    /// The user's pick, unless this thread was sent to its GitHub page just this once.
+    static func resolve(preferred: InboxViewMode, showsPageOnce: Bool) -> InboxViewMode {
+        showsPageOnce ? .web : preferred
+    }
+
+    static var preferred: InboxViewMode {
+        UserDefaults.standard.string(forKey: Preferences.inboxViewModeKey).flatMap(InboxViewMode.init(rawValue:)) ?? .native
+    }
+}
+
+/// What LGTM can render for a thread: a PR's or an issue's conversation, or only a summary of the notification.
+enum InboxSubject: Hashable, Sendable {
+    case pullRequest(PullRequestRef)
+    case issue(PullRequestRef)
+    case summary
+
+    init(_ item: InboxItem) {
+        guard let number = item.number else {
+            self = .summary
+            return
+        }
+        let ref = PullRequestRef(repo: item.repo, number: number)
+        switch item.kind {
+        case .pullRequest: self = .pullRequest(ref)
+        case .issue: self = .issue(ref)
+        default: self = .summary
+        }
+    }
+
+    var ref: PullRequestRef? {
+        switch self {
+        case .pullRequest(let ref), .issue(let ref): ref
+        case .summary: nil
+        }
+    }
+
+    var conversation: ConversationSubject? {
+        switch self {
+        case .pullRequest(let ref): .pullRequest(ref)
+        case .issue(let ref): .issue(ref)
+        case .summary: nil
+        }
+    }
+
+    /// The page's key, so a PR and an issue never share view state.
+    var key: String? {
+        switch self {
+        case .pullRequest(let ref): "inbox:pr:\(ref.repo)#\(ref.number)"
+        case .issue(let ref): "inbox:issue:\(ref.repo)#\(ref.number)"
+        case .summary: nil
+        }
+    }
+
+    /// The native toggle's title.
+    var title: String {
+        self == .summary ? "Summary" : "Conversation"
+    }
+}
+
+/// The conversations of opened inbox threads, fetched on open and again once the thread moves past them.
+@MainActor
+@Observable
+final class InboxThreadModel {
+    private(set) var models: [String: ConversationModel] = [:]
+    @ObservationIgnored private var reviewers: [String: ReviewersModel] = [:]
+    /// Threads the user unsubscribed from here, until they subscribe again.
+    private(set) var unsubscribed: Set<InboxItem.ID> = []
+
+    /// The thread's conversation model once it started loading.
+    func model(for subject: InboxSubject) -> ConversationModel? {
+        subject.key.flatMap { models[$0] }
+    }
+
+    /// The model a page event names.
+    func model(key: String) -> ConversationModel? {
+        models[key]
+    }
+
+    /// Made when the thread first loads, never while a view reads the models.
+    private func makeModel(for subject: InboxSubject) -> ConversationModel? {
+        guard let key = subject.key else { return nil }
+        if let model = models[key] { return model }
+        let model = ConversationModel()
+        models[key] = model
+        return model
+    }
+
+    func reviewers(for subject: InboxSubject) -> ReviewersModel {
+        let key = subject.key ?? ""
+        if let model = reviewers[key] { return model }
+        let model = ReviewersModel()
+        if let ref = subject.ref { model.prepare(repo: ref.repo) }
+        reviewers[key] = model
+        return model
+    }
+
+    func conversation(for subject: InboxSubject) -> PRConversation? {
+        subject.key.flatMap { models[$0]?.conversation }
+    }
+
+    func isLoading(_ subject: InboxSubject) -> Bool {
+        subject.key.flatMap { models[$0]?.isLoading } ?? false
+    }
+
+    func error(for subject: InboxSubject) -> String? {
+        subject.key.flatMap { key in models[key].flatMap { $0.conversation == nil ? $0.errorMessage : nil } }
+    }
+
+    /// Fetches unless the cached copy is at least as new as the notification.
+    func loadIfStale(_ item: InboxItem) async {
+        let subject = InboxSubject(item)
+        guard let conversation = subject.conversation else { return }
+        await makeModel(for: subject)?.loadIfStale(conversation, updatedAt: item.updatedAt)
+    }
+
+    func load(_ subject: InboxSubject) async {
+        guard let conversation = subject.conversation else { return }
+        await makeModel(for: subject)?.load(conversation)
+    }
+
+    /// The timeline for the page; the pane covers it with its own loading and error states.
+    func timeline(for subject: InboxSubject) -> ConversationDocument? {
+        guard let key = subject.key, let conversation = models[key]?.conversation else { return nil }
+        return ConversationDocument(key: key, conversation: conversation, seenBefore: nil, loading: false, error: nil)
+    }
+
+    /// Mutes the thread on GitHub until someone mentions the user, or subscribes them again.
+    func setSubscribed(_ subscribed: Bool, _ item: InboxItem, inbox: InboxPoller) async {
+        if subscribed { unsubscribed.remove(item.id) } else { unsubscribed.insert(item.id) }
+        if await !inbox.setSubscribed(subscribed, item) {
+            if subscribed { unsubscribed.insert(item.id) } else { unsubscribed.remove(item.id) }
+        }
+    }
+}
+
+/// The page header of a thread's conversation: the PR's or issue's title, state and description, with why it's here.
+enum InboxThreadHeader {
+    static func make(_ item: InboxItem, conversation: PRConversation, key: String) -> DiffHeader {
+        DiffHeader(
+            key: key, title: conversation.title.isEmpty ? item.title : conversation.title, body: conversation.body,
+            meta: meta(item, conversation: conversation), number: item.number.map { "#\($0)" }, state: state(of: conversation),
+            editable: conversation.can.update)
+    }
+
+    /// The pill: an issue closed as done reads as completed, one closed otherwise as not planned.
+    static func state(of conversation: PRConversation) -> String {
+        switch conversation.state {
+        case "MERGED": return "merged"
+        case "CLOSED" where conversation.isIssue: return conversation.stateReason == "NOT_PLANNED" ? "not-planned" : "completed"
+        case "CLOSED": return "closed"
+        default: return conversation.isDraft ? "draft" : "open"
+        }
+    }
+
+    static func meta(_ item: InboxItem, conversation: PRConversation) -> [DiffHeader.Item] {
+        var items: [DiffHeader.Item] = [.init(text: item.repo, url: "https://github.com/\(item.repo)")]
+        if let head = conversation.headRef, let base = conversation.baseRef {
+            items.append(.init(text: "\(head) → \(base)", copy: head))
+        }
+        if let author = conversation.author {
+            items.append(.init(text: author.login, avatar: author.avatarURL))
+        }
+        items.append(.init(text: item.reasonLabel))
+        items.append(.init(text: "updated \(item.updatedAt.formatted(.relative(presentation: .named)))", minor: true))
+        return items
+    }
+}

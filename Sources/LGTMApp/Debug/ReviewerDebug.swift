@@ -69,7 +69,7 @@ enum ReviewerDebug {
 
     private static func load(_ model: ReviewModel, context: ReviewContext) async {
         model.reviewers.prepare(context)
-        await model.reviewers.loadSuggestions(context: context, ref: model.pullRequestRef, files: model.files)
+        await model.reviewers.loadSuggestions(ref: model.pullRequestRef, files: model.files)
     }
 
     private static func snapshot(_ target: ReviewTarget, app: DebugApp) async throws {

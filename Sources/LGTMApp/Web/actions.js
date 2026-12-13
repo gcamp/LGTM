@@ -178,6 +178,7 @@ function jumpToComment(id) {
 }
 
 function handleAction(element) {
+  if (handleDiscussionAction(element)) return;
   const id = element.dataset.id;
   const fileIndex = Number(element.dataset.f);
   switch (element.dataset.action) {
@@ -210,6 +211,8 @@ function handleAction(element) {
 }
 
 document.addEventListener("click", (event) => {
+  // A click anywhere else closes an open dropdown.
+  if (!event.target.closest(".menu-wrap") && closeMenus()) return;
   const actionElement = event.target.closest("[data-action]");
   if (actionElement) {
     handleAction(actionElement);
@@ -227,6 +230,8 @@ document.addEventListener("mousedown", (event) => {
 });
 
 document.addEventListener("keydown", (event) => {
+  if (handleDiscussionKey(event)) return;
+  if (event.key === "Escape" && closeMenus()) return;
   const id = event.target.id;
   if (id === "h-title-input" || id === "h-body-input") {
     if (event.key === "Enter" && (event.metaKey || id === "h-title-input")) {
@@ -260,6 +265,7 @@ document.addEventListener("keydown", (event) => {
 });
 
 document.addEventListener("input", (event) => {
+  handleDiscussionInput(event);
   if (event.target.id === "new-text") state.draftText = event.target.value;
   if (event.target.id.startsWith("reply-")) state.replyDrafts[event.target.id.slice("reply-".length)] = event.target.value;
 });

@@ -57,6 +57,15 @@ enum NotificationsClient {
         ["gh", "api", "--method", "DELETE", "notifications/threads/\(threadPath(id))"]
     }
 
+    /// GitHub's Unsubscribe: no more notifications until the user comments or is mentioned.
+    static func unsubscribeCommand(_ id: InboxItem.ID) -> [String] {
+        ["gh", "api", "--method", "DELETE", "notifications/threads/\(threadPath(id))/subscription"]
+    }
+
+    static func subscribeCommand(_ id: InboxItem.ID) -> [String] {
+        ["gh", "api", "--method", "PUT", "notifications/threads/\(threadPath(id))/subscription", "-F", "ignored=false"]
+    }
+
     /// Thread ids are numeric; anything else must not reach the API path.
     private static func threadPath(_ id: InboxItem.ID) -> String {
         id.allSatisfy(\.isNumber) ? id : "invalid"

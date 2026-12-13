@@ -1,10 +1,17 @@
 import Foundation
 
-/// Fetches a PR's timeline, review threads and checks with one GraphQL query through `gh`, read-only.
+/// Fetches a PR's timeline, review threads and checks, or an issue's comments, with one GraphQL query through `gh`, read-only.
 enum ConversationClient {
     static let hunkLines = 4
 
     private static let actorFields = "login __typename avatarUrl(size: 48)"
+    private static let reactionFields = "reactionGroups { content viewerHasReacted reactors { totalCount } }"
+    private static let commentAbilities = "viewerCanUpdate viewerCanDelete viewerCanReact \(reactionFields)"
+    private static let subjectFields = """
+        id locked viewerCanUpdate viewerCanReact viewerCanClose viewerCanReopen viewerCanLabel viewerCanAssign viewerDidAuthor \
+        \(reactionFields) assignees(first: 10) { nodes { id login avatarUrl(size: 48) } } \
+        labels(first: 20) { nodes { id name color description } }
+        """
     private static let reviewerFields = """
         __typename ... on User { login avatarUrl(size: 48) } ... on Team { name combinedSlug } ... on Bot { login } \
         ... on Mannequin { login }
@@ -12,11 +19,12 @@ enum ConversationClient {
 
     static let query = """
         query($owner: String!, $name: String!, $number: Int!) {
-          viewer { login }
+          viewer { login avatarUrl(size: 48) }
           repository(owner: $owner, name: $name) {
+            viewerPermission
             pullRequest(number: $number) {
               url updatedAt state isDraft mergeable mergeStateStatus reviewDecision author { \(actorFields) }
-              labels(first: 20) { nodes { name color } }
+              title body headRefName baseRefName \(subjectFields)
               reviewRequests(first: 20) { nodes { requestedReviewer { \(reviewerFields) } } }
               latestReviews(first: 30) { nodes { author { \(actorFields) } state } }
               commits(last: 1) { nodes { commit { statusCheckRollup { state contexts(first: 50) { nodes {
@@ -25,9 +33,9 @@ enum ConversationClient {
                 ... on StatusContext { context state targetUrl }
               } } } } } }
               reviewThreads(first: 100) { nodes {
-                id isResolved isOutdated path line originalLine
+                id isResolved isOutdated path line originalLine viewerCanReply viewerCanResolve viewerCanUnresolve
                 comments(first: 50) { nodes {
-                  id author { \(actorFields) } body createdAt url diffHunk pullRequestReview { id }
+                  id author { \(actorFields) } body createdAt url diffHunk pullRequestReview { id } \(commentAbilities)
                 } }
               } }
               timelineItems(last: 100, itemTypes: [ISSUE_COMMENT, PULL_REQUEST_REVIEW, PULL_REQUEST_COMMIT,
@@ -35,8 +43,9 @@ enum ConversationClient {
                 REOPENED_EVENT, HEAD_REF_FORCE_PUSHED_EVENT, LABELED_EVENT]) {
                 nodes {
                   __typename
-                  ... on IssueComment { id author { \(actorFields) } body createdAt url }
-                  ... on PullRequestReview { id author { \(actorFields) } body state submittedAt createdAt url }
+                  ... on IssueComment { id author { \(actorFields) } body createdAt url \(commentAbilities) }
+                  ... on PullRequestReview { id author { \(actorFields) } body state submittedAt createdAt url
+                    viewerCanUpdate viewerCanReact \(reactionFields) }
                   ... on PullRequestCommit { id url commit { abbreviatedOid messageHeadline committedDate
                     author { user { \(actorFields) } name } } }
                   ... on ReviewRequestedEvent { id createdAt actor { \(actorFields) } requestedReviewer { \(reviewerFields) } }
@@ -55,6 +64,31 @@ enum ConversationClient {
         }
         """
 
+    static let issueQuery = """
+        query($owner: String!, $name: String!, $number: Int!) {
+          viewer { login avatarUrl(size: 48) }
+          repository(owner: $owner, name: $name) {
+            viewerPermission
+            issue(number: $number) {
+              url updatedAt state stateReason title body author { \(actorFields) } \(subjectFields)
+              timelineItems(last: 100, itemTypes: [ISSUE_COMMENT, CLOSED_EVENT, REOPENED_EVENT, LABELED_EVENT]) {
+                nodes {
+                  __typename
+                  ... on IssueComment { id author { \(actorFields) } body createdAt url \(commentAbilities) }
+                  ... on ClosedEvent { id createdAt actor { \(actorFields) } url stateReason }
+                  ... on ReopenedEvent { id createdAt actor { \(actorFields) } }
+                  ... on LabeledEvent { id createdAt actor { \(actorFields) } label { name color } }
+                }
+              }
+            }
+          }
+        }
+        """
+
+    @concurrent static func fetchIssue(repo: String, number: Int) async throws -> PRConversation {
+        try parseIssue(await GraphQL.pullRequest(issueQuery, repo: repo, number: number))
+    }
+
     @concurrent static func fetch(_ ref: PullRequestRef) async throws -> PRConversation {
         try parse(await GraphQL.pullRequest(query, repo: ref.repo, number: ref.number))
     }
@@ -66,15 +100,101 @@ enum ConversationClient {
             url: pr.url, updatedAt: pr.updatedAt, viewer: payload?.viewer?.login ?? "", state: pr.state,
             isDraft: pr.isDraft, mergeable: pr.mergeable, mergeStateStatus: pr.mergeStateStatus,
             reviewDecision: pr.reviewDecision)
+        conversation.title = pr.title ?? ""
+        conversation.body = pr.body ?? ""
+        conversation.headRef = pr.headRefName
+        conversation.baseRef = pr.baseRefName
         conversation.author = pr.author?.actor
-        conversation.labels = pr.labels.nodes.map { PRLabel(name: $0.name, color: $0.color) }
+        applySubject(from: data, to: &conversation)
+        conversation.can.review = !conversation.viewerDidAuthor && conversation.can.comment && pr.state == "OPEN"
         conversation.reviewers = reviewers(pr)
         let rollup = pr.commits.nodes.first?.commit.statusCheckRollup
         conversation.checksState = rollup?.state
         conversation.checks = (rollup?.contexts.nodes ?? []).compactMap(\.entry).sorted { $0.state < $1.state }
         conversation.unresolvedThreads = pr.reviewThreads.nodes.count { !$0.isResolved }
-        conversation.items = TimelineBuilder(pr: pr).items()
+        conversation.items = TimelineBuilder(url: pr.url, nodes: pr.timelineItems.nodes, threads: pr.reviewThreads.nodes).items()
         return conversation
+    }
+
+    static func parseIssue(_ data: Data) throws -> PRConversation {
+        let payload = try GraphQLResponse<ConversationResponse.IssuePayload>.decode(data, with: StateCoding.decoder()).payload()
+        guard let issue = payload?.repository?.issue else { throw GitHubError.graphQL("no such issue") }
+        var conversation = PRConversation(
+            url: issue.url, updatedAt: issue.updatedAt, viewer: payload?.viewer?.login ?? "", state: issue.state, isDraft: false,
+            isIssue: true, stateReason: issue.stateReason, title: issue.title, body: issue.body, mergeable: "UNKNOWN")
+        conversation.author = issue.author?.actor
+        applySubject(from: data, to: &conversation)
+        conversation.items = TimelineBuilder(url: issue.url, nodes: issue.timelineItems.nodes, threads: []).items()
+        return conversation
+    }
+
+    /// The fields a PR and an issue share: ids, the viewer's abilities, reactions, labels and assignees.
+    private static func applySubject(from data: Data, to conversation: inout PRConversation) {
+        guard let payload = try? GraphQLResponse<ConversationResponse.SubjectPayload>.decode(data).data,
+              let subject = payload.repository?.pullRequest ?? payload.repository?.issue
+        else { return }
+        let writer = ViewerAbilities.canWrite(payload.repository?.viewerPermission)
+        conversation.id = subject.id ?? ""
+        conversation.viewerAvatarURL = payload.viewer?.avatarUrl
+        conversation.viewerDidAuthor = subject.viewerDidAuthor ?? false
+        conversation.can = ViewerAbilities(
+            update: subject.viewerCanUpdate ?? false, react: subject.viewerCanReact ?? false,
+            comment: subject.id != nil && (subject.locked == false || writer), close: subject.viewerCanClose ?? false,
+            reopen: subject.viewerCanReopen ?? false, label: subject.viewerCanLabel ?? false,
+            assign: subject.viewerCanAssign ?? false, merge: writer)
+        conversation.reactions = subject.reactionGroups.reactions
+        conversation.labels = (subject.labels?.nodes ?? []).map {
+            PRLabel(name: $0.name, color: $0.color, id: $0.id, description: $0.description)
+        }
+        conversation.assignees = (subject.assignees?.nodes ?? []).map {
+            GitHubActor(login: $0.login, isBot: false, avatarURL: $0.avatarUrl, id: $0.id)
+        }
+    }
+
+    // MARK: - Labels and assignees, read-only
+
+    static let labelsQuery = """
+        query($owner: String!, $name: String!) {
+          repository(owner: $owner, name: $name) { labels(first: 100, orderBy: {field: NAME, direction: ASC}) {
+            nodes { id name color description }
+          } }
+        }
+        """
+
+    static let assignableQuery = """
+        query($owner: String!, $name: String!, $q: String!) {
+          viewer { id login avatarUrl(size: 48) }
+          repository(owner: $owner, name: $name) { assignableUsers(query: $q, first: 20) { nodes { id login name avatarUrl(size: 48) } } }
+        }
+        """
+
+    /// Every label the repo has, by name.
+    @concurrent static func labels(repo: String) async throws -> [PRLabel] {
+        guard let (owner, name) = GitHubRepo.split(repo) else { return [] }
+        let data = try await GraphQL.run(labelsQuery, ["owner": owner, "name": name])
+        return try parseLabels(data)
+    }
+
+    static func parseLabels(_ data: Data) throws -> [PRLabel] {
+        let payload = try GraphQLResponse<ConversationResponse.LabelsPayload>.decode(data).payload()
+        return (payload?.repository?.labels.nodes ?? []).map {
+            PRLabel(name: $0.name, color: $0.color, id: $0.id, description: $0.description)
+        }
+    }
+
+    /// People who can be assigned matching `query`, the viewer first.
+    @concurrent static func assignable(repo: String, query: String) async throws -> [GitHubActor] {
+        guard let (owner, name) = GitHubRepo.split(repo) else { return [] }
+        let data = try await GraphQL.run(assignableQuery, ["owner": owner, "name": name, "q": query])
+        let payload = try GraphQLResponse<ConversationResponse.AssignablePayload>.decode(data).payload()
+        var users = (payload?.repository?.assignableUsers.nodes ?? []).map {
+            GitHubActor(login: $0.login, isBot: false, avatarURL: $0.avatarUrl, id: $0.id)
+        }
+        if let viewer = payload?.viewer, query.isEmpty || viewer.login.localizedCaseInsensitiveContains(query) {
+            users.removeAll { $0.login == viewer.login }
+            users.insert(GitHubActor(login: viewer.login, isBot: false, avatarURL: viewer.avatarUrl, id: viewer.id), at: 0)
+        }
+        return users
     }
 
     /// Pending review requests first, then each reviewer's latest review; a request outranks an older review.
@@ -95,20 +215,22 @@ enum ConversationClient {
 
 /// Turns the timeline nodes and review threads into items, newest first.
 private struct TimelineBuilder {
-    let pr: ConversationResponse.PullRequest
+    let url: String
+    let nodes: [ConversationResponse.Node]
+    let threads: [ConversationResponse.Thread]
 
     func items() -> [TimelineItem] {
-        let reviewIds = Set(pr.timelineItems.nodes.compactMap { $0.__typename == "PullRequestReview" ? $0.id : nil })
+        let reviewIds = Set(nodes.compactMap { $0.__typename == "PullRequestReview" ? $0.id : nil })
         var byReview: [String: [ConversationThread]] = [:]
         var reviewOrder: [String] = []
-        for thread in pr.reviewThreads.nodes {
+        for thread in threads {
             for (reviewId, part) in parts(of: thread) {
                 if byReview[reviewId] == nil { reviewOrder.append(reviewId) }
                 byReview[reviewId, default: []].append(part)
             }
         }
         var items: [TimelineItem] = []
-        for node in pr.timelineItems.nodes {
+        for node in nodes {
             guard var item = item(for: node) else { continue }
             if item.kind == .commits, let last = items.last, last.kind == .commits {
                 items[items.count - 1] = merged(last, item)
@@ -156,7 +278,11 @@ private struct TimelineBuilder {
         return order.map { reviewId in
             let isOrigin = reviewId == originId
             let part = ConversationThread(
-                id: "\(thread.id)-\(reviewId)", path: thread.path, line: thread.line ?? thread.originalLine,
+                id: "\(thread.id)-\(reviewId)", threadId: thread.id,
+                can: ThreadAbilities(
+                    reply: thread.viewerCanReply ?? false, resolve: thread.viewerCanResolve ?? false,
+                    unresolve: thread.viewerCanUnresolve ?? false),
+                path: thread.path, line: thread.line ?? thread.originalLine,
                 isResolved: thread.isResolved, isOutdated: thread.isOutdated, hunk: hunk,
                 comments: isOrigin ? comments.map(\.comment) : grouped[reviewId] ?? [],
                 replyTo: isOrigin ? nil : first.comment)
@@ -185,12 +311,19 @@ private struct TimelineBuilder {
         switch node.__typename {
         case "IssueComment":
             guard let at else { return nil }
-            return TimelineItem(id: id, kind: .comment, at: at, actor: actor, url: node.url, body: node.body ?? "")
+            var item = TimelineItem(id: id, kind: .comment, at: at, actor: actor, url: node.url, body: node.body ?? "")
+            item.can = node.abilities
+            item.reactions = node.reactionGroups.reactions
+            return item
         case "PullRequestReview":
             guard let at, node.state != "PENDING" else { return nil }
-            return TimelineItem(
+            var item = TimelineItem(
                 id: id, kind: .review, at: at, actor: actor, url: node.url,
                 body: (node.body ?? "").trimmingCharacters(in: .whitespacesAndNewlines), verdict: node.state)
+            item.can = node.abilities
+            item.can.delete = false
+            item.reactions = node.reactionGroups.reactions
+            return item
         case "PullRequestCommit":
             guard let commit = node.commit, let oid = commit.abbreviatedOid, let date = commit.committedDate else { return nil }
             let entry = CommitEntry(oid: oid, headline: commit.messageHeadline ?? "", url: node.url, at: date)
@@ -203,7 +336,7 @@ private struct TimelineBuilder {
 
     private func event(_ node: ConversationResponse.Node, id: String, actor: GitHubActor?) -> TimelineItem? {
         guard let at = node.createdAt else { return nil }
-        var item = TimelineItem(id: id, kind: .comment, at: at, actor: actor, url: node.url ?? pr.url)
+        var item = TimelineItem(id: id, kind: .comment, at: at, actor: actor, url: node.url ?? url)
         switch node.__typename {
         case "ReviewRequestedEvent":
             item.kind = .reviewRequested
@@ -213,7 +346,9 @@ private struct TimelineBuilder {
         case "MergedEvent":
             item.kind = .merged
             item.detail = node.commit?.abbreviatedOid
-        case "ClosedEvent": item.kind = .closed
+        case "ClosedEvent":
+            item.kind = .closed
+            item.detail = node.stateReason
         case "ReopenedEvent": item.kind = .reopened
         case "HeadRefForcePushedEvent":
             item.kind = .forcePushed
@@ -234,8 +369,22 @@ enum ConversationResponse {
         var viewer: Viewer?
         var repository: Repository?
     }
-    struct Viewer: Decodable { var login: String }
-    struct Repository: Decodable { var pullRequest: PullRequest? }
+    struct Viewer: Decodable {
+        var login: String
+        var avatarUrl: String?
+    }
+    struct Repository: Decodable {
+        var viewerPermission: String?
+        var pullRequest: PullRequest?
+    }
+    struct IssuePayload: Decodable {
+        struct Repository: Decodable {
+            var viewerPermission: String?
+            var issue: Issue?
+        }
+        var viewer: Viewer?
+        var repository: Repository?
+    }
 
     struct Actor: Decodable {
         var login: String
@@ -306,6 +455,13 @@ enum ConversationResponse {
         var commit: Commit
     }
 
+    struct Reaction: Decodable {
+        struct Count: Decodable { var totalCount: Int }
+        var content: String
+        var viewerHasReacted: Bool
+        var reactors: Count
+    }
+
     struct Comment: Decodable {
         struct Review: Decodable { var id: String }
         var id: String
@@ -315,16 +471,25 @@ enum ConversationResponse {
         var url: String?
         var diffHunk: String?
         var pullRequestReview: Review?
+        var viewerCanUpdate: Bool?
+        var viewerCanDelete: Bool?
+        var viewerCanReact: Bool?
+        var reactionGroups: [Reaction]?
 
         var comment: ConversationComment {
             ConversationComment(
-                id: id, author: author?.actor ?? GitHubActor(login: "ghost", isBot: false), body: body, at: createdAt, url: url)
+                id: id, author: author?.actor ?? GitHubActor(login: "ghost", isBot: false), body: body, at: createdAt, url: url,
+                can: CommentAbilities(update: viewerCanUpdate ?? false, delete: viewerCanDelete ?? false, react: viewerCanReact ?? false),
+                reactions: reactionGroups.reactions)
         }
     }
     struct Thread: Decodable {
         var id: String
         var isResolved: Bool
         var isOutdated: Bool
+        var viewerCanReply: Bool?
+        var viewerCanResolve: Bool?
+        var viewerCanUnresolve: Bool?
         var path: String
         var line: Int?
         var originalLine: Int?
@@ -362,6 +527,70 @@ enum ConversationResponse {
         var beforeCommit: ShortCommit?
         var afterCommit: ShortCommit?
         var label: Label?
+        var stateReason: String?    // an issue's ClosedEvent: COMPLETED or NOT_PLANNED
+        var viewerCanUpdate: Bool?
+        var viewerCanDelete: Bool?
+        var viewerCanReact: Bool?
+        var reactionGroups: [Reaction]?
+
+        var abilities: CommentAbilities {
+            CommentAbilities(update: viewerCanUpdate ?? false, delete: viewerCanDelete ?? false, react: viewerCanReact ?? false)
+        }
+    }
+
+    /// What a PR and an issue share; decoded from the same object as their own fields.
+    struct Subject: Decodable {
+        struct Label: Decodable {
+            var id: String?
+            var name: String
+            var color: String
+            var description: String?
+        }
+        struct Assignee: Decodable {
+            var id: String
+            var login: String
+            var avatarUrl: String?
+        }
+        var id: String?
+        var locked: Bool?
+        var viewerCanUpdate: Bool?
+        var viewerCanReact: Bool?
+        var viewerCanClose: Bool?
+        var viewerCanReopen: Bool?
+        var viewerCanLabel: Bool?
+        var viewerCanAssign: Bool?
+        var viewerDidAuthor: Bool?
+        var reactionGroups: [Reaction]?
+        var assignees: Connection<Assignee>?
+        var labels: Connection<Label>?
+    }
+
+    struct LabelsPayload: Decodable {
+        struct Repository: Decodable { var labels: Connection<Subject.Label> }
+        var repository: Repository?
+    }
+
+    struct AssignablePayload: Decodable {
+        struct User: Decodable {
+            var id: String
+            var login: String
+            var name: String?
+            var avatarUrl: String?
+        }
+        struct Repository: Decodable { var assignableUsers: Connection<User> }
+        var viewer: User?
+        var repository: Repository?
+    }
+
+    /// The query's payload again, read for the shared fields only.
+    struct SubjectPayload: Decodable {
+        struct Repository: Decodable {
+            var viewerPermission: String?
+            var pullRequest: Subject?
+            var issue: Subject?
+        }
+        var viewer: Viewer?
+        var repository: Repository?
     }
 
     struct PullRequest: Decodable {
@@ -373,7 +602,10 @@ enum ConversationResponse {
         var mergeStateStatus: String?
         var reviewDecision: String?
         var author: Actor?
-        var labels: Connection<Node.Label>
+        var title: String?
+        var body: String?
+        var headRefName: String?
+        var baseRefName: String?
         var reviewRequests: Connection<Request>
         var latestReviews: Connection<LatestReview>
         var commits: Connection<CommitNode>
@@ -381,4 +613,23 @@ enum ConversationResponse {
         var timelineItems: Connection<Node>
     }
 
+    struct Issue: Decodable {
+        var url: String
+        var updatedAt: Date
+        var state: String
+        var stateReason: String?
+        var title: String
+        var body: String
+        var author: Actor?
+        var timelineItems: Connection<Node>
+    }
+}
+
+extension Optional<[ConversationResponse.Reaction]> {
+    /// Only the emoji someone used.
+    var reactions: [ReactionGroup] {
+        (self ?? []).filter { $0.reactors.totalCount > 0 }.map {
+            ReactionGroup(content: $0.content, count: $0.reactors.totalCount, viewerHasReacted: $0.viewerHasReacted)
+        }
+    }
 }

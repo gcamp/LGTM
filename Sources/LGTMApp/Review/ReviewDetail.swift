@@ -76,6 +76,7 @@ struct ReviewDetail: View {
                         }
                         if pane == .conversation {
                             ConversationActionBar(model: model)
+                            ConversationErrorBanner(model: model.conversation)
                         } else if let pr = store.handleablePR(model.target) {
                             HandledBanner(pr: pr)
                         }
@@ -86,10 +87,12 @@ struct ReviewDetail: View {
 
     private var header: DiffHeader? {
         guard let context = model.context else { return nil }
+        let editsGitHub = model.editsTitleOnGitHub
         return DiffHeader(
             key: model.target.storageKey, title: context.title, body: context.body, meta: metadata(context),
-            editNote: context.trial == nil ? "Kept in \(AppName.display) and applied to the PR when you publish." : nil,
-            number: context.pullRequest.map { "#\($0.number)" }, state: headerState(context))
+            editNote: context.trial == nil && !editsGitHub ? "Kept in \(AppName.display) and applied to the PR when you publish." : nil,
+            number: context.pullRequest.map { "#\($0.number)" }, state: headerState(context),
+            editable: model.conversation.conversation.map { $0.can.update || !editsGitHub })
     }
 
     /// The conversation knows merged and closed; before it loads, the context's draft flag decides.
@@ -193,8 +196,14 @@ struct ReviewDetail: View {
             }
         }
         ToolbarItemGroup(placement: .primaryAction) {
-            Button("Send Review to Claude", systemImage: "paperplane") { window.sheet = .send }
-                .help("Send your comments to the Claude session (⌘↩)")
+            if model.canSubmitToGitHub {
+                DestinationPicker(model: model)
+            }
+            Button(model.destination.sendTitle, systemImage: model.destination == .claude ? "paperplane" : "checkmark.bubble") {
+                window.sheet = .send
+            }
+            .help(model.destination == .claude
+                ? "Send your comments to the Claude session (⌘↩)" : "Submit your comments as a review on GitHub (⌘↩)")
             Button("Publish", systemImage: "checkmark.seal") { window.confirmingPublish = true }
                 .help(publishExplanation)
                 .disabled(!model.canPublish)

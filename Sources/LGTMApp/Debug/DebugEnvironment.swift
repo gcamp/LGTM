@@ -22,6 +22,9 @@ enum DebugEnvironment {
     static var scroll: String? { values["LGTM_DEBUG_SCROLL"] }
     /// LGTM_DEBUG_WEBPANE=1: also opens the timeline's first GitHub link over the review.
     static var opensWebPane: Bool { flag("LGTM_DEBUG_WEBPANE") }
+    /// LGTM_DEBUG_DESTINATION=1: a PR snapshot also types a comment and renders the send UI for Claude and for GitHub,
+    /// then dry-runs the GitHub review. Needs LGTM_HOME.
+    static var snapshotsDestinations: Bool { flag("LGTM_DEBUG_DESTINATION") }
     /// LGTM_DEBUG_HANDLE=1: toggles a changes-requested PR's handled mark and renders it again. Needs LGTM_HOME.
     static var togglesHandled: Bool { flag("LGTM_DEBUG_HANDLE") }
     /// LGTM_DEBUG_FILTER=needs-me, or comma-separated statuses: filters a project snapshot's sidebar.
@@ -34,6 +37,9 @@ enum DebugEnvironment {
     static var acceptsSuggestions: Bool { flag("LGTM_DEBUG_ACCEPT") }
     /// LGTM_DEBUG_QUERY=<text>: what the reviewer search types.
     static var reviewerQuery: String? { values["LGTM_DEBUG_QUERY"] }
+
+    /// LGTM_DEBUG_LIVE=1: lets `live-actions` write to its playground repo.
+    static var runsLiveActions: Bool { flag("LGTM_DEBUG_LIVE") }
 
     // MARK: - Delivery and quick actions
 

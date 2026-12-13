@@ -10,4 +10,8 @@ enum DebugUI {
     /// Opens the Add Reviewer popover with `reviewerQuery` typed.
     static var showsReviewerPicker = false
     static var reviewerQuery = ""
+    /// The review kind the send sheet starts on, e.g. APPROVE.
+    static var reviewVerdict: String?
+    /// Opens the inspector's label picker.
+    static var showsLabelPicker = false
 }

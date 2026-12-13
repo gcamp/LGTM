@@ -51,6 +51,7 @@ final class ReviewModel {
         self.replyStore = replyStore
         self.runTracker = runTracker
         self.draft = ReviewDraft.load(for: target)
+        self.chosenDestination = ReviewDestination.chosen(for: target)
         if let jobId = draft.delivery?.run?.jobId, let at = draft.delivery?.at, Date.now.timeIntervalSince(at) < 12 * 3600 {
             runTracker?.watch(jobId)
         }
@@ -160,7 +161,8 @@ final class ReviewModel {
         }
         for key in byComment.keys { byComment[key]?.sort(by: DiffThreads.Message.chronological) }
         overall.sort(by: DiffThreads.Message.chronological)
-        return DiffThreads(key: target.storageKey, comments: comments, threads: byComment, overall: overall)
+        return DiffThreads(
+            key: target.storageKey, comments: comments, threads: byComment, overall: overall, destination: destination.rawValue)
     }
 
     func handle(_ event: DiffWebEvent) {
@@ -306,6 +308,68 @@ final class ReviewModel {
         return true
     }
 
+    // MARK: - Destination
+
+    /// The user's pick this review, if any; remembered across launches.
+    private(set) var chosenDestination: ReviewDestination?
+
+    /// Only a GitHub PR can take a review on GitHub; a trial, even one mirrored by a draft, talks to Claude.
+    var canSubmitToGitHub: Bool {
+        if case .pullRequest = target { return true }
+        return false
+    }
+
+    var destination: ReviewDestination {
+        guard canSubmitToGitHub else { return .claude }
+        if let chosenDestination { return chosenDestination }
+        return ReviewDestination.defaultFor(
+            isPullRequest: true, viewerDidAuthor: conversation.conversation?.viewerDidAuthor,
+            hasSession: context?.sessionId != nil || deliverySessionId != nil)
+    }
+
+    func setDestination(_ destination: ReviewDestination) {
+        chosenDestination = destination
+        if !Self.keepsPicksInMemory { ReviewDestination.remember(destination, for: target) }
+    }
+
+    /// Debug runs pick a destination without remembering it.
+    static var keepsPicksInMemory = false
+
+    /// Posts the pending line comments and the overall note as a GitHub review; Claude's threads stay as they are.
+    func submitGitHubReview(event: ConversationMutation.ReviewEvent) async -> Bool {
+        guard let ref = pullRequestRef, !isSending else { return false }
+        if conversation.conversation == nil { await conversation.load(ref) }
+        guard let github = conversation.conversation, !github.id.isEmpty else {
+            errorMessage = conversation.errorMessage ?? "Couldn't load the pull request from GitHub."
+            return false
+        }
+        let pending = draft.pendingComments
+        let threads = pending.compactMap(DraftReviewThread.init)
+        let body = draft.overallComment.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !threads.isEmpty || !body.isEmpty || event == .approve else {
+            errorMessage = ReviewError.nothingToSend.localizedDescription
+            return false
+        }
+        isSending = true
+        defer { isSending = false }
+        let mutation: ConversationMutation = threads.isEmpty
+            ? .review(pullRequestId: github.id, event: event, body: body)
+            : .submitReview(pullRequestId: github.id, event: event, body: body, threads: threads)
+        guard await conversation.perform([mutation]) else {
+            errorMessage = conversation.actionError
+            conversation.actionError = nil
+            return false
+        }
+        let sent = Set(pending.map(\.id))
+        draft.comments.removeAll { sent.contains($0.id) }
+        draft.overallComment = ""
+        persistDraft()
+        statusMessage = threads.isEmpty ? "Submitted your review on GitHub."
+            : "Submitted your review with \(threads.count == 1 ? "1 comment" : "\(threads.count) comments") on GitHub."
+        if let context, let tip = diff?.tip { try? recordReviewedHead(tip, context: context) }
+        return true
+    }
+
     /// Sends just the queued replies on one thread.
     func sendFollowUps(on id: String) async {
         guard let context, let thread = draft.comments.first(where: { $0.id == id }), let shortId = thread.shortId else { return }
@@ -410,8 +474,25 @@ final class ReviewModel {
         }
     }
 
+    /// A ready PR has no publish step to carry the edit, so it goes to GitHub right away.
+    var editsTitleOnGitHub: Bool {
+        guard context?.pullRequest != nil, let github = conversation.conversation else { return false }
+        return !(github.isDraft && github.state == "OPEN")
+    }
+
     func saveTitleAndBody(title: String, body: String) {
         guard var context else { return }
+        if editsTitleOnGitHub, let github = conversation.conversation, let pullRequest = context.pullRequest {
+            context.title = title
+            context.body = body
+            self.context = context
+            var state = PullRequestState.load(repo: pullRequest.repo, number: pullRequest.number)
+            state.title = nil
+            state.body = nil
+            try? state.save(repo: pullRequest.repo, number: pullRequest.number)
+            Task { _ = await conversation.perform([.editPullRequest(id: github.id, title: title, body: body)]) }
+            return
+        }
         do {
             if var trial = context.trial {
                 trial.title = title

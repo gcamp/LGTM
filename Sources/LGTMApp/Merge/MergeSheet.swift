@@ -18,6 +18,11 @@ extension AppStore {
         mergePrompt = MergePrompt(repo: pr.repo, number: pr.number, title: pr.title)
     }
 
+    /// A PR that may not be listed, e.g. someone else's opened from the inbox.
+    func promptMerge(_ ref: PullRequestRef, title: String) {
+        mergePrompt = MergePrompt(repo: ref.repo, number: ref.number, title: title)
+    }
+
     /// Drops a merged PR from the lists now; the next poll would only catch up once search does.
     func noteMerged(_ id: RemotePR.ID) {
         mergedPRs.insert(id)

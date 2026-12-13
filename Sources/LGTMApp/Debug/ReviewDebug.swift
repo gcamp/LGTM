@@ -60,6 +60,9 @@ enum ReviewDebug {
     private static func snapshot(_ target: ReviewTarget, app: DebugApp) async throws {
         let store = app.store
         let hub = app.hub
+        ConversationModel.dryRun = true
+        ReviewersModel.dryRun = true
+        ReviewModel.keepsPicksInMemory = true
         store.replyStore.start()
         await app.loadProjectState()
         if case .pullRequest(let repo, let number) = target, store.listedPR(target) == nil {
@@ -81,6 +84,7 @@ enum ReviewDebug {
         }
         if model.pullRequestRef != nil {
             try await snapshotPanes(model, window: window, state: state)
+            if DebugEnvironment.snapshotsDestinations { try await snapshotDestinations(model, window: window, state: state) }
         } else {
             try await DebugSnapshot.capture(window, name: "review", webView: state.page.webView)
         }
@@ -141,6 +145,35 @@ enum ReviewDebug {
         state.show(.changes, for: model)
         try await Task.sleep(for: .seconds(1))
         try await DebugSnapshot.capture(window, name: "changes", webView: webView)
+    }
+
+    /// A comment typed on the diff, then the toolbar and send sheet with Claude and with GitHub picked; ends with a
+    /// dry-run GitHub review, which prints the request it would send.
+    private static func snapshotDestinations(_ model: ReviewModel, window: NSWindow, state: MainWindowState) async throws {
+        guard DebugEnvironment.usesCopy else { return print("LGTM_DEBUG_DESTINATION needs LGTM_HOME: it saves a comment") }
+        state.show(.changes, for: model)
+        try await Task.sleep(for: .seconds(1))
+        _ = try await state.page.webView.callAsyncJavaScript(
+            simulatedComment, arguments: ["commentText": DebugEnvironment.comment], contentWorld: .page)
+        print("destination by default: \(model.destination.rawValue), pending: \(model.draft.pendingComments.map(\.location))")
+        for destination in ReviewDestination.allCases {
+            model.setDestination(destination)
+            DebugUI.reviewVerdict = destination == .github ? "COMMENT" : nil
+            try await Task.sleep(for: .seconds(1))
+            if let comment = model.draft.pendingComments.first { state.page.call("jumpToComment", comment.id) }
+            try await Task.sleep(for: .seconds(0.5))
+            try await DebugSnapshot.capture(window, name: "send-\(destination.rawValue)-diff", webView: state.page.webView)
+            state.sheet = .send
+            try await DebugSnapshot.wait(seconds: 5) { window.attachedSheet != nil }
+            try await Task.sleep(for: .seconds(1))
+            if let sheet = window.attachedSheet {
+                try await DebugSnapshot.capture([DebugSnapshot.Shot(name: "send-\(destination.rawValue)-sheet", window: sheet)])
+            }
+            state.sheet = nil
+            try await Task.sleep(for: .seconds(1))
+        }
+        let submitted = await model.submitGitHubReview(event: .comment)
+        print("dry-run GitHub review: \(submitted ? "ok" : model.errorMessage ?? "failed"), pending left: \(model.draft.pendingComments.count)")
     }
 
     /// Clicks the timeline's first "Open on GitHub" and snapshots the page it opens over the review.
