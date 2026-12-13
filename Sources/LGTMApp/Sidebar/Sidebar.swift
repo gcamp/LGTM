@@ -26,64 +26,54 @@ struct Sidebar: View {
             selection: selection, collapsed: collapsed, expandedTails: expandedTails, collapsedSections: collapsedSections)
         let sidebar = layout.shown
         List(selection: $selection) {
+            // Headers are plain rows: a Section header gets macOS's own hover chevron beside ours.
             if showsInbox && !store.inbox.isEmpty {
-                Section {
-                    if !collapsedSections.contains(.inbox) {
-                        ForEach(store.inbox) { item in
-                            InboxSidebarRow(item: item).tag(SidebarSelection.inbox(item.id))
-                        }
-                        Button {
-                            hub.confirmingAllInboxDone = true
-                        } label: {
-                            Text("Mark all \(store.inbox.count) as done").frame(maxWidth: .infinity)
-                        }
-                        .buttonStyle(.bordered)
-                        .controlSize(.large)
-                        .padding(.vertical, 4)
+                let unread = store.unreadInbox.count
+                SidebarSectionHeader(
+                    title: "Inbox", symbol: "tray", isExpanded: sectionExpansion(.inbox), count: store.inbox.count, badge: unread,
+                    badgeHelp: "\(unread) unread of \(store.inbox.count)")
+                if !collapsedSections.contains(.inbox) {
+                    ForEach(store.inbox) { item in
+                        InboxSidebarRow(item: item).tag(SidebarSelection.inbox(item.id))
                     }
-                } header: {
-                    let unread = store.unreadInbox.count
-                    SidebarSectionHeader(
-                        title: "Inbox", symbol: "tray", isExpanded: sectionExpansion(.inbox), count: store.inbox.count, badge: unread,
-                        badgeHelp: "\(unread) unread of \(store.inbox.count)")
+                    Button {
+                        hub.confirmingAllInboxDone = true
+                    } label: {
+                        Text("Mark all \(store.inbox.count) as done").frame(maxWidth: .infinity)
+                    }
+                    .buttonStyle(.bordered)
+                    .controlSize(.large)
+                    .padding(.vertical, 4)
                 }
             }
             let suggestions = projects.suggestions
             if !suggestions.isEmpty {
-                Section {
-                    if !collapsedSections.contains(.suggestions) {
-                        ForEach(suggestions) { suggestion in
-                            SuggestionRow(suggestion: suggestion, titles: titles(of: suggestion, in: sidebar.loose))
-                        }
+                SidebarSectionHeader(
+                    title: "Suggested Projects", symbol: "sparkles", isExpanded: sectionExpansion(.suggestions), count: suggestions.count)
+                if !collapsedSections.contains(.suggestions) {
+                    ForEach(suggestions) { suggestion in
+                        SuggestionRow(suggestion: suggestion, titles: titles(of: suggestion, in: sidebar.loose))
                     }
-                } header: {
-                    SidebarSectionHeader(
-                        title: "Suggested Projects", symbol: "sparkles", isExpanded: sectionExpansion(.suggestions), count: suggestions.count)
                 }
             }
             if !layout.groups.isEmpty {
-                Section {
-                    if !collapsedSections.contains(.projects) {
-                        ForEach(layout.groups) { section in
-                            if let group = section.group {
-                                DisclosureGroup(isExpanded: expansion(of: group.id)) {
-                                    rows(section)
-                                } label: {
-                                    ProjectHeader(group: group, tail: section.tail).tag(SidebarSelection.project(group.id))
-                                }
+                SidebarSectionHeader(title: "Projects", symbol: "rectangle.stack", isExpanded: sectionExpansion(.projects), count: layout.groups.count)
+                if !collapsedSections.contains(.projects) {
+                    ForEach(layout.groups) { section in
+                        if let group = section.group {
+                            DisclosureGroup(isExpanded: expansion(of: group.id)) {
+                                rows(section)
+                            } label: {
+                                ProjectHeader(group: group, tail: section.tail).tag(SidebarSelection.project(group.id))
                             }
                         }
                     }
-                } header: {
-                    SidebarSectionHeader(title: "Projects", symbol: "rectangle.stack", isExpanded: sectionExpansion(.projects), count: layout.groups.count)
                 }
             }
             if let loose = layout.loose {
-                Section {
-                    if !loose.isCollapsed { rows(loose) }
-                } header: {
-                    SidebarSectionHeader(title: "PRs", symbol: Octicon.gitPullRequest.symbol, isExpanded: sectionExpansion(.prs), count: loose.tail.actionable.count)
-                }
+                SidebarSectionHeader(
+                    title: "PRs", symbol: Octicon.gitPullRequest.symbol, isExpanded: sectionExpansion(.prs), count: loose.tail.actionable.count)
+                if !loose.isCollapsed { rows(loose) }
             }
             let archived = store.projects.filter(\.archived).count
             if archived > 0 {

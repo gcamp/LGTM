@@ -11,7 +11,7 @@ struct SidebarSectionHeader: View {
     var badge = 0
     var badgeHelp = ""
     @State private var isHovered = false
-    private static let chevronShift: CGFloat = 9
+    private static let chevronShift: CGFloat = 20
 
     var body: some View {
         Button {
@@ -57,6 +57,8 @@ struct SidebarSectionHeader: View {
         .onHover { isHovered = $0 }
         .help(isExpanded ? "Collapse \(title)" : "Expand \(title)")
         .accessibilityValue(isExpanded ? "Expanded" : "Collapsed")
+        .accessibilityAddTraits(.isHeader)
+        .padding(.top, 8)
     }
 }
 
