@@ -93,9 +93,9 @@ struct ProjectNotesSection: View {
 struct ProjectNotesPreview: View {
     @Environment(ProjectStore.self) private var projects
     let project: Project
-    @State private var notes = ""
 
     var body: some View {
+        let notes = projects.cachedNotes(project.id)
         Group {
             if ProjectStore.hasNotes(notes, name: project.name) {
                 MarkdownView(markdown: notes)
@@ -106,8 +106,6 @@ struct ProjectNotesPreview: View {
                     .foregroundStyle(.secondary)
             }
         }
-        .task(id: project.id) { notes = projects.notes(project.id) }
-        .onChange(of: projects.notesRevision) { notes = projects.notes(project.id) }
     }
 }
 

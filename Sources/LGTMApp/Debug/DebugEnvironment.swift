@@ -38,6 +38,11 @@ enum DebugEnvironment {
     /// LGTM_DEBUG_QUERY=<text>: what the reviewer search types.
     static var reviewerQuery: String? { values["LGTM_DEBUG_QUERY"] }
 
+    /// LGTM_DEBUG_ROUNDS=<n>: how many times `bench:selection` walks the projects (default 3).
+    static var rounds: Int { number("LGTM_DEBUG_ROUNDS").map(Int.init) ?? 3 }
+    /// LGTM_DEBUG_FROM=project or review: `bench:selection` times only projects selected after that; both by default.
+    static var benchFrom: String { values["LGTM_DEBUG_FROM"] ?? "both" }
+
     /// LGTM_DEBUG_LIVE=1: lets `live-actions` write to its playground repo.
     static var runsLiveActions: Bool { flag("LGTM_DEBUG_LIVE") }
 

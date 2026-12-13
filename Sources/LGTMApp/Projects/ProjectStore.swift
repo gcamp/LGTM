@@ -7,8 +7,8 @@ import Observation
 @MainActor
 @Observable
 final class ProjectStore {
-    /// Bumped on every change under the Projects folder, so an open project page re-reads its NOTES.md.
-    private(set) var notesRevision = 0
+    /// Every project's NOTES.md, re-read on each change under the Projects folder, so pages never read the disk.
+    private(set) var notesText: [ProjectID: String] = [:]
     /// Projects whose NOTES.md has more than the heading `create` writes.
     private(set) var projectsWithNotes: Set<ProjectID> = []
     private(set) var dismissed: Set<String> = []
@@ -53,8 +53,9 @@ final class ProjectStore {
     }
 
     private func notesChanged() {
-        notesRevision += 1
-        let ids = Set(store.projects.filter { Self.hasNotes(notes($0.id), name: $0.name) }.map(\.id))
+        let texts = Dictionary(store.projects.map { ($0.id, notes($0.id)) }) { first, _ in first }
+        if notesText != texts { notesText = texts }
+        let ids = Set(store.projects.filter { Self.hasNotes(texts[$0.id] ?? "", name: $0.name) }.map(\.id))
         if projectsWithNotes != ids { projectsWithNotes = ids }
     }
 
@@ -101,6 +102,11 @@ final class ProjectStore {
 
     func notesURL(for id: ProjectID) -> URL {
         ProjectRecords.notesURL(id, in: db)
+    }
+
+    /// The notes as last read, for views.
+    func cachedNotes(_ id: ProjectID) -> String {
+        notesText[id] ?? ""
     }
 
     func notes(_ id: ProjectID) -> String {

@@ -19,6 +19,7 @@ import Foundation
 /// - `inbox-shelf`: GitHub's notification bar forms on a thread page, and Done pressed with GitHub blocked
 /// - `send:<cwd>:<text>`: delivers <text> live to the only Claude session in <cwd>
 /// - `launch`: when each source arrives at launch and how the sidebar's rows fill, in ms since the process started
+/// - `bench:selection`: how long the main window takes to show a new sidebar selection (main-thread CPU and wall time)
 @MainActor
 enum DebugCommands {
     static func run(_ command: String, app: DebugApp) {
@@ -37,6 +38,7 @@ enum DebugCommands {
         if await QuickActionDebug.run(command, app: app) { return true }
         if await LiveActionsDebug.run(command, app: app) { return true }
         if await LaunchDebug.run(command, app: app) { return true }
+        if await SelectionDebug.run(command, app: app) { return true }
         guard command == "claude-health" else { return false }
         await ClaudeHealthDebug.run(hub: app.hub)
         return true

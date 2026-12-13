@@ -7,7 +7,6 @@ struct ProjectPage: View {
     @Environment(ReviewHub.self) private var hub
     let projectId: ProjectID
     @State private var name = ""
-    @State private var notes = ""
     @State private var draft = ""
     @State private var isEditing = false
     @State private var sessionError: String?
@@ -16,7 +15,8 @@ struct ProjectPage: View {
     var body: some View {
         if let group = projects.group(projectId) {
             ScrollView {
-                VStack(alignment: .leading, spacing: 22) {
+                // Lazy stacks lay out only what is on screen; long notes made switching projects slow.
+                LazyVStack(alignment: .leading, spacing: 22) {
                     header(group.project)
                     notesSection
                     sessionsSection(group)
@@ -28,13 +28,9 @@ struct ProjectPage: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
             }
             .navigationSubtitle(projects.notesURL(for: projectId).path)
-            .onAppear {
-                name = group.project.name
-                notes = projects.notes(projectId)
-            }
+            .onAppear { name = group.project.name }
             .task { recentMerges = await RecentMerges.load() }
             .onChange(of: group.project.name) { _, new in name = new }
-            .onChange(of: projects.notesRevision) { notes = projects.notes(projectId) }
             .alert(AppName.display, isPresented: errorBinding) {
                 Button("OK") { sessionError = nil }
             } message: {
@@ -68,6 +64,8 @@ struct ProjectPage: View {
 
     // MARK: - Notes
 
+    private var notes: String { projects.cachedNotes(projectId) }
+
     private var notesSection: some View {
         VStack(alignment: .leading, spacing: 8) {
             HStack {
@@ -77,7 +75,6 @@ struct ProjectPage: View {
                     Button("Cancel") { isEditing = false }
                     Button("Save") {
                         projects.saveNotes(projectId, draft)
-                        notes = draft
                         isEditing = false
                     }
                     .keyboardShortcut("s")
@@ -163,7 +160,7 @@ struct ProjectPage: View {
     // MARK: - Items
 
     private func itemsSection(_ group: ProjectGroup) -> some View {
-        VStack(alignment: .leading, spacing: 8) {
+        LazyVStack(alignment: .leading, spacing: 8) {
             Text("Pull Requests and Trials").font(.title2.weight(.semibold))
             if group.items.isEmpty {
                 Text("Nothing open.").foregroundStyle(.secondary)
@@ -230,8 +227,8 @@ struct MarkdownView: View {
     let markdown: String
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            ForEach(Array(MarkdownBlock.parse(markdown).enumerated()), id: \.offset) { _, block in
+        LazyVStack(alignment: .leading, spacing: 8) {
+            ForEach(Array(MarkdownCache.blocks(markdown).enumerated()), id: \.offset) { _, block in
                 view(for: block)
             }
         }
@@ -241,19 +238,19 @@ struct MarkdownView: View {
     @ViewBuilder private func view(for block: MarkdownBlock) -> some View {
         switch block {
         case .heading(let level, let text):
-            Text(AttributedString(inlineMarkdown: text))
+            Text(MarkdownCache.inline(text))
                 .font(level == 1 ? .title2.weight(.semibold) : level == 2 ? .title3.weight(.semibold) : .headline)
                 .padding(.top, level <= 2 ? 6 : 2)
         case .paragraph(let text):
-            Text(AttributedString(inlineMarkdown: text))
+            Text(MarkdownCache.inline(text))
         case .bullet(let indent, let marker, let text):
             HStack(alignment: .firstTextBaseline, spacing: 6) {
                 Text(marker).foregroundStyle(.secondary)
-                Text(AttributedString(inlineMarkdown: text))
+                Text(MarkdownCache.inline(text))
             }
             .padding(.leading, CGFloat(indent) * 16)
         case .quote(let text):
-            Text(AttributedString(inlineMarkdown: text))
+            Text(MarkdownCache.inline(text))
                 .foregroundStyle(.secondary)
                 .padding(.leading, 10)
                 .overlay(alignment: .leading) { Rectangle().fill(.quaternary).frame(width: 3) }
@@ -266,6 +263,30 @@ struct MarkdownView: View {
         case .rule:
             Divider()
         }
+    }
+}
+
+/// Parsed notes and inline markdown by their text, so a page opened again doesn't parse them again.
+@MainActor
+enum MarkdownCache {
+    private static var documents: [String: [MarkdownBlock]] = [:]
+    private static var inlines: [String: AttributedString] = [:]
+    private static let limit = 4000
+
+    static func blocks(_ markdown: String) -> [MarkdownBlock] {
+        if let blocks = documents[markdown] { return blocks }
+        if documents.count >= limit / 100 { documents = [:] }
+        let blocks = MarkdownBlock.parse(markdown)
+        documents[markdown] = blocks
+        return blocks
+    }
+
+    static func inline(_ text: String) -> AttributedString {
+        if let string = inlines[text] { return string }
+        if inlines.count >= limit { inlines = [:] }
+        let string = AttributedString(inlineMarkdown: text)
+        inlines[text] = string
+        return string
     }
 }
 

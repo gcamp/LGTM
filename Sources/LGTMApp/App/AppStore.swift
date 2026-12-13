@@ -5,13 +5,13 @@ import Observation
 @MainActor
 @Observable
 final class AppStore {
-    var localTrials: [LocalTrial] = []
-    var remotePRs: [RemotePR] = []
+    var localTrials: [LocalTrial] = [] { didSet { groupingCache = nil } }
+    var remotePRs: [RemotePR] = [] { didSet { groupingCache = nil } }
     /// GitHub notification threads, read and unread, newest first.
     var inbox: [InboxItem] = []
-    var projects: [Project] = []
-    var sessionIndex = SessionIndex()
-    var showsArchivedProjects = false
+    var projects: [Project] = [] { didSet { groupingCache = nil } }
+    var sessionIndex = SessionIndex() { didSet { groupingCache = nil } }
+    var showsArchivedProjects = false { didSet { groupingCache = nil } }
     var lastError: String?
     /// Snoozed PRs and trials by `ReviewTarget.snoozeKey`, and the snooze sheet the window shows.
     var snoozes: [String: SnoozeRecord]
@@ -19,6 +19,8 @@ final class AppStore {
     /// The PR the merge sheet is open for, and those merged this session, kept out until search catches up.
     var mergePrompt: MergePrompt?
     var mergedPRs: Set<RemotePR.ID> = []
+    /// `sidebar` as last computed; every view update asked for it several times.
+    @ObservationIgnored private var groupingCache: SidebarGrouping?
     @ObservationIgnored let tipWatcher = BranchTipWatcher()
     @ObservationIgnored let replyStore: ReplyStore
     @ObservationIgnored let runTracker = BackgroundRunTracker()
@@ -36,9 +38,13 @@ final class AppStore {
 
     /// The main window's sidebar: every trial and open PR, grouped by project.
     var sidebar: SidebarGrouping {
-        ProjectMembership.grouping(
-            projects: projects, trials: localTrials, pullRequests: remotePRs, index: sessionIndex,
-            includeArchived: showsArchivedProjects)
+        // Reading every input first keeps the views that use the grouping observing them.
+        let (projects, trials, pullRequests, index, includeArchived) = (projects, localTrials, remotePRs, sessionIndex, showsArchivedProjects)
+        if let groupingCache { return groupingCache }
+        let grouping = ProjectMembership.grouping(
+            projects: projects, trials: trials, pullRequests: pullRequests, index: index, includeArchived: includeArchived)
+        groupingCache = grouping
+        return grouping
     }
 
     /// The project holding a review, archived ones included.
