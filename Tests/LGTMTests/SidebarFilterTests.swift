@@ -135,6 +135,11 @@ struct SidebarFilterTests {
             sidebar, statuses: statuses, needsUser: [], filter: needsMe, selection: [], collapsed: ["b"], expandedTails: [])
         #expect(layout.groups.map(\.id) == ["a", "b", "c"] && layout.groups[1].isCollapsed)
         #expect(layout.loose?.tail.actionable == [ready])
+
+        let folded = SidebarLayout(
+            sidebar, statuses: statuses, needsUser: [], filter: SidebarFilter(), selection: [], collapsed: [], expandedTails: [],
+            collapsedSections: [.projects])
+        #expect(folded.reviewOrder(selection: []) == [ready].map(\.target))
     }
 
     private func order(

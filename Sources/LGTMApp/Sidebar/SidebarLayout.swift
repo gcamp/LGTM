@@ -1,5 +1,10 @@
 import Foundation
 
+/// The sidebar's top-level sections, which the user can each collapse.
+enum SidebarSectionKey: String, CaseIterable {
+    case inbox, suggestions, projects, prs
+}
+
 /// The sidebar below the inbox as it is shown: filtered, split into tails, with each disclosure's state.
 /// The rows and Next/Previous Review both read it, so keyboard navigation walks exactly the visible rows.
 struct SidebarLayout: Equatable {
@@ -28,18 +33,22 @@ struct SidebarLayout: Equatable {
 
     init(
         _ sidebar: SidebarGrouping, statuses: [ReviewTarget: Set<SidebarStatus>], needsUser: Set<ReviewTarget>,
-        filter: SidebarFilter, selection: Set<SidebarSelection>, collapsed: Set<ProjectID>, expandedTails: Set<String>
+        filter: SidebarFilter, selection: Set<SidebarSelection>, collapsed: Set<ProjectID>, expandedTails: Set<String>,
+        collapsedSections: Set<SidebarSectionKey> = []
     ) {
         shown = filter.apply(to: sidebar, statuses: statuses, keeping: selection)
         for group in shown.groups {
             let tail = SidebarTail(group.items, statuses: statuses, needsUser: needsUser, filtering: filter.isActive)
             groups.append(Section(
-                id: group.id, group: group, tail: tail, isCollapsed: collapsed.contains(group.id),
+                id: group.id, group: group, tail: tail,
+                isCollapsed: collapsedSections.contains(.projects) || collapsed.contains(group.id),
                 isTailExpanded: expandedTails.contains(group.id)))
         }
         if !shown.loose.isEmpty {
             let tail = SidebarTail(shown.loose, statuses: statuses, needsUser: needsUser, filtering: filter.isActive)
-            loose = Section(id: Self.looseKey, tail: tail, isTailExpanded: expandedTails.contains(Self.looseKey))
+            loose = Section(
+                id: Self.looseKey, tail: tail, isCollapsed: collapsedSections.contains(.prs),
+                isTailExpanded: expandedTails.contains(Self.looseKey))
         }
     }
 

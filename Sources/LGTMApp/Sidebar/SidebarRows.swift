@@ -1,5 +1,56 @@
 import SwiftUI
 
+/// A sidebar section's header: a full-width toggle with an always-visible chevron, its count and an optional badge.
+struct SidebarSectionHeader: View {
+    let title: String
+    @Binding var isExpanded: Bool
+    var count = 0
+    /// Shown instead of the count, in an accent capsule, when above zero.
+    var badge = 0
+    var badgeHelp = ""
+    @State private var isHovered = false
+
+    var body: some View {
+        Button {
+            withAnimation(.snappy(duration: 0.2)) { isExpanded.toggle() }
+        } label: {
+            HStack(spacing: 6) {
+                Image(systemName: "chevron.right")
+                    .font(.caption.weight(.bold))
+                    .foregroundStyle(.secondary)
+                    .rotationEffect(.degrees(isExpanded ? 90 : 0))
+                    .frame(width: 14)
+                Text(title)
+                    .font(.headline)
+                    .foregroundStyle(.primary)
+                    .lineLimit(1)
+                Spacer(minLength: 4)
+                if badge > 0 {
+                    Text("\(badge)")
+                        .font(.caption.weight(.semibold).monospacedDigit())
+                        .foregroundStyle(.white)
+                        .padding(.horizontal, 7)
+                        .padding(.vertical, 2)
+                        .background(Color.accentColor, in: .capsule)
+                        .help(badgeHelp)
+                } else if count > 0 {
+                    Text("\(count)")
+                        .font(.callout.monospacedDigit())
+                        .foregroundStyle(.secondary)
+                }
+            }
+            .padding(.horizontal, 6)
+            .padding(.vertical, 7)
+            .background(.primary.opacity(isHovered ? 0.07 : 0), in: .rect(cornerRadius: 6))
+            .contentShape(.rect)
+        }
+        .buttonStyle(.plain)
+        .onHover { isHovered = $0 }
+        .help(isExpanded ? "Collapse \(title)" : "Expand \(title)")
+        .accessibilityValue(isExpanded ? "Expanded" : "Collapsed")
+    }
+}
+
 /// A project's row: name, whether it has notes, how many items the user can act on and whether any needs them.
 struct ProjectHeader: View {
     @Environment(AppStore.self) private var store

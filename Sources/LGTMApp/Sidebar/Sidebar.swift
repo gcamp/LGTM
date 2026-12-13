@@ -13,7 +13,7 @@ struct Sidebar: View {
     @AppStorage("collapsedProjects") private var collapsedList = ""
     @AppStorage("expandedWaitingTails") private var expandedTailList = ""
     @AppStorage(Preferences.showsInboxKey) private var showsInbox = true
-    @AppStorage("inboxExpanded") private var inboxExpanded = true
+    @AppStorage("collapsedSidebarSections") private var collapsedSectionList = ""
     @State private var renaming: Project?
     @State private var newName = ""
     @State private var deleting: Project?
@@ -23,53 +23,67 @@ struct Sidebar: View {
         let statuses = hub.sidebarStatuses(full, quickActions: quickActions, snoozed: store.snoozedTargets)
         let layout = SidebarLayout(
             full, statuses: statuses, needsUser: hub.needsUser(statuses, quickActions: quickActions), filter: filter,
-            selection: selection, collapsed: collapsed, expandedTails: expandedTails)
+            selection: selection, collapsed: collapsed, expandedTails: expandedTails, collapsedSections: collapsedSections)
         let sidebar = layout.shown
         List(selection: $selection) {
             if showsInbox && !store.inbox.isEmpty {
-                Section(isExpanded: $inboxExpanded) {
-                    ForEach(store.inbox) { item in
-                        InboxSidebarRow(item: item).tag(SidebarSelection.inbox(item.id))
+                Section {
+                    if !collapsedSections.contains(.inbox) {
+                        ForEach(store.inbox) { item in
+                            InboxSidebarRow(item: item).tag(SidebarSelection.inbox(item.id))
+                        }
+                        Button {
+                            hub.confirmingAllInboxDone = true
+                        } label: {
+                            Text("Mark all \(store.inbox.count) as done").frame(maxWidth: .infinity)
+                        }
+                        .buttonStyle(.bordered)
+                        .controlSize(.large)
+                        .padding(.vertical, 4)
                     }
-                    Button {
-                        hub.confirmingAllInboxDone = true
-                    } label: {
-                        Text("Mark all \(store.inbox.count) as done").frame(maxWidth: .infinity)
-                    }
-                    .buttonStyle(.bordered)
-                    .controlSize(.large)
-                    .padding(.vertical, 4)
                 } header: {
-                    HStack {
-                        Text("Inbox")
-                        let unread = store.unreadInbox.count
-                        if unread > 0 { Text("\(unread)").monospacedDigit().help("\(unread) unread") }
-                    }
+                    let unread = store.unreadInbox.count
+                    SidebarSectionHeader(
+                        title: "Inbox", isExpanded: sectionExpansion(.inbox), count: store.inbox.count, badge: unread,
+                        badgeHelp: "\(unread) unread of \(store.inbox.count)")
                 }
             }
             let suggestions = projects.suggestions
             if !suggestions.isEmpty {
-                Section("Suggested Projects") {
-                    ForEach(suggestions) { suggestion in
-                        SuggestionRow(suggestion: suggestion, titles: titles(of: suggestion, in: sidebar.loose))
+                Section {
+                    if !collapsedSections.contains(.suggestions) {
+                        ForEach(suggestions) { suggestion in
+                            SuggestionRow(suggestion: suggestion, titles: titles(of: suggestion, in: sidebar.loose))
+                        }
                     }
+                } header: {
+                    SidebarSectionHeader(
+                        title: "Suggested Projects", isExpanded: sectionExpansion(.suggestions), count: suggestions.count)
                 }
             }
             if !layout.groups.isEmpty {
-                Section("Projects") {
-                    ForEach(layout.groups) { section in
-                        if let group = section.group {
-                            DisclosureGroup(isExpanded: expansion(of: group.id)) {
-                                rows(section)
-                            } label: {
-                                ProjectHeader(group: group, tail: section.tail).tag(SidebarSelection.project(group.id))
+                Section {
+                    if !collapsedSections.contains(.projects) {
+                        ForEach(layout.groups) { section in
+                            if let group = section.group {
+                                DisclosureGroup(isExpanded: expansion(of: group.id)) {
+                                    rows(section)
+                                } label: {
+                                    ProjectHeader(group: group, tail: section.tail).tag(SidebarSelection.project(group.id))
+                                }
                             }
                         }
                     }
+                } header: {
+                    SidebarSectionHeader(title: "Projects", isExpanded: sectionExpansion(.projects), count: layout.groups.count)
                 }
             }
             if let loose = layout.loose {
-                Section("PRs") { rows(loose) }
+                Section {
+                    if !loose.isCollapsed { rows(loose) }
+                } header: {
+                    SidebarSectionHeader(title: "PRs", isExpanded: sectionExpansion(.prs), count: loose.tail.actionable.count)
+                }
             }
             let archived = store.projects.filter(\.archived).count
             if archived > 0 {
@@ -249,6 +263,18 @@ struct Sidebar: View {
         var keys = expandedTails
         if keys.remove(key) == nil { keys.insert(key) }
         expandedTailList = keys.sorted().joined(separator: "\n")
+    }
+
+    private var collapsedSections: Set<SidebarSectionKey> {
+        Set(collapsedSectionList.split(separator: "\n").compactMap { SidebarSectionKey(rawValue: String($0)) })
+    }
+
+    private func sectionExpansion(_ key: SidebarSectionKey) -> Binding<Bool> {
+        Binding(get: { !collapsedSections.contains(key) }, set: { expanded in
+            var keys = collapsedSections
+            if expanded { keys.remove(key) } else { keys.insert(key) }
+            collapsedSectionList = keys.map(\.rawValue).sorted().joined(separator: "\n")
+        })
     }
 
     private var collapsed: Set<ProjectID> {
