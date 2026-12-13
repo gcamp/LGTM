@@ -13,6 +13,7 @@ struct Sidebar: View {
     @AppStorage("collapsedProjects") private var collapsedList = ""
     @AppStorage("expandedWaitingTails") private var expandedTailList = ""
     @AppStorage(Preferences.showsInboxKey) private var showsInbox = true
+    @AppStorage("inboxExpanded") private var inboxExpanded = true
     @State private var renaming: Project?
     @State private var newName = ""
     @State private var deleting: Project?
@@ -26,7 +27,7 @@ struct Sidebar: View {
         let sidebar = layout.shown
         List(selection: $selection) {
             if showsInbox && !store.inbox.isEmpty {
-                Section {
+                Section(isExpanded: $inboxExpanded) {
                     ForEach(store.inbox) { item in
                         InboxSidebarRow(item: item).tag(SidebarSelection.inbox(item.id))
                     }
@@ -89,7 +90,7 @@ struct Sidebar: View {
                 Text(filter.isActive ? "Nothing matches the filter" : "No reviews").foregroundStyle(.secondary)
             }
         }
-        .safeAreaInset(edge: .bottom, spacing: 0) {
+        .bottomBar {
             SidebarFilterBar(filter: $filter, counts: SidebarStatusCounts(statuses.values))
         }
         .onChange(of: layout.reviewOrder(selection: selection), initial: true) { _, order in hub.sidebarOrder = order }
@@ -272,6 +273,17 @@ struct Sidebar: View {
 
     private var snoozePromptBinding: Binding<SnoozePrompt?> {
         Binding(get: { store.snoozePrompt }, set: { store.snoozePrompt = $0 })
+    }
+}
+
+extension View {
+    /// A bar pinned to the bottom that rows scroll under: the system's edge effect on macOS 26, a bar material before.
+    @ViewBuilder func bottomBar(@ViewBuilder _ content: () -> some View) -> some View {
+        if #available(macOS 26, *) {
+            safeAreaBar(edge: .bottom, spacing: 0, content: content)
+        } else {
+            safeAreaInset(edge: .bottom, spacing: 0) { content().background(.bar) }
+        }
     }
 }
 
