@@ -121,7 +121,7 @@ struct InboxSummaryCard: View {
     }
 
     private var icon: some View {
-        Image(systemName: item.glyph.symbol)
+        GlyphImage(item.glyph.symbol)
             .font(.system(size: 26, weight: .medium))
             .foregroundStyle(item.glyph.color)
             .frame(width: 60, height: 60)

@@ -3,7 +3,8 @@ import SwiftUI
 /// A sidebar section's header: a full-width toggle with an always-visible chevron, its count and an optional badge.
 struct SidebarSectionHeader: View {
     let title: String
-    let icon: SidebarSectionIcon
+    /// An SF Symbol name, or `Glyph.pullRequestSymbol`.
+    let symbol: String
     @Binding var isExpanded: Bool
     var count = 0
     /// Shown instead of the count, in an accent capsule, when above zero.
@@ -22,7 +23,8 @@ struct SidebarSectionHeader: View {
                     .foregroundStyle(.secondary)
                     .rotationEffect(.degrees(isExpanded ? 90 : 0))
                     .frame(width: 14)
-                icon
+                GlyphImage(symbol)
+                    .font(.callout)
                     .foregroundStyle(.secondary)
                     .frame(width: 18)
                 Text(title)
@@ -55,48 +57,6 @@ struct SidebarSectionHeader: View {
         .onHover { isHovered = $0 }
         .help(isExpanded ? "Collapse \(title)" : "Expand \(title)")
         .accessibilityValue(isExpanded ? "Expanded" : "Collapsed")
-    }
-}
-
-/// A section header's icon: an SF Symbol, or a drawn pull request, which SF Symbols lacks.
-enum SidebarSectionIcon: View {
-    case symbol(String)
-    case pullRequest
-
-    var body: some View {
-        switch self {
-        case .symbol(let name):
-            Image(systemName: name).font(.callout)
-        case .pullRequest:
-            PullRequestShape()
-                .stroke(style: StrokeStyle(lineWidth: 1.5, lineCap: .round, lineJoin: .round))
-                .frame(width: 14, height: 14)
-        }
-    }
-}
-
-/// Two commits on the base, and a branch whose tip arrows back into it, on a 16-unit grid.
-struct PullRequestShape: Shape {
-    func path(in rect: CGRect) -> Path {
-        let unit = min(rect.width, rect.height) / 16
-        func point(_ x: CGFloat, _ y: CGFloat) -> CGPoint {
-            CGPoint(x: rect.minX + x * unit, y: rect.minY + y * unit)
-        }
-        let radius = 1.8 * unit
-        var path = Path()
-        for center in [point(4, 3), point(4, 13), point(12, 13)] {
-            path.addEllipse(in: CGRect(x: center.x - radius, y: center.y - radius, width: 2 * radius, height: 2 * radius))
-        }
-        path.move(to: point(4, 5))
-        path.addLine(to: point(4, 11))
-        path.move(to: point(12, 11))
-        path.addLine(to: point(12, 6.5))
-        path.addQuadCurve(to: point(9, 3), control: point(12, 3))
-        path.addLine(to: point(8.2, 3))
-        path.move(to: point(9.9, 1.3))
-        path.addLine(to: point(8.2, 3))
-        path.addLine(to: point(9.9, 4.7))
-        return path
     }
 }
 

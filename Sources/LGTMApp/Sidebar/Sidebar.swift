@@ -44,7 +44,7 @@ struct Sidebar: View {
                 } header: {
                     let unread = store.unreadInbox.count
                     SidebarSectionHeader(
-                        title: "Inbox", icon: .symbol("tray"), isExpanded: sectionExpansion(.inbox), count: store.inbox.count, badge: unread,
+                        title: "Inbox", symbol: "tray", isExpanded: sectionExpansion(.inbox), count: store.inbox.count, badge: unread,
                         badgeHelp: "\(unread) unread of \(store.inbox.count)")
                 }
             }
@@ -58,7 +58,7 @@ struct Sidebar: View {
                     }
                 } header: {
                     SidebarSectionHeader(
-                        title: "Suggested Projects", icon: .symbol("sparkles"), isExpanded: sectionExpansion(.suggestions), count: suggestions.count)
+                        title: "Suggested Projects", symbol: "sparkles", isExpanded: sectionExpansion(.suggestions), count: suggestions.count)
                 }
             }
             if !layout.groups.isEmpty {
@@ -75,14 +75,14 @@ struct Sidebar: View {
                         }
                     }
                 } header: {
-                    SidebarSectionHeader(title: "Projects", icon: .symbol("rectangle.stack"), isExpanded: sectionExpansion(.projects), count: layout.groups.count)
+                    SidebarSectionHeader(title: "Projects", symbol: "rectangle.stack", isExpanded: sectionExpansion(.projects), count: layout.groups.count)
                 }
             }
             if let loose = layout.loose {
                 Section {
                     if !loose.isCollapsed { rows(loose) }
                 } header: {
-                    SidebarSectionHeader(title: "PRs", icon: .pullRequest, isExpanded: sectionExpansion(.prs), count: loose.tail.actionable.count)
+                    SidebarSectionHeader(title: "PRs", symbol: Glyph.pullRequestSymbol, isExpanded: sectionExpansion(.prs), count: loose.tail.actionable.count)
                 }
             }
             let archived = store.projects.filter(\.archived).count

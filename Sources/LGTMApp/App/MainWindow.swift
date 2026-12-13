@@ -88,9 +88,11 @@ struct MainWindow: View {
         } else if hub.selectedItems.count > 1 {
             SelectionSummary(selection: hub.selectedItems)
         } else {
-            ContentUnavailableView(
-                "Nothing to review", systemImage: "arrow.triangle.pull",
-                description: Text("Branches Claude registers for review and your GitHub drafts show up here."))
+            ContentUnavailableView {
+                Label { Text("Nothing to review") } icon: { GlyphImage(Glyph.pullRequestSymbol) }
+            } description: {
+                Text("Branches Claude registers for review and your GitHub drafts show up here.")
+            }
         }
     }
 

@@ -153,10 +153,10 @@ struct MenuBarLabel: View {
     var body: some View {
         let count = store.attentionCount(countingInbox: countsInbox && showsInbox)
         if count > 0 {
-            Label("\(count)", systemImage: "arrow.triangle.pull")
+            Label { Text("\(count)") } icon: { Image(nsImage: PullRequestShape.templateImage()) }
                 .labelStyle(.titleAndIcon)
         } else {
-            Image(systemName: "arrow.triangle.pull")
+            Image(nsImage: PullRequestShape.templateImage())
         }
     }
 }

@@ -41,7 +41,7 @@ struct InboxPane: View {
             } else {
                 InboxReloadButton(item: item, threads: window.inboxThreads)
             }
-            Image(systemName: item.glyph.symbol)
+            GlyphImage(item.glyph.symbol)
                 .foregroundStyle(item.glyph.color)
                 .padding(.leading, 4)
             Text(item.title)

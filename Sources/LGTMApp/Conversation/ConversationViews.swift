@@ -450,7 +450,7 @@ struct StatusRows: View {
         Label {
             Text(title)
         } icon: {
-            Image(systemName: symbol).foregroundStyle(color)
+            GlyphImage(symbol).foregroundStyle(color)
         }
     }
 
@@ -468,7 +468,7 @@ struct StatusRows: View {
         case "MERGED": "arrow.triangle.merge"
         case "CLOSED" where conversation.isIssue: conversation.stateReason == "NOT_PLANNED" ? "nosign" : "checkmark.circle"
         case "CLOSED": "xmark.circle"
-        default: conversation.isDraft ? "pencil.circle" : conversation.isIssue ? "smallcircle.filled.circle" : "arrow.triangle.pull"
+        default: conversation.isDraft ? "pencil.circle" : conversation.isIssue ? "smallcircle.filled.circle" : Glyph.pullRequestSymbol
         }
     }
 
@@ -507,7 +507,7 @@ private struct CheckRow: View {
 
     var body: some View {
         HStack(spacing: 6) {
-            Image(systemName: symbol).foregroundStyle(color)
+            GlyphImage(symbol).foregroundStyle(color)
             if let url = check.url.flatMap(URL.init(string:)) {
                 Link(check.name, destination: url).lineLimit(1).truncationMode(.middle)
             } else {

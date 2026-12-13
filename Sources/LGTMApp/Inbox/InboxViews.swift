@@ -5,7 +5,7 @@ extension InboxItem {
     var glyph: Glyph {
         let color = details.map { Self.color(of: $0.state) } ?? .secondary
         switch kind {
-        case .pullRequest: return Glyph(symbol: details?.state == .merged ? "arrow.triangle.merge" : "arrow.triangle.pull", color: color)
+        case .pullRequest: return Glyph(symbol: details?.state == .merged ? "arrow.triangle.merge" : Glyph.pullRequestSymbol, color: color)
         case .issue: return Glyph(symbol: details?.state == .closed ? "checkmark.circle" : "smallcircle.filled.circle", color: color)
         case .release: return Glyph(symbol: "tag", color: .secondary)
         case .discussion: return Glyph(symbol: "bubble.left.and.bubble.right", color: .secondary)
@@ -232,7 +232,7 @@ private struct InboxMenuRow: View {
     var body: some View {
         HStack(alignment: .firstTextBaseline, spacing: 6) {
             InboxUnreadDot(item: item)
-            Image(systemName: item.glyph.symbol)
+            GlyphImage(item.glyph.symbol)
                 .foregroundStyle(item.glyph.color)
                 .frame(width: 16)
             InboxRowText(item: item, spacing: 2)
@@ -259,7 +259,7 @@ struct InboxSidebarRow: View {
     var body: some View {
         HStack(alignment: .firstTextBaseline, spacing: 6) {
             InboxUnreadDot(item: item)
-            Image(systemName: item.glyph.symbol)
+            GlyphImage(item.glyph.symbol)
                 .foregroundStyle(item.glyph.color)
                 .frame(width: 14)
             InboxRowText(item: item, spacing: 3)
@@ -286,7 +286,7 @@ struct InboxDetail: View {
     var body: some View {
         if items.count == 1, let item = items.first {
             ContentUnavailableView {
-                Label(item.title, systemImage: item.glyph.symbol)
+                Label { Text(item.title) } icon: { GlyphImage(item.glyph.symbol) }
             } description: {
                 Text(summary(of: item))
             } actions: {
