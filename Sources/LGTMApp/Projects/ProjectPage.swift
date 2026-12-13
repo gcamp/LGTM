@@ -214,7 +214,7 @@ private struct MergedRow: View {
 
     var body: some View {
         HStack(spacing: 8) {
-            GlyphImage(Glyph.mergedSymbol).foregroundStyle(.purple)
+            GlyphImage(Octicon.gitMerge.symbol).foregroundStyle(.purple)
             VStack(alignment: .leading, spacing: 2) {
                 Text(item.pr.title).lineLimit(1)
                 Text(verbatim: "\(item.pr.id) · merged \(item.mergedAt.formatted(.relative(presentation: .named)))")

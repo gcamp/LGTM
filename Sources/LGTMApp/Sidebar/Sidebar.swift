@@ -82,7 +82,7 @@ struct Sidebar: View {
                 Section {
                     if !loose.isCollapsed { rows(loose) }
                 } header: {
-                    SidebarSectionHeader(title: "PRs", symbol: Glyph.pullRequestSymbol, isExpanded: sectionExpansion(.prs), count: loose.tail.actionable.count)
+                    SidebarSectionHeader(title: "PRs", symbol: Octicon.gitPullRequest.symbol, isExpanded: sectionExpansion(.prs), count: loose.tail.actionable.count)
                 }
             }
             let archived = store.projects.filter(\.archived).count

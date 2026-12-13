@@ -465,10 +465,10 @@ struct StatusRows: View {
 
     private var stateSymbol: String {
         switch conversation.state {
-        case "MERGED": Glyph.mergedSymbol
-        case "CLOSED" where conversation.isIssue: conversation.stateReason == "NOT_PLANNED" ? "nosign" : "checkmark.circle"
-        case "CLOSED": "xmark.circle"
-        default: conversation.isDraft ? "pencil.circle" : conversation.isIssue ? "smallcircle.filled.circle" : Glyph.pullRequestSymbol
+        case "MERGED": Octicon.gitMerge.symbol
+        case "CLOSED" where conversation.isIssue: (conversation.stateReason == "NOT_PLANNED" ? Octicon.skip : .issueClosed).symbol
+        case "CLOSED": Octicon.gitPullRequestClosed.symbol
+        default: (conversation.isDraft ? Octicon.gitPullRequestDraft : conversation.isIssue ? .issueOpened : .gitPullRequest).symbol
         }
     }
 

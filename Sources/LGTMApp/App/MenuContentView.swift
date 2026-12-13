@@ -236,7 +236,7 @@ private struct PRRow: View {
                     Text("·")
                     Text(branch).lineLimit(1).truncationMode(.middle)
                     if hasConflicts {
-                        GlyphImage(Glyph.mergedSymbol)
+                        GlyphImage(Octicon.gitMerge.symbol)
                             .foregroundStyle(.orange)
                             .help("Merge conflicts")
                     }

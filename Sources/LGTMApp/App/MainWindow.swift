@@ -89,7 +89,7 @@ struct MainWindow: View {
             SelectionSummary(selection: hub.selectedItems)
         } else {
             ContentUnavailableView {
-                Label { Text("Nothing to review") } icon: { GlyphImage(Glyph.pullRequestSymbol) }
+                Label { Text("Nothing to review") } icon: { GlyphImage(Octicon.gitPullRequest.symbol) }
             } description: {
                 Text("Branches Claude registers for review and your GitHub drafts show up here.")
             }

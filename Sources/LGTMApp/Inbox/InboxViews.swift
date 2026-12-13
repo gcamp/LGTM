@@ -5,14 +5,23 @@ extension InboxItem {
     var glyph: Glyph {
         let color = details.map { Self.color(of: $0.state) } ?? .secondary
         switch kind {
-        case .pullRequest: return Glyph(symbol: details?.state == .merged ? Glyph.mergedSymbol : Glyph.pullRequestSymbol, color: color)
-        case .issue: return Glyph(symbol: details?.state == .closed ? "checkmark.circle" : "smallcircle.filled.circle", color: color)
-        case .release: return Glyph(symbol: "tag", color: .secondary)
-        case .discussion: return Glyph(symbol: "bubble.left.and.bubble.right", color: .secondary)
-        case .commit: return Glyph(symbol: "chevron.left.forwardslash.chevron.right", color: .secondary)
-        case .checkSuite: return Glyph(symbol: "gearshape.2", color: .secondary)
-        case .securityAlert: return Glyph(symbol: "exclamationmark.shield", color: .orange)
-        case .other: return Glyph(symbol: "bell", color: .secondary)
+        case .pullRequest: return Glyph(symbol: Self.pullRequestIcon(details?.state).symbol, color: color)
+        case .issue: return Glyph(symbol: (details?.state == .closed ? Octicon.issueClosed : .issueOpened).symbol, color: color)
+        case .release: return Glyph(symbol: Octicon.tag.symbol, color: .secondary)
+        case .discussion: return Glyph(symbol: Octicon.commentDiscussion.symbol, color: .secondary)
+        case .commit: return Glyph(symbol: Octicon.gitCommit.symbol, color: .secondary)
+        case .checkSuite: return Glyph(symbol: Octicon.workflow.symbol, color: .secondary)
+        case .securityAlert: return Glyph(symbol: Octicon.shield.symbol, color: .orange)
+        case .other: return Glyph(symbol: Octicon.bell.symbol, color: .secondary)
+        }
+    }
+
+    private static func pullRequestIcon(_ state: InboxSubjectState?) -> Octicon {
+        switch state {
+        case .merged?: .gitMerge
+        case .closed?: .gitPullRequestClosed
+        case .draft?: .gitPullRequestDraft
+        case .open?, nil: .gitPullRequest
         }
     }
 

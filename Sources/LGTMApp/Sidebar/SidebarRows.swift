@@ -3,7 +3,7 @@ import SwiftUI
 /// A sidebar section's header: a full-width toggle with an always-visible chevron, its count and an optional badge.
 struct SidebarSectionHeader: View {
     let title: String
-    /// An SF Symbol name, or `Glyph.pullRequestSymbol`.
+    /// An SF Symbol name, or an `Octicon.symbol`.
     let symbol: String
     @Binding var isExpanded: Bool
     var count = 0
@@ -253,7 +253,7 @@ struct ItemRow: View {
                 Text(pr.handled ? "\(pr.section.title), handled" : pr.section.title)
                     .foregroundStyle(pr.needsAttention ? Glyph(section: pr.section).color : .secondary)
                 if pr.hasConflicts {
-                    GlyphImage(Glyph.mergedSymbol).foregroundStyle(.orange).help("Merge conflicts")
+                    GlyphImage(Octicon.gitMerge.symbol).foregroundStyle(.orange).help("Merge conflicts")
                 }
             }
         } else {

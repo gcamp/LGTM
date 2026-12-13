@@ -258,7 +258,7 @@ struct MergeSheet: View {
                 Text(auto ? "Turning on auto-merge…" : "Merging…").foregroundStyle(.secondary)
             }
         case .done(let message):
-            row(message, symbol: Glyph.mergedSymbol, color: .purple)
+            row(message, symbol: Octicon.gitMerge.symbol, color: .purple)
         case .failed(let message):
             row(message, symbol: "exclamationmark.triangle.fill", color: .red).textSelection(.enabled)
         case .loading, .ready:
