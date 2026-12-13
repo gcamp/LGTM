@@ -187,7 +187,7 @@ enum WebPanels {
     }
 }
 
-/// Back, forward, and reload or stop, as icons for a browser pane's toolbar.
+/// Reload or stop, plus back and forward once there is history, as icons for a browser pane's toolbar.
 struct BrowserNavigation: View {
     let browser: GitHubBrowser
     var back = "chevron.left"
@@ -195,10 +195,13 @@ struct BrowserNavigation: View {
 
     var body: some View {
         Group {
-            Button("Back", systemImage: back) { browser.webView.goBack() }
-                .disabled(!browser.canGoBack)
-            Button("Forward", systemImage: forward) { browser.webView.goForward() }
-                .disabled(!browser.canGoForward)
+            // Back and Forward appear once there is history, together so neither jumps.
+            if browser.canGoBack || browser.canGoForward {
+                Button("Back", systemImage: back) { browser.webView.goBack() }
+                    .disabled(!browser.canGoBack)
+                Button("Forward", systemImage: forward) { browser.webView.goForward() }
+                    .disabled(!browser.canGoForward)
+            }
             if browser.isLoading {
                 Button("Stop", systemImage: "xmark") { browser.webView.stopLoading() }
             } else {
