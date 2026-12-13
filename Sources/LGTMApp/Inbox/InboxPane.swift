@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// An opened inbox thread: a slim toolbar above LGTM's rendering of it, or its GitHub page.
+/// An opened inbox thread: a toolbar above LGTM's rendering of it, or its GitHub page.
 struct InboxPane: View {
     @Environment(InboxPoller.self) private var inbox
     @AppStorage(Preferences.inboxViewModeKey) private var preferredMode = InboxViewMode.native
@@ -35,7 +35,7 @@ struct InboxPane: View {
     }
 
     private func toolbar(_ mode: InboxViewMode) -> some View {
-        HStack(spacing: 8) {
+        HStack(spacing: 10) {
             if mode == .web {
                 BrowserNavigation(browser: window.inboxBrowser)
             } else {
@@ -45,7 +45,7 @@ struct InboxPane: View {
                 .foregroundStyle(item.glyph.color)
                 .padding(.leading, 4)
             Text(item.title)
-                .fontWeight(.semibold)
+                .font(.title3.weight(.semibold))
                 .lineLimit(1)
                 .help(item.title)
             Text(item.location)
@@ -67,14 +67,17 @@ struct InboxPane: View {
             .fixedSize()
             .help("Show the thread in \(AppName.display) or as its GitHub page (⌥⌘G)")
             Button("Open in Browser", systemImage: "safari") { inbox.openInBrowser(item, at: window.browserURL(for: item)) }
+                .labelStyle(.iconOnly)
                 .help("Open in Browser (⇧⌘O)")
             subscriptionButton
+                .labelStyle(.iconOnly)
             Button("Mark as Done", systemImage: "checkmark") { inbox.markDone([item]) }
+                .fixedSize()
                 .help("Mark as Done (⇧⌘D)")
         }
-        .controlSize(.small)
-        .padding(.horizontal, 10)
-        .padding(.vertical, 6)
+        .controlSize(.large)
+        .padding(.horizontal, 14)
+        .padding(.vertical, 9)
     }
 
     /// GitHub's Unsubscribe: muted until the user comments or is mentioned again.
@@ -105,12 +108,12 @@ private struct InboxReloadButton: View {
             if subject == .summary {
                 EmptyView()
             } else if threads.isLoading(subject) {
-                ProgressView().controlSize(.mini).frame(width: 22)
+                ProgressView().controlSize(.small).frame(width: 26)
             } else {
                 Button("Reload", systemImage: "arrow.clockwise") { Task { await threads.load(subject) } }
                     .labelStyle(.iconOnly)
                     .buttonStyle(.borderless)
-                    .frame(width: 22)
+                    .frame(width: 26)
                     .help("Reload the conversation")
             }
         }
