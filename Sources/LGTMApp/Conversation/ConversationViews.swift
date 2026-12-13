@@ -465,7 +465,7 @@ struct StatusRows: View {
 
     private var stateSymbol: String {
         switch conversation.state {
-        case "MERGED": "arrow.triangle.merge"
+        case "MERGED": Glyph.mergedSymbol
         case "CLOSED" where conversation.isIssue: conversation.stateReason == "NOT_PLANNED" ? "nosign" : "checkmark.circle"
         case "CLOSED": "xmark.circle"
         default: conversation.isDraft ? "pencil.circle" : conversation.isIssue ? "smallcircle.filled.circle" : Glyph.pullRequestSymbol

@@ -214,7 +214,7 @@ private struct MergedRow: View {
 
     var body: some View {
         HStack(spacing: 8) {
-            Image(systemName: "arrow.triangle.merge").foregroundStyle(.purple)
+            GlyphImage(Glyph.mergedSymbol).foregroundStyle(.purple)
             VStack(alignment: .leading, spacing: 2) {
                 Text(item.pr.title).lineLimit(1)
                 Text(verbatim: "\(item.pr.id) · merged \(item.mergedAt.formatted(.relative(presentation: .named)))")

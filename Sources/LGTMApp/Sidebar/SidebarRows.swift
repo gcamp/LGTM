@@ -253,7 +253,7 @@ struct ItemRow: View {
                 Text(pr.handled ? "\(pr.section.title), handled" : pr.section.title)
                     .foregroundStyle(pr.needsAttention ? Glyph(section: pr.section).color : .secondary)
                 if pr.hasConflicts {
-                    Image(systemName: "arrow.triangle.merge").foregroundStyle(.orange).help("Merge conflicts")
+                    GlyphImage(Glyph.mergedSymbol).foregroundStyle(.orange).help("Merge conflicts")
                 }
             }
         } else {

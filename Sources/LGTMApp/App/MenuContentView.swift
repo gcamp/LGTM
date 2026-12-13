@@ -236,7 +236,7 @@ private struct PRRow: View {
                     Text("·")
                     Text(branch).lineLimit(1).truncationMode(.middle)
                     if hasConflicts {
-                        Image(systemName: "arrow.triangle.merge")
+                        GlyphImage(Glyph.mergedSymbol)
                             .foregroundStyle(.orange)
                             .help("Merge conflicts")
                     }

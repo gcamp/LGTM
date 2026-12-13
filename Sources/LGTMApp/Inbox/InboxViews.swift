@@ -5,7 +5,7 @@ extension InboxItem {
     var glyph: Glyph {
         let color = details.map { Self.color(of: $0.state) } ?? .secondary
         switch kind {
-        case .pullRequest: return Glyph(symbol: details?.state == .merged ? "arrow.triangle.merge" : Glyph.pullRequestSymbol, color: color)
+        case .pullRequest: return Glyph(symbol: details?.state == .merged ? Glyph.mergedSymbol : Glyph.pullRequestSymbol, color: color)
         case .issue: return Glyph(symbol: details?.state == .closed ? "checkmark.circle" : "smallcircle.filled.circle", color: color)
         case .release: return Glyph(symbol: "tag", color: .secondary)
         case .discussion: return Glyph(symbol: "bubble.left.and.bubble.right", color: .secondary)
