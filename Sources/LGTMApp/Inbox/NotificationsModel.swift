@@ -61,6 +61,7 @@ struct InboxItem: Codable, Identifiable, Hashable, Sendable {
     var shortRepo: String { GitHubRepo.shortName(repo) }
     var location: String { number.map { "\(shortRepo)#\($0)" } ?? shortRepo }
     var reasonLabel: String { InboxReason.label(reason) }
+    var shortReasonLabel: String { InboxReason.shortLabel(reason) }
 
     /// Details stay valid until the thread moves.
     var detailsKey: String? {
@@ -85,6 +86,18 @@ enum InboxReason {
         case "invitation": "Invitation"
         case "approval_requested": "Approval requested"
         default: reason.replacingOccurrences(of: "_", with: " ").capitalizedFirst
+        }
+    }
+
+    /// The row caption's form, a word where `label` takes two, so the repo keeps its room.
+    static func shortLabel(_ reason: String) -> String {
+        switch reason {
+        case "review_requested": "Review"
+        case "team_mention": "Team"
+        case "state_change": "State"
+        case "security_alert": "Security"
+        case "approval_requested": "Approval"
+        default: label(reason)
         }
     }
 }

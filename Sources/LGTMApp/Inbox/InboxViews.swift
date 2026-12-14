@@ -75,7 +75,7 @@ extension InboxSubjectState {
     }
 }
 
-/// "repo#12 · Review requested · CI · merged · 3h".
+/// "repo#12 · Review · CI · 3h".
 struct InboxCaption: View {
     let item: InboxItem
 
@@ -85,12 +85,9 @@ struct InboxCaption: View {
             Text(item.shortRepo).lineLimit(1).truncationMode(.middle)
             if let number = item.number { Text(verbatim: "#\(number)").fixedSize().padding(.leading, -4) }
             Text("·")
-            Text(item.reasonLabel).fixedSize()
+            Text(item.shortReasonLabel).fixedSize()
             if let ci = item.visibleCI {
                 Image(systemName: ci.glyph.symbol).foregroundStyle(ci.glyph.color).help(ci.label)
-            }
-            if let state = item.details?.state, state == .merged || state == .closed || state == .draft {
-                Text(state.label.lowercased()).fixedSize().foregroundStyle(state == .draft ? Color.secondary : item.glyph.color)
             }
             Spacer(minLength: 4)
             Text(item.updatedAt.shortAge)
@@ -98,6 +95,12 @@ struct InboxCaption: View {
         }
         .font(.caption)
         .foregroundStyle(.secondary)
+        .help(help)
+    }
+
+    /// The leading glyph already shows merged, closed or draft; the tooltip spells it out with the full reason.
+    private var help: String {
+        [item.location, item.reasonLabel, item.details?.state.label].compactMap(\.self).joined(separator: " · ")
     }
 }
 

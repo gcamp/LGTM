@@ -14,6 +14,7 @@ struct Sidebar: View {
     @AppStorage("expandedWaitingTails") private var expandedTailList = ""
     @AppStorage(Preferences.showsInboxKey) private var showsInbox = true
     @AppStorage("collapsedSidebarSections") private var collapsedSectionList = ""
+    @AppStorage("showsReadInbox") private var showsReadInbox = false
     @State private var renaming: Project?
     @State private var newName = ""
     @State private var deleting: Project?
@@ -36,17 +37,19 @@ struct Sidebar: View {
                     title: "Inbox", isExpanded: sectionExpansion(.inbox), count: inboxList.count, badge: unread,
                     badgeHelp: "\(unread) unread of \(inboxList.count)")
                 if !collapsedSections.contains(.inbox) {
-                    ForEach(inboxList) { item in
+                    // Unread threads, and the selected one so opening it doesn't move it; read ones fold below.
+                    let (top, read) = inboxSplit(inboxList)
+                    ForEach(top) { item in
                         InboxSidebarRow(item: item).tag(SidebarSelection.inbox(item.id))
                     }
-                    Button {
+                    InboxFooter(readCount: read.count, total: inboxList.count, showsRead: $showsReadInbox) {
                         hub.confirmingAllInboxDone = true
-                    } label: {
-                        Text("Mark all \(inboxList.count) as done").frame(maxWidth: .infinity)
                     }
-                    .buttonStyle(.bordered)
-                    .controlSize(.large)
-                    .padding(.vertical, 4)
+                    if showsReadInbox {
+                        ForEach(read) { item in
+                            InboxSidebarRow(item: item).tag(SidebarSelection.inbox(item.id))
+                        }
+                    }
                 }
             }
             let suggestions = projects.suggestions
@@ -236,6 +239,16 @@ struct Sidebar: View {
         let name = ProjectMembership.suggestedName(titles: titles, sessionTitle: nil, firstPrompt: nil)
         guard let id = projects.create(name: name, members: members(targets)) else { return }
         hub.selectedProject = id
+    }
+
+    /// The inbox's always-shown threads (unread or selected) and the read ones behind the footer's toggle.
+    private func inboxSplit(_ items: [InboxItem]) -> (shown: [InboxItem], read: [InboxItem]) {
+        var shown: [InboxItem] = []
+        var read: [InboxItem] = []
+        for item in items {
+            if item.unread || selection.contains(.inbox(item.id)) { shown.append(item) } else { read.append(item) }
+        }
+        return (shown, read)
     }
 
     /// Rows in a collapsed section with an unread notification, for its header's badge.

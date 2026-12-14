@@ -168,6 +168,59 @@ struct WaitingTailToggle: View {
     }
 }
 
+/// The inbox's last row, styled like the waiting toggle: shows or hides read threads, and marks every thread done.
+struct InboxFooter: View {
+    let readCount: Int
+    let total: Int
+    @Binding var showsRead: Bool
+    let markAllDone: () -> Void
+    @State private var hovered: Part?
+
+    private enum Part { case toggle, markAll }
+
+    var body: some View {
+        HStack(spacing: 0) {
+            if readCount > 0 {
+                button(.toggle, help: showsRead ? "Hide threads you've read" : "Show threads you've read") {
+                    withAnimation(.snappy(duration: 0.2)) { showsRead.toggle() }
+                } label: {
+                    Image(systemName: showsRead ? "chevron.up" : "chevron.down")
+                        .font(.caption2.weight(.semibold))
+                        .frame(width: 14)
+                    Text("\(showsRead ? "Hide" : "Show") \(readCount) read")
+                }
+            }
+            Spacer(minLength: 4)
+            button(.markAll, help: "Mark all \(total) notifications as done") {
+                markAllDone()
+            } label: {
+                Image(systemName: "checkmark")
+                    .font(.caption2.weight(.semibold))
+                Text("Mark All Done")
+            }
+        }
+        .font(.callout)
+        .foregroundStyle(.secondary)
+        .background(.primary.opacity(0.045), in: .rect(cornerRadius: 6))
+        .padding(.vertical, 2)
+    }
+
+    private func button(
+        _ part: Part, help: String, action: @escaping () -> Void, @ViewBuilder label: () -> some View
+    ) -> some View {
+        Button(action: action) {
+            HStack(spacing: 6) { label() }
+                .padding(.vertical, 5)
+                .padding(.horizontal, 6)
+                .contentShape(.rect)
+                .background(.primary.opacity(hovered == part ? 0.05 : 0), in: .rect(cornerRadius: 6))
+        }
+        .buttonStyle(.plain)
+        .onHover { hovered = $0 ? part : (hovered == part ? nil : hovered) }
+        .help(help)
+    }
+}
+
 /// A session's loose items offered as a project, with a name the user can change before accepting.
 struct SuggestionRow: View {
     @Environment(ProjectStore.self) private var projects
@@ -218,13 +271,21 @@ struct ItemRow: View {
             VStack(alignment: .leading, spacing: 3) {
                 Text(item.title)
                     .lineLimit(2)
+                // A PR is known by its repo and number, a trial by its branch; the other shows on hover.
                 HStack(spacing: 4) {
-                    Text(location).lineLimit(1)
-                    Text("·")
-                    Text(branch).lineLimit(1).truncationMode(.middle).layoutPriority(-1)
+                    switch item {
+                    case .trial(let trial):
+                        Text(URL(fileURLWithPath: trial.repoPath).lastPathComponent).lineLimit(1)
+                        Text("·")
+                        Text(trial.branch).lineLimit(1).truncationMode(.middle).layoutPriority(-1)
+                    case .pullRequest(let pr):
+                        Text(pr.shortRepo).lineLimit(1).truncationMode(.middle)
+                        Text(verbatim: "#\(pr.number)").fixedSize().padding(.leading, -4)
+                    }
                     Spacer(minLength: 4)
                     Text(item.date.shortAge).lineLimit(1).fixedSize()
                 }
+                .help(branch)
                 .font(.caption)
                 .foregroundStyle(.secondary)
                 if let run = quickActions.activeRun(for: item.target) { RunningLabel(run: run) }
@@ -261,13 +322,6 @@ struct ItemRow: View {
         .padding(.vertical, 3)
         .opacity(isHandled ? 0.6 : snooze != nil ? 0.7 : 1)
         .onHover { isHovered = $0 }
-    }
-
-    private var location: String {
-        switch item {
-        case .trial(let trial): URL(fileURLWithPath: trial.repoPath).lastPathComponent
-        case .pullRequest(let pr): "\(pr.shortRepo)#\(pr.number)"
-        }
     }
 
     private var branch: String {
