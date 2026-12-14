@@ -34,8 +34,25 @@ public enum Shell {
         "\(NSHomeDirectory())/.local/bin", "/opt/homebrew/bin", "/usr/local/bin", "/usr/bin", "/bin",
     ].joined(separator: ":")
 
+    /// A `gh` call fails with `GitHubRateLimit.Paused`, without running, while GitHub rate-limits its budget.
     @discardableResult
     public static func run(
+        _ args: [String], in directory: String? = nil, stdin: String? = nil, environment kind: Environment = .inherited
+    ) async throws -> String {
+        let budgets = GitHubRateLimit.resources(of: args)
+        guard !budgets.isEmpty else { return try await execute(args, in: directory, stdin: stdin, environment: kind) }
+        try await GitHubRateLimit.shared.admit(budgets)
+        do {
+            let output = try await execute(args, in: directory, stdin: stdin, environment: kind)
+            await GitHubRateLimit.shared.succeeded()
+            return output
+        } catch let failure as Failure {
+            if let paused = await GitHubRateLimit.shared.pause(after: failure, resources: budgets) { throw paused }
+            throw failure
+        }
+    }
+
+    static func execute(
         _ args: [String], in directory: String? = nil, stdin: String? = nil, environment kind: Environment = .inherited
     ) async throws -> String {
         let process = Process()
