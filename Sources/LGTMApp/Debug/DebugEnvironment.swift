@@ -16,6 +16,8 @@ enum DebugEnvironment {
     static var width: Double { number("LGTM_DEBUG_WIDTH") ?? 1500 }
     /// LGTM_DEBUG_COMMENT=<text>: the comment typed on a trial's diff.
     static var comment: String { values["LGTM_DEBUG_COMMENT"] ?? "Simulated comment" }
+    /// LGTM_DEBUG_FIND=<text>: a review snapshot also finds <text>, steps to the next comment and folds a file with Space.
+    static var find: String? { values["LGTM_DEBUG_FIND"] }
     /// LGTM_DEBUG_EXPAND=1: unfolds every long body in the Conversation view.
     static var expandsConversation: Bool { flag("LGTM_DEBUG_EXPAND") }
     /// LGTM_DEBUG_SCROLL=<px>: scrolls the Conversation view before its snapshot.

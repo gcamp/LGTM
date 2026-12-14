@@ -31,6 +31,18 @@ struct LGTMCommands: Commands {
             }
             .keyboardShortcut("0")
         }
+        CommandGroup(replacing: .textEditing) {
+            let finder = window?.isPresenting == false ? window?.finder : nil
+            Button("Find…") { finder?.show() }
+                .keyboardShortcut("f")
+                .disabled(finder?.canFind != true)
+            Button("Find Next") { finder?.find() }
+                .keyboardShortcut("g")
+                .disabled(finder?.canFind != true || finder?.text.isEmpty != false)
+            Button("Find Previous") { finder?.find(backwards: true) }
+                .keyboardShortcut("g", modifiers: [.command, .shift])
+                .disabled(finder?.canFind != true || finder?.text.isEmpty != false)
+        }
         CommandGroup(before: .sidebar) {
             paneCommands
             Divider()
@@ -188,6 +200,12 @@ struct LGTMCommands: Commands {
         Button("Previous File") { window?.stepFile(-1) }
             .keyboardShortcut("[")
             .disabled(model?.files.isEmpty != false || isShowingConversation)
+        Button("Next Comment") { window?.stepComment(1) }
+            .keyboardShortcut("'")
+            .disabled(model?.comments.isEmpty != false || isShowingConversation)
+        Button("Previous Comment") { window?.stepComment(-1) }
+            .keyboardShortcut("'", modifiers: [.command, .shift])
+            .disabled(model?.comments.isEmpty != false || isShowingConversation)
     }
 
     /// Conversation ⌘1 and Changes ⌘2, like the tabs of a PR on GitHub.

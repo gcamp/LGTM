@@ -57,6 +57,23 @@ enum ReviewDebug {
 
     /// The main window on `target`: a comment typed on a trial, a PR's Conversation then Changes; LGTM_DEBUG_SEND and
     /// LGTM_DEBUG_HANDLE go on from there.
+    /// The find bar on a match, Next Comment, then Space on the page, which folds the file at the top.
+    private static func snapshotKeyboard(_ text: String, window: NSWindow, state: MainWindowState) async throws {
+        state.finder.show()
+        state.finder.text = text
+        state.finder.find()
+        try await Task.sleep(for: .seconds(1))
+        print("find “\(text)”: \(state.finder.notFound ? "not found" : "found")")
+        try await DebugSnapshot.capture(window, name: "find", webView: state.page.webView)
+        state.finder.close()
+        state.stepComment(1)
+        try await Task.sleep(for: .seconds(0.5))
+        let space = "document.body.dispatchEvent(new KeyboardEvent('keydown', { key: ' ', bubbles: true })); return [...state.collapsed].length"
+        let folded = try await state.page.webView.callAsyncJavaScript(space, arguments: [:], contentWorld: .page)
+        print("files folded after Space: \(folded ?? "nil")")
+        try await DebugSnapshot.capture(window, name: "space", webView: state.page.webView)
+    }
+
     private static func snapshot(_ target: ReviewTarget, app: DebugApp) async throws {
         let store = app.store
         let hub = app.hub
@@ -88,6 +105,7 @@ enum ReviewDebug {
         } else {
             try await DebugSnapshot.capture(window, name: "review", webView: state.page.webView)
         }
+        if let text = DebugEnvironment.find { try await snapshotKeyboard(text, window: window, state: state) }
         if DebugEnvironment.togglesHandled, let pr = store.handleablePR(target) {
             guard DebugEnvironment.usesCopy else { return print("LGTM_DEBUG_HANDLE needs LGTM_HOME, to keep the real database untouched") }
             let before = store.attentionCount(countingInbox: false)

@@ -156,6 +156,7 @@ window.lgtm = {
     const next = Math.min(state.files.length - 1, Math.max(0, currentFileIndex() + delta));
     jumpToFile(next);
   },
+  stepComment(delta) { stepComment(delta); },
   setAllCollapsed(collapsed) { setAllCollapsed(collapsed); },
   deleteComment(id) { deleteComment(id); },
   setView(view) { setView(view); },

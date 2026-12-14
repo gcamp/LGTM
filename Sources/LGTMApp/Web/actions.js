@@ -177,6 +177,38 @@ function jumpToComment(id) {
   card.classList.add("flash");
 }
 
+// The next or previous open comment from the middle of the view; skips the one just jumped to when it can't center.
+let lastJumpedComment = null;
+
+function stepComment(delta) {
+  const main = document.getElementById("main");
+  const box = main.getBoundingClientRect();
+  const middle = box.top + main.clientHeight / 2;
+  const positioned = state.comments
+    .filter((c) => !c.resolved && fileIndexOf(c) >= 0)
+    .map((c) => {
+      const element = document.getElementById("c-" + c.id) || document.getElementById("file-" + fileIndexOf(c));
+      const rect = element.getBoundingClientRect();
+      return { id: c.id, at: rect.top + rect.height / 2 };
+    })
+    .filter((c) => c.id !== lastJumpedComment || Math.abs(c.at - middle) > box.height / 2)
+    .sort((a, b) => a.at - b.at);
+  const target = delta > 0 ? positioned.find((c) => c.at > middle + 2) : positioned.reverse().find((c) => c.at < middle - 2);
+  if (!target) return;
+  lastJumpedComment = target.id;
+  jumpToComment(target.id);
+}
+
+// Space folds the file at the top of the view and keeps its header there.
+function toggleCurrentFile() {
+  const index = currentFileIndex();
+  if (index < 0) return;
+  toggleFile(index);
+  const section = document.getElementById("file-" + index);
+  const main = document.getElementById("main");
+  if (section.getBoundingClientRect().top < main.getBoundingClientRect().top) section.scrollIntoView({ block: "start" });
+}
+
 function handleAction(element) {
   if (handleDiscussionAction(element)) return;
   const id = element.dataset.id;
@@ -223,6 +255,11 @@ document.addEventListener("click", (event) => {
     return;
   }
   const actionElement = event.target.closest("[data-action]");
+  // ⌥-click folds or unfolds every file, as ⌥-clicking a disclosure triangle does in Finder.
+  if (actionElement && actionElement.dataset.action === "toggle-file" && event.altKey) {
+    setAllCollapsed(!state.collapsed.has(state.files[Number(actionElement.dataset.f)].path));
+    return;
+  }
   if (actionElement) {
     handleAction(actionElement);
     return;
@@ -242,6 +279,13 @@ document.addEventListener("keydown", (event) => {
   if (handleDiscussionKey(event)) return;
   if (event.key === "Escape" && closeMenus()) return;
   const id = event.target.id;
+  const typing = event.target.closest("input, textarea, select, button, [contenteditable]");
+  if (event.key === " " && !typing && !event.metaKey && !event.altKey && !event.ctrlKey && !event.shiftKey &&
+      state.view === "changes" && state.files.length) {
+    event.preventDefault();
+    toggleCurrentFile();
+    return;
+  }
   if (id === "h-title-input" || id === "h-body-input") {
     if (event.key === "Enter" && (event.metaKey || id === "h-title-input")) {
       event.preventDefault();

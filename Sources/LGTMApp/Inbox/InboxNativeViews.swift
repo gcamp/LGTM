@@ -52,6 +52,7 @@ struct InboxNativeView: View {
                     diffless: true),
                 header: InboxThreadHeader.make(item, conversation: conversation, key: key),
                 timeline: threads.timeline(for: subject), pane: .conversation)
+            .findable(window.inboxPage.webView, finder: window.finder)
             .safeAreaInset(edge: .top, spacing: 0) {
                 if let model = threads.model(for: subject) { ConversationErrorBanner(model: model) }
             }

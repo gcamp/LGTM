@@ -14,6 +14,7 @@ struct InboxPane: View {
             Divider()
             if mode == .web {
                 GitHubWebView(browser: window.inboxBrowser)
+                    .findable(window.inboxBrowser.webView, finder: window.finder)
             } else {
                 InboxNativeView(item: item, window: window)
             }

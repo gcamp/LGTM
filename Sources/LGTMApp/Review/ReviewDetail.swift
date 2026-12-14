@@ -59,11 +59,13 @@ struct ReviewDetail: View {
     @ViewBuilder private func content(_ pane: ReviewPane) -> some View {
         if window.isShowingWebPage(of: model) {
             ReviewWebPane(browser: window.reviewBrowser, close: window.closeWebPage)
+                .findable(window.reviewBrowser.webView, finder: window.finder)
         } else {
             DiffWebView(
                 page: window.page, document: model.document(for: pane), header: header,
                 timeline: model.pullRequestRef == nil ? nil : model.conversation.document(key: model.target.storageKey), pane: pane)
                 .overlay { placeholder(pane) }
+                .findable(window.page.webView, finder: window.finder)
                 .safeAreaInset(edge: .top, spacing: 0) {
                     VStack(spacing: 0) {
                         if let phase = model.deliveryPhase {

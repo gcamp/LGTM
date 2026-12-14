@@ -15,6 +15,7 @@ final class MainWindowState {
     /// The page an inbox thread's conversation renders in, apart from the review's so neither loses its state.
     let inboxPage = DiffPage()
     let inboxThreads = InboxThreadModel()
+    let finder = PageFinder()
     /// The inbox thread open in the window, in either mode.
     private(set) var openedThreadId: InboxItem.ID?
     /// A thread shown as its GitHub page this once, from its summary or a followed link, whatever the preference.
@@ -152,6 +153,10 @@ final class MainWindowState {
 
     func stepFile(_ delta: Int) {
         page.call("stepFile", delta)
+    }
+
+    func stepComment(_ delta: Int) {
+        page.call("stepComment", delta)
     }
 
     // MARK: - Inbox
