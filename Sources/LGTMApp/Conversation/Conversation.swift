@@ -320,6 +320,8 @@ final class ConversationModel {
     /// A load asked for while one runs; the running one fetches again so the newer state isn't lost.
     @ObservationIgnored private var refetchRequested = false
     @ObservationIgnored private var waiters: [CheckedContinuation<Void, Never>] = []
+    /// When the fetch behind `conversation` started; the copy has every change made before then.
+    @ObservationIgnored private var fetchedAt: Date?
 
     func load(_ ref: PullRequestRef) async {
         await load(.pullRequest(ref))
@@ -344,10 +346,12 @@ final class ConversationModel {
             guard let subject = self.subject else { return }
             fetchesStarted += 1
             let fetch = fetchesStarted
+            let started = Date.now
             do {
                 let fetched = try await subject.fetch()
                 guard subject == self.subject else { continue }
                 conversation = unconfirmed.settle(fetched, fetch: fetch, of: subject)
+                fetchedAt = started
                 errorMessage = nil
             } catch {
                 errorMessage = GitHubClient.describe(error)
@@ -359,14 +363,21 @@ final class ConversationModel {
         if let subject { await load(subject) }
     }
 
-    /// Fetches unless the cached copy is at least as new as the PR list's `updatedAt`.
+    /// Fetches unless the cached copy already has the update made at `updatedAt`.
     func loadIfStale(_ ref: PullRequestRef, updatedAt: Date?) async {
         await loadIfStale(.pullRequest(ref), updatedAt: updatedAt)
     }
 
     func loadIfStale(_ subject: ConversationSubject, updatedAt: Date?) async {
-        if let conversation, self.subject == subject, updatedAt.map({ $0 <= conversation.updatedAt }) ?? true { return }
+        if self.subject == subject, isCurrent(asOf: updatedAt) { return }
         await load(subject)
+    }
+
+    /// A notification's `updatedAt` is ~20 s after the PR's own, so a copy fetched since it is current too.
+    func isCurrent(asOf updatedAt: Date?) -> Bool {
+        guard let conversation else { return false }
+        guard let updatedAt else { return true }
+        return updatedAt <= conversation.updatedAt || fetchedAt.map { updatedAt <= $0 } ?? false
     }
 
     /// A poll reported a newer update, or CI changing, which doesn't move `updatedAt`.

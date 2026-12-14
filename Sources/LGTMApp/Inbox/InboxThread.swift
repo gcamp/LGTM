@@ -80,8 +80,7 @@ final class InboxThreadModel {
         prefetched.formIntersection(current)
         prefetchQueue = Self.prefetchOrder(list, around: selected).filter { item in
             guard let key = item.detailsKey, !prefetched.contains(key) else { return false }
-            let cached = model(for: InboxSubject(item))?.conversation
-            return cached.map { $0.updatedAt < item.updatedAt } ?? true
+            return model(for: InboxSubject(item))?.isCurrent(asOf: item.updatedAt) != true
         }
         pumpPrefetch()
     }
