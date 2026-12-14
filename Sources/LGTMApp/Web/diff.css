@@ -283,8 +283,8 @@ body:not(.view-conversation) #pr-header .readiness { display: none; }
 #conversation .conv-title { font-weight: 600; }
 body.view-conversation #conversation, body.view-conversation #files { display: none; }
 body:not(.view-conversation) #timeline { display: none; }
-/* Changes keeps the title row; the description belongs to Conversation. */
-body:not(.view-conversation) #pr-header .h-desc { display: none; }
+/* Changes keeps the title row; the description belongs to Conversation, unless there is none. */
+body:not(.view-conversation) #pr-header:not(.no-conversation) .h-desc { display: none; }
 
 /* MARK: Comments, measured on github.com: 16px between items, a 1px line at x=24 in the gaps */
 

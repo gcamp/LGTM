@@ -100,7 +100,8 @@ struct ReviewDetail: View {
             key: model.target.storageKey, title: context.title, body: context.body, meta: metadata(context),
             editNote: context.trial == nil && !editsGitHub ? "Kept in \(AppName.display) and applied to the PR when you publish." : nil,
             number: context.pullRequest.map { "#\($0.number)" }, state: headerState(context),
-            editable: model.conversation.conversation.map { inboxItem == nil ? $0.can.update || !editsGitHub : $0.can.update && editsGitHub })
+            editable: model.conversation.conversation.map { inboxItem == nil ? $0.can.update || !editsGitHub : $0.can.update && editsGitHub },
+            hasConversation: model.pullRequestRef != nil)
     }
 
     /// The conversation knows merged and closed; before it loads, the context's draft flag decides.

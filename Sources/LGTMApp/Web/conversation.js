@@ -457,6 +457,7 @@ function renderHeader() {
   const element = document.getElementById("pr-header");
   const header = state.header;
   if (!header) { element.innerHTML = ""; return; }
+  element.classList.toggle("no-conversation", header.hasConversation === false);
   if (state.editingHeader) {
     element.innerHTML = `<input id="h-title-input" value="${escapeHTML(header.title)}" placeholder="Title">
       <textarea id="h-body-input" placeholder="Description (Markdown)">${escapeHTML(header.body)}</textarea>
