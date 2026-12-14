@@ -45,6 +45,10 @@ actor SessionIndexer {
 
     /// Transcript path → what it said; read from the launch cache on first use, since a full scan takes seconds.
     private var cache: [String: Entry]?
+    private var merged: SessionIndex?
+
+    /// The index from the last scan, scanning only if there was none; for lookups too frequent to rescan for.
+    func latest() -> SessionIndex { merged ?? index() }
 
     func index() -> SessionIndex {
         var cache = self.cache ?? LaunchCache.load([String: Entry].self, from: LaunchCache.transcriptFacts) ?? [:]
@@ -60,7 +64,9 @@ actor SessionIndexer {
         let live = cache.filter { seen.contains($0.key) }
         if changed || live.count != cache.count { LaunchCache.save(live, as: LaunchCache.transcriptFacts) }
         self.cache = live
-        return Self.merge(live.values.map(\.facts))
+        let index = Self.merge(live.values.map(\.facts))
+        merged = index
+        return index
     }
 
     /// The earliest link wins: later sessions that touch a PR are follow-ups, not its creator.

@@ -25,6 +25,20 @@ enum SessionLocator {
         return nil
     }
 
+    /// The session that opened the PR, else the latest one on its branch; nil rather than an unrelated session.
+    static func session(ofPullRequest key: String, branch: String) async -> ClaudeSessionLocation? {
+        if let creator = await SessionIndexer.shared.latest().creatorByPullRequest[key], let location = location(of: creator) {
+            return location
+        }
+        return mostRecentSession(onBranch: branch)
+    }
+
+    static func location(of sessionId: String) -> ClaudeSessionLocation? {
+        guard let transcript = transcript(of: sessionId) else { return nil }
+        let modified = (try? transcript.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate) ?? .distantPast
+        return ClaudeSessionLocation(sessionId: sessionId, cwd: workingDirectory(of: sessionId), transcript: transcript, modified: modified)
+    }
+
     /// The transcript `<sessionId>.jsonl`, in whichever project directory holds it.
     static func transcript(of sessionId: String) -> URL? {
         let projects = (try? FileManager.default.contentsOfDirectory(at: projectsDirectory, includingPropertiesForKeys: nil)) ?? []

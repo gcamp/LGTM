@@ -54,13 +54,16 @@ enum LiveSessionRegistry {
         return sessions
     }
 
-    /// The session with the context's id, else the only session working in its directory.
+    /// The session with the context's id, else the only session working in the branch's own worktree.
     static func session(for context: ReviewContext, among running: [LiveSession]? = nil) -> LiveSession? {
         let sessions = running ?? sessions()
         if let sessionId = context.sessionId, let match = sessions.first(where: { $0.sessionId == sessionId }) {
             return match
         }
-        guard let directory = context.workingDirectory.map(FilePaths.canonical) else { return nil }
+        // A session in the main checkout could be on any branch, so only a worktree says it works on this one.
+        guard let directory = context.workingDirectory.map(FilePaths.canonical),
+              directory != context.repoPath.map(FilePaths.canonical)
+        else { return nil }
         // An ambiguous match could hand the review to an unrelated session in the same checkout.
         let matches = sessions.filter { FilePaths.canonical($0.cwd) == directory }
         return matches.count == 1 ? matches[0] : nil
