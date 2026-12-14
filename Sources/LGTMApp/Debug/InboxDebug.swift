@@ -58,7 +58,9 @@ enum InboxDebug {
         defer { defaults.set(savedMode, forKey: Preferences.inboxViewModeKey) }
         do {
             await app.loadProjectState()
-            print("\(store.inbox.count) in the inbox, \(store.unreadInbox.count) unread, \(store.remotePRs.count) PRs")
+            print(
+                "\(store.inbox.count) in the inbox, \(store.inboxList.count) listed (the rest on their PR's row), " +
+                "\(store.unreadInbox.count) unread, \(store.remotePRs.count) PRs")
             app.hub.selectedItems = []
             if store.unreadInbox.count < 2 {
                 inbox.simulate(unread: Set(store.inbox.enumerated().filter { $0.offset % 3 == 0 }.map(\.element.id)), done: [])
@@ -80,7 +82,7 @@ enum InboxDebug {
             try await snapshotNative(app, state: state, window: window)
             try await snapshotActions(app)
             defaults.set(InboxViewMode.web.rawValue, forKey: Preferences.inboxViewModeKey)
-            let real = store.inbox.filter { !$0.id.hasPrefix("debug-") }
+            let real = store.inboxList.filter { !$0.id.hasPrefix("debug-") }
             guard real.count >= 2 else { return print("fewer than two threads, none to open") }
             let opened = real[1]
             app.hub.openInbox(opened.id)
@@ -101,7 +103,7 @@ enum InboxDebug {
 
     /// An issue the user took part in and a workflow run, listed as threads when the inbox has none; nothing is sent.
     private static func simulateMissingKinds(_ app: DebugApp) async {
-        let inbox = app.store.inbox
+        let inbox = app.store.inboxList
         var added: [InboxItem] = []
         if !inbox.contains(where: { $0.kind == .issue }),
            let output = try? await Shell.run([
@@ -127,7 +129,7 @@ enum InboxDebug {
 
     /// The first PR, issue and thread of another kind, each opened in native mode; the browser must stay unused.
     private static func snapshotNative(_ app: DebugApp, state: MainWindowState, window: NSWindow) async throws {
-        let inbox = app.store.inbox
+        let inbox = app.store.inboxList
         let picks: [(String, InboxItem?)] = [
             ("pr", inbox.first { $0.kind == .pullRequest }), ("issue", inbox.first { $0.kind == .issue }),
             ("summary", inbox.first { InboxSubject($0) == .summary }),
@@ -175,8 +177,9 @@ enum InboxDebug {
 
     /// A PR's threads, reactions, status box and composer, then an issue's close menu, each in a fresh window.
     /// Every mutation only prints its command.
+    /// Threads come from the Inbox list: one on a listed PR opens that PR's review instead of the Inbox page.
     private static func snapshotActions(_ app: DebugApp) async throws {
-        let inbox = app.store.inbox
+        let inbox = app.store.inboxList
         guard let pr = await prWithThreads(inbox) ?? inbox.first(where: { $0.kind == .pullRequest }) else {
             return print("actions: no PR in the inbox")
         }
