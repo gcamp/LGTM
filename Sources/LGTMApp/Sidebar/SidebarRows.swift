@@ -285,7 +285,7 @@ struct ItemRow: View {
                     Spacer(minLength: 4)
                     Text(item.date.shortAge).lineLimit(1).fixedSize()
                 }
-                .help(branch)
+                .help(item.branch)
                 .font(.caption)
                 .foregroundStyle(.secondary)
                 if let run = quickActions.activeRun(for: item.target) { RunningLabel(run: run) }
@@ -322,13 +322,6 @@ struct ItemRow: View {
         .padding(.vertical, 3)
         .opacity(isHandled ? 0.6 : snooze != nil ? 0.7 : 1)
         .onHover { isHovered = $0 }
-    }
-
-    private var branch: String {
-        switch item {
-        case .trial(let trial): trial.branch
-        case .pullRequest(let pr): pr.headRef
-        }
     }
 
     private var snooze: SnoozeRecord? { store.snooze(for: item.target) }

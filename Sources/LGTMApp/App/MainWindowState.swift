@@ -64,7 +64,7 @@ final class MainWindowState {
         if event.type == "view", let pane = event.view.flatMap(ReviewPane.init(rawValue:)), let target = hub.selection {
             chosenPanes[target] = pane
         } else if event.type == "copy", let text = event.text {
-            Self.copy(text)
+            Pasteboard.copy(text)
         } else if event.type == "conversation", let request = event.request, let model = hub.model(key: event.key) {
             perform(request, on: model.conversation, page: page)
         } else if event.type == "upload" || event.type == "preview" {
@@ -77,12 +77,12 @@ final class MainWindowState {
     /// The inbox page's events: a thread's conversation is changed in place, its header edited on GitHub directly.
     func handleInbox(_ event: DiffWebEvent, store: AppStore) {
         guard let key = event.key, let model = inboxThreads.model(key: key) else {
-            if event.type == "copy", let text = event.text { Self.copy(text) }
+            if event.type == "copy", let text = event.text { Pasteboard.copy(text) }
             return
         }
         switch event.type {
         case "copy":
-            if let text = event.text { Self.copy(text) }
+            if let text = event.text { Pasteboard.copy(text) }
         case "conversation":
             if let request = event.request { perform(request, on: model, page: inboxPage) }
         case "upload", "preview":
@@ -128,11 +128,6 @@ final class MainWindowState {
             }
             page.call(event.type == "preview" ? "previewDone" : "uploadDone", answer)
         }
-    }
-
-    private static func copy(_ text: String) {
-        NSPasteboard.general.clearContents()
-        NSPasteboard.general.setString(text, forType: .string)
     }
 
     /// Reloads what the current view shows: the conversation, or the diff.

@@ -166,6 +166,9 @@ struct LGTMCommands: Commands {
         Button("Open in Browser") { if let model { window?.openInBrowser(model) } }
             .keyboardShortcut(selectedInbox.isEmpty ? Self.openInBrowserShortcut : nil)
             .disabled(model?.context?.pullRequest == nil)
+        CopyMenu(
+            items: window?.isPresenting == false ? (model.flatMap { store.sidebarItem($0.target) }).map { [$0] } ?? [] : [],
+            linkShortcut: KeyboardShortcut("c", modifiers: [.command, .shift]))
         Button("Show Project Notes") { if let id = hub.selectedReviewProject?.id { hub.selectedProject = id } }
             .keyboardShortcut("n", modifiers: [.command, .shift])
             .disabled(window == nil || window?.isPresenting == true || hub.selectedReviewProject == nil)

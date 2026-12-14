@@ -20,8 +20,7 @@ enum ReviewDeliveries {
 /// Last resort: puts the message on the pasteboard for the user to paste into a session.
 enum ClipboardDelivery {
     @MainActor static func copy(_ message: String) {
-        NSPasteboard.general.clearContents()
-        NSPasteboard.general.setString(message, forType: .string)
+        Pasteboard.copy(message)
     }
 }
 

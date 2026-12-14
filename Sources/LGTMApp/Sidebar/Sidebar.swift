@@ -181,6 +181,8 @@ struct Sidebar: View {
             quickActions(for: target)
         }
         if !reviews.isEmpty && projectIds.isEmpty {
+            CopyMenu(items: reviews.compactMap(store.sidebarItem))
+            Divider()
             moveMenu(reviews)
             Button(reviews.count == 1 ? "New Project from Item" : "New Project from Selection") { newProject(from: reviews) }
         }
