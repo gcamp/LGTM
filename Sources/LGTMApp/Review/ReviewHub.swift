@@ -214,6 +214,19 @@ final class ReviewHub {
         self.selection = list[min(max(index + offset, 0), list.count - 1)]
     }
 
+    /// Loads the reviews either side of the selected one ahead of time, so stepping through the sidebar never waits.
+    func prefetchNeighbors() {
+        let list = sidebarOrder
+        guard let selection, let index = list.firstIndex(of: selection) else { return }
+        for neighbour in [index + 1, index - 1] where list.indices.contains(neighbour) {
+            let model = self.model(for: list[neighbour])
+            if model.diff == nil, model.errorMessage == nil { Task { await model.loadOrRefresh() } }
+            guard let ref = model.pullRequestRef else { continue }
+            let updatedAt = store.listedPR(.pullRequest(repo: ref.repo, number: ref.number))?.updatedAt
+            Task { await model.conversation.loadIfStale(ref, updatedAt: updatedAt) }
+        }
+    }
+
     func noteTip(_ tip: String?, for target: ReviewTarget) {
         if let tip, tips[target] != tip { tips[target] = tip }
     }

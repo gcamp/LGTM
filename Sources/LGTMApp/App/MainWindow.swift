@@ -47,7 +47,10 @@ struct MainWindow: View {
         .onChange(of: store.inboxList.map(\.id)) { hub.reviewsChanged() }
         .onChange(of: hub.inboxOpening, initial: true) { _, opening in show(opening) }
         .onChange(of: hub.selectedInboxIDs, initial: true) { _, ids in inbox.hold(Set(ids)) }
-        .onChange(of: hub.selection, initial: true) { _, target in markRowRead(target) }
+        .onChange(of: hub.selection, initial: true) { _, target in
+            markRowRead(target)
+            hub.prefetchNeighbors()
+        }
         .onChange(of: InboxPrefetchKey(threads: store.inboxList.compactMap(\.detailsKey), selected: hub.selectedInboxIDs.first), initial: true) {
             _, key in window.inboxThreads.prefetch(store.inboxList, around: key.selected)
         }
