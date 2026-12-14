@@ -64,6 +64,19 @@ struct InboxFoldingTests {
         #expect(needsMe.reviewOrder(selection: []) == [awaiting.target])
     }
 
+    @Test func doneSelectsTheRowShownBelow() {
+        var items = (1...4).map { thread("\($0)", number: $0) }
+        for index in items.indices { items[index].unread = false }
+        // The selected read thread "3" sits on top, above the read ones the footer shows.
+        let rows = InboxRows(items, selected: ["3"])
+        #expect(rows.order(showsRead: true) == ["3", "1", "2", "4"])
+        #expect(rows.order(showsRead: false) == ["3"])
+        let listed: Set<InboxItem.ID> = ["1", "2", "4"]
+        #expect(InboxRows.successor(of: ["3"], in: rows.order(showsRead: true), listed: listed) == "1")
+        #expect(InboxRows.successor(of: ["3"], in: rows.order(showsRead: false), listed: listed) == nil)
+        #expect(InboxRows.successor(of: ["4"], in: ["1", "2", "4"], listed: ["1", "2"]) == "2")
+    }
+
     private func thread(_ id: String, number: Int, kind: InboxSubjectKind = .pullRequest) -> InboxItem {
         InboxItem(
             id: id, reason: "author", kind: kind, title: "T\(id)", repo: "o/r", number: number,

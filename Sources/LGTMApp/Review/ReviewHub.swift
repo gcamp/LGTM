@@ -48,7 +48,7 @@ final class ReviewHub {
     @ObservationIgnored private var models: [ReviewTarget: ReviewModel] = [:]
     @ObservationIgnored private var isRefreshing = false
     /// The inbox as `reviewsChanged` last saw it, to select a removed notification's neighbour.
-    @ObservationIgnored private var inboxOrder: [InboxItem.ID] = []
+    @ObservationIgnored private var lastInbox: [InboxItem] = []
     @ObservationIgnored private let store: AppStore
     /// Last run's selection, until its row shows up, the user picks another, or launch is long past.
     @ObservationIgnored private var selectionToRestore = LastSelection.load()
@@ -163,9 +163,13 @@ final class ReviewHub {
         let list = store.inboxList
         let inbox = Set(list.map(\.id))
         let folding = store.inboxFolding
-        let inboxIndex = selectedInboxIDs.compactMap { inboxOrder.firstIndex(of: $0) }.min()
-        let openedGone = inboxOpening.map { selectedInboxIDs.contains($0.id) && !inbox.contains($0.id) } ?? false
-        defer { inboxOrder = list.map(\.id) }
+        let selectedInbox = Set(selectedInboxIDs)
+        let gone = selectedInbox.subtracting(inbox)
+        // The neighbour as the sidebar showed it, where the selected thread sat on top; else in the inbox's own order.
+        let nextInbox = InboxRows.successor(of: gone, in: inboxRowOrder(lastInbox, selected: selectedInbox), listed: inbox)
+            ?? InboxRows.successor(of: gone, in: lastInbox.map(\.id), listed: inbox)
+        let openedGone = inboxOpening.map { gone.contains($0.id) } ?? false
+        defer { lastInbox = list }
         // A selected thread whose PR got a row hands the selection to that row.
         selectedItems = Set(selectedItems.compactMap { item in
             switch item {
@@ -186,13 +190,20 @@ final class ReviewHub {
         }
         guard selectedItems.isEmpty else { return }
         // A notification marked done hands the selection to the next one, so ⇧⌘D can work down the inbox.
-        if let inboxIndex, !list.isEmpty {
-            let next = list[min(inboxIndex, list.count - 1)].id
+        if let next = nextInbox {
             // Done with the open page: show the next one.
             if openedGone { openInbox(next) } else { selectedItems = [.inbox(next)] }
         } else {
             selection = targets.first
         }
+    }
+
+    /// The inbox's rows in the order the sidebar lists them.
+    private func inboxRowOrder(_ items: [InboxItem], selected: Set<InboxItem.ID>) -> [InboxItem.ID] {
+        let search = SidebarSearch(sidebarQuery)
+        if search.isActive { return items.filter(search.matches).map(\.id) }
+        let showsRead = UserDefaults.standard.bool(forKey: InboxRows.showsReadKey)
+        return InboxRows(items, selected: selected).order(showsRead: showsRead)
     }
 
     /// Forgets a published or discarded review and selects its neighbour.
