@@ -40,6 +40,30 @@ enum ReviewDestination: String, CaseIterable, Identifiable, Sendable {
     }
 }
 
+/// Whether Claude may change the branch for a review, or only answer it.
+enum ClaudeAccess: String, CaseIterable, Identifiable, Sendable {
+    case readOnly, edit
+
+    var id: String { rawValue }
+
+    /// The user's own work gets fixes; someone else's PR, as in the inbox, only gets answers.
+    static func defaultFor(viewerDidAuthor: Bool?) -> ClaudeAccess {
+        viewerDidAuthor == false ? .readOnly : .edit
+    }
+
+    /// The user's pick for a review, remembered per target.
+    static func chosen(for target: ReviewTarget) -> ClaudeAccess? {
+        let picks = UserDefaults.standard.dictionary(forKey: Preferences.claudeAccessKey) as? [String: String]
+        return picks?[target.storageKey].flatMap(ClaudeAccess.init(rawValue:))
+    }
+
+    static func remember(_ access: ClaudeAccess, for target: ReviewTarget) {
+        var picks = UserDefaults.standard.dictionary(forKey: Preferences.claudeAccessKey) as? [String: String] ?? [:]
+        picks[target.storageKey] = access.rawValue
+        UserDefaults.standard.set(picks, forKey: Preferences.claudeAccessKey)
+    }
+}
+
 /// A pending line comment as GitHub's `DraftPullRequestReviewThread`: the new side's lines, or the old side's for
 /// removed lines only.
 struct DraftReviewThread: Encodable, Hashable, Sendable {

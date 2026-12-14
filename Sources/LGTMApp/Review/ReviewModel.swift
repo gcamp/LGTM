@@ -57,6 +57,7 @@ final class ReviewModel {
         self.runTracker = runTracker
         self.draft = ReviewDraft.load(for: target)
         self.chosenDestination = ReviewDestination.chosen(for: target)
+        self.chosenAccess = ClaudeAccess.chosen(for: target)
         self.pageState = SavedDrafts.load(target.storageKey)
         if let jobId = draft.delivery?.run?.jobId, let at = draft.delivery?.at, Date.now.timeIntervalSince(at) < 12 * 3600 {
             runTracker?.watch(jobId)
@@ -295,7 +296,7 @@ final class ReviewModel {
         context.map {
             ReviewFormatter.message(
                 for: $0, overall: draft.overallComment, comments: draft.pendingComments, followUps: draft.pendingFollowUps,
-                threads: draft.comments)
+                threads: draft.comments, access: claudeAccess)
         }
     }
 
@@ -337,6 +338,18 @@ final class ReviewModel {
     func setDestination(_ destination: ReviewDestination) {
         chosenDestination = destination
         if !Self.keepsPicksInMemory { ReviewDestination.remember(destination, for: target) }
+    }
+
+    /// The user's pick of whether Claude may make changes, if any; remembered across launches.
+    private(set) var chosenAccess: ClaudeAccess?
+
+    var claudeAccess: ClaudeAccess {
+        chosenAccess ?? ClaudeAccess.defaultFor(viewerDidAuthor: canSubmitToGitHub ? conversation.conversation?.viewerDidAuthor : true)
+    }
+
+    func setClaudeAccess(_ access: ClaudeAccess) {
+        chosenAccess = access
+        if !Self.keepsPicksInMemory { ClaudeAccess.remember(access, for: target) }
     }
 
     /// Debug runs pick a destination without remembering it.
@@ -382,7 +395,7 @@ final class ReviewModel {
         guard let context, let thread = draft.comments.first(where: { $0.id == id }), let shortId = thread.shortId else { return }
         let queued = draft.pendingFollowUps.filter { $0.commentId == shortId }
         guard !queued.isEmpty else { return }
-        let message = ReviewFormatter.followUp(for: context, thread: thread, followUps: queued)
+        let message = ReviewFormatter.followUp(for: context, thread: thread, followUps: queued, access: claudeAccess)
         _ = await deliver(message, comments: [], followUps: Set(queued.map(\.id)))
     }
 

@@ -8,12 +8,13 @@ enum ReviewFormatter {
     /// A full review: the overall note, new comments and queued follow-ups on earlier ones.
     static func message(
         for context: ReviewContext, overall: String, comments: [ReviewComment], followUps: [FollowUp],
-        threads: [ReviewComment]
+        threads: [ReviewComment], access: ClaudeAccess = .edit
     ) -> String {
         // Live delivery arrives as a message from another session, so say whose review this is.
+        let ask = access == .edit ? "Please address it." : "Please answer it; don't change any code."
         var sections: [String] = [
             "\(prefix) of `\(context.branch)` — \(context.title)\n"
-                + "This is \(reviewer)'s own review, sent from their LGTM review app. Please address it.",
+                + "This is \(reviewer)'s own review, sent from their LGTM review app. \(ask)",
         ]
         if let note = projectNote(for: context) { sections.append(note) }
         let overallText = overall.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -25,19 +26,22 @@ enum ReviewFormatter {
             let thread = threads.first { $0.shortId == commentId }
             sections.append(formatFollowUp(on: commentId, thread: thread, texts: texts))
         }
-        sections.append(instructions(for: context))
+        sections.append(access == .edit ? instructions(for: context) : readOnlyInstructions)
         sections.append(replyInstructions(for: context, ids: comments.compactMap(\.shortId) + grouped(followUps).map(\.0)))
         return sections.joined(separator: "\n\n")
     }
 
     /// Only the queued replies on one thread, sent on their own.
-    static func followUp(for context: ReviewContext, thread: ReviewComment, followUps: [FollowUp]) -> String {
+    static func followUp(
+        for context: ReviewContext, thread: ReviewComment, followUps: [FollowUp], access: ClaudeAccess = .edit
+    ) -> String {
         let commentId = thread.shortId ?? "?"
         var sections = ["\(prefix) — follow-up on [\(commentId)] (`\(thread.location)`) of `\(context.branch)`:"]
         sections.append(quote(thread.text))
         sections.append(followUps.map { $0.text.trimmingCharacters(in: .whitespacesAndNewlines) }.joined(separator: "\n\n"))
-        sections.append(
-            "If it asks for a change, make it with new commits on `\(context.branch)` (never amend, rebase or force-push).")
+        sections.append(access == .edit
+            ? "If it asks for a change, make it with new commits on `\(context.branch)` (never amend, rebase or force-push)."
+            : readOnlyInstructions)
         sections.append(replyInstructions(for: context, ids: [commentId]))
         return sections.joined(separator: "\n\n")
     }
@@ -112,6 +116,11 @@ enum ReviewFormatter {
         }
         return text
     }
+
+    /// Overrides the local-pr skill's habit of fixing what a comment points at.
+    private static let readOnlyInstructions =
+        "This review is read-only: answer the comments, but don't edit files, commit or push, even where a comment "
+        + "points at something to fix. Say what you would change instead."
 
     private static func replyInstructions(for context: ReviewContext, ids: [String]) -> String {
         let list = ids.isEmpty ? "" : " (\(ids.joined(separator: ", ")))"

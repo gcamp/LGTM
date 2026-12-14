@@ -35,7 +35,7 @@ enum ReviewDebug {
             print("----- formatted review -----")
             print(ReviewFormatter.message(
                 for: context, overall: draft.overallComment, comments: draft.pendingComments, followUps: draft.pendingFollowUps,
-                threads: draft.comments))
+                threads: draft.comments, access: ClaudeAccess.chosen(for: target) ?? .edit))
         } catch {
             print("error: \(error)")
         }

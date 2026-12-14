@@ -270,6 +270,12 @@ struct ConversationActionTests {
         #expect(ReviewDestination.defaultFor(isPullRequest: true, viewerDidAuthor: false, hasSession: false) == .github)
     }
 
+    @Test func claudeFixesTheUsersOwnWorkAndOnlyAnswersOnOthers() {
+        #expect(ClaudeAccess.defaultFor(viewerDidAuthor: true) == .edit)
+        #expect(ClaudeAccess.defaultFor(viewerDidAuthor: nil) == .edit)
+        #expect(ClaudeAccess.defaultFor(viewerDidAuthor: false) == .readOnly)
+    }
+
     private func pending(new: ClosedRange<Int>? = nil, old: ClosedRange<Int>? = nil, text: String = "Fix") -> ReviewComment {
         ReviewComment(
             id: "c", path: "a.swift", startKey: "n1", endKey: "n2", newStart: new?.lowerBound, newEnd: new?.upperBound,

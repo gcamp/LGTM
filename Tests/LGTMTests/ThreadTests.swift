@@ -34,6 +34,18 @@ struct ThreadTests {
         #expect(message.contains("> What does this check?\n> And why here?\n\nThanks, and lists?"))
     }
 
+    @Test func readOnlyReviewsAskForAnswersWithoutChanges() {
+        let pending = comment("c2", text: "Why not a set?")
+        let message = ReviewFormatter.message(
+            for: context, overall: "", comments: [pending], followUps: [], threads: [pending], access: .readOnly)
+        #expect(message.contains("Please answer it; don't change any code."))
+        #expect(message.contains("This review is read-only"))
+        #expect(!message.contains("Address each comment with new commits"))
+        let followUp = FollowUp(id: "f", commentId: "c2", text: "And a dict?", createdAt: .now)
+        let reply = ReviewFormatter.followUp(for: context, thread: pending, followUps: [followUp], access: .readOnly)
+        #expect(reply.contains("This review is read-only") && !reply.contains("make it with new commits"))
+    }
+
     @Test func readsJobIdsFromBackgroundOutput() throws {
         #expect(try BackgroundSessions.jobId(in: "Starting background service…\nbackgrounded · 664e5bd9\n  claude agents") == "664e5bd9")
         let copied = "note: background session 664e5bd9 keeps its own saved options, so the flags you passed started a copy as "

@@ -23,7 +23,7 @@ struct SendReviewSheet: View {
                 }
             }
             Text(summary(destination)).foregroundStyle(.secondary)
-            if destination == .github { verdictPicker }
+            if destination == .github { verdictPicker } else { accessToggle }
             TextEditor(text: $overall)
                 .font(.body)
                 .frame(minHeight: 120)
@@ -80,6 +80,13 @@ struct SendReviewSheet: View {
         } message: {
             Text("The author has to address your review before the pull request can merge.")
         }
+    }
+
+    /// Fixes or answers only; defaults to fixes on the user's own work and answers on someone else's PR.
+    private var accessToggle: some View {
+        Toggle("Let Claude make changes", isOn: Binding(
+            get: { model.claudeAccess == .edit }, set: { model.setClaudeAccess($0 ? .edit : .readOnly) }))
+            .help("On: Claude fixes what the comments ask with new commits. Off: Claude only answers, without touching the code.")
     }
 
     /// GitHub's three review kinds; the author of a PR can only comment on it.

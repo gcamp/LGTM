@@ -15,6 +15,8 @@ enum Preferences {
     static let showsInboxKey = "showsInbox"
     /// A review's destination the user picked, by review key: "claude" or "github".
     static let reviewDestinationsKey = "reviewDestinations"
+    /// Whether Claude may make changes for a review, by review key: "readOnly" or "edit".
+    static let claudeAccessKey = "reviewClaudeAccess"
 
     static var notificationsEnabled: Bool { UserDefaults.standard.bool(forKey: notificationsEnabledKey) }
 
