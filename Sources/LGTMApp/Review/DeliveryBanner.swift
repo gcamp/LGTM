@@ -43,7 +43,8 @@ struct DeliveryBanner: View {
 
     private var title: String {
         switch phase {
-        case .sending: "Sending review to Claude…"
+        case .sending(.claude): "Sending review to Claude…"
+        case .sending(.github): "Submitting review on GitHub…"
         case .live(let name): "Sent to live session \(name)"
         case .background(let state):
             switch state {
@@ -83,13 +84,13 @@ struct DeliveryBanner: View {
             if case .failed = phase {
                 Button("Try Again") { Task { await model.sendReview() } }
                 Button("Mark as Sent") { model.markFailedReviewSent() }
-            } else if phase != .sending, model.deliverySessionId != nil {
+            } else if !phase.isSending, model.deliverySessionId != nil {
                 Button("Show in Claude App") { Task { await model.showInClaudeApp() } }
                     .help("Opens the session in the Claude desktop app")
                 Button("Show Log", action: showLog)
                     .help("What Claude has been doing in the session")
             }
-            if phase != .sending {
+            if !phase.isSending {
                 Button("Dismiss", systemImage: "xmark") { model.dismissDelivery() }
                     .labelStyle(.iconOnly)
                     .buttonStyle(.borderless)

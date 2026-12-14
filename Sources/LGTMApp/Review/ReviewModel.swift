@@ -3,11 +3,13 @@ import Observation
 
 /// Where the last send stands, for the banner above the review and the sidebar row.
 enum DeliveryPhase: Equatable {
-    case sending
+    case sending(ReviewDestination)
     case live(name: String)
     case background(BackgroundState?)   // nil until the first `claude agents` poll
     case replied(count: Int)
     case failed(String)
+
+    var isSending: Bool { if case .sending = self { true } else { false } }
 }
 
 /// State behind one review: the resolved target, its diff, and the in-progress review. Kept per target across switches.
@@ -21,7 +23,9 @@ final class ReviewModel {
     private(set) var draft: ReviewDraft
     private(set) var isLoading = false
     private(set) var isBusy = false
-    private(set) var isSending = false
+    /// Where the review being sent is going, while it is.
+    private(set) var sendingTo: ReviewDestination?
+    var isSending: Bool { sendingTo != nil }
     var mode: DiffMode = .full
     var errorMessage: String?
     var statusMessage: String?
@@ -64,7 +68,7 @@ final class ReviewModel {
     var replies: [ClaudeReply] { replyStore?.replies(for: target) ?? [] }
 
     var deliveryPhase: DeliveryPhase? {
-        if isSending { return .sending }
+        if let sendingTo { return .sending(sendingTo) }
         guard let record = draft.delivery, record.dismissed != true else { return nil }
         if record.route == .clipboard { return .failed(record.failure ?? "the review couldn't be delivered") }
         let newReplies = replies.count - record.replyCountAtSend
@@ -352,8 +356,8 @@ final class ReviewModel {
             errorMessage = ReviewError.nothingToSend.localizedDescription
             return false
         }
-        isSending = true
-        defer { isSending = false }
+        sendingTo = .github
+        defer { sendingTo = nil }
         let mutation: ConversationMutation = threads.isEmpty
             ? .review(pullRequestId: github.id, event: event, body: body)
             : .submitReview(pullRequestId: github.id, event: event, body: body, threads: threads)
@@ -392,8 +396,8 @@ final class ReviewModel {
     /// Sends `message`, then marks what it carried as sent and records the reviewed head; failures keep it all pending.
     private func deliver(_ message: String, comments commentIds: Set<String>, followUps followUpIds: Set<String>) async -> Bool {
         guard let context, !isSending else { return false }
-        isSending = true
-        defer { isSending = false }
+        sendingTo = .claude
+        defer { sendingTo = nil }
         let replyCount = replies.count
         let result: DeliveryResult
         do {
