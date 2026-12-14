@@ -103,6 +103,8 @@ struct Sidebar: View {
                 .font(.caption)
             }
         }
+        // Rows done, snoozed, merged or new slide out and in rather than jump.
+        .animation(.snappy, value: rowIDs(layout, inbox: inboxList))
         .contextMenu(forSelectionType: SidebarSelection.self) { items in
             menu(for: items)
         } primaryAction: { items in
@@ -199,6 +201,12 @@ struct Sidebar: View {
         }
         if projectIds.count == 1, reviews.isEmpty, let project = projects.project(projectIds[0]) {
             projectMenu(project)
+        }
+    }
+
+    private func rowIDs(_ layout: SidebarLayout, inbox: [InboxItem]) -> [String] {
+        inbox.map(\.id) + (layout.groups + [layout.loose].compactMap { $0 }).flatMap { section in
+            [section.id] + section.shownItems(selection: selection).map(\.target.storageKey)
         }
     }
 

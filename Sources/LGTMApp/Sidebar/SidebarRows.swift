@@ -108,8 +108,9 @@ struct SidebarCountBadge: View {
     var body: some View {
         HStack(spacing: 2) {
             if unread { Image(systemName: "bell.fill").imageScale(.small) }
-            if count > 0 || !unread { Text("\(count)") }
+            if count > 0 || !unread { Text("\(count)").contentTransition(.numericText(value: Double(count))) }
         }
+        .animation(.snappy, value: count)
         .font(.caption.weight(unread ? .semibold : .medium).monospacedDigit())
         .foregroundStyle(foreground)
         .padding(.horizontal, 6)
