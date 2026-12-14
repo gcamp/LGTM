@@ -18,17 +18,22 @@ struct Sidebar: View {
     @State private var renaming: Project?
     @State private var newName = ""
     @State private var deleting: Project?
+    @FocusState private var searchFocused: Bool
 
     var body: some View {
-        let full = store.sidebar
+        let query = hub.sidebarQuery
+        let search = SidebarSearch(query)
+        let full = search.apply(to: store.sidebar)
         let statuses = hub.sidebarStatuses(full, quickActions: quickActions, snoozed: store.snoozedTargets)
         let notified = store.inboxFolding.unreadRows
+        // A search shows every match: nothing it finds stays folded away.
         let layout = SidebarLayout(
             full, statuses: statuses, needsUser: hub.needsUser(statuses, quickActions: quickActions), filter: filter,
-            selection: selection, collapsed: collapsed, expandedTails: expandedTails, collapsedSections: collapsedSections,
-            notified: notified)
+            selection: selection, collapsed: search.isActive ? [] : collapsed,
+            expandedTails: search.isActive ? Set(full.groups.map(\.id) + [SidebarLayout.looseKey]) : expandedTails,
+            collapsedSections: search.isActive ? [] : collapsedSections, notified: notified)
         let sidebar = layout.shown
-        let inboxList = store.inboxList
+        let inboxList = store.inboxList.filter { !search.isActive || search.matches($0) }
         List(selection: $selection) {
             // Headers are plain rows: a Section header gets macOS's own hover chevron beside ours.
             if showsInbox && !inboxList.isEmpty {
@@ -36,14 +41,16 @@ struct Sidebar: View {
                 SidebarSectionHeader(
                     title: "Inbox", isExpanded: sectionExpansion(.inbox), count: inboxList.count, badge: unread,
                     badgeHelp: "\(unread) unread of \(inboxList.count)")
-                if !collapsedSections.contains(.inbox) {
+                if !collapsedSections.contains(.inbox) || search.isActive {
                     // Unread threads, and the selected one so opening it doesn't move it; read ones fold below.
-                    let (top, read) = inboxSplit(inboxList)
+                    let (top, read) = search.isActive ? (inboxList, []) : inboxSplit(inboxList)
                     ForEach(top) { item in
                         InboxSidebarRow(item: item).tag(SidebarSelection.inbox(item.id))
                     }
-                    InboxFooter(readCount: read.count, total: inboxList.count, showsRead: $showsReadInbox) {
-                        hub.confirmingAllInboxDone = true
+                    if !search.isActive {
+                        InboxFooter(readCount: read.count, total: inboxList.count, showsRead: $showsReadInbox) {
+                            hub.confirmingAllInboxDone = true
+                        }
                     }
                     if showsReadInbox {
                         ForEach(read) { item in
@@ -52,7 +59,7 @@ struct Sidebar: View {
                     }
                 }
             }
-            let suggestions = projects.suggestions
+            let suggestions = search.isActive ? [] : projects.suggestions
             if !suggestions.isEmpty {
                 SidebarSectionHeader(
                     title: "Suggested Projects", isExpanded: sectionExpansion(.suggestions), count: suggestions.count)
@@ -67,10 +74,10 @@ struct Sidebar: View {
                     title: "Projects", isExpanded: sectionExpansion(.projects), count: layout.groups.count,
                     badge: collapsedSections.contains(.projects) ? notifiedCount(sidebar.groups.flatMap(\.items), notified) : 0,
                     badgeHelp: "PRs with unread notifications")
-                if !collapsedSections.contains(.projects) {
+                if !layout.groups.isEmpty && (!collapsedSections.contains(.projects) || search.isActive) {
                     ForEach(layout.groups) { section in
                         if let group = section.group {
-                            DisclosureGroup(isExpanded: expansion(of: group.id)) {
+                            DisclosureGroup(isExpanded: search.isActive ? .constant(true) : expansion(of: group.id)) {
                                 rows(section)
                             } label: {
                                 ProjectHeader(group: group, tail: section.tail, isSelected: selection.contains(.project(group.id)))
@@ -101,9 +108,13 @@ struct Sidebar: View {
         } primaryAction: { items in
             openInbox(items.compactMap(Self.inboxId))
         }
+        .searchable(text: queryBinding, placement: .sidebar, prompt: "Search")
+        .searchFocused($searchFocused)
+        .onChange(of: hub.sidebarSearchRequest) { searchFocused = true }
         .overlay {
-            if sidebar.groups.isEmpty && sidebar.loose.isEmpty && projects.suggestions.isEmpty && inboxList.isEmpty {
-                Text(filter.isActive ? "Nothing matches the filter" : "No reviews").foregroundStyle(.secondary)
+            if sidebar.groups.isEmpty && sidebar.loose.isEmpty && (search.isActive || projects.suggestions.isEmpty) && inboxList.isEmpty {
+                Text(search.isActive ? "Nothing matches “\(query)”" : filter.isActive ? "Nothing matches the filter" : "No reviews")
+                    .foregroundStyle(.secondary)
             }
         }
         .bottomBar {
@@ -316,6 +327,10 @@ struct Sidebar: View {
             if expanded { ids.remove(id) } else { ids.insert(id) }
             collapsedList = ids.sorted().joined(separator: "\n")
         })
+    }
+
+    private var queryBinding: Binding<String> {
+        Binding(get: { hub.sidebarQuery }, set: { hub.sidebarQuery = $0 })
     }
 
     private var renamingBinding: Binding<Bool> {

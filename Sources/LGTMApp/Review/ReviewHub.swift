@@ -34,6 +34,14 @@ final class ReviewHub {
     private(set) var inboxOpening: InboxOpening?
     /// The main window's "Mark all as done?" dialog, asked from the sidebar or the Inbox menu.
     var confirmingAllInboxDone = false
+    /// What the sidebar's search field holds; this launch only.
+    var sidebarQuery = ""
+    /// Bumped by Search Sidebar (⇧⌘F) to put focus in the sidebar's search field.
+    private(set) var sidebarSearchRequest = 0
+
+    func focusSidebarSearch() {
+        sidebarSearchRequest += 1
+    }
     /// The review rows the sidebar shows, in its order, for Next/Previous Review.
     @ObservationIgnored var sidebarOrder: [ReviewTarget] = []
 

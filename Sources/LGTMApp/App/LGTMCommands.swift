@@ -64,6 +64,9 @@ struct LGTMCommands: Commands {
             Divider()
             Toggle("Filter: Needs Me", isOn: needsMeBinding)
                 .keyboardShortcut("f", modifiers: [.command, .option])
+            Button("Search Sidebar") { hub.focusSidebarSearch() }
+                .keyboardShortcut("f", modifiers: [.command, .shift])
+                .disabled(window == nil || window?.isPresenting == true)
             Button("Clear Filter") { filter = SidebarFilter() }
                 .disabled(!filter.isActive)
             Divider()
