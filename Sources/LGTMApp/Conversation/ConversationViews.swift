@@ -118,6 +118,10 @@ struct ConversationInspector: View {
                 ProjectNotesSection(project: project, target: model.target)
             }
         }
+        .waitTelemetry(
+            .conversation, subject: model.pullRequestRef?.waitSubject, ready: model.conversation.conversation != nil,
+            failed: model.conversation.errorMessage != nil, loading: model.conversation.loadingFor,
+            loadedBy: model.conversation.loadedBy)
     }
 }
 
@@ -343,12 +347,13 @@ struct LabelPicker: View {
         }
         .task {
             do {
-                labels = try await ConversationClient.labels(repo: repo)
+                labels = try await GitHubWork.$surface.withValue(.labels) { try await ConversationClient.labels(repo: repo) }
             } catch {
                 self.error = GitHubClient.describe(error)
             }
             isLoading = false
         }
+        .waitTelemetry(.labels, subject: repo, ready: !isLoading && error == nil, failed: error != nil)
     }
 }
 
@@ -376,13 +381,18 @@ struct AssigneePicker: View {
             }
         }
         .task(id: query) { await search() }
+        // Only the first list counts: a search's results can't be loaded ahead.
+        .waitTelemetry(.assignees, subject: repo, ready: !isLoading || !users.isEmpty)
     }
 
     private func search() async {
         if !users.isEmpty { try? await Task.sleep(for: .milliseconds(250)) }
         guard !Task.isCancelled else { return }
         isLoading = true
-        let found = (try? await ConversationClient.assignable(repo: repo, query: query)) ?? []
+        let repo = repo, query = query
+        let found = (try? await GitHubWork.$surface.withValue(.assignees) {
+            try await ConversationClient.assignable(repo: repo, query: query)
+        }) ?? []
         if !Task.isCancelled {
             users = found
             isLoading = false

@@ -14,6 +14,7 @@ enum Help {
           lgtm project join <id>   Add sessions, trials and PRs to a project
           lgtm project notes <id>  Print the path of a project's NOTES.md
           lgtm reply <review-key>  Answer a comment of a review sent from LGTM
+          lgtm waits               How long the app waited on GitHub, and the requests it spent
 
         Every command prints JSON (except `project notes`) and exits non-zero with a message on stderr when it fails.
         Run `lgtm <command> --help` for its options. State lives in ~/Library/Application Support/LGTM ($LGTM_HOME overrides).
@@ -48,6 +49,16 @@ enum Help {
         Usage: lgtm trial update <id> [--title <title>] [--body-file <path|-> | --body <text>]
 
         Changes the trial's title and/or body and prints it.
+        """
+
+    static let waits = """
+        Usage: lgtm waits [--days <n>] [--slowest <n>]
+
+        Prints, per thing the app loads from GitHub, how often a view found it already loaded, how long the rest waited
+        and the `gh` API calls spent on it by purpose (view, prefetch, poll). A wait that began while a prefetch or poll
+        was already loading counts in waitedOnPrefetch: prefetched, but too late. Kept for 30 days.
+          --days <n>      How far back to look, 7 by default
+          --slowest <n>   How many of the longest waits to list, 10 by default
         """
 
     static let trialList = """

@@ -58,6 +58,7 @@ final class MergeModel {
         self.prompt = prompt
     }
 
+    var hasFailed: Bool { if case .failed = phase { true } else { false } }
     var canMerge: Bool { phase == .ready && info?.assessment.canMergeNow == true }
     var canAutoMerge: Bool { phase == .ready && info?.offersAutoMerge == true }
     var isFinished: Bool { if case .done = phase { true } else { false } }
@@ -68,7 +69,10 @@ final class MergeModel {
 
     func load() async {
         do {
-            let info = try await MergeClient.fetch(repo: prompt.repo, number: prompt.number)
+            let prompt = prompt
+            let info = try await GitHubWork.$surface.withValue(.merge) {
+                try await MergeClient.fetch(repo: prompt.repo, number: prompt.number)
+            }
             apply(info)
             cleanups = await LocalCleanup.find(repo: info.repo, branch: info.headRef, headOid: info.headOid)
             phase = .ready
@@ -178,6 +182,7 @@ struct MergeSheet: View {
         .padding(20)
         .frame(width: 560)
         .task { if model.phase == .loading { await model.load() } }
+        .waitTelemetry(.merge, subject: model.prompt.id, ready: model.phase != .loading, failed: model.hasFailed)
         .task(id: model.didMerge) {
             guard model.didMerge else { return }
             if !MergeModel.dryRun { NSSound(named: "Glass")?.play() }

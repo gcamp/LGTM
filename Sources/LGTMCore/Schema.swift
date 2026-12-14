@@ -3,7 +3,7 @@ import Foundation
 /// The database schema, versioned by `PRAGMA user_version`: migration N moves version N to N + 1.
 /// Forward-only, so never edit one that shipped; add the next.
 enum Schema {
-    static let migrations: [String] = [version1, version2]
+    static let migrations: [String] = [version1, version2, version3]
 
     static func migrate(_ db: Database) throws {
         // Read the version inside the write transaction, so the app and the CLI opening a new file can't both migrate it.
@@ -133,5 +133,27 @@ enum Schema {
     /// A snooze can wait on a trial with no PR yet; publishing the trial moves it to the PR.
     private static let version2 = """
         ALTER TABLE snoozes ADD COLUMN blocker_trial TEXT;
+        """
+
+    /// What the UI waited on GitHub for, and the `gh` calls spent per hour, so prefetching can be tuned.
+    private static let version3 = """
+        -- Each time a view needed GitHub data: ready, loaded after a wait, failed, or left before it came.
+        CREATE TABLE ui_waits (
+            id INTEGER PRIMARY KEY,
+            surface TEXT NOT NULL,
+            subject TEXT NOT NULL,
+            started_at REAL NOT NULL,
+            seconds REAL NOT NULL,
+            outcome TEXT NOT NULL,
+            source TEXT
+        );
+        CREATE INDEX ui_waits_by_time ON ui_waits(started_at);
+        CREATE TABLE github_requests (
+            hour REAL NOT NULL,
+            surface TEXT NOT NULL,
+            purpose TEXT NOT NULL,
+            count INTEGER NOT NULL,
+            PRIMARY KEY (hour, surface, purpose)
+        );
         """
 }

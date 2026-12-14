@@ -89,7 +89,7 @@ final class InboxPoller {
                 await pause.value
                 continue
             }
-            await refresh()
+            await GitHubWork.$purpose.withValue(.poll) { await refresh() }
         }
     }
 
@@ -100,6 +100,10 @@ final class InboxPoller {
     }
 
     func refresh() async {
+        await GitHubWork.$surface.withValue(.inbox) { await fetchInbox() }
+    }
+
+    private func fetchInbox() async {
         guard !isRefreshing, Preferences.showsInbox else { return }
         isRefreshing = true
         defer { isRefreshing = false }

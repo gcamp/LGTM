@@ -72,6 +72,7 @@ struct Tool {
         case ("project", "join"): return wantsHelp ? Help.projectJoin : try joinProject(Array(args.dropFirst(2)))
         case ("project", "notes"): return wantsHelp ? Help.projectNotes : try projectNotes(Array(args.dropFirst(2)))
         case ("reply", _): return wantsHelp ? Help.reply : try reply(Array(args.dropFirst()))
+        case ("waits", _): return wantsHelp ? Help.waits : try waits(Array(args.dropFirst()))
         default: throw UsageError("Unknown command `lgtm \(words.joined(separator: " "))`")
         }
     }
@@ -176,6 +177,28 @@ struct Tool {
         var trials = try TrialRecords.list(session: arguments.value("session"), in: openDatabase())
         if arguments.isSet("loose") { trials.removeAll { $0.projectId != nil } }
         return try Self.json(trials)
+    }
+
+    // MARK: - Telemetry
+
+    private func waits(_ args: [String]) throws -> String {
+        let command = "waits"
+        let arguments = try Arguments(args, command: command, options: ["days", "slowest"])
+        try arguments.noOperands(command: command)
+        let days = try arguments.value("days").map { text in
+            guard let days = Double(text), days > 0 else { throw UsageError("--days takes a positive number, not \(text)") }
+            return days
+        } ?? 7
+        let slowest = try arguments.value("slowest").map { text in
+            guard let count = Int(text), count >= 0 else { throw UsageError("--slowest takes a count, not \(text)") }
+            return count
+        } ?? 10
+        let db = try openDatabase()
+        let since = Date.now.addingTimeInterval(-days * 86_400)
+        let summary = WaitSummary(
+            waits: try Telemetry.waits(since: since, in: db), requests: try Telemetry.requests(since: since, in: db), since: since,
+            slowestCount: slowest)
+        return try Self.json(summary)
     }
 
     // MARK: - Snoozes

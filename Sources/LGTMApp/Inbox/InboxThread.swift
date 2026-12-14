@@ -106,7 +106,7 @@ final class InboxThreadModel {
             guard let key = item.detailsKey, prefetched.insert(key).inserted else { continue }
             prefetching += 1
             Task {
-                await loadIfStale(item)
+                await GitHubWork.$purpose.withValue(.prefetch) { await loadIfStale(item) }
                 prefetching -= 1
                 pumpPrefetch()
             }

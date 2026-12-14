@@ -309,6 +309,9 @@ final class ConversationModel {
     /// Each new copy, optimistic ones included, so the PR list can show it before search catches up.
     @ObservationIgnored var onUpdate: (@MainActor (PRConversation) -> Void)?
     private(set) var isLoading = false
+    /// Who started the running load, and who fetched the copy shown, for the wait telemetry.
+    @ObservationIgnored private(set) var loadingFor: GitHubWork.Purpose?
+    @ObservationIgnored private(set) var loadedBy: GitHubWork.Purpose?
     private(set) var errorMessage: String?
     /// The last change GitHub refused, for the banner over the page.
     var actionError: String?
@@ -336,8 +339,11 @@ final class ConversationModel {
             return
         }
         isLoading = true
+        let purpose = GitHubWork.purpose
+        loadingFor = purpose
         defer {
             isLoading = false
+            loadingFor = nil
             for waiter in waiters { waiter.resume() }
             waiters = []
         }
@@ -348,10 +354,11 @@ final class ConversationModel {
             let fetch = fetchesStarted
             let started = Date.now
             do {
-                let fetched = try await subject.fetch()
+                let fetched = try await GitHubWork.$surface.withValue(.conversation) { try await subject.fetch() }
                 guard subject == self.subject else { continue }
                 conversation = unconfirmed.settle(fetched, fetch: fetch, of: subject)
                 fetchedAt = started
+                loadedBy = purpose
                 errorMessage = nil
             } catch {
                 errorMessage = GitHubClient.describe(error)

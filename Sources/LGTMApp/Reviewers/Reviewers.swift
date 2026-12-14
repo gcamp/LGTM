@@ -239,7 +239,17 @@ final class ReviewersModel {
     /// GitHub's suggestions for the PR, then the files' recent committers when Claude suggested nobody. Retried on the
     /// next open while it finds nobody: a PR seconds old can have neither its files nor its suggestions yet.
     func loadSuggestions(ref: PullRequestRef?, files: [DiffFile]) async {
-        guard !suggestionsLoaded, !isLoadingSuggestions else { return }
+        guard !isLoadingSuggestions else { return }
+        let subject = ref?.waitSubject ?? repo ?? "unknown"
+        let started = Date.now
+        if suggestionsLoaded {
+            return WaitTracker.shared.record(.reviewers, subject, startedAt: started, outcome: .ready, source: .view)
+        }
+        await GitHubWork.$surface.withValue(.reviewers) { await fetchSuggestions(ref: ref, files: files) }
+        WaitTracker.shared.record(.reviewers, subject, startedAt: started, outcome: .loaded, source: nil)
+    }
+
+    private func fetchSuggestions(ref: PullRequestRef?, files: [DiffFile]) async {
         isLoadingSuggestions = true
         defer {
             isLoadingSuggestions = false

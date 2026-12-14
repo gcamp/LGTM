@@ -22,6 +22,9 @@ final class ReviewModel {
     private(set) var diffVersion = 0
     private(set) var draft: ReviewDraft
     private(set) var isLoading = false
+    /// Who started the running load, and who loaded the diff shown, for the wait telemetry.
+    @ObservationIgnored private(set) var loadingFor: GitHubWork.Purpose?
+    @ObservationIgnored private(set) var diffLoadedBy: GitHubWork.Purpose?
     private(set) var isBusy = false
     private(set) var isPublishing = false
     /// Where the review being sent is going, while it is.
@@ -105,12 +108,19 @@ final class ReviewModel {
 
     func load() async {
         isLoading = true
-        defer { isLoading = false }
+        let purpose = GitHubWork.purpose
+        loadingFor = purpose
+        defer {
+            isLoading = false
+            loadingFor = nil
+        }
         do {
-            let context = try await ReviewContext.resolve(target)
+            let target = target, wanted = mode
+            let context = try await GitHubWork.$surface.withValue(.diff) { try await ReviewContext.resolve(target) }
             self.context = context
-            let diff = try await DiffLoader.load(context, mode: mode)
+            let diff = try await GitHubWork.$surface.withValue(.diff) { try await DiffLoader.load(context, mode: wanted) }
             self.diff = diff
+            diffLoadedBy = purpose
             mode = diff.mode
             bumpDiffVersion()
             errorMessage = nil
@@ -216,7 +226,8 @@ final class ReviewModel {
     /// Called when the window becomes key: Claude may have committed while the user was elsewhere.
     func reloadIfTipMoved() async {
         guard let context, let shown = diff?.tip, !isLoading, !isBusy else { return }
-        guard let tip = await DiffLoader.currentTip(of: context), tip != shown else { return }
+        let tip = await GitHubWork.$surface.withValue(.diff) { await DiffLoader.currentTip(of: context) }
+        guard let tip, tip != shown else { return }
         await showNewCommits()
     }
 

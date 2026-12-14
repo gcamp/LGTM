@@ -238,7 +238,9 @@ final class ReviewHub {
         let above = order[..<index].reversed().compactMap { pullRequests[$0] }.prefix(1)
         for target in below + above {
             let model = model(for: target)
-            if model.diff == nil, model.errorMessage == nil, !model.isLoading { Task { await model.loadOrRefresh() } }
+            if model.diff == nil, model.errorMessage == nil, !model.isLoading {
+                Task { await GitHubWork.$purpose.withValue(.prefetch) { await model.loadOrRefresh() } }
+            }
         }
     }
 
@@ -278,10 +280,12 @@ final class ReviewHub {
         guard let selection, let index = list.firstIndex(of: selection) else { return }
         for neighbour in [index + 1, index - 1] where list.indices.contains(neighbour) {
             let model = self.model(for: list[neighbour])
-            if model.diff == nil, model.errorMessage == nil { Task { await model.loadOrRefresh() } }
+            if model.diff == nil, model.errorMessage == nil {
+                Task { await GitHubWork.$purpose.withValue(.prefetch) { await model.loadOrRefresh() } }
+            }
             guard let ref = model.pullRequestRef else { continue }
             let updatedAt = store.listedPR(.pullRequest(repo: ref.repo, number: ref.number))?.updatedAt
-            Task { await model.conversation.loadIfStale(ref, updatedAt: updatedAt) }
+            Task { await GitHubWork.$purpose.withValue(.prefetch) { await model.conversation.loadIfStale(ref, updatedAt: updatedAt) } }
         }
     }
 

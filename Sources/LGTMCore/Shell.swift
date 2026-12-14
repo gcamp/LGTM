@@ -42,6 +42,7 @@ public enum Shell {
         let budgets = GitHubRateLimit.resources(of: args)
         guard !budgets.isEmpty else { return try await execute(args, in: directory, stdin: stdin, environment: kind) }
         try await GitHubRateLimit.shared.admit(budgets)
+        Telemetry.noteRequest()
         do {
             let output = try await execute(args, in: directory, stdin: stdin, environment: kind)
             await GitHubRateLimit.shared.succeeded()

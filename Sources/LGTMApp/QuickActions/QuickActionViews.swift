@@ -102,6 +102,9 @@ struct QuickActionWindow: View {
         .frame(width: request.editsPrompt ? 760 : 480)
         .navigationTitle("\(action.title) · \(subject?.shortName ?? "")")
         .task(id: request) { await prepare() }
+        .waitTelemetry(
+            .quickAction, subject: gathersFromGitHub ? subject?.reviewTarget.storageKey : nil, ready: plan != nil,
+            failed: loadError != nil)
         .onChange(of: instructions) { old, new in regeneratePrompt(from: old, to: new) }
     }
 
@@ -176,10 +179,15 @@ struct QuickActionWindow: View {
         return "\(note). Claude starts in \(clone), which it trusts, and is told to work only there."
     }
 
+    /// Fix CI and Address Review Comments read the checks or threads from GitHub before the prompt shows.
+    private var gathersFromGitHub: Bool {
+        request.editsPrompt && (action == .fixCI || action == .addressReviews)
+    }
+
     private func prepare() async {
         guard request.editsPrompt, let subject else { return }
         do {
-            let plan = try await quickActions.prepare(action, on: subject)
+            let plan = try await GitHubWork.$surface.withValue(.quickAction) { try await quickActions.prepare(action, on: subject) }
             self.plan = plan
             prompt = plan.prompt.text(instructions: instructions)
         } catch {

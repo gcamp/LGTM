@@ -38,6 +38,13 @@ struct ReviewDetail: View {
             .navigationSubtitle(model.diff?.source ?? "")
             .toolbar { toolbar }
             .task(id: model.target) { await model.loadOrRefresh() }
+            .waitTelemetry(
+                .diff, subject: pane == .changes ? githubDiffSubject : nil, ready: model.diff != nil,
+                failed: model.errorMessage != nil, loading: model.loadingFor, loadedBy: model.diffLoadedBy)
+            .waitTelemetry(
+                .conversation, subject: pane == .conversation ? ref?.waitSubject : nil,
+                ready: model.conversation.conversation != nil, failed: model.conversation.errorMessage != nil,
+                loading: model.conversation.loadingFor, loadedBy: model.conversation.loadedBy)
             .onChange(of: model.target, initial: true) { old, new in
                 if old != new { store.tipWatcher.windowClosed(old) }
                 store.tipWatcher.windowOpened(new)
@@ -157,6 +164,12 @@ struct ReviewDetail: View {
               let remote = store.listedPR(.pullRequest(repo: pullRequest.repo, number: pullRequest.number))
         else { return nil }
         return "updated \(remote.updatedAt.formatted(.relative(presentation: .named)))"
+    }
+
+    /// A PR's diff comes from GitHub; a trial's is local, so it never waits on GitHub.
+    private var githubDiffSubject: String? {
+        guard case .pullRequest(let repo, let number) = model.target else { return nil }
+        return PullRequestRef(repo: repo, number: number).waitSubject
     }
 
     /// The listed PR behind this review, whose `updatedAt` tells when the conversation is stale.

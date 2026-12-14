@@ -36,7 +36,7 @@ final class PRPoller {
         isRefreshing = true
         defer { isRefreshing = false }
         do {
-            let fetched = try await GitHubClient.fetchOpenPRs()
+            let fetched = try await GitHubWork.$surface.withValue(.pullRequests) { try await GitHubClient.fetchOpenPRs() }
             LaunchCache.save(fetched, as: LaunchCache.openPullRequests)
             let handled = HandledReviews.apply(to: fetched)
             notifyTransitions(in: handled.prs, reopened: handled.reopened)
@@ -52,7 +52,7 @@ final class PRPoller {
 
     private func run() async {
         while !Task.isCancelled {
-            await refresh()
+            await GitHubWork.$purpose.withValue(.poll) { await refresh() }
             try? await Task.sleep(for: .seconds(Preferences.pollInterval))
         }
     }

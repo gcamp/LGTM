@@ -184,6 +184,15 @@ struct ToolTests {
         #expect(await run(["trial", "snooze", id, "--until-trial", "actions-shared"]).output.contains(#""untilPR" : "Acme/actions#4""#))
     }
 
+    @Test func summarizesWaits() async throws {
+        try Telemetry.record(
+            WaitRecord(surface: .diff, subject: "o/r#1", startedAt: .now, seconds: 2, outcome: .loaded, source: nil), in: db)
+        let result = await run(["waits", "--days", "1"])
+        #expect(result.status == 0)
+        #expect(result.output.contains(#""surface" : "diff""#))
+        #expect(await run(["waits", "--days", "0"]).status == 2)
+    }
+
     @Test func readsGitHubRemotes() {
         #expect(Checkout.repo(fromRemote: "git@github.com:Acme/actions.git") == "Acme/actions")
         #expect(Checkout.repo(fromRemote: "https://github.com/Acme/actions") == "Acme/actions")
@@ -195,6 +204,7 @@ struct ToolTests {
         #expect(await run(["reply", "--help"]).output.hasPrefix("Usage: lgtm reply"))
         #expect(await run(["trial", "register", "-h"]).output.hasPrefix("Usage: lgtm trial register"))
         #expect(await run(["trial", "snooze", "--help"]).output.hasPrefix("Usage: lgtm trial snooze"))
+        #expect(await run(["waits", "--help"]).output.hasPrefix("Usage: lgtm waits"))
         #expect(await run(["frob"]).status == 2)
     }
 }

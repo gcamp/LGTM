@@ -50,6 +50,9 @@ struct LGTM: App {
             DebugCommands.run(command, app: app)
             return
         }
+        WaitTracker.shared.isEnabled = true
+        Telemetry.countRequests(in: .shared)
+        try? Telemetry.prune()
         Notifier.configure()
         LaunchAtLogin.restore()
         Preferences.coerceDockMode()

@@ -40,6 +40,7 @@ struct InboxNativeView: View {
             }
         }
         .task(id: item.detailsKey ?? item.id) { await window.inboxThreads.loadIfStale(item) }
+        .conversationWaitTelemetry(subject, threads: window.inboxThreads)
     }
 
     @ViewBuilder private func conversation(_ subject: InboxSubject, key: String) -> some View {
@@ -191,5 +192,16 @@ struct InboxInspector: View {
                 ProgressView().controlSize(.small).frame(maxWidth: .infinity).padding(.vertical, 24)
             }
         }
+        .conversationWaitTelemetry(subject, threads: threads)
+    }
+}
+
+extension View {
+    /// Records the wait for an inbox thread's conversation while this view shows it.
+    func conversationWaitTelemetry(_ subject: InboxSubject, threads: InboxThreadModel) -> some View {
+        let model = threads.model(for: subject)
+        return waitTelemetry(
+            .conversation, subject: subject.ref?.waitSubject, ready: threads.conversation(for: subject) != nil,
+            failed: threads.error(for: subject) != nil, loading: model?.loadingFor, loadedBy: model?.loadedBy)
     }
 }
