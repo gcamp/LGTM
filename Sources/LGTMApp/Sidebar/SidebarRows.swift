@@ -382,6 +382,21 @@ struct RunningLabel: View {
     }
 }
 
+/// What Claude is doing for a PR, from a quick action or the last review sent: for rows that show nothing else of the review.
+struct ClaudeStatusLabel: View {
+    @Environment(ReviewHub.self) private var hub
+    @Environment(QuickActionRunner.self) private var quickActions
+    let target: ReviewTarget
+
+    var body: some View {
+        if let run = quickActions.activeRun(for: target) {
+            RunningLabel(run: run)
+        } else if let phase = hub.model(for: target).deliveryPhase {
+            DeliveryLabel(phase: phase).font(.caption)
+        }
+    }
+}
+
 /// The sidebar's short form of the review's delivery banner.
 struct DeliveryLabel: View {
     let phase: DeliveryPhase

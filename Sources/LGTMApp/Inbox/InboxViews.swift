@@ -274,7 +274,10 @@ struct InboxSidebarRow: View {
             GlyphImage(item.glyph.symbol)
                 .foregroundStyle(item.glyph.color)
                 .frame(width: 18)
-            InboxRowText(item: item, spacing: 3)
+            VStack(alignment: .leading, spacing: 3) {
+                InboxRowText(item: item, spacing: 3)
+                if let target = InboxSubject(item).reviewTarget { ClaudeStatusLabel(target: target) }
+            }
             InboxDoneButton(item: item).revealed(isHovered)
         }
         // The dot sits in the projects' chevron column, so the glyph and title line up with a project's folder and name.
