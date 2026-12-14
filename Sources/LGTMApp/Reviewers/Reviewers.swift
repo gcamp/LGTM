@@ -236,12 +236,15 @@ final class ReviewersModel {
         return logins
     }
 
-    /// GitHub's suggestions for the PR, then the files' recent committers when Claude suggested nobody.
+    /// GitHub's suggestions for the PR, then the files' recent committers when Claude suggested nobody. Retried on the
+    /// next open while it finds nobody: a PR seconds old can have neither its files nor its suggestions yet.
     func loadSuggestions(ref: PullRequestRef?, files: [DiffFile]) async {
-        guard !suggestionsLoaded else { return }
-        suggestionsLoaded = true
+        guard !suggestionsLoaded, !isLoadingSuggestions else { return }
         isLoadingSuggestions = true
-        defer { isLoadingSuggestions = false }
+        defer {
+            isLoadingSuggestions = false
+            suggestionsLoaded = !claude.isEmpty || !github.isEmpty || !maintainers.isEmpty
+        }
         var changed = files.map { ReviewerClient.ChangedFile(path: $0.path, changes: $0.adds + $0.dels) }
         do {
             if let ref {

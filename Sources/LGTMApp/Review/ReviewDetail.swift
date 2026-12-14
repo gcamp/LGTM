@@ -303,6 +303,7 @@ struct ReviewDetail: View {
         if let pr = RemotePR.published(at: url, context: context, listed: listed) {
             store.notePublished(pr)
             hub.selection = pr.target
+            Task { await hub.refetchAfterPublish(pr.target) }
         } else {
             openURL(url)
         }

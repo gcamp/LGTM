@@ -251,6 +251,15 @@ final class ReviewHub {
         tips[target] = nil
     }
 
+    /// GitHub requests CODEOWNERS and auto-assigned teams a moment after a PR opens, after the first fetch saw none.
+    func refetchAfterPublish(_ target: ReviewTarget) async {
+        for delay in [3, 10] {
+            try? await Task.sleep(for: .seconds(delay))
+            guard let model = models[target], let ref = model.pullRequestRef else { return }
+            await model.conversation.load(ref)
+        }
+    }
+
     func selectReview(offset: Int) {
         let list = sidebarOrder
         guard !list.isEmpty else { return }
