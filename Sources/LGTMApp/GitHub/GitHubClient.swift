@@ -25,6 +25,7 @@ enum GitHubClient {
 
     static func fetchOpenPRs() async throws -> [RemotePR] {
         var prs: [RemotePR] = []
+        var seen: Set<RemotePR.ID> = []
         var cursor: String?
         let decoder = StateCoding.decoder()
         repeat {
@@ -36,7 +37,8 @@ enum GitHubClient {
             guard let search = try GraphQLResponse<OpenPRsResponse.Payload>.decode(output, with: decoder).payload()?.search else {
                 throw GitHubError.graphQL("empty response")
             }
-            prs += search.nodes.compactMap(\.remotePR)
+            // Search pages shift when a PR is opened mid-fetch, so one can come back on two pages.
+            prs += search.nodes.compactMap(\.remotePR).filter { seen.insert($0.id).inserted }
             cursor = search.pageInfo.hasNextPage ? search.pageInfo.endCursor : nil
         } while cursor != nil && prs.count < maxResults
         return prs
