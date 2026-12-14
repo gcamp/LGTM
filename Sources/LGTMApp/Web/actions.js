@@ -56,6 +56,7 @@ function clearSelection() {
   state.selection = null;
   state.draftText = "";
   if (previous) rerenderFile(previous.file);
+  saveDraftsSoon();
 }
 
 function saveNewComment() {
@@ -111,6 +112,7 @@ function closeReply(id) {
   state.replyOpen.delete(id);
   delete state.replyDrafts[id];
   rerenderCommentFile(id);
+  saveDraftsSoon();
 }
 
 function submitReply(id, sendNow) {
@@ -321,6 +323,7 @@ document.addEventListener("input", (event) => {
   handleDiscussionInput(event);
   if (event.target.id === "new-text") state.draftText = event.target.value;
   if (event.target.id.startsWith("reply-")) state.replyDrafts[event.target.id.slice("reply-".length)] = event.target.value;
+  if (event.target.id === "new-text" || event.target.id.startsWith("reply-")) saveDraftsSoon();
 });
 
 document.getElementById("main").addEventListener("scroll", trackCurrentFile, { passive: true });

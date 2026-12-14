@@ -58,8 +58,10 @@ function viewState() {
     scrollTop: state.view === "changes" ? main.scrollTop : state.scrolls.changes,
     collapsed: [...state.collapsed],
     seen: [...state.seenPaths],
-    selection: state.selection,
+    selection: selectionKeys(),
     draftText: state.draftText,
+    replyDrafts: state.replyDrafts,
+    replyOpen: [...state.replyOpen],
   };
 }
 
@@ -67,13 +69,35 @@ function saveViewState() {
   if (state.key) post({ type: "viewState", state: JSON.stringify(viewState()) });
 }
 
-function restoreViewState(saved, version) {
+// Typing saves the drafts too, so Swift can keep them across a quit.
+let draftSaveTimer = null;
+function saveDraftsSoon() {
+  clearTimeout(draftSaveTimer);
+  draftSaveTimer = setTimeout(saveViewState, 500);
+}
+
+function restoreViewState(saved) {
   state.collapsed = new Set(saved ? saved.collapsed : []);
   state.seenPaths = new Set(saved ? saved.seen : []);
-  // Line indices only mean something in the diff they were taken from.
-  const sameDiff = saved && saved.version === version;
-  state.selection = sameDiff ? saved.selection : null;
-  state.draftText = sameDiff ? saved.draftText || "" : "";
+  state.draftText = saved ? saved.draftText || "" : "";
+  state.replyDrafts = saved && saved.replyDrafts ? saved.replyDrafts : {};
+  state.replyOpen = new Set(saved && saved.replyOpen ? saved.replyOpen : []);
+}
+
+// The comment selection by file path and line keys, which outlive a new version of the diff; indices don't.
+function selectionKeys() {
+  const selection = state.selection;
+  const file = selection && state.files[selection.file];
+  if (!file || !file.lines[selection.start] || !file.lines[selection.end]) return null;
+  return { path: file.path, startKey: file.lines[selection.start].key, endKey: file.lines[selection.end].key };
+}
+
+function resolveSelection(keys) {
+  if (!keys || !keys.path) return null;
+  const file = state.files.findIndex((f) => f.path === keys.path);
+  const lines = file >= 0 ? state.files[file].keyIndex : null;
+  if (!lines || !lines.has(keys.startKey) || !lines.has(keys.endKey)) return null;
+  return { file, start: lines.get(keys.startKey), end: lines.get(keys.endKey) };
 }
 
 window.lgtm = {
@@ -81,22 +105,19 @@ window.lgtm = {
     const main = document.getElementById("main");
     const switching = doc.key !== state.key;
     const saved = switching && doc.viewState ? JSON.parse(doc.viewState) : null;
+    // A new version of the same diff keeps the selection and every draft.
+    const selection = switching ? saved && saved.selection : selectionKeys();
     if (switching) {
       saveViewState();
-      restoreViewState(saved, doc.version);
+      restoreViewState(saved);
       state.header = null;
       state.editingHeader = false;
-      state.replyOpen = new Set();
-      state.replyDrafts = {};
       state.expanded = new Set();
       state.timeline = null;
       state.timelineOpen = new Set();
       resetDiscussion();
       renderHeader();
       renderTimeline();
-    } else {
-      state.selection = null;
-      state.draftText = "";
     }
     const diffScroll = switching ? (saved ? saved.scrollTop : 0) : state.view === "changes" ? main.scrollTop : state.scrolls.changes;
     const scroll = state.view === "changes" ? diffScroll : switching ? 0 : main.scrollTop;
@@ -111,7 +132,7 @@ window.lgtm = {
     applyThreads(doc.threads);
     state.editingId = null;
     state.currentFile = -1;
-    if (state.selection && !state.files[state.selection.file]) state.selection = null;
+    state.selection = resolveSelection(selection);
     collapseLargeFiles();
     renderAll();
     renderConversation();

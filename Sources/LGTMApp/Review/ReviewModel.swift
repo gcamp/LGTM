@@ -29,7 +29,7 @@ final class ReviewModel {
     private(set) var files: [DiffFile] = []
     private(set) var outdatedCommentIDs: Set<String> = []
     private(set) var currentFileIndex: Int?
-    /// Scroll position and collapsed files the page saved when the user switched to another review.
+    /// Scroll position, folded files and unsent text the page saved; kept across launches while it has text.
     @ObservationIgnored private(set) var pageState: String?
     /// The PR's GitHub timeline, for the Conversation view.
     let conversation = ConversationModel()
@@ -52,6 +52,7 @@ final class ReviewModel {
         self.runTracker = runTracker
         self.draft = ReviewDraft.load(for: target)
         self.chosenDestination = ReviewDestination.chosen(for: target)
+        self.pageState = SavedDrafts.load(target.storageKey)
         if let jobId = draft.delivery?.run?.jobId, let at = draft.delivery?.at, Date.now.timeIntervalSince(at) < 12 * 3600 {
             runTracker?.watch(jobId)
         }
@@ -176,6 +177,7 @@ final class ReviewModel {
             currentFileIndex = event.index.flatMap { $0 >= 0 ? $0 : nil }
         case "viewState":
             pageState = event.state
+            SavedDrafts.save(event.state, for: target.storageKey)
         case "saveHeader":
             if let title = event.title, let body = event.body { saveTitleAndBody(title: title, body: body) }
         case "reply":
