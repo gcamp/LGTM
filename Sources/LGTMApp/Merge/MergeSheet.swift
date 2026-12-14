@@ -61,6 +61,8 @@ final class MergeModel {
     var canMerge: Bool { phase == .ready && info?.assessment.canMergeNow == true }
     var canAutoMerge: Bool { phase == .ready && info?.offersAutoMerge == true }
     var isFinished: Bool { if case .done = phase { true } else { false } }
+    /// Set once the PR is merged, not when auto-merge was only turned on.
+    private(set) var didMerge = false
 
     func load() async {
         do {
@@ -108,6 +110,7 @@ final class MergeModel {
             return
         }
         store.noteMerged("\(info.repo)#\(info.number)")
+        didMerge = true
         var message = "Merged #\(info.number) into \(info.status.baseRef)."
         if removeWorktree {
             for cleanup in cleanups { message += " " + (await remove(cleanup, headOid: info.headOid)) }
@@ -136,6 +139,7 @@ struct MergeSheet: View {
     @Environment(PRPoller.self) private var poller
     @Environment(\.dismiss) private var dismiss
     @State private var model: MergeModel
+    @State private var celebrations = 0
 
     init(prompt: MergePrompt) {
         _model = State(initialValue: MergeModel(prompt: prompt))
@@ -165,6 +169,12 @@ struct MergeSheet: View {
         .padding(20)
         .frame(width: 560)
         .task { if model.phase == .loading { await model.load() } }
+        .task(id: model.didMerge) {
+            guard model.didMerge else { return }
+            if !MergeModel.dryRun { NSSound(named: "Glass")?.play() }
+            try? await Task.sleep(for: .milliseconds(150))
+            celebrations += 1
+        }
     }
 
     @ViewBuilder private func options(_ info: MergeInfo) -> some View {
@@ -258,7 +268,18 @@ struct MergeSheet: View {
                 Text(auto ? "Turning on auto-merge…" : "Merging…").foregroundStyle(.secondary)
             }
         case .done(let message):
-            row(message, symbol: Octicon.gitMerge.symbol, color: .purple)
+            if model.didMerge {
+                Label {
+                    Text(message).fixedSize(horizontal: false, vertical: true)
+                } icon: {
+                    Image(systemName: "checkmark.seal.fill")
+                        .font(.title2)
+                        .foregroundStyle(.purple)
+                        .symbolEffect(.bounce, options: .nonRepeating, value: celebrations)
+                }
+            } else {
+                row(message, symbol: Octicon.gitMerge.symbol, color: .purple)
+            }
         case .failed(let message):
             row(message, symbol: "exclamationmark.triangle.fill", color: .red).textSelection(.enabled)
         case .loading, .ready:

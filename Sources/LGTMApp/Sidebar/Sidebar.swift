@@ -59,6 +59,9 @@ struct Sidebar: View {
                     }
                 }
             }
+            if showsInbox && inboxList.isEmpty && !search.isActive && inbox.lastRefreshed != nil && inbox.lastError == nil {
+                InboxZeroRow()
+            }
             let suggestions = search.isActive ? [] : projects.suggestions
             if !suggestions.isEmpty {
                 SidebarSectionHeader(

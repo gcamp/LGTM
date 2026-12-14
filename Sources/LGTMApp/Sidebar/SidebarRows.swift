@@ -406,3 +406,25 @@ struct DeliveryLabel: View {
         }
     }
 }
+
+/// Takes the Inbox's place once every notification is done, with a bounce when it shows.
+struct InboxZeroRow: View {
+    @State private var bounces = 0
+
+    var body: some View {
+        Label {
+            Text("Inbox zero").foregroundStyle(.secondary)
+        } icon: {
+            Image(systemName: "checkmark.seal.fill")
+                .foregroundStyle(.green)
+                .symbolEffect(.bounce, options: .nonRepeating, value: bounces)
+        }
+        .font(.callout)
+        .padding(.vertical, 2)
+        .selectionDisabled()
+        .task {
+            try? await Task.sleep(for: .milliseconds(250))
+            bounces += 1
+        }
+    }
+}
