@@ -174,9 +174,9 @@ struct InboxInspector: View {
 
     var body: some View {
         let subject = InboxSubject(item)
-        List {
+        InspectorPane {
             if let model = threads.model(for: subject), let conversation = model.conversation, let ref = subject.ref {
-                Section("Status") { StatusRows(conversation: conversation) }
+                InspectorSection("Status") { StatusRows(conversation: conversation) }
                 if !conversation.isIssue {
                     ChecksSection(conversation: conversation)
                     let editable = conversation.can.update && conversation.state == "OPEN"
@@ -187,9 +187,9 @@ struct InboxInspector: View {
                 AssigneesSection(model: model, repo: ref.repo)
                 LabelsSection(model: model, repo: ref.repo)
             } else if let error = threads.error(for: subject) {
-                Text(error).font(.caption).foregroundStyle(.secondary)
+                Text(error).font(.callout).foregroundStyle(.secondary).padding(.vertical, 12)
             } else {
-                ProgressView().controlSize(.small).frame(maxWidth: .infinity)
+                ProgressView().controlSize(.small).frame(maxWidth: .infinity).padding(.vertical, 24)
             }
         }
     }

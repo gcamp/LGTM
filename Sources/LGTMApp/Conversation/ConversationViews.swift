@@ -101,18 +101,18 @@ struct ConversationInspector: View {
     let model: ReviewModel
 
     var body: some View {
-        List {
+        InspectorPane {
             if let conversation = model.conversation.conversation {
-                Section("Status") { StatusRows(conversation: conversation) }
+                InspectorSection("Status") { StatusRows(conversation: conversation) }
                 if !conversation.isIssue { ActivitySection(conversation: conversation) }
                 ChecksSection(conversation: conversation)
                 ReviewersSection(model: model)
                 AssigneesSection(model: model.conversation, repo: model.pullRequestRef?.repo)
                 LabelsSection(model: model.conversation, repo: model.pullRequestRef?.repo)
             } else if let error = model.conversation.errorMessage {
-                Text(error).font(.caption).foregroundStyle(.secondary)
+                Text(error).font(.callout).foregroundStyle(.secondary).padding(.vertical, 12)
             } else {
-                ProgressView().controlSize(.small).frame(maxWidth: .infinity)
+                ProgressView().controlSize(.small).frame(maxWidth: .infinity).padding(.vertical, 24)
             }
             if let project = store.project(for: model.target) {
                 ProjectNotesSection(project: project, target: model.target)
@@ -129,25 +129,41 @@ struct ChecksSection: View {
     var body: some View {
         let quiet = conversation.checks.filter { $0.state == .passed || $0.state == .skipped }
         let shown = conversation.checks.filter { $0.state == .failed || $0.state == .pending }
-        Section("Checks  \(conversation.checks.count)") {
+        InspectorSection("Checks", count: conversation.checks.count) {
             if conversation.checks.isEmpty {
-                Text("No checks").font(.caption).foregroundStyle(.secondary)
+                InspectorPlaceholder("No checks")
             }
             ForEach(shown, id: \.self) { CheckRow(check: $0) }
             if !quiet.isEmpty {
-                DisclosureGroup(isExpanded: $showsPassedChecks) {
-                    ForEach(quiet, id: \.self) { CheckRow(check: $0) }
+                Button {
+                    withAnimation(.snappy(duration: 0.2)) { showsPassedChecks.toggle() }
                 } label: {
-                    let passed = quiet.count { $0.state == .passed }
-                    let skipped = quiet.count - passed
-                    Label(
-                        [passed > 0 ? "\(passed) passed" : nil, skipped > 0 ? "\(skipped) skipped" : nil]
-                            .compactMap { $0 }.joined(separator: ", "),
-                        systemImage: passed > 0 ? "checkmark.circle.fill" : "minus.circle")
-                    .foregroundStyle(passed > 0 ? Color.green : Color.secondary)
+                    quietSummary(quiet)
+                }
+                .buttonStyle(.plain)
+                .help(showsPassedChecks ? "Hide passed and skipped checks" : "Show passed and skipped checks")
+                if showsPassedChecks {
+                    ForEach(quiet, id: \.self) { CheckRow(check: $0) }
                 }
             }
         }
+    }
+
+    private func quietSummary(_ quiet: [CheckEntry]) -> some View {
+        let passed = quiet.count { $0.state == .passed }
+        let skipped = quiet.count - passed
+        return HStack(spacing: InspectorMetrics.spacing) {
+            GlyphImage(passed > 0 ? "checkmark.circle.fill" : "minus.circle")
+                .foregroundStyle(passed > 0 ? Color.green : Color.secondary)
+                .frame(width: InspectorMetrics.icon)
+            Text([passed > 0 ? "\(passed) passed" : nil, skipped > 0 ? "\(skipped) skipped" : nil].compactMap { $0 }.joined(separator: ", "))
+            Image(systemName: "chevron.right")
+                .font(.caption2.weight(.bold))
+                .foregroundStyle(.tertiary)
+                .rotationEffect(.degrees(showsPassedChecks ? 90 : 0))
+            Spacer(minLength: 0)
+        }
+        .contentShape(.rect)
     }
 }
 
@@ -159,23 +175,24 @@ struct LabelsSection: View {
 
     var body: some View {
         if let conversation = model.conversation, let repo, !conversation.labels.isEmpty || conversation.can.label {
-            Section("Labels") {
+            InspectorSection("Labels") {
                 if conversation.labels.isEmpty {
-                    Text("None yet").font(.caption).foregroundStyle(.secondary)
+                    InspectorPlaceholder("None yet")
                 }
-                ForEach(conversation.labels, id: \.name) { label in
-                    HStack(spacing: 6) {
+                FlowLayout(spacing: 5) {
+                    ForEach(conversation.labels, id: \.name) { label in
                         LabelChip(label: label)
-                        Spacer(minLength: 4)
-                        if conversation.can.label, label.id != nil {
-                            RemoveButton(help: "Remove the \(label.name) label") { toggle(label, in: conversation) }
-                        }
+                            .help(label.description ?? label.name)
+                            .contextMenu {
+                                if conversation.can.label, label.id != nil {
+                                    Button("Remove Label") { toggle(label, in: conversation) }
+                                }
+                            }
                     }
-                    .help(label.description ?? label.name)
                 }
+            } accessory: {
                 if conversation.can.label {
-                    Button("Edit Labels…", systemImage: "tag") { showsPicker = true }
-                        .buttonStyle(.borderless)
+                    InspectorHeaderButton(title: "Edit Labels", systemImage: "gearshape") { showsPicker = true }
                         .popover(isPresented: $showsPicker, arrowEdge: .leading) {
                             LabelPicker(repo: repo, applied: Set(conversation.labels.compactMap(\.id))) { label in
                                 toggle(label, in: conversation)
@@ -202,29 +219,30 @@ struct AssigneesSection: View {
 
     var body: some View {
         if let conversation = model.conversation, let repo {
-            Section("Assignees") {
+            InspectorSection("Assignees") {
                 if conversation.assignees.isEmpty {
-                    if conversation.can.assign, conversation.id.isEmpty == false {
-                        Button("Assign Yourself") { Task { await assignViewer(conversation, repo: repo) } }
-                            .buttonStyle(.link)
-                            .font(.callout)
-                    } else {
-                        Text("No one").font(.caption).foregroundStyle(.secondary)
+                    HStack(spacing: 0) {
+                        InspectorPlaceholder("No one")
+                        if conversation.can.assign, conversation.id.isEmpty == false {
+                            InspectorPlaceholder(" – ")
+                            Button("assign yourself") { Task { await assignViewer(conversation, repo: repo) } }
+                                .buttonStyle(.link)
+                        }
                     }
                 }
                 ForEach(conversation.assignees, id: \.login) { user in
-                    HStack(spacing: 6) {
-                        ReviewerAvatar(url: user.avatarURL, isTeam: false, size: 18)
+                    InspectorHoverRow {
+                        ReviewerAvatar(url: user.avatarURL, isTeam: false, size: InspectorMetrics.icon)
                         Text(user.login).lineLimit(1).truncationMode(.middle)
-                        Spacer(minLength: 4)
+                    } controls: {
                         if conversation.can.assign, user.id != nil {
                             RemoveButton(help: "Unassign \(user.login)") { toggle(user, in: conversation) }
                         }
                     }
                 }
+            } accessory: {
                 if conversation.can.assign {
-                    Button("Edit Assignees…", systemImage: "person.crop.circle.badge.plus") { showsPicker = true }
-                        .buttonStyle(.borderless)
+                    InspectorHeaderButton(title: "Edit Assignees", systemImage: "gearshape") { showsPicker = true }
                         .popover(isPresented: $showsPicker, arrowEdge: .leading) {
                             AssigneePicker(repo: repo, assigned: Set(conversation.assignees.map(\.login))) { user in
                                 toggle(user, in: conversation)
@@ -279,9 +297,10 @@ struct RemoveButton: View {
     let action: () -> Void
 
     var body: some View {
-        Button("Remove", systemImage: "xmark.circle.fill", action: action)
+        Button("Remove", systemImage: "xmark", action: action)
             .labelStyle(.iconOnly)
             .buttonStyle(.borderless)
+            .font(.caption.weight(.semibold))
             .foregroundStyle(.secondary)
             .help(help)
     }
@@ -451,10 +470,9 @@ struct StatusRows: View {
     }
 
     private func row(_ title: String, symbol: String, color: Color) -> some View {
-        Label {
+        HStack(spacing: InspectorMetrics.spacing) {
+            GlyphImage(symbol).foregroundStyle(color).frame(width: InspectorMetrics.icon)
             Text(title)
-        } icon: {
-            GlyphImage(symbol).foregroundStyle(color)
         }
     }
 
@@ -510,15 +528,14 @@ private struct CheckRow: View {
     let check: CheckEntry
 
     var body: some View {
-        HStack(spacing: 6) {
-            GlyphImage(symbol).foregroundStyle(color)
+        HStack(spacing: InspectorMetrics.spacing) {
+            GlyphImage(symbol).foregroundStyle(color).frame(width: InspectorMetrics.icon)
             if let url = check.url.flatMap(URL.init(string:)) {
                 Link(check.name, destination: url).lineLimit(1).truncationMode(.middle)
             } else {
                 Text(check.name).lineLimit(1).truncationMode(.middle)
             }
         }
-        .font(.callout)
         .help(check.name)
     }
 

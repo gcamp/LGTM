@@ -1,0 +1,161 @@
+import SwiftUI
+
+/// The inspector's column, laid out like GitHub's PR sidebar: sections stacked with a hairline between them.
+struct InspectorPane<Content: View>: View {
+    @ViewBuilder let content: Content
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 0) {
+                Group(subviews: content) { sections in
+                    ForEach(sections) { section in
+                        if section.id != sections.first?.id { Divider() }
+                        section
+                    }
+                }
+            }
+            .padding(.horizontal, 16)
+            .padding(.vertical, 4)
+        }
+    }
+}
+
+/// The rows' leading icon or avatar column, and the gap before their text.
+enum InspectorMetrics {
+    static let icon: CGFloat = 20
+    static let spacing: CGFloat = 7
+}
+
+/// A quiet title, its count and an optional edit button, over compact rows.
+struct InspectorSection<Accessory: View, Content: View>: View {
+    let title: String
+    var count: Int?
+    /// A second line under the title, e.g. what the activity is counted since.
+    var detail: String?
+    @ViewBuilder let accessory: Accessory
+    @ViewBuilder let content: Content
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 9) {
+            VStack(alignment: .leading, spacing: 1) {
+                HStack(alignment: .firstTextBaseline, spacing: 5) {
+                    Text(title)
+                        .font(.subheadline.weight(.semibold))
+                        .foregroundStyle(.secondary)
+                    if let count, count > 0 {
+                        Text("\(count)")
+                            .font(.caption.monospacedDigit())
+                            .foregroundStyle(.tertiary)
+                    }
+                    Spacer(minLength: 4)
+                    accessory
+                }
+                .frame(minHeight: 20)
+                .accessibilityAddTraits(.isHeader)
+                if let detail {
+                    Text(detail).font(.caption).foregroundStyle(.tertiary).lineLimit(2)
+                }
+            }
+            content
+        }
+        .font(.callout)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.vertical, 12)
+    }
+}
+
+extension InspectorSection where Accessory == EmptyView {
+    init(_ title: String, count: Int? = nil, detail: String? = nil, @ViewBuilder content: () -> Content) {
+        self.init(title: title, count: count, detail: detail, accessory: { EmptyView() }, content: content)
+    }
+}
+
+extension InspectorSection {
+    init(
+        _ title: String, count: Int? = nil, detail: String? = nil, @ViewBuilder content: () -> Content,
+        @ViewBuilder accessory: () -> Accessory
+    ) {
+        self.init(title: title, count: count, detail: detail, accessory: accessory, content: content)
+    }
+}
+
+/// A section header's icon button, e.g. the gear that edits labels; brightens on hover.
+struct InspectorHeaderButton: View {
+    let title: String
+    let systemImage: String
+    let action: () -> Void
+    @State private var isHovered = false
+
+    var body: some View {
+        Button(action: action) {
+            Image(systemName: systemImage)
+                .font(.callout.weight(.medium))
+                .foregroundStyle(isHovered ? .primary : .secondary)
+                .frame(width: 22, height: 20)
+                .background(.primary.opacity(isHovered ? 0.08 : 0), in: .rect(cornerRadius: 5))
+                .contentShape(.rect)
+        }
+        .buttonStyle(.plain)
+        .onHover { isHovered = $0 }
+        .help(title)
+        .accessibilityLabel(title)
+    }
+}
+
+/// What an empty section says, e.g. "No reviewers".
+struct InspectorPlaceholder: View {
+    let text: String
+
+    init(_ text: String) {
+        self.text = text
+    }
+
+    var body: some View {
+        Text(text).foregroundStyle(.secondary)
+    }
+}
+
+/// A row whose trailing controls show only while the pointer is over it.
+struct InspectorHoverRow<Content: View, Controls: View>: View {
+    @ViewBuilder let content: Content
+    @ViewBuilder let controls: Controls
+    @State private var isHovered = false
+
+    var body: some View {
+        HStack(spacing: InspectorMetrics.spacing) {
+            content
+            Spacer(minLength: 4)
+            controls.revealed(isHovered)
+        }
+        .frame(minHeight: 20)
+        .contentShape(.rect)
+        .onHover { isHovered = $0 }
+    }
+}
+
+/// A row that acts on click, e.g. scrolls the diff to a file; tinted while hovered or while it is the one in view.
+struct InspectorClickableRow<Content: View>: View {
+    let isSelected: Bool
+    let action: () -> Void
+    @ViewBuilder let content: Content
+    @State private var isHovered = false
+
+    var body: some View {
+        content
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.horizontal, 6)
+            .padding(.vertical, 4)
+            .background(fill, in: .rect(cornerRadius: 6))
+            .contentShape(.rect)
+            .onTapGesture(perform: action)
+            .onHover { isHovered = $0 }
+            .padding(.horizontal, -6)
+            .accessibilityAddTraits(isSelected ? [.isButton, .isSelected] : .isButton)
+            .accessibilityAction(.default, action)
+    }
+
+    private var fill: Color {
+        if isSelected { return Color.accentColor.opacity(0.16) }
+        return .primary.opacity(isHovered ? 0.06 : 0)
+    }
+}

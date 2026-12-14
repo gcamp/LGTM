@@ -5,6 +5,7 @@ import Foundation
 ///
 /// - `review:<target>`: the diffs and the formatted review
 /// - `snapshot:<target>`: the main window on it (a PR's Conversation, then Changes; a comment typed on a trial)
+/// - `snapshot:inspector:<target>`: the review's inspectors alone, Conversation and Changes
 /// - `snapshot:project[:<id>]`: a project page, its waiting tails and the filter popover
 /// - `snapshot:inbox`: the inbox, its rows with and without hover, a PR, an issue and a summary in native mode, and a
 ///   thread's GitHub page; then a PR's and an issue's actions (composer, reply, resolve, reactions, close menu), dry run.
@@ -30,6 +31,7 @@ enum DebugCommands {
     }
 
     private static func dispatch(_ command: String, app: DebugApp) async -> Bool {
+        if await InspectorDebug.run(command, app: app) { return true }
         if await ReviewDebug.run(command, app: app) { return true }
         if await ProjectDebug.run(command, app: app) { return true }
         if await InboxDebug.run(command, app: app) { return true }

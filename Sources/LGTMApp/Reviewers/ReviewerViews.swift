@@ -36,9 +36,10 @@ struct ReviewersSection: View {
     var body: some View {
         let github = conversation.conversation
         let entries = reviewers.entries(conversation: github, destination: destination)
-        Section("Reviewers") {
+        let canAdd = destination != nil && (github.map { $0.state == "OPEN" } ?? true)
+        InspectorSection("Reviewers") {
             if entries.isEmpty {
-                Text("No reviewers").font(.caption).foregroundStyle(.secondary)
+                InspectorPlaceholder("No reviewers")
             }
             ForEach(entries) { entry in
                 if destination == nil {
@@ -56,9 +57,17 @@ struct ReviewersSection: View {
                     }
                 }
             }
-            if let destination, github.map({ $0.state == "OPEN" }) ?? true {
-                Button("Add Reviewer…", systemImage: "plus") { showsPicker = true }
-                    .buttonStyle(.borderless)
+            if canAdd, let destination, destination.holdsReviewers, entries.contains(where: { $0.status == .held }) {
+                Text("Will be requested when published. GitHub doesn't notify reviewers of a draft.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+            if let error = reviewers.errorMessage {
+                Text(error).font(.caption).foregroundStyle(.red)
+            }
+        } accessory: {
+            if canAdd, let destination {
+                InspectorHeaderButton(title: "Add Reviewer", systemImage: "plus") { showsPicker = true }
                     .popover(isPresented: $showsPicker, arrowEdge: .leading) {
                         AddReviewerPicker(reviewers: reviewers, excluded: reviewers.excluded(entries, conversation: github)) {
                             candidate in
@@ -66,14 +75,6 @@ struct ReviewersSection: View {
                         }
                         .task { await reviewers.loadSuggestions(ref: ref, files: files) }
                     }
-                if destination.holdsReviewers && entries.contains(where: { $0.status == .held }) {
-                    Text("Will be requested when published. GitHub doesn't notify reviewers of a draft.")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                }
-            }
-            if let error = reviewers.errorMessage {
-                Text(error).font(.caption).foregroundStyle(.red)
             }
         }
         .task(id: context?.trial) {
@@ -104,35 +105,65 @@ struct ReviewerRow: View {
     var remove: (() -> Void)?
     var rerequest: (() -> Void)?
 
+    @State private var isHovered = false
+
     var body: some View {
-        HStack(spacing: 6) {
-            ReviewerAvatar(url: entry.actor.avatarURL, isTeam: entry.isTeam, size: 18)
+        let style = ReviewerStatusStyle(entry.status)
+        HStack(spacing: InspectorMetrics.spacing) {
+            ReviewerAvatar(url: entry.actor.avatarURL, isTeam: entry.isTeam, size: InspectorMetrics.icon)
             Text(entry.actor.login).lineLimit(1).truncationMode(.middle)
-            if entry.actor.isBot { Text("bot").font(.caption2).foregroundStyle(.secondary) }
+            if entry.actor.isBot {
+                Text("bot")
+                    .font(.caption2.weight(.medium))
+                    .foregroundStyle(.secondary)
+                    .padding(.horizontal, 4)
+                    .overlay(Capsule().strokeBorder(.quaternary))
+            }
             Spacer(minLength: 4)
-            let style = ReviewerStatusStyle(entry.status)
-            Label(style.title, systemImage: style.symbol)
-                .labelStyle(.titleAndIcon)
-                .font(.caption)
-                .foregroundStyle(style.color)
             if entry.isPending {
                 ProgressView().controlSize(.mini)
-            } else if let remove, entry.canRemove {
-                Button("Remove", systemImage: "xmark.circle.fill", action: remove)
-                    .labelStyle(.iconOnly)
-                    .buttonStyle(.borderless)
-                    .foregroundStyle(.secondary)
-                    .help(entry.status == .held ? "Don't request \(entry.actor.login)" : "Remove the review request")
-            } else if let rerequest, entry.canRerequest {
-                Button("Re-request Review", systemImage: "arrow.clockwise", action: rerequest)
-                    .labelStyle(.iconOnly)
-                    .buttonStyle(.borderless)
-                    .help("Re-request review from \(entry.actor.login)")
+            } else if (isHovered || DebugUI.forcesHover) && hasControl {
+                control
+            } else {
+                Image(systemName: style.symbol)
+                    .font(.callout.weight(.medium))
+                    .foregroundStyle(style.color)
+                    .frame(width: 18)
+                    .help(style.title)
+                    .accessibilityLabel(style.title)
             }
         }
+        .frame(minHeight: 20)
+        .contentShape(.rect)
+        .onHover { isHovered = $0 }
         .contextMenu {
             if let rerequest, entry.canRerequest { Button("Re-request Review", action: rerequest) }
             if let remove, entry.canRemove { Button(entry.status == .held ? "Don't Request" : "Remove Request", action: remove) }
+        }
+    }
+}
+
+extension ReviewerRow {
+    /// On hover the status gives way to the one change the row allows: remove a request, or re-request a review.
+    private var hasControl: Bool {
+        (remove != nil && entry.canRemove) || (rerequest != nil && entry.canRerequest)
+    }
+
+    @ViewBuilder private var control: some View {
+        if let remove, entry.canRemove {
+            Button("Remove", systemImage: "xmark", action: remove)
+                .labelStyle(.iconOnly)
+                .buttonStyle(.borderless)
+                .font(.caption.weight(.semibold))
+                .foregroundStyle(.secondary)
+                .frame(width: 18)
+                .help(entry.status == .held ? "Don't request \(entry.actor.login)" : "Remove the review request")
+        } else if let rerequest, entry.canRerequest {
+            Button("Re-request Review", systemImage: "arrow.clockwise", action: rerequest)
+                .labelStyle(.iconOnly)
+                .buttonStyle(.borderless)
+                .frame(width: 18)
+                .help("Re-request review from \(entry.actor.login)")
         }
     }
 }

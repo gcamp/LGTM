@@ -83,24 +83,16 @@ struct ActivitySection: View {
 
     var body: some View {
         let recent = ActivityEntry.recent(conversation)
-        Section {
+        InspectorSection("Activity", detail: recent.since.prefix(1).uppercased() + recent.since.dropFirst()) {
             if recent.entries.isEmpty {
-                Text("No new activity").font(.caption).foregroundStyle(.secondary)
+                InspectorPlaceholder("No new activity")
             }
             ForEach(recent.entries.prefix(Self.shown)) { ActivityRow(entry: $0) }
-            Button("View all activity") {
-                showsAll = true
-            }
-            .buttonStyle(.link)
-            .font(.callout)
-            .popover(isPresented: $showsAll, arrowEdge: .leading) {
-                ActivityList(entries: ActivityEntry.all(conversation))
-            }
-        } header: {
-            HStack(spacing: 4) {
-                Text("Activity")
-                Text(recent.since).fontWeight(.regular).foregroundStyle(.tertiary)
-            }
+        } accessory: {
+            InspectorHeaderButton(title: "View All Activity", systemImage: "clock.arrow.circlepath") { showsAll = true }
+                .popover(isPresented: $showsAll, arrowEdge: .leading) {
+                    ActivityList(entries: ActivityEntry.all(conversation))
+                }
         }
     }
 }
@@ -129,10 +121,13 @@ struct ActivityRow: View {
     let entry: ActivityEntry
 
     var body: some View {
-        HStack(alignment: .firstTextBaseline, spacing: 6) {
-            GlyphImage(entry.icon.symbol).foregroundStyle(color).frame(width: 16)
+        HStack(alignment: .firstTextBaseline, spacing: InspectorMetrics.spacing) {
             if let actor = entry.actor {
-                ReviewerAvatar(url: actor.avatarURL, isTeam: false, size: 16).alignmentGuide(.firstTextBaseline) { $0.height * 0.8 }
+                ReviewerAvatar(url: actor.avatarURL, isTeam: false, size: InspectorMetrics.icon)
+                    .overlay(alignment: .bottomTrailing) { badge.offset(x: 4, y: 3) }
+                    .alignmentGuide(.firstTextBaseline) { $0.height * 0.75 }
+            } else {
+                GlyphImage(entry.icon.symbol).foregroundStyle(color).frame(width: InspectorMetrics.icon)
             }
             Text(line).lineLimit(3).frame(maxWidth: .infinity, alignment: .leading)
             Text(Self.age(of: entry.at)).font(.caption).foregroundStyle(.secondary).fixedSize()
@@ -158,6 +153,15 @@ struct ActivityRow: View {
         formatter.maximumUnitCount = 1
         return formatter
     }()
+
+    /// The event's icon on the avatar's corner, as GitHub badges a review's verdict.
+    private var badge: some View {
+        GlyphImage(entry.icon.symbol)
+            .font(.system(size: 8, weight: .bold))
+            .foregroundStyle(color)
+            .frame(width: 13, height: 13)
+            .background(.background, in: .circle)
+    }
 
     private var line: AttributedString {
         guard let actor = entry.actor else { return entry.text }

@@ -6,59 +6,54 @@ struct FileInspector: View {
     let model: ReviewModel
     let page: DiffPage
 
-    private enum Item: Hashable {
-        case file(Int)
-        case comment(String)
-    }
-
     var body: some View {
         let commentCounts = Dictionary(grouping: model.comments, by: \.path).mapValues(\.count)
-        List(selection: selection) {
+        InspectorPane {
             // A trial has no Conversation view, so its reviewers are picked here.
             if model.context?.trial != nil { ReviewersSection(model: model) }
-            Section {
-                ForEach(Array(model.files.enumerated()), id: \.offset) { index, file in
-                    FileRow(file: file, commentCount: commentCounts[file.path] ?? 0)
-                        .tag(Item.file(index))
+            InspectorSection("Files", count: model.files.count) {
+                VStack(spacing: 1) {
+                    ForEach(Array(model.files.enumerated()), id: \.offset) { index, file in
+                        InspectorClickableRow(isSelected: model.currentFileIndex == index) {
+                            page.call("jumpToFile", index)
+                        } content: {
+                            FileRow(file: file, commentCount: commentCounts[file.path] ?? 0)
+                        }
+                    }
                 }
-            } header: {
-                HStack {
-                    Text("Files  \(model.files.count)")
-                    Spacer()
-                    Button("Expand All") { page.call("setAllCollapsed", false) }
-                    Button("Collapse All") { page.call("setAllCollapsed", true) }
+            } accessory: {
+                HStack(spacing: 2) {
+                    InspectorHeaderButton(title: "Expand All Files", systemImage: "rectangle.expand.vertical") {
+                        page.call("setAllCollapsed", false)
+                    }
+                    InspectorHeaderButton(title: "Collapse All Files", systemImage: "rectangle.compress.vertical") {
+                        page.call("setAllCollapsed", true)
+                    }
                 }
-                .buttonStyle(.borderless)
             }
-            Section("Comments  \(model.comments.count)") {
+            InspectorSection("Comments", count: model.comments.count) {
                 if model.comments.isEmpty {
                     Text("Click a line in the diff to comment; shift-click to extend to a range.")
                         .font(.caption)
                         .foregroundStyle(.secondary)
                 }
                 let threads = model.threads.threads
-                ForEach(model.comments) { comment in
-                    CommentRow(
-                        comment: comment, messages: threads[comment.id] ?? [],
-                        isOutdated: model.outdatedCommentIDs.contains(comment.id), model: model, page: page)
-                        .tag(Item.comment(comment.id))
+                VStack(spacing: 1) {
+                    ForEach(model.comments) { comment in
+                        InspectorClickableRow(isSelected: false) {
+                            page.call("jumpToComment", comment.id)
+                        } content: {
+                            CommentRow(
+                                comment: comment, messages: threads[comment.id] ?? [],
+                                isOutdated: model.outdatedCommentIDs.contains(comment.id), model: model, page: page)
+                        }
+                    }
                 }
             }
             if let project = store.project(for: model.target) {
                 ProjectNotesSection(project: project, target: model.target)
             }
         }
-    }
-
-    /// Follows the file scrolled into view; picking a row scrolls the diff instead of just highlighting it.
-    private var selection: Binding<Item?> {
-        Binding(get: { model.currentFileIndex.map(Item.file) }, set: { item in
-            switch item {
-            case .file(let index): page.call("jumpToFile", index)
-            case .comment(let id): page.call("jumpToComment", id)
-            case nil: break
-            }
-        })
     }
 }
 
@@ -70,21 +65,20 @@ struct ProjectNotesSection: View {
     let target: ReviewTarget
 
     var body: some View {
-        Section {
+        InspectorSection("Project Notes") {
             if showsProjectNotes { ProjectNotesPreview(project: project) }
-        } header: {
-            HStack {
-                Button {
-                    showsProjectNotes.toggle()
-                } label: {
-                    Label("Project notes", systemImage: showsProjectNotes ? "chevron.down" : "chevron.right")
+        } accessory: {
+            HStack(spacing: 2) {
+                InspectorHeaderButton(title: "Open Project (⇧⌘N)", systemImage: "arrow.up.forward.square") {
+                    hub.showProject(of: target)
                 }
-                .help(showsProjectNotes ? "Hide the project's notes" : "Show the project's notes")
-                Spacer()
-                Button("Open Project") { hub.showProject(of: target) }
-                    .help("Show the project page (⇧⌘N)")
+                InspectorHeaderButton(
+                    title: showsProjectNotes ? "Hide the Project's Notes" : "Show the Project's Notes",
+                    systemImage: showsProjectNotes ? "chevron.up" : "chevron.down"
+                ) {
+                    withAnimation(.snappy(duration: 0.2)) { showsProjectNotes.toggle() }
+                }
             }
-            .buttonStyle(.borderless)
         }
     }
 }
@@ -117,11 +111,11 @@ private struct FileRow: View {
         let slash = file.path.lastIndex(of: "/")
         let name = slash.map { String(file.path[file.path.index(after: $0)...]) } ?? file.path
         let directory = slash.map { String(file.path[...$0]) } ?? ""
-        HStack(spacing: 6) {
+        HStack(spacing: InspectorMetrics.spacing) {
             Text(file.status)
                 .font(.caption.monospaced().weight(.semibold))
                 .foregroundStyle(statusColor)
-                .frame(width: 12)
+                .frame(width: InspectorMetrics.icon)
             VStack(alignment: .leading, spacing: 0) {
                 Text(name).lineLimit(1).truncationMode(.middle)
                 if !directory.isEmpty {

@@ -22,6 +22,18 @@ struct DebugApp {
         MenuContentView().withStores(self)
     }
 
+    /// The Conversation and Changes views' inspectors side by side, at the width the window gives them by default.
+    func inspectors(_ model: ReviewModel, page: DiffPage) -> some View {
+        HStack(spacing: 0) {
+            if model.pullRequestRef != nil {
+                ConversationInspector(model: model).frame(width: 290)
+                Divider()
+            }
+            FileInspector(model: model, page: page).frame(width: 290)
+        }
+        .withStores(self)
+    }
+
     /// Real trials, PRs and projects, read-only unless LGTM_DEBUG_ACCEPT=1 on an LGTM_HOME copy.
     func loadProjectState() async {
         store.localTrials = await TrialStore.loadLiveTrials()
