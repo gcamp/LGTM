@@ -37,7 +37,7 @@ struct ReviewersSection: View {
         let github = conversation.conversation
         let entries = reviewers.entries(conversation: github, destination: destination)
         let canAdd = destination != nil && (github.map { $0.state == "OPEN" } ?? true)
-        InspectorSection("Reviewers") {
+        InspectorSection("Reviewers", headerAction: canAdd ? { showsPicker = true } : nil) {
             if entries.isEmpty {
                 InspectorPlaceholder("No reviewers")
             }

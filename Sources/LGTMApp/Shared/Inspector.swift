@@ -38,8 +38,11 @@ struct InspectorSection<Accessory: View, Content: View>: View {
     var count: Int?
     /// A second line under the title, e.g. what the activity is counted since.
     var detail: String?
+    /// What a click anywhere on the header row does, e.g. open the section's picker; it also lights the accessory.
+    var headerAction: (() -> Void)?
     @ViewBuilder let accessory: Accessory
     @ViewBuilder let content: Content
+    @State private var isHeaderHovered = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 9) {
@@ -54,9 +57,12 @@ struct InspectorSection<Accessory: View, Content: View>: View {
                             .foregroundStyle(.tertiary)
                     }
                     Spacer(minLength: 4)
-                    accessory
+                    accessory.environment(\.inspectorHeaderHovered, isHeaderHovered)
                 }
                 .frame(minHeight: 20)
+                .contentShape(.rect)
+                .onTapGesture { headerAction?() }
+                .onHover { isHeaderHovered = headerAction != nil && $0 }
                 .accessibilityAddTraits(.isHeader)
                 if let detail {
                     Text(detail).font(.caption).foregroundStyle(.tertiary).lineLimit(2)
@@ -72,16 +78,16 @@ struct InspectorSection<Accessory: View, Content: View>: View {
 
 extension InspectorSection where Accessory == EmptyView {
     init(_ title: String, count: Int? = nil, detail: String? = nil, @ViewBuilder content: () -> Content) {
-        self.init(title: title, count: count, detail: detail, accessory: { EmptyView() }, content: content)
+        self.init(title: title, count: count, detail: detail, headerAction: nil, accessory: { EmptyView() }, content: content)
     }
 }
 
 extension InspectorSection {
     init(
-        _ title: String, count: Int? = nil, detail: String? = nil, @ViewBuilder content: () -> Content,
-        @ViewBuilder accessory: () -> Accessory
+        _ title: String, count: Int? = nil, detail: String? = nil, headerAction: (() -> Void)? = nil,
+        @ViewBuilder content: () -> Content, @ViewBuilder accessory: () -> Accessory
     ) {
-        self.init(title: title, count: count, detail: detail, accessory: accessory, content: content)
+        self.init(title: title, count: count, detail: detail, headerAction: headerAction, accessory: accessory, content: content)
     }
 }
 
@@ -91,14 +97,16 @@ struct InspectorHeaderButton: View {
     let systemImage: String
     let action: () -> Void
     @State private var isHovered = false
+    @Environment(\.inspectorHeaderHovered) private var isHeaderHovered
 
     var body: some View {
+        let lit = isHovered || isHeaderHovered
         Button(action: action) {
             Image(systemName: systemImage)
                 .font(.callout.weight(.medium))
-                .foregroundStyle(isHovered ? .primary : .secondary)
+                .foregroundStyle(lit ? .primary : .secondary)
                 .frame(width: 22, height: 20)
-                .background(.primary.opacity(isHovered ? 0.08 : 0), in: .rect(cornerRadius: 5))
+                .background(.primary.opacity(lit ? 0.08 : 0), in: .rect(cornerRadius: 5))
                 .contentShape(.rect)
         }
         .buttonStyle(.plain)
@@ -106,6 +114,11 @@ struct InspectorHeaderButton: View {
         .help(title)
         .accessibilityLabel(title)
     }
+}
+
+extension EnvironmentValues {
+    /// Whether the pointer is over a clickable section header, so its button lights as if hovered itself.
+    @Entry var inspectorHeaderHovered = false
 }
 
 /// What an empty section says, e.g. "No reviewers".

@@ -175,7 +175,7 @@ struct LabelsSection: View {
 
     var body: some View {
         if let conversation = model.conversation, let repo, !conversation.labels.isEmpty || conversation.can.label {
-            InspectorSection("Labels") {
+            InspectorSection("Labels", headerAction: conversation.can.label ? { showsPicker = true } : nil) {
                 if conversation.labels.isEmpty {
                     InspectorPlaceholder("None yet")
                 }
@@ -219,7 +219,7 @@ struct AssigneesSection: View {
 
     var body: some View {
         if let conversation = model.conversation, let repo {
-            InspectorSection("Assignees") {
+            InspectorSection("Assignees", headerAction: conversation.can.assign ? { showsPicker = true } : nil) {
                 if conversation.assignees.isEmpty {
                     HStack(spacing: 0) {
                         InspectorPlaceholder("No one")

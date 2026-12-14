@@ -83,7 +83,9 @@ struct ActivitySection: View {
 
     var body: some View {
         let recent = ActivityEntry.recent(conversation)
-        InspectorSection("Activity", detail: recent.since.prefix(1).uppercased() + recent.since.dropFirst()) {
+        InspectorSection(
+            "Activity", detail: recent.since.prefix(1).uppercased() + recent.since.dropFirst(), headerAction: { showsAll = true }
+        ) {
             if recent.entries.isEmpty {
                 InspectorPlaceholder("No new activity")
             }
