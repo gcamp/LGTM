@@ -58,6 +58,14 @@ struct SendReviewSheet: View {
                 Button(destination.sendTitle) { send(destination) }
                     .keyboardShortcut(.defaultAction)
                     .disabled(model.isSending || (destination == .github && !canSubmit))
+                    // The summary editor keeps Return for new lines, so ⌘↩ sends from inside it.
+                    .background {
+                        Button("") { send(destination) }
+                            .keyboardShortcut(.return, modifiers: .command)
+                            .disabled(model.isSending || (destination == .github && !canSubmit))
+                            .opacity(0)
+                            .accessibilityHidden(true)
+                    }
             }
         }
         .padding(20)
