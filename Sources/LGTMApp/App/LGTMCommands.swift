@@ -112,6 +112,15 @@ struct LGTMCommands: Commands {
     /// Shared with the Review menu, which only takes it while no notification is selected.
     private static let openInBrowserShortcut = KeyboardShortcut("o", modifiers: [.command, .shift])
 
+    /// The menu takes ⌘⌫ before a focused text field does: typed there, it deletes to the line's start as usual instead.
+    private func deletedTextInFocusedField() -> Bool {
+        guard NSApp.currentEvent?.type == .keyDown,
+              let text = NSApp.keyWindow?.firstResponder as? NSTextView, text.isEditable
+        else { return false }
+        text.deleteToBeginningOfLine(nil)
+        return true
+    }
+
     /// Notifications selected in the main window, when it is focused and nothing modal covers it.
     private var selectedInbox: [InboxItem] {
         guard let window, !window.isPresenting else { return [] }
@@ -132,8 +141,10 @@ struct LGTMCommands: Commands {
         Button("Publish") { window?.publishRequested = true }
             .keyboardShortcut("p", modifiers: [.command, .shift])
             .disabled(!hasContext || model?.canPublish != true || model?.isBusy == true || !ownsReview)
-        Button("Discard…") { window?.sheet = .discard }
-            .keyboardShortcut(.delete)
+        Button("Discard…") {
+            if !deletedTextInFocusedField() { window?.sheet = .discard }
+        }
+        .keyboardShortcut(.delete)
             .disabled(!hasContext || !ownsReview)
         Divider()
         Button("Edit Title and Description") { window?.editHeader() }
