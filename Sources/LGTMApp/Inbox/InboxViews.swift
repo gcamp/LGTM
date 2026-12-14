@@ -266,8 +266,9 @@ private struct InboxMenuRow: View {
 /// A notification in the main window's sidebar. A click opens it in the window; keyboard selection waits for Return.
 struct InboxSidebarRow: View {
     @Environment(ReviewHub.self) private var hub
-    @Environment(\.backgroundProminence) private var prominence
     let item: InboxItem
+    /// Passed in: the row's `backgroundProminence` goes stale when the selection changes.
+    var isSelected = false
     @State private var isHovered = false
 
     var body: some View {
@@ -286,8 +287,8 @@ struct InboxSidebarRow: View {
         // The dot sits in the projects' chevron column, so the glyph and title line up with a project's folder and name.
         .padding(.leading, -13)
         .padding(.vertical, 3)
-        // A selected row keeps full strength: faded white on the accent highlight looks washed out.
-        .opacity(isClaudeActive || prominence == .increased ? 1 : item.rowOpacity)
+        // Faded white on the accent highlight looks washed out, so a selected row keeps full strength.
+        .opacity(isClaudeActive || isSelected ? 1 : item.rowOpacity)
         .onHover { isHovered = $0 }
         .simultaneousGesture(TapGesture().onEnded(openUnlessExtendingSelection))
     }

@@ -47,7 +47,7 @@ struct Sidebar: View {
                         inboxList, selected: Set(selection.compactMap(Self.inboxId)), active: hub.claudeActiveInbox(inboxList))
                     let (top, read) = search.isActive ? (inboxList, []) : (rows.shown, rows.read)
                     ForEach(top) { item in
-                        InboxSidebarRow(item: item).tag(SidebarSelection.inbox(item.id))
+                        InboxSidebarRow(item: item, isSelected: selection.contains(.inbox(item.id))).tag(SidebarSelection.inbox(item.id))
                     }
                     if !search.isActive {
                         InboxFooter(readCount: read.count, total: inboxList.count, showsRead: $showsReadInbox) {
@@ -56,7 +56,7 @@ struct Sidebar: View {
                     }
                     if showsReadInbox {
                         ForEach(read) { item in
-                            InboxSidebarRow(item: item).tag(SidebarSelection.inbox(item.id))
+                            InboxSidebarRow(item: item, isSelected: selection.contains(.inbox(item.id))).tag(SidebarSelection.inbox(item.id))
                         }
                     }
                 }
@@ -152,7 +152,8 @@ struct Sidebar: View {
         let tail = section.tail
         let indent: CGFloat = section.group == nil ? 0 : 10
         ForEach(tail.actionable) { item in
-            ItemRow(item: item).padding(.leading, indent).tag(SidebarSelection.review(item.target))
+            ItemRow(item: item, isSelected: selection.contains(.review(item.target)))
+                .padding(.leading, indent).tag(SidebarSelection.review(item.target))
         }
         let expanded = section.isTailExpanded
         let hidden = tail.hiddenCount(expanded: expanded, selection: selection)
@@ -161,7 +162,8 @@ struct Sidebar: View {
                 .padding(.leading, indent)
         }
         ForEach(tail.shownWaiting(expanded: expanded, selection: selection)) { item in
-            ItemRow(item: item).padding(.leading, indent).tag(SidebarSelection.review(item.target))
+            ItemRow(item: item, isSelected: selection.contains(.review(item.target)))
+                .padding(.leading, indent).tag(SidebarSelection.review(item.target))
         }
     }
 

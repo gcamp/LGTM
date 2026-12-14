@@ -261,7 +261,8 @@ struct ItemRow: View {
     @Environment(ReviewHub.self) private var hub
     @Environment(QuickActionRunner.self) private var quickActions
     let item: ProjectItem
-    @Environment(\.backgroundProminence) private var prominence
+    /// Passed in: the row's `backgroundProminence` goes stale when the selection changes.
+    var isSelected = false
     @State private var isHovered = false
     @State private var showsPreview = false
 
@@ -323,8 +324,8 @@ struct ItemRow: View {
             SnoozeHoverButton(target: item.target, isHovered: isHovered)
         }
         .padding(.vertical, 3)
-        // A selected row keeps full strength: faded white on the accent highlight looks washed out.
-        .opacity(prominence == .increased ? 1 : isHandled ? 0.6 : snooze != nil ? 0.7 : 1)
+        // Faded white on the accent highlight looks washed out, so a selected row keeps full strength.
+        .opacity(isSelected ? 1 : isHandled ? 0.6 : snooze != nil ? 0.7 : 1)
         .onHover { isHovered = $0 }
         .popover(isPresented: $showsPreview, arrowEdge: .trailing) { ItemPreview(item: item) }
         .task(id: isHovered) {
