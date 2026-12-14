@@ -236,6 +236,8 @@ struct ReviewDetail: View {
         switch sheet {
         case .send:
             SendReviewSheet(model: model)
+        case .approve:
+            SendReviewSheet(model: model, initialVerdict: .approve)
         case .discard:
             if let context = model.context { DiscardSheet(context: context, onDiscard: discard) }
         case .log:

@@ -4,6 +4,7 @@ import SwiftUI
 struct SendReviewSheet: View {
     @Environment(\.dismiss) private var dismiss
     let model: ReviewModel
+    var initialVerdict = ConversationMutation.ReviewEvent.comment
     @State private var overall = ""
     @State private var showingPreview = false
     @State private var liveSession: LiveSession?
@@ -63,7 +64,7 @@ struct SendReviewSheet: View {
         .onAppear {
             overall = model.draft.overallComment
             liveSession = model.context.flatMap { try? LiveSessionRegistry.deliverableSession(for: $0) }
-            verdict = DebugUI.reviewVerdict.flatMap(ConversationMutation.ReviewEvent.init(rawValue:)) ?? .comment
+            verdict = DebugUI.reviewVerdict.flatMap(ConversationMutation.ReviewEvent.init(rawValue:)) ?? initialVerdict
         }
         .confirmationDialog("Request changes?", isPresented: $confirmingChanges) {
             Button("Request Changes", role: .destructive) { submit() }

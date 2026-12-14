@@ -124,6 +124,12 @@ struct LGTMCommands: Commands {
         Button(model?.destination == .github ? "Submit Review on GitHub…" : "Send Review to Claude…") { window?.sheet = .send }
             .keyboardShortcut(.return)
             .disabled(!hasContext)
+        Button("Approve…") {
+            model?.setDestination(.github)
+            window?.sheet = .approve
+        }
+        .keyboardShortcut("a", modifiers: [.command, .shift])
+        .disabled(!hasContext || !canApprove)
         Button("Publish…") { window?.confirmingPublish = true }
             .keyboardShortcut("p", modifiers: [.command, .shift])
             .disabled(!hasContext || model?.canPublish != true)
@@ -188,6 +194,12 @@ struct LGTMCommands: Commands {
                 .keyboardShortcut(KeyEquivalent(Character("\(index + 1)")))
                 .disabled(model == nil || (pane == .conversation && model?.pullRequestRef == nil))
         }
+    }
+
+    /// GitHub refuses an approval from the PR's author, and trials have nowhere to approve.
+    private var canApprove: Bool {
+        guard let model, model.canSubmitToGitHub else { return false }
+        return model.conversation.conversation?.can.review ?? true
     }
 
     private var isShowingConversation: Bool {

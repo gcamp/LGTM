@@ -2,7 +2,7 @@ import AppKit
 import SwiftUI
 
 enum ReviewSheet: String, Identifiable {
-    case send, discard, log, runLog
+    case send, approve, discard, log, runLog
     var id: String { rawValue }
 }
 
