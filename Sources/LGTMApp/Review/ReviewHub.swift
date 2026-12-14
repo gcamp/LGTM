@@ -111,6 +111,7 @@ final class ReviewHub {
         if let model = models[target] { return model }
         let model = ReviewModel(
             target: target, tipWatcher: store.tipWatcher, replyStore: store.replyStore, runTracker: store.runTracker)
+        model.conversation.onUpdate = { [store] in store.noteConversation($0, for: target) }
         models[target] = model
         return model
     }

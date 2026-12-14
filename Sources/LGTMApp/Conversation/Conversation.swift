@@ -264,7 +264,11 @@ final class ConversationModel {
     /// Debug runs print the `gh` commands that would change GitHub instead of running them.
     static var dryRun = false
 
-    private(set) var conversation: PRConversation?
+    private(set) var conversation: PRConversation? {
+        didSet { if let conversation, conversation != oldValue { onUpdate?(conversation) } }
+    }
+    /// Each new copy, optimistic ones included, so the PR list can show it before search catches up.
+    @ObservationIgnored var onUpdate: (@MainActor (PRConversation) -> Void)?
     private(set) var isLoading = false
     private(set) var errorMessage: String?
     /// The last change GitHub refused, for the banner over the page.
