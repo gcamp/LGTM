@@ -5,17 +5,23 @@ struct InspectorPane<Content: View>: View {
     @ViewBuilder let content: Content
 
     var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 0) {
-                Group(subviews: content) { sections in
-                    ForEach(sections) { section in
-                        if section.id != sections.first?.id { Divider() }
-                        section
+        // The scroll view drew its inset under the toolbar twice but hit-tested it once, so clicks landed a row low:
+        // ignore that inset and pad by it instead.
+        GeometryReader { proxy in
+            ScrollView {
+                VStack(alignment: .leading, spacing: 0) {
+                    Group(subviews: content) { sections in
+                        ForEach(sections) { section in
+                            if section.id != sections.first?.id { Divider() }
+                            section
+                        }
                     }
                 }
+                .padding(.horizontal, 16)
+                .padding(.vertical, 4)
+                .padding(.top, proxy.safeAreaInsets.top)
             }
-            .padding(.horizontal, 16)
-            .padding(.vertical, 4)
+            .ignoresSafeArea(.container, edges: .top)
         }
     }
 }
