@@ -107,19 +107,32 @@ function markdownHTML(body, html) {
   return html ? cleanGitHubHTML(html) : renderMarkdown(githubMarkdown(body));
 }
 
-// Long bodies fold behind "Show more", measured once they are laid out.
-// Only when the fold hides at least a third of the body: hiding a line or two saves less than the button costs.
+// Long bodies fold behind "Show more", measured again whenever their width or content changes.
+const clampObservers = new WeakMap();
+
 function clampBodies(root) {
+  clampObservers.get(root)?.disconnect();
+  const observer = new ResizeObserver((entries) => entries.forEach((entry) => clampBody(entry.target)));
+  clampObservers.set(root, observer);
   for (const element of root.querySelectorAll(".clamp")) {
-    const id = element.dataset.clamp;
-    const limit = parseInt(element.style.getPropertyValue("--clamp"), 10);
-    if (element.scrollHeight <= limit * 1.5) continue;
-    const open = element.dataset.open === "1";
-    element.classList.toggle("clamped", !open);
-    element.insertAdjacentHTML("afterend",
-      `<button class="link more" data-action="timeline-toggle" data-id="${escapeHTML(id)}">` +
-      `${octicon(open ? "fold" : "unfold")}${open ? "Show less" : "Show more"}</button>`);
+    clampBody(element);
+    observer.observe(element);
   }
+}
+
+// Folds only when that hides at least a third of the body: hiding a line or two saves less than the button costs.
+function clampBody(element) {
+  const limit = parseInt(element.style.getPropertyValue("--clamp"), 10);
+  const long = element.scrollHeight > limit * 1.5;
+  const open = element.dataset.open === "1";
+  element.classList.toggle("clamped", long && !open);
+  const next = element.nextElementSibling;
+  const button = next && next.matches("button.more") ? next : null;
+  if (!long) return button?.remove();
+  if (button) return;
+  element.insertAdjacentHTML("afterend",
+    `<button class="link more" data-action="timeline-toggle" data-id="${escapeHTML(element.dataset.clamp)}">` +
+    `${octicon(open ? "fold" : "unfold")}${open ? "Show less" : "Show more"}</button>`);
 }
 
 function isUnseen(ms, actor) {
