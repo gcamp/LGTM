@@ -2,11 +2,12 @@ import SwiftUI
 
 /// A status the sidebar can filter reviews and PRs by.
 enum SidebarStatus: String, CaseIterable, Hashable {
-    case notReviewed, waitingOnClaude, newCommits, quickActionRunning, draft, ciFailing, changesRequested, handled,
+    case unread, notReviewed, waitingOnClaude, newCommits, quickActionRunning, draft, ciFailing, changesRequested, handled,
          awaitingReview, readyToMerge, snoozed
 
     var title: String {
         switch self {
+        case .unread: "Unread"
         case .notReviewed: "Not Reviewed"
         case .waitingOnClaude: "Waiting on Claude"
         case .newCommits: "New Commits"
@@ -24,11 +25,13 @@ enum SidebarStatus: String, CaseIterable, Hashable {
     /// The Needs Me preset: reviews to do and PRs waiting on the user.
     static let needsMe: Set<SidebarStatus> = [.notReviewed, .newCommits, .ciFailing, .changesRequested, .readyToMerge]
 
-    /// Every status an item has; a draft PR carries both `.draft` and its review status. A snoozed item is only snoozed.
+    /// Every status an item has; a draft PR carries both `.draft` and its review status. A snoozed item is only snoozed,
+    /// and `.unread` (an unread GitHub notification on its row) goes with any of them.
     static func of(
-        _ item: ProjectItem, review: ReviewStatus, quickActionRunning: Bool, snoozed: Bool = false
+        _ item: ProjectItem, review: ReviewStatus, quickActionRunning: Bool, snoozed: Bool = false, unread: Bool = false
     ) -> Set<SidebarStatus> {
         var statuses: Set<SidebarStatus> = quickActionRunning ? [.quickActionRunning] : []
+        if unread { statuses.insert(.unread) }
         if snoozed { return statuses.union([.snoozed]) }
         if case .pullRequest(let pr) = item, pr.section != .draft {
             if pr.handled {
@@ -84,6 +87,12 @@ struct SidebarFilter: RawRepresentable, Equatable {
         !isActive || !self.statuses.isDisjoint(with: statuses)
     }
 
+    /// The inbox threads it leaves: only Unread narrows the inbox, to unread threads and the `selected` ones.
+    func inbox(_ items: [InboxItem], selected: Set<InboxItem.ID>) -> [InboxItem] {
+        guard statuses.contains(.unread) else { return items }
+        return items.filter { $0.unread || selected.contains($0.id) }
+    }
+
     /// Hides non-matching items and the projects left empty, except what `keeping` holds and `notified` rows.
     func apply(
         to sidebar: SidebarGrouping, statuses: [ReviewTarget: Set<SidebarStatus>], keeping selection: Set<SidebarSelection>,
@@ -112,24 +121,27 @@ struct SidebarStatusCounts: Equatable {
     var byStatus: [SidebarStatus: Int] = [:]
     var needsMe = 0
 
-    init(_ statuses: some Collection<Set<SidebarStatus>>) {
+    /// `unreadInbox` adds the inbox's unread threads to the rows' Unread count.
+    init(_ statuses: some Collection<Set<SidebarStatus>>, unreadInbox: Int = 0) {
         for set in statuses {
             for status in set { byStatus[status, default: 0] += 1 }
             if !set.isDisjoint(with: SidebarStatus.needsMe) { needsMe += 1 }
         }
+        if unreadInbox > 0 { byStatus[.unread, default: 0] += unreadInbox }
     }
 }
 
 extension ReviewHub {
     /// Every sidebar item's statuses, by review.
     func sidebarStatuses(
-        _ sidebar: SidebarGrouping, quickActions: QuickActionRunner, snoozed: Set<ReviewTarget> = []
+        _ sidebar: SidebarGrouping, quickActions: QuickActionRunner, snoozed: Set<ReviewTarget> = [],
+        unread: Set<ReviewTarget> = []
     ) -> [ReviewTarget: Set<SidebarStatus>] {
         var result: [ReviewTarget: Set<SidebarStatus>] = [:]
         for item in sidebar.groups.flatMap(\.items) + sidebar.loose {
             result[item.target] = SidebarStatus.of(
                 item, review: status(for: item.target), quickActionRunning: quickActions.activeRun(for: item.target) != nil,
-                snoozed: snoozed.contains(item.target))
+                snoozed: snoozed.contains(item.target), unread: unread.contains(item.target))
         }
         return result
     }
@@ -255,7 +267,7 @@ struct SidebarFilterPopover: View {
     let counts: SidebarStatusCounts
 
     private static let clusters: [(title: String, statuses: [SidebarStatus])] = [
-        ("You", [.notReviewed, .newCommits, .ciFailing, .changesRequested, .readyToMerge]),
+        ("You", [.unread, .notReviewed, .newCommits, .ciFailing, .changesRequested, .readyToMerge]),
         ("Claude", [.waitingOnClaude, .quickActionRunning]),
         ("Others", [.draft, .awaitingReview, .handled, .snoozed]),
     ]

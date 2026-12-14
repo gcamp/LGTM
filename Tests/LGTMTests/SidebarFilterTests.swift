@@ -48,6 +48,41 @@ struct SidebarFilterTests {
         #expect(counts.needsMe == 2)
     }
 
+    @Test func unreadGoesWithAnyStatusAndCountsInboxThreads() {
+        let snoozed = SidebarStatus.of(.pullRequest(pr(.ciFailing)), review: .unreviewed, quickActionRunning: false, snoozed: true, unread: true)
+        #expect(snoozed == [.snoozed, .unread])
+        #expect(SidebarStatus.of(.pullRequest(pr(.draft)), review: .waiting, quickActionRunning: false, unread: true)
+            == [.draft, .waitingOnClaude, .unread])
+        let counts = SidebarStatusCounts([[.ciFailing, .unread], [.awaitingReview]], unreadInbox: 2)
+        #expect(counts.byStatus[.unread] == 3 && counts.needsMe == 1)
+        #expect(SidebarStatusCounts([[.ciFailing]]).byStatus[.unread] == nil)
+    }
+
+    @Test func unreadFiltersRowsInProjectsAndPRs() {
+        let unreadInProject = ProjectItem.pullRequest(pr(.awaitingReview, number: 1))
+        let readInProject = ProjectItem.pullRequest(pr(.ciFailing, number: 2))
+        let unreadLoose = ProjectItem.pullRequest(pr(.readyToMerge, number: 3))
+        let readLoose = ProjectItem.pullRequest(pr(.readyToMerge, number: 4))
+        let sidebar = SidebarGrouping(
+            groups: [group("a", [unreadInProject, readInProject]), group("b", [readLoose])], loose: [unreadLoose, readLoose])
+        let statuses: [ReviewTarget: Set<SidebarStatus>] = [
+            unreadInProject.target: [.awaitingReview, .unread], readInProject.target: [.ciFailing],
+            unreadLoose.target: [.readyToMerge, .unread], readLoose.target: [.readyToMerge],
+        ]
+        let shown = SidebarFilter(statuses: [.unread]).apply(to: sidebar, statuses: statuses, keeping: [])
+        #expect(shown.groups.map(\.id) == ["a"] && shown.groups[0].items == [unreadInProject])
+        #expect(shown.loose == [unreadLoose])
+    }
+
+    @Test func onlyUnreadNarrowsTheInbox() {
+        let items = [thread("1", unread: true), thread("2", unread: false), thread("3", unread: false)]
+        #expect(SidebarFilter(statuses: [.unread]).inbox(items, selected: ["3"]).map(\.id) == ["1", "3"])
+        #expect(SidebarFilter(statuses: [.ciFailing, .unread]).inbox(items, selected: []).map(\.id) == ["1"])
+        #expect(SidebarFilter(statuses: SidebarStatus.needsMe).inbox(items, selected: []) == items)
+        #expect(SidebarFilter().inbox(items, selected: []) == items)
+        #expect(SidebarFilter(rawValue: "unread,draft").statuses == [.unread, .draft])
+    }
+
     @Test func waitingItemsGoToTheTail() {
         #expect(SidebarTail.isWaiting([.awaitingReview]) && SidebarTail.isWaiting([.handled]))
         #expect(SidebarTail.isWaiting([.draft, .waitingOnClaude]) && SidebarTail.isWaiting([.waitingOnClaude, .quickActionRunning]))
@@ -155,6 +190,12 @@ struct SidebarFilterTests {
         RemotePR(
             repo: "o/r", number: number, title: "PR \(number)", url: URL(string: "https://github.com/o/r/pull/\(number)")!,
             headRef: "b", isDraft: section == .draft, section: section, updatedAt: .now)
+    }
+
+    private func thread(_ id: String, unread: Bool) -> InboxItem {
+        InboxItem(
+            id: id, reason: "mention", kind: .issue, title: "T\(id)", repo: "o/r", number: 1,
+            url: URL(string: "https://github.com/o/r/issues/1")!, updatedAt: .now, unread: unread)
     }
 
     private func group(_ id: String, _ items: [ProjectItem]) -> ProjectGroup {

@@ -1,7 +1,7 @@
 import SwiftUI
 
 /// GitHub notifications on top, then suggested projects, every trial and open PR grouped by project, and the ones in none.
-/// The status filter at the bottom applies to reviews and PRs only, never to the inbox.
+/// The status filter at the bottom applies to reviews and PRs; of its statuses only Unread narrows the inbox too.
 struct Sidebar: View {
     @Environment(AppStore.self) private var store
     @Environment(ProjectStore.self) private var projects
@@ -24,8 +24,8 @@ struct Sidebar: View {
         let query = hub.sidebarQuery
         let search = SidebarSearch(query)
         let full = search.apply(to: store.sidebar)
-        let statuses = hub.sidebarStatuses(full, quickActions: quickActions, snoozed: store.snoozedTargets)
         let notified = store.inboxFolding.unreadRows
+        let statuses = hub.sidebarStatuses(full, quickActions: quickActions, snoozed: store.snoozedTargets, unread: notified)
         // A search shows every match: nothing it finds stays folded away.
         let layout = SidebarLayout(
             full, statuses: statuses, needsUser: hub.needsUser(statuses, quickActions: quickActions), filter: filter,
@@ -33,7 +33,8 @@ struct Sidebar: View {
             expandedTails: search.isActive ? Set(full.groups.map(\.id) + [SidebarLayout.looseKey]) : expandedTails,
             collapsedSections: search.isActive ? [] : collapsedSections, notified: notified)
         let sidebar = layout.shown
-        let inboxList = store.inboxList.filter { !search.isActive || search.matches($0) }
+        let searchedInbox = store.inboxList.filter { !search.isActive || search.matches($0) }
+        let inboxList = filter.inbox(searchedInbox, selected: Set(selection.compactMap(Self.inboxId)))
         List(selection: $selection) {
             // Headers are plain rows: a Section header gets macOS's own hover chevron beside ours.
             if showsInbox && !inboxList.isEmpty {
@@ -50,7 +51,7 @@ struct Sidebar: View {
                         InboxSidebarRow(item: item, isSelected: selection.contains(.inbox(item.id))).tag(SidebarSelection.inbox(item.id))
                     }
                     if !search.isActive {
-                        InboxFooter(readCount: read.count, total: inboxList.count, showsRead: $showsReadInbox) {
+                        InboxFooter(readCount: read.count, total: store.inboxList.count, showsRead: $showsReadInbox) {
                             hub.confirmingAllInboxDone = true
                         }
                     }
@@ -61,7 +62,7 @@ struct Sidebar: View {
                     }
                 }
             }
-            if showsInbox && inboxList.isEmpty && !search.isActive && inbox.lastRefreshed != nil && inbox.lastError == nil {
+            if showsInbox && store.inboxList.isEmpty && !search.isActive && inbox.lastRefreshed != nil && inbox.lastError == nil {
                 InboxZeroRow()
             }
             let suggestions = search.isActive ? [] : projects.suggestions
@@ -125,7 +126,8 @@ struct Sidebar: View {
             }
         }
         .bottomBar {
-            SidebarFilterBar(filter: $filter, counts: SidebarStatusCounts(statuses.values))
+            let unreadInbox = showsInbox ? searchedInbox.count(where: \.unread) : 0
+            SidebarFilterBar(filter: $filter, counts: SidebarStatusCounts(statuses.values, unreadInbox: unreadInbox))
         }
         .onChange(of: layout.reviewOrder(selection: selection), initial: true) { _, order in hub.sidebarOrder = order }
         .sheet(item: snoozePromptBinding) { prompt in SnoozeSheet(prompt: prompt) }

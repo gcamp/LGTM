@@ -35,6 +35,7 @@ extension Glyph {
     /// The filter's symbol for a status, matching the row that shows it.
     init(status: SidebarStatus) {
         switch status {
+        case .unread: self.init(symbol: "bell.fill", color: .accentColor)
         case .notReviewed: self.init(symbol: "circle.dashed", color: .secondary)
         case .waitingOnClaude: self.init(symbol: "hourglass", color: .blue)
         case .newCommits: self.init(symbol: "arrow.triangle.branch", color: .green)

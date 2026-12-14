@@ -203,6 +203,8 @@ final class ReviewHub {
     /// The inbox's rows in the order the sidebar lists them.
     private func inboxRowOrder(_ items: [InboxItem], selected: Set<InboxItem.ID>) -> [InboxItem.ID] {
         let search = SidebarSearch(sidebarQuery)
+        let filter = SidebarFilter(rawValue: UserDefaults.standard.string(forKey: SidebarFilter.storageKey) ?? "")
+        let items = filter.inbox(items, selected: selected)
         if search.isActive { return items.filter(search.matches).map(\.id) }
         let showsRead = UserDefaults.standard.bool(forKey: InboxRows.showsReadKey)
         return InboxRows(items, selected: selected, active: claudeActiveInbox(items)).order(showsRead: showsRead)
