@@ -89,7 +89,7 @@ struct LGTMCommands: Commands {
                 .disabled(items.isEmpty)
             Divider()
             Button("Mark All as Done…") { hub.confirmingAllInboxDone = true }
-                .disabled(window == nil || window?.isPresenting == true || store.inbox.isEmpty)
+                .disabled(window == nil || window?.isPresenting == true || store.inboxList.isEmpty)
         }
     }
 

@@ -139,21 +139,25 @@ final class ReviewHub {
         models = models.filter { current.contains($0.key) }
         for model in models.values { model.refreshTrial(from: store.localTrials) }
         let projects = Set(store.projects.map(\.id))
-        let inbox = Set(store.inbox.map(\.id))
+        let list = store.inboxList
+        let inbox = Set(list.map(\.id))
+        let folding = store.inboxFolding
         let inboxIndex = selectedInboxIDs.compactMap { inboxOrder.firstIndex(of: $0) }.min()
         let openedGone = inboxOpening.map { selectedInboxIDs.contains($0.id) && !inbox.contains($0.id) } ?? false
-        defer { inboxOrder = store.inbox.map(\.id) }
-        selectedItems = selectedItems.filter { item in
+        defer { inboxOrder = list.map(\.id) }
+        // A selected thread whose PR got a row hands the selection to that row.
+        selectedItems = Set(selectedItems.compactMap { item in
             switch item {
-            case .review(let target): current.contains(target)
-            case .project(let id): projects.contains(id)
-            case .inbox(let id): inbox.contains(id)
+            case .review(let target): current.contains(target) ? item : nil
+            case .project(let id): projects.contains(id) ? item : nil
+            case .inbox(let id):
+                inbox.contains(id) ? item : folding.row(of: id).flatMap { current.contains($0) ? .review($0) : nil }
             }
-        }
+        })
         guard selectedItems.isEmpty else { return }
         // A notification marked done hands the selection to the next one, so ⇧⌘D can work down the inbox.
-        if let inboxIndex, !store.inbox.isEmpty {
-            let next = store.inbox[min(inboxIndex, store.inbox.count - 1)].id
+        if let inboxIndex, !list.isEmpty {
+            let next = list[min(inboxIndex, list.count - 1)].id
             // Done with the open page: show the next one.
             if openedGone { openInbox(next) } else { selectedItems = [.inbox(next)] }
         } else {

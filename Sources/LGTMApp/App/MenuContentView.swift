@@ -47,7 +47,7 @@ struct MenuContentView: View {
         .frame(width: 380)
     }
 
-    private var isEmpty: Bool { store.localTrials.isEmpty && store.remotePRs.isEmpty && store.inbox.isEmpty }
+    private var isEmpty: Bool { store.localTrials.isEmpty && store.remotePRs.isEmpty && store.inboxList.isEmpty }
 
     @ViewBuilder
     private var toReviewSection: some View {
@@ -245,6 +245,7 @@ private struct PRRow: View {
                 }
                 .font(.caption)
                 .foregroundStyle(.secondary)
+                if let target { RowNotificationLabel(target: target).font(.caption) }
                 if let target, let run = quickActions.activeRun(for: target) {
                     Label(run.action.runningLabel, systemImage: run.action.symbol)
                         .font(.caption)

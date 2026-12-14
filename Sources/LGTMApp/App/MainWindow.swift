@@ -44,9 +44,10 @@ struct MainWindow: View {
         }
         .onChange(of: hub.targets) { hub.reviewsChanged() }
         .onChange(of: store.projects) { hub.reviewsChanged() }
-        .onChange(of: store.inbox.map(\.id)) { hub.reviewsChanged() }
+        .onChange(of: store.inboxList.map(\.id)) { hub.reviewsChanged() }
         .onChange(of: hub.inboxOpening, initial: true) { _, opening in show(opening) }
         .onChange(of: hub.selectedInboxIDs, initial: true) { _, ids in inbox.hold(Set(ids)) }
+        .onChange(of: hub.selection, initial: true) { _, target in markRowRead(target) }
         .onChange(of: store.tipWatcher.tips) { _, tips in
             for (target, tip) in tips { hub.noteTip(tip, for: target) }
         }
@@ -63,7 +64,7 @@ struct MainWindow: View {
             }
         }
         .confirmationDialog(
-            "Mark all \(store.inbox.count) notifications as done?", isPresented: $hub.confirmingAllInboxDone
+            "Mark all \(store.inboxList.count) notifications as done?", isPresented: $hub.confirmingAllInboxDone
         ) {
             Button("Mark All as Done") { inbox.markAllDone() }
         } message: {
@@ -119,6 +120,13 @@ struct MainWindow: View {
         window.openThread(item.id)
         if item.unread { inbox.markRead([item]) }
         inbox.refreshAllSoon()
+    }
+
+    /// Showing a PR shows what its threads are about, so it marks them read like opening them in the Inbox.
+    private func markRowRead(_ target: ReviewTarget?) {
+        guard let target else { return }
+        let unread = store.rowNotifications(target).filter(\.unread)
+        if !unread.isEmpty { inbox.markRead(unread) }
     }
 
     @ViewBuilder private var inspector: some View {

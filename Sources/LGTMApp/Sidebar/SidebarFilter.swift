@@ -84,24 +84,26 @@ struct SidebarFilter: RawRepresentable, Equatable {
         !isActive || !self.statuses.isDisjoint(with: statuses)
     }
 
-    /// Hides non-matching items and the projects left empty, except what `keeping` holds.
+    /// Hides non-matching items and the projects left empty, except what `keeping` holds and `notified` rows.
     func apply(
-        to sidebar: SidebarGrouping, statuses: [ReviewTarget: Set<SidebarStatus>], keeping selection: Set<SidebarSelection>
+        to sidebar: SidebarGrouping, statuses: [ReviewTarget: Set<SidebarStatus>], keeping selection: Set<SidebarSelection>,
+        notified: Set<ReviewTarget> = []
     ) -> SidebarGrouping {
         guard isActive else { return sidebar }
         var result = SidebarGrouping()
-        result.loose = sidebar.loose.filter { isVisible($0, statuses: statuses, selection: selection) }
+        result.loose = sidebar.loose.filter { isVisible($0, statuses: statuses, selection: selection, notified: notified) }
         for var group in sidebar.groups {
-            group.items = group.items.filter { isVisible($0, statuses: statuses, selection: selection) }
+            group.items = group.items.filter { isVisible($0, statuses: statuses, selection: selection, notified: notified) }
             if !group.items.isEmpty || selection.contains(.project(group.id)) { result.groups.append(group) }
         }
         return result
     }
 
     private func isVisible(
-        _ item: ProjectItem, statuses: [ReviewTarget: Set<SidebarStatus>], selection: Set<SidebarSelection>
+        _ item: ProjectItem, statuses: [ReviewTarget: Set<SidebarStatus>], selection: Set<SidebarSelection>,
+        notified: Set<ReviewTarget>
     ) -> Bool {
-        selection.contains(.review(item.target)) || matches(statuses[item.target] ?? [])
+        selection.contains(.review(item.target)) || notified.contains(item.target) || matches(statuses[item.target] ?? [])
     }
 }
 

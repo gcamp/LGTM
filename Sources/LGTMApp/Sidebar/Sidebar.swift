@@ -21,25 +21,28 @@ struct Sidebar: View {
     var body: some View {
         let full = store.sidebar
         let statuses = hub.sidebarStatuses(full, quickActions: quickActions, snoozed: store.snoozedTargets)
+        let notified = store.inboxFolding.unreadRows
         let layout = SidebarLayout(
             full, statuses: statuses, needsUser: hub.needsUser(statuses, quickActions: quickActions), filter: filter,
-            selection: selection, collapsed: collapsed, expandedTails: expandedTails, collapsedSections: collapsedSections)
+            selection: selection, collapsed: collapsed, expandedTails: expandedTails, collapsedSections: collapsedSections,
+            notified: notified)
         let sidebar = layout.shown
+        let inboxList = store.inboxList
         List(selection: $selection) {
             // Headers are plain rows: a Section header gets macOS's own hover chevron beside ours.
-            if showsInbox && !store.inbox.isEmpty {
+            if showsInbox && !inboxList.isEmpty {
                 let unread = store.unreadInbox.count
                 SidebarSectionHeader(
-                    title: "Inbox", isExpanded: sectionExpansion(.inbox), count: store.inbox.count, badge: unread,
-                    badgeHelp: "\(unread) unread of \(store.inbox.count)")
+                    title: "Inbox", isExpanded: sectionExpansion(.inbox), count: inboxList.count, badge: unread,
+                    badgeHelp: "\(unread) unread of \(inboxList.count)")
                 if !collapsedSections.contains(.inbox) {
-                    ForEach(store.inbox) { item in
+                    ForEach(inboxList) { item in
                         InboxSidebarRow(item: item).tag(SidebarSelection.inbox(item.id))
                     }
                     Button {
                         hub.confirmingAllInboxDone = true
                     } label: {
-                        Text("Mark all \(store.inbox.count) as done").frame(maxWidth: .infinity)
+                        Text("Mark all \(inboxList.count) as done").frame(maxWidth: .infinity)
                     }
                     .buttonStyle(.bordered)
                     .controlSize(.large)
@@ -57,7 +60,10 @@ struct Sidebar: View {
                 }
             }
             if !layout.groups.isEmpty {
-                SidebarSectionHeader(title: "Projects", isExpanded: sectionExpansion(.projects), count: layout.groups.count)
+                SidebarSectionHeader(
+                    title: "Projects", isExpanded: sectionExpansion(.projects), count: layout.groups.count,
+                    badge: collapsedSections.contains(.projects) ? notifiedCount(sidebar.groups.flatMap(\.items), notified) : 0,
+                    badgeHelp: "PRs with unread notifications")
                 if !collapsedSections.contains(.projects) {
                     ForEach(layout.groups) { section in
                         if let group = section.group {
@@ -73,7 +79,9 @@ struct Sidebar: View {
             }
             if let loose = layout.loose {
                 SidebarSectionHeader(
-                    title: "PRs", isExpanded: sectionExpansion(.prs), count: loose.tail.actionable.count)
+                    title: "PRs", isExpanded: sectionExpansion(.prs), count: loose.tail.actionable.count,
+                    badge: loose.isCollapsed ? notifiedCount(sidebar.loose, notified) : 0,
+                    badgeHelp: "PRs with unread notifications")
                 if !loose.isCollapsed { rows(loose) }
             }
             let archived = store.projects.filter(\.archived).count
@@ -91,7 +99,7 @@ struct Sidebar: View {
             openInbox(items.compactMap(Self.inboxId))
         }
         .overlay {
-            if sidebar.groups.isEmpty && sidebar.loose.isEmpty && projects.suggestions.isEmpty && store.inbox.isEmpty {
+            if sidebar.groups.isEmpty && sidebar.loose.isEmpty && projects.suggestions.isEmpty && inboxList.isEmpty {
                 Text(filter.isActive ? "Nothing matches the filter" : "No reviews").foregroundStyle(.secondary)
             }
         }
@@ -149,6 +157,13 @@ struct Sidebar: View {
         if !handleable.isEmpty, handleable.count == items.count {
             let action = HandledAction(prs: handleable)
             Button(action.title, systemImage: action.symbol) { store.toggleHandled(handleable) }
+            Divider()
+        }
+        let threads = reviews.flatMap(store.rowNotifications)
+        if !threads.isEmpty, reviews.count == items.count {
+            Button(threads.count == 1 ? "Mark Notification as Done" : "Mark \(threads.count) Notifications as Done", systemImage: "checkmark") {
+                inbox.markDone(threads)
+            }
             Divider()
         }
         if reviews.count == 1, items.count == 1, let pr = store.mergeablePR(reviews[0]) {
@@ -221,6 +236,11 @@ struct Sidebar: View {
         let name = ProjectMembership.suggestedName(titles: titles, sessionTitle: nil, firstPrompt: nil)
         guard let id = projects.create(name: name, members: members(targets)) else { return }
         hub.selectedProject = id
+    }
+
+    /// Rows in a collapsed section with an unread notification, for its header's badge.
+    private func notifiedCount(_ items: [ProjectItem], _ notified: Set<ReviewTarget>) -> Int {
+        items.filter { notified.contains($0.target) }.count
     }
 
     private func members(_ targets: [ReviewTarget]) -> [ProjectMember] {

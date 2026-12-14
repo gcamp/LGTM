@@ -264,9 +264,16 @@ final class InboxPoller {
         await send(subscribed ? NotificationsClient.subscribeCommand(item.id) : NotificationsClient.unsubscribeCommand(item.id))
     }
 
+    /// The Inbox section's threads; those shown on a PR's row stay.
     @discardableResult
     func markAllDone() -> Task<Void, Never> {
-        markDone(store.inbox)
+        markDone(store.inboxList)
+    }
+
+    /// Threads about PRs that were merged or closed, which their row showed until then.
+    func markDone(aboutPullRequests keys: Set<String>) {
+        let items = store.inbox.filter { $0.pullRequestKey.map(keys.contains) ?? false }
+        if !items.isEmpty { markDone(items) }
     }
 
     private func send(_ command: [String]) async -> Bool {

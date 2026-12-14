@@ -58,11 +58,16 @@ struct LGTM: App {
             dockBadge.start()
         }
         Notifier.onThreadOpened = { id in
-            guard inbox.item(id) != nil else { return false }
-            hub.openInbox(id)
+            if let target = store.inboxFolding.row(of: id) {
+                hub.selection = target
+            } else {
+                guard inbox.item(id) != nil else { return false }
+                hub.openInbox(id)
+            }
             MainWindowOpener.open()
             return true
         }
+        store.onPullRequestsClosed = inbox.markDone(aboutPullRequests:)
         Notifier.onReviewOpened = { key in
             guard let target = ReviewTarget(snoozeKey: key), store.sidebarItem(target) != nil else { return false }
             hub.selection = target

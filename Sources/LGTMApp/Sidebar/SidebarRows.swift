@@ -83,6 +83,12 @@ struct ProjectHeader: View {
                     .foregroundStyle(.secondary)
             }
             Spacer(minLength: 4)
+            if group.items.contains(where: { store.rowNotifications($0.target).contains(where: \.unread) }) {
+                Image(systemName: "bell.fill")
+                    .font(.caption2)
+                    .foregroundStyle(.tint)
+                    .help("Unread GitHub notifications")
+            }
             if hub.needsAttention(tail.actionable.filter { !store.isSnoozed($0.target) }) {
                 Circle().fill(.orange).frame(width: 7, height: 7)
                     .help("Something here needs you")
@@ -201,6 +207,7 @@ struct ItemRow: View {
                         statusLabel
                     }
                     if store.isBackFromSnooze(item.target) { BackFromSnoozeLabel() }
+                    RowNotificationLabel(target: item.target)
                     let model = hub.model(for: item.target)
                     if let phase = model.deliveryPhase { DeliveryLabel(phase: phase) }
                     let pending = model.pendingCount

@@ -6,9 +6,15 @@ import Observation
 @Observable
 final class AppStore {
     var localTrials: [LocalTrial] = [] { didSet { groupingCache = nil } }
-    var remotePRs: [RemotePR] = [] { didSet { groupingCache = nil } }
+    var remotePRs: [RemotePR] = [] {
+        didSet {
+            groupingCache = nil
+            let closed = Set(oldValue.map(\.draftKey)).subtracting(remotePRs.map(\.draftKey))
+            if !closed.isEmpty { onPullRequestsClosed?(closed) }
+        }
+    }
     /// GitHub notification threads, read and unread, newest first.
-    var inbox: [InboxItem] = []
+    var inbox: [InboxItem] = [] { didSet { foldingCache = nil } }
     var projects: [Project] = [] { didSet { groupingCache = nil } }
     var sessionIndex = SessionIndex() { didSet { groupingCache = nil } }
     var showsArchivedProjects = false { didSet { groupingCache = nil } }
@@ -20,7 +26,10 @@ final class AppStore {
     var mergePrompt: MergePrompt?
     var mergedPRs: Set<RemotePR.ID> = []
     /// `sidebar` as last computed; every view update asked for it several times.
-    @ObservationIgnored private var groupingCache: SidebarGrouping?
+    @ObservationIgnored private var groupingCache: SidebarGrouping? { didSet { if groupingCache == nil { foldingCache = nil } } }
+    @ObservationIgnored private var foldingCache: InboxFolding?
+    /// PRs that left the open list, merged or closed, by "owner/name#n".
+    @ObservationIgnored var onPullRequestsClosed: (@MainActor (Set<String>) -> Void)?
     @ObservationIgnored let tipWatcher = BranchTipWatcher()
     @ObservationIgnored let replyStore: ReplyStore
     @ObservationIgnored let runTracker = BackgroundRunTracker()
@@ -66,15 +75,33 @@ final class AppStore {
     }
 
     /// Everything under "To review", PRs that need the user (CI failing, changes requested, ready to merge)
-    /// and, when the setting is on, unread GitHub notifications. Snoozed items don't count.
+    /// and, when the setting is on, unread GitHub notifications, once per row. Snoozed items don't count.
     func attentionCount(countingInbox: Bool) -> Int {
-        let trials = localTrials.filter { !isSnoozed(.trial($0.id)) }.count
-        let drafts = draftsToReview.filter { !isSnoozed($0.target) }.count
-        let reviews = trials + drafts + remotePRs.filter { $0.needsAttention && !isSnoozed($0.target) }.count
-        return reviews + (countingInbox ? unreadInbox.count : 0)
+        let candidates = localTrials.map { ReviewTarget.trial($0.id) } + draftsToReview.map(\.target)
+            + remotePRs.filter(\.needsAttention).map(\.target)
+        let reviews = Set(candidates.filter { !isSnoozed($0) })
+        guard countingInbox else { return reviews.count }
+        let notifiedRows = inboxFolding.unreadRows.filter { !isSnoozed($0) && !reviews.contains($0) }
+        return reviews.count + unreadInbox.count + notifiedRows.count
     }
 
-    var unreadInbox: [InboxItem] { inbox.filter(\.unread) }
+    /// The inbox split between the Inbox section and the sidebar rows of the PRs it is about.
+    var inboxFolding: InboxFolding {
+        // Reading every input first keeps the views that use it observing them.
+        let (inbox, sidebar) = (inbox, sidebar)
+        if let foldingCache { return foldingCache }
+        let folding = InboxFolding(inbox: inbox, sidebar: sidebar)
+        foldingCache = folding
+        return folding
+    }
+
+    /// The Inbox section: threads about something with no sidebar row of its own.
+    var inboxList: [InboxItem] { inboxFolding.unfolded }
+
+    var unreadInbox: [InboxItem] { inboxList.filter(\.unread) }
+
+    /// Threads about the PR a sidebar row stands for, newest first.
+    func rowNotifications(_ target: ReviewTarget) -> [InboxItem] { inboxFolding.byRow[target] ?? [] }
 
     func inboxItems(_ ids: some Sequence<InboxItem.ID>) -> [InboxItem] {
         let ids = Set(ids)
