@@ -352,11 +352,6 @@ function submitComposer(action, reason) {
   const conv = conversationDoc();
   if (!conv) return;
   const text = discussion.composer.trim();
-  const noun = conv.isIssue ? "issue" : "pull request";
-  if (action === "close") {
-    const how = conv.isIssue ? (reason === "NOT_PLANNED" ? " as not planned" : " as completed") : "";
-    if (!confirm(`Close this ${noun}${how}?${text ? " Your comment is posted first." : ""}`)) return;
-  }
   if (action === "comment" && !text) return;
   discussion.menu = null;
   sendRequest({ action, body: text, reason }, { composer: discussion.composer });
