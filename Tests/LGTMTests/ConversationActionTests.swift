@@ -164,6 +164,25 @@ struct ConversationActionTests {
 
     // MARK: - Optimistic copies
 
+    @Test func aFetchStartedBeforeAResolveLandedKeepsItResolved() {
+        let subject = ConversationSubject.pullRequest(PullRequestRef(repo: "o/r", number: 1))
+        let stale = conversation()
+        var changes = UnconfirmedChanges()
+        let change = changes.begin([.resolve(threadId: "T_1")], on: subject)
+        changes.landed(change, fetchesStarted: 1)
+        // Fetch 1 started before the resolve landed, so it still shows the thread open.
+        let first = changes.settle(stale, fetch: 1, of: subject)
+        #expect(first.items[1].threads[0].isResolved && first.unresolvedThreads == 0)
+        // Fetch 2 started after, so GitHub's copy is the truth again.
+        #expect(!changes.settle(stale, fetch: 2, of: subject).items[1].threads[0].isResolved)
+    }
+
+    @Test func reapplyingAResolveGitHubAlreadyHasCountsItOnce() {
+        let resolved = conversation().applying(.resolve(threadId: "T_1"))
+        #expect(resolved.applying(.resolve(threadId: "T_1")).unresolvedThreads == 0)
+        #expect(conversation().applying(.unresolve(threadId: "T_1")).unresolvedThreads == 1)
+    }
+
     @Test func theOptimisticCopyShowsTheChangeAtOnce() {
         let pr = conversation()
         let resolved = pr.applying(.resolve(threadId: "T_1"))

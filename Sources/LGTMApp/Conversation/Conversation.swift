@@ -256,6 +256,44 @@ enum ConversationSubject: Hashable, Sendable {
     }
 }
 
+/// Changes shown before GitHub confirmed them. A fetch that started before a change landed can't show it, so the
+/// change goes back on top of that fetch instead of disappearing until the next one.
+struct UnconfirmedChanges {
+    private struct Change {
+        var id: Int
+        var subject: ConversationSubject?
+        var mutations: [ConversationMutation]
+        var landedAtFetch: Int?     // the number of fetches started when GitHub accepted it
+    }
+
+    private var changes: [Change] = []
+    private var lastId = 0
+
+    mutating func begin(_ mutations: [ConversationMutation], on subject: ConversationSubject?) -> Int {
+        lastId += 1
+        changes.append(Change(id: lastId, subject: subject, mutations: mutations))
+        return lastId
+    }
+
+    mutating func landed(_ id: Int, fetchesStarted: Int) {
+        if let index = changes.firstIndex(where: { $0.id == id }) { changes[index].landedAtFetch = fetchesStarted }
+    }
+
+    mutating func drop(_ id: Int) {
+        changes.removeAll { $0.id == id }
+    }
+
+    /// `fetched`, the `fetch`th fetch of `subject`, with the changes it can't include yet; forgets those it does.
+    mutating func settle(_ fetched: PRConversation, fetch: Int, of subject: ConversationSubject) -> PRConversation {
+        changes.removeAll { $0.subject == subject && $0.landedAtFetch.map { $0 < fetch } ?? false }
+        var conversation = fetched
+        for change in changes where change.subject == subject {
+            for mutation in change.mutations { conversation = conversation.applying(mutation) }
+        }
+        return conversation
+    }
+}
+
 /// A PR's or issue's GitHub conversation: fetched on selection, kept until the PR list reports a newer update, and
 /// changed through `perform`.
 @MainActor
@@ -276,6 +314,10 @@ final class ConversationModel {
     /// When the user last looked at this conversation before the current visit.
     private(set) var seenBefore: Date?
     private(set) var subject: ConversationSubject?
+    @ObservationIgnored private var unconfirmed = UnconfirmedChanges()
+    @ObservationIgnored private var fetchesStarted = 0
+    /// A load asked for while one runs; the running one fetches again so the newer state isn't lost.
+    @ObservationIgnored private var refetchRequested = false
 
     func load(_ ref: PullRequestRef) async {
         await load(.pullRequest(ref))
@@ -283,15 +325,26 @@ final class ConversationModel {
 
     func load(_ subject: ConversationSubject) async {
         self.subject = subject
-        guard !isLoading else { return }
+        guard !isLoading else {
+            refetchRequested = true
+            return
+        }
         isLoading = true
         defer { isLoading = false }
-        do {
-            conversation = try await subject.fetch()
-            errorMessage = nil
-        } catch {
-            errorMessage = GitHubClient.describe(error)
-        }
+        repeat {
+            refetchRequested = false
+            guard let subject = self.subject else { return }
+            fetchesStarted += 1
+            let fetch = fetchesStarted
+            do {
+                let fetched = try await subject.fetch()
+                guard subject == self.subject else { continue }
+                conversation = unconfirmed.settle(fetched, fetch: fetch, of: subject)
+                errorMessage = nil
+            } catch {
+                errorMessage = GitHubClient.describe(error)
+            }
+        } while refetchRequested
     }
 
     func reload() async {
@@ -329,15 +382,18 @@ final class ConversationModel {
         for mutation in mutations { updated = updated.applying(mutation) }
         conversation = updated
         actionError = nil
+        let change = unconfirmed.begin(mutations, on: subject)
         for mutation in mutations {
             do {
                 try await Self.run(mutation, dryRun: Self.dryRun)
             } catch {
+                unconfirmed.drop(change)
                 actionError = "Couldn't \(mutation.verb): \(GitHubClient.describe(error))"
                 await reload()
                 return false
             }
         }
+        unconfirmed.landed(change, fetchesStarted: fetchesStarted)
         if !Self.dryRun { await reload() }
         return true
     }

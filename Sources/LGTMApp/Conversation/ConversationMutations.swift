@@ -385,9 +385,11 @@ extension PRConversation {
             let reply = ConversationComment(id: "pending-\(UUID().uuidString)", author: viewerActor, body: body, at: now)
             copy.updateThreads(threadId) { $0.comments.append(reply) }
         case .resolve(let threadId):
+            guard hasThread(threadId, resolved: false) else { break }
             copy.updateThreads(threadId) { Self.setResolved(&$0, true) }
             copy.unresolvedThreads = max(0, unresolvedThreads - 1)
         case .unresolve(let threadId):
+            guard hasThread(threadId, resolved: true) else { break }
             copy.updateThreads(threadId) { Self.setResolved(&$0, false) }
             copy.unresolvedThreads += 1
         case .editComment(_, let id, let body):
@@ -457,6 +459,11 @@ extension PRConversation {
             groups.sort { (order.firstIndex(of: $0.content) ?? 0) < (order.firstIndex(of: $1.content) ?? 0) }
         }
         return groups
+    }
+
+    /// Whether thread `threadId` is here and resolved as given, so reapplying a change doesn't count it twice.
+    private func hasThread(_ threadId: String, resolved: Bool) -> Bool {
+        items.contains { $0.threads.contains { $0.threadId == threadId && $0.isResolved == resolved } }
     }
 
     private mutating func updateThreads(_ threadId: String, _ change: (inout ConversationThread) -> Void) {
