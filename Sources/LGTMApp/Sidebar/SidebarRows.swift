@@ -261,6 +261,7 @@ struct ItemRow: View {
     @Environment(ReviewHub.self) private var hub
     @Environment(QuickActionRunner.self) private var quickActions
     let item: ProjectItem
+    @Environment(\.backgroundProminence) private var prominence
     @State private var isHovered = false
     @State private var showsPreview = false
 
@@ -268,7 +269,7 @@ struct ItemRow: View {
         HStack(alignment: .firstTextBaseline, spacing: 6) {
             let glyph = snooze == nil ? Glyph(item: item) : .snoozed
             Image(systemName: glyph.symbol)
-                .foregroundStyle(glyph.color)
+                .foregroundStyle(.status(glyph.color))
                 .frame(width: 18)
             VStack(alignment: .leading, spacing: 3) {
                 Text(item.title)
@@ -305,7 +306,7 @@ struct ItemRow: View {
                     let pending = model.pendingCount
                     if pending > 0 {
                         Label(pending == 1 ? "1 pending" : "\(pending) pending", systemImage: "text.bubble")
-                            .foregroundStyle(.orange)
+                            .foregroundStyle(.status(.orange))
                             .help("Comments and replies not sent to Claude yet")
                     }
                 }
@@ -322,7 +323,8 @@ struct ItemRow: View {
             SnoozeHoverButton(target: item.target, isHovered: isHovered)
         }
         .padding(.vertical, 3)
-        .opacity(isHandled ? 0.6 : snooze != nil ? 0.7 : 1)
+        // A selected row keeps full strength: faded white on the accent highlight looks washed out.
+        .opacity(prominence == .increased ? 1 : isHandled ? 0.6 : snooze != nil ? 0.7 : 1)
         .onHover { isHovered = $0 }
         .popover(isPresented: $showsPreview, arrowEdge: .trailing) { ItemPreview(item: item) }
         .task(id: isHovered) {
@@ -348,17 +350,17 @@ struct ItemRow: View {
         if case .pullRequest(let pr) = item, pr.section != .draft {
             HStack(spacing: 4) {
                 Text(pr.handled ? "\(pr.section.title), handled" : pr.section.title)
-                    .foregroundStyle(pr.needsAttention ? Glyph(section: pr.section).color : .secondary)
+                    .foregroundStyle(.status(pr.needsAttention ? Glyph(section: pr.section).color : .secondary))
                 if pr.hasConflicts {
-                    GlyphImage(Octicon.gitMerge.symbol).foregroundStyle(.orange).help("Merge conflicts")
+                    GlyphImage(Octicon.gitMerge.symbol).foregroundStyle(.status(.orange)).help("Merge conflicts")
                 }
             }
         } else {
             // No icon, so the status lines up with the title like a PR's does.
             switch hub.status(for: item.target) {
             case .unreviewed: Text("Not reviewed").foregroundStyle(.secondary)
-            case .waiting: Text("Waiting on Claude").foregroundStyle(.blue)
-            case .newCommits: Text("New commits").foregroundStyle(.green)
+            case .waiting: Text("Waiting on Claude").foregroundStyle(.status(.blue))
+            case .newCommits: Text("New commits").foregroundStyle(.status(.green))
             }
         }
     }
@@ -378,7 +380,7 @@ struct RunningLabel: View {
             Text(run.phase == .blocked ? "\(run.action.title) needs input" : run.action.runningLabel)
         }
         .font(.caption)
-        .foregroundStyle(run.phase == .blocked ? .orange : .blue)
+        .foregroundStyle(.status(run.phase == .blocked ? .orange : .blue))
     }
 }
 
@@ -404,20 +406,20 @@ struct DeliveryLabel: View {
     var body: some View {
         switch phase {
         case .sending:
-            Label("Sending…", systemImage: "paperplane").foregroundStyle(.blue)
+            Label("Sending…", systemImage: "paperplane").foregroundStyle(.status(.blue))
         case .live:
-            Label("Sent", systemImage: "paperplane.fill").foregroundStyle(.blue)
+            Label("Sent", systemImage: "paperplane.fill").foregroundStyle(.status(.blue))
         case .background(let state):
             switch state {
-            case nil, .working?: Label("Claude working", systemImage: "gearshape.2").foregroundStyle(.blue)
-            case .blocked?: Label("Needs input", systemImage: "exclamationmark.bubble").foregroundStyle(.orange)
+            case nil, .working?: Label("Claude working", systemImage: "gearshape.2").foregroundStyle(.status(.blue))
+            case .blocked?: Label("Needs input", systemImage: "exclamationmark.bubble").foregroundStyle(.status(.orange))
             case .idle?: Label("Claude done", systemImage: "checkmark.circle").foregroundStyle(.secondary)
             case .gone?: Label("Session ended", systemImage: "stop.circle").foregroundStyle(.secondary)
             }
         case .replied:
-            Label("Claude replied", systemImage: "text.bubble.fill").foregroundStyle(.green)
+            Label("Claude replied", systemImage: "text.bubble.fill").foregroundStyle(.status(.green))
         case .failed:
-            Label("Not delivered", systemImage: "exclamationmark.triangle.fill").foregroundStyle(.red)
+            Label("Not delivered", systemImage: "exclamationmark.triangle.fill").foregroundStyle(.status(.red))
         }
     }
 }

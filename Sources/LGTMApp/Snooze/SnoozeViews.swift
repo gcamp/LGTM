@@ -267,9 +267,9 @@ struct SnoozeStatusLabel: View {
 struct BackFromSnoozeLabel: View {
     var body: some View {
         HStack(spacing: 4) {
-            Circle().fill(Color.accentColor).frame(width: 6, height: 6)
+            Circle().fill(.status(.accentColor)).frame(width: 6, height: 6)
             Text("Back from snooze")
         }
-        .foregroundStyle(Color.accentColor)
+        .foregroundStyle(.status(.accentColor))
     }
 }

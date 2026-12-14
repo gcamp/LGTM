@@ -49,3 +49,16 @@ extension Glyph {
         }
     }
 }
+
+/// A status colour that turns white on a selected row, where green or blue would clash with the accent highlight.
+struct StatusStyle: ShapeStyle {
+    let color: Color
+
+    func resolve(in environment: EnvironmentValues) -> Color {
+        environment.backgroundProminence == .increased ? .white : color
+    }
+}
+
+extension ShapeStyle where Self == StatusStyle {
+    static func status(_ color: Color) -> StatusStyle { StatusStyle(color: color) }
+}

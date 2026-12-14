@@ -87,7 +87,7 @@ struct InboxCaption: View {
             Text("·")
             Text(item.shortReasonLabel).fixedSize()
             if let ci = item.visibleCI {
-                Image(systemName: ci.glyph.symbol).foregroundStyle(ci.glyph.color).help(ci.label)
+                Image(systemName: ci.glyph.symbol).foregroundStyle(.status(ci.glyph.color)).help(ci.label)
             }
             Spacer(minLength: 4)
             Text(item.updatedAt.shortAge)
@@ -110,7 +110,7 @@ struct InboxUnreadDot: View {
 
     var body: some View {
         Circle()
-            .fill(Color.accentColor)
+            .fill(.status(.accentColor))
             .frame(width: 7, height: 7)
             .opacity(item.unread ? 1 : 0)
             .accessibilityLabel(item.unread ? "Unread" : "")
@@ -266,6 +266,7 @@ private struct InboxMenuRow: View {
 /// A notification in the main window's sidebar. A click opens it in the window; keyboard selection waits for Return.
 struct InboxSidebarRow: View {
     @Environment(ReviewHub.self) private var hub
+    @Environment(\.backgroundProminence) private var prominence
     let item: InboxItem
     @State private var isHovered = false
 
@@ -274,7 +275,7 @@ struct InboxSidebarRow: View {
         HStack(alignment: .firstTextBaseline, spacing: 6) {
             InboxUnreadDot(item: item)
             GlyphImage(item.glyph.symbol)
-                .foregroundStyle(item.glyph.color)
+                .foregroundStyle(.status(item.glyph.color))
                 .frame(width: 18)
             VStack(alignment: .leading, spacing: 3) {
                 InboxRowText(item: item, spacing: 3, isClaudeActive: isClaudeActive)
@@ -285,7 +286,8 @@ struct InboxSidebarRow: View {
         // The dot sits in the projects' chevron column, so the glyph and title line up with a project's folder and name.
         .padding(.leading, -13)
         .padding(.vertical, 3)
-        .opacity(isClaudeActive ? 1 : item.rowOpacity)
+        // A selected row keeps full strength: faded white on the accent highlight looks washed out.
+        .opacity(isClaudeActive || prominence == .increased ? 1 : item.rowOpacity)
         .onHover { isHovered = $0 }
         .simultaneousGesture(TapGesture().onEnded(openUnlessExtendingSelection))
     }

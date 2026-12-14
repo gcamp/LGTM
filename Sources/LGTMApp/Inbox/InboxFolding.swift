@@ -62,7 +62,7 @@ struct RowNotificationLabel: View {
         let unread = store.rowNotifications(target).filter(\.unread)
         if let newest = unread.first {
             Label(unread.count == 1 ? newest.activityLabel : "\(newest.activityLabel) +\(unread.count - 1)", systemImage: "bell.fill")
-                .foregroundStyle(.tint)
+                .foregroundStyle(.status(.accentColor))
                 .help(unread.map(\.activityLabel).joined(separator: ", "))
         }
     }
