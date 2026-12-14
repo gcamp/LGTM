@@ -65,6 +65,9 @@ final class MainWindowState {
             chosenPanes[target] = pane
         } else if event.type == "copy", let text = event.text {
             Pasteboard.copy(text)
+        } else if event.type == "openFile", let path = event.text,
+                  let directory = hub.model(key: event.key)?.context?.workingDirectory {
+            Editor.open(URL(fileURLWithPath: directory).appending(path: path).path, line: event.index)
         } else if event.type == "conversation", let request = event.request, let model = hub.model(key: event.key) {
             perform(request, on: model.conversation, page: page)
         } else if event.type == "upload" || event.type == "preview" {

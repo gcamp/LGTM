@@ -220,10 +220,25 @@ function fileHTML(file, index) {
     <div class="file-header" data-action="toggle-file" data-f="${index}">
       <span class="chevron">${octicon("triangle-down")}</span><span class="status-${file.status}">${file.status}</span>
       <span class="path">${renamed}${escapeHTML(file.path)}</span>${badge}
+      <span class="file-tools">${fileToolsHTML(file, index)}</span>
       <span class="add-count">+${file.adds}</span><span class="del-count">−${file.dels}</span>${diffstatHTML(file.adds, file.dels)}
     </div>
     ${collapsed ? "" : fileBodyHTML(file, index)}
   </section>`;
+}
+
+// Shown on hover: copy the path, and open the file where the comment selection is, else at its first change.
+function fileToolsHTML(file, index) {
+  const copy = `<button class="icon-btn copy" data-action="copy" data-copy="${escapeHTML(file.path)}" title="Copy path">${octicon("copy")}</button>`;
+  if (file.status === "D" || state.diffless) return copy;
+  return copy + `<button class="icon-btn" data-action="open-file" data-f="${index}" title="Open in editor">${octicon("code")}</button>`;
+}
+
+function editorLine(file, fileIndex) {
+  const lines = file.lines;
+  const selected = state.selection && state.selection.file === fileIndex ? lines[state.selection.end] : null;
+  const line = selected && selected.new != null ? selected : lines.find((l) => l.kind === "add") || lines.find((l) => l.new != null);
+  return line ? line.new : null;
 }
 
 function fileBodyHTML(file, fileIndex) {

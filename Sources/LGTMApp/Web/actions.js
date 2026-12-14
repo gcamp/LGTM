@@ -207,6 +207,7 @@ function handleAction(element) {
     case "show-path": showPath(element.dataset.path); break;
     case "timeline-toggle": toggleTimelineOpen(id); break;
     case "copy": copyText(element); break;
+    case "open-file": post({ type: "openFile", text: state.files[fileIndex].path, index: editorLine(state.files[fileIndex], fileIndex) }); break;
   }
 }
 
