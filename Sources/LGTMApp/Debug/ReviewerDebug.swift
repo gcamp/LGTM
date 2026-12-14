@@ -97,6 +97,7 @@ enum ReviewerDebug {
         let window = DebugSnapshot.window(app.mainWindow(state))
         try await Task.sleep(for: .seconds(4))
         guard let popover = DebugSnapshot.popover() else { return print("no popover window") }
+        print("search focused in \(type(of: popover)): \(popover.firstResponder is NSTextView ? "yes" : "no (\(popover.firstResponder.map { "\(type(of: $0))" } ?? "none"))")")
         try await DebugSnapshot.capture(
             [.init(name: "reviewers-window", window: window, webView: state.page.webView), .init(name: "reviewers-popover", window: popover)],
             settle: .milliseconds(1500))

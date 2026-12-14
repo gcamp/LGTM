@@ -417,7 +417,8 @@ struct ChecklistPicker<Rows: View>: View {
             }
         }
         .frame(width: 300, height: 340)
-        .onAppear { focused = true }
+        // onAppear runs before the popover's window is key, so focus set there is dropped: set it a turn later.
+        .task { focused = true }
     }
 }
 

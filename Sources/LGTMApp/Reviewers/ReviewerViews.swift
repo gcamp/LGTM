@@ -258,7 +258,8 @@ struct AddReviewerPicker: View {
             }
         }
         .frame(width: 340, height: 360)
-        .onAppear { searchFocused = true }
+        // onAppear runs before the popover's window is key, so focus set there is dropped: set it a turn later.
+        .task { searchFocused = true }
         .onChange(of: query) { highlighted = 0 }
         .task(id: query) { await search(query) }
     }
