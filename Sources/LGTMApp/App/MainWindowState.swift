@@ -46,8 +46,10 @@ final class MainWindowState {
         webPageTarget == model.target
     }
 
-    /// GitHub links open in the window over the selected review; others, and ⌘-clicks, in the browser.
+    /// GitHub links open in the window over the selected review, or over an inbox PR as its thread's page; others, and
+    /// ⌘-clicks, in the browser.
     func openLink(_ url: URL, hub: ReviewHub, inBrowser: Bool = false) {
+        if hub.selection == nil, openedThreadId != nil { return openInboxLink(url, inBrowser: inBrowser) }
         guard !inBrowser, GitHubBrowser.staysInView(url), let target = hub.selection else {
             NSWorkspace.shared.open(url)
             return
@@ -62,7 +64,8 @@ final class MainWindowState {
 
     /// The page switches to Changes itself when a thread's file is clicked; the rest is the review's.
     func handle(_ event: DiffWebEvent, hub: ReviewHub) {
-        if event.type == "view", let pane = event.view.flatMap(ReviewPane.init(rawValue:)), let target = hub.selection {
+        if event.type == "view", let pane = event.view.flatMap(ReviewPane.init(rawValue:)),
+           let target = hub.model(key: event.key)?.target {
             chosenPanes[target] = pane
         } else if event.type == "copy", let text = event.text {
             Pasteboard.copy(text)
@@ -160,6 +163,26 @@ final class MainWindowState {
     }
 
     // MARK: - Inbox
+
+    /// The selected thread when it is the one opened; others wait for a click or Return.
+    func shownInboxItem(hub: ReviewHub, store: AppStore) -> InboxItem? {
+        let ids = hub.selectedInboxIDs
+        guard ids.count == 1, ids.first == openedThreadId else { return nil }
+        return store.inboxItems(ids).first
+    }
+
+    /// The review an inbox PR opens in when shown natively, which the Review menu and the inspector act on.
+    func inboxReview(hub: ReviewHub, store: AppStore, preferred: InboxViewMode = .preferred) -> ReviewModel? {
+        guard let item = shownInboxItem(hub: hub, store: store), inboxMode(for: item.id, preferred: preferred) == .native,
+              let target = InboxSubject(item).reviewTarget
+        else { return nil }
+        return hub.model(for: target)
+    }
+
+    /// The selected review, else the open inbox PR's.
+    func shownReview(hub: ReviewHub, store: AppStore, preferred: InboxViewMode = .preferred) -> ReviewModel? {
+        hub.selectedModel ?? inboxReview(hub: hub, store: store, preferred: preferred)
+    }
 
     /// Views pass their `@AppStorage` copy of the preference so they follow it.
     func inboxMode(for id: InboxItem.ID, preferred: InboxViewMode = .preferred) -> InboxViewMode {

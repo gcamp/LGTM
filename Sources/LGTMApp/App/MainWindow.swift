@@ -40,6 +40,9 @@ struct MainWindow: View {
             window.inboxPage.onOpenLink = { [window] url, inBrowser in window.openInboxLink(url, inBrowser: inBrowser) }
             window.inboxPage.onEvent = { [window, store] event in window.handleInbox(event, store: store) }
             window.reviewBrowser.onDone = inbox.doneOnPage
+            window.inboxThreads.pullRequestConversation = { [hub] ref in
+                hub.model(for: .pullRequest(repo: ref.repo, number: ref.number)).conversation
+            }
             hub.reviewsChanged()
         }
         .onChange(of: hub.targets) { hub.reviewsChanged() }
@@ -106,14 +109,12 @@ struct MainWindow: View {
         }
     }
 
-    /// The selected thread when it is the one opened; others wait for a click or Return.
-    private var shownInboxItem: InboxItem? {
-        let ids = hub.selectedInboxIDs
-        guard ids.count == 1, ids.first == window.openedThreadId else { return nil }
-        return store.inboxItems(ids).first
-    }
+    private var shownInboxItem: InboxItem? { window.shownInboxItem(hub: hub, store: store) }
 
-    /// A PR or issue open in native mode has a summary for the inspector.
+    /// A PR shows as a review, so its inspector is the review's.
+    private var shownReview: ReviewModel? { window.shownReview(hub: hub, store: store, preferred: inboxMode) }
+
+    /// An issue open in native mode has a summary for the inspector.
     private var inspectedInboxItem: InboxItem? {
         guard let item = shownInboxItem, window.inboxMode(for: item.id, preferred: inboxMode) == .native,
               InboxSubject(item) != .summary
@@ -137,7 +138,7 @@ struct MainWindow: View {
     }
 
     @ViewBuilder private var inspector: some View {
-        if let model = hub.selectedModel {
+        if let model = shownReview {
             if window.pane(for: model) == .conversation {
                 ConversationInspector(model: model)
                     .environment(\.openURL, OpenURLAction { url in
@@ -155,7 +156,7 @@ struct MainWindow: View {
     }
 
     /// Only a review, or a PR or issue in the inbox, has a summary; a project page gets the full width.
-    private var isInspectable: Bool { hub.selectedModel != nil || inspectedInboxItem != nil }
+    private var isInspectable: Bool { shownReview != nil || inspectedInboxItem != nil }
 
     private var inspectorBinding: Binding<Bool> {
         let inspectable = isInspectable

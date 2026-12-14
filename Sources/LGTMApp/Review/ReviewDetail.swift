@@ -1,6 +1,7 @@
 import SwiftUI
 
-/// The selected review: its header and diff in the page, the toolbar, and the send/discard/publish flows.
+/// The selected review: its header and diff in the page, the toolbar, and the send/discard/publish flows. A PR opened
+/// from the inbox shows here too, without the publish and discard that only the user's own reviews have.
 struct ReviewDetail: View {
     @Environment(AppStore.self) private var store
     @Environment(QuickActionRunner.self) private var quickActions
@@ -9,17 +10,22 @@ struct ReviewDetail: View {
     @Environment(\.controlActiveState) private var controlActiveState
     let model: ReviewModel
     @Bindable var window: MainWindowState
+    var inboxItem: InboxItem? = nil
 
     var body: some View {
         let pane = window.pane(for: model)
         let ref = model.pullRequestRef
         content(pane)
             .task(id: ref) {
-                if let ref { await model.conversation.loadIfStale(ref, updatedAt: remotePR?.updatedAt) }
+                if let ref { await model.conversation.loadIfStale(ref, updatedAt: remotePR?.updatedAt ?? inboxItem?.updatedAt) }
             }
             .onChange(of: remotePR) { _, pr in
                 guard let ref, model.conversation.isStale(comparedWith: pr) else { return }
                 Task { await model.conversation.load(ref) }
+            }
+            .onChange(of: inboxItem?.updatedAt) { _, updatedAt in
+                guard let ref, let updatedAt else { return }
+                Task { await model.conversation.loadIfStale(ref, updatedAt: updatedAt) }
             }
             .task(id: ConversationVisit(ref: ref, pane: pane)) {
                 if let ref, pane == .conversation { model.conversation.beginVisit(ref) }
@@ -94,7 +100,7 @@ struct ReviewDetail: View {
             key: model.target.storageKey, title: context.title, body: context.body, meta: metadata(context),
             editNote: context.trial == nil && !editsGitHub ? "Kept in \(AppName.display) and applied to the PR when you publish." : nil,
             number: context.pullRequest.map { "#\($0.number)" }, state: headerState(context),
-            editable: model.conversation.conversation.map { $0.can.update || !editsGitHub })
+            editable: model.conversation.conversation.map { inboxItem == nil ? $0.can.update || !editsGitHub : $0.can.update && editsGitHub })
     }
 
     /// The conversation knows merged and closed; before it loads, the context's draft flag decides.
@@ -118,8 +124,12 @@ struct ReviewDetail: View {
         if let author = model.conversation.conversation?.author {
             items.append(.init(text: author.login, avatar: author.avatarURL))
         }
-        if let age = age(of: context) { items.append(.init(text: age)) }
-        items.append(store.snoozeHeaderItem(for: model.target))
+        if let inboxItem {
+            items.append(.init(text: inboxItem.reasonLabel))
+        } else {
+            if let age = age(of: context) { items.append(.init(text: age)) }
+            items.append(store.snoozeHeaderItem(for: model.target))
+        }
         if let project = store.project(for: model.target) {
             items.append(.init(text: "Project: \(project.name)", linkTitle: "Notes", linkAction: "open-project", minor: true))
         }
@@ -208,11 +218,13 @@ struct ReviewDetail: View {
             }
             .help(model.destination == .claude
                 ? "Send your comments to the Claude session (⌘↩)" : "Submit your comments as a review on GitHub (⌘↩)")
-            Button("Publish", systemImage: "checkmark.seal") { window.confirmingPublish = true }
-                .help(publishExplanation)
-                .disabled(!model.canPublish)
-            Button("Discard", systemImage: "trash") { window.sheet = .discard }
-                .help("Discard this review (⌘⌫)")
+            if inboxItem == nil {
+                Button("Publish", systemImage: "checkmark.seal") { window.confirmingPublish = true }
+                    .help(publishExplanation)
+                    .disabled(!model.canPublish)
+                Button("Discard", systemImage: "trash") { window.sheet = .discard }
+                    .help("Discard this review (⌘⌫)")
+            }
             Menu("More", systemImage: "ellipsis.circle") {
                 Button("Edit Title and Description", action: window.editHeader)
                 Button(window.pane(for: model) == .conversation ? "Reload Conversation" : "Reload Diff") { window.reload(model) }

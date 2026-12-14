@@ -3,6 +3,7 @@ import SwiftUI
 /// An opened inbox thread: a toolbar above LGTM's rendering of it, or its GitHub page.
 struct InboxPane: View {
     @Environment(InboxPoller.self) private var inbox
+    @Environment(ReviewHub.self) private var hub
     @AppStorage(Preferences.inboxViewModeKey) private var preferredMode = InboxViewMode.native
     let item: InboxItem
     let window: MainWindowState
@@ -15,6 +16,8 @@ struct InboxPane: View {
             if mode == .web {
                 GitHubWebView(browser: window.inboxBrowser)
                     .findable(window.inboxBrowser.webView, finder: window.finder)
+            } else if let review {
+                ReviewDetail(model: review, window: window, inboxItem: item)
             } else {
                 InboxNativeView(item: item, window: window)
             }
@@ -24,7 +27,7 @@ struct InboxPane: View {
             if id != nil { window.loadPage(of: item, at: inbox.pageURL(for: item)) }
         }
         .toolbar {
-            if mode == .native && InboxSubject(item) != .summary {
+            if mode == .native && InboxSubject(item) != .summary && review == nil {
                 ToolbarItem(placement: .primaryAction) {
                     Button(window.showsInspector ? "Hide Summary" : "Show Summary", systemImage: "sidebar.trailing") {
                         window.showsInspector.toggle()
@@ -35,12 +38,17 @@ struct InboxPane: View {
         }
     }
 
+    /// A PR opens as a review: its conversation, its changes, and comments for Claude or GitHub.
+    private var review: ReviewModel? {
+        InboxSubject(item).reviewTarget.map(hub.model(for:))
+    }
+
     private func toolbar(_ mode: InboxViewMode) -> some View {
         HStack(spacing: 10) {
             if mode == .web {
                 BrowserNavigation(browser: window.inboxBrowser)
             } else {
-                InboxReloadButton(item: item, threads: window.inboxThreads)
+                InboxReloadButton(item: item, window: window, review: review)
             }
             GlyphImage(item.glyph.symbol)
                 .foregroundStyle(item.glyph.color)
@@ -98,25 +106,32 @@ struct InboxPane: View {
     }
 }
 
-/// Native mode's stand-in for the browser's reload: fetches the conversation again.
+/// Native mode's stand-in for the browser's reload: fetches the conversation again, or a PR's diff on Changes.
 private struct InboxReloadButton: View {
     let item: InboxItem
-    let threads: InboxThreadModel
+    let window: MainWindowState
+    let review: ReviewModel?
 
     var body: some View {
         let subject = InboxSubject(item)
+        let threads = window.inboxThreads
         Group {
             if subject == .summary {
                 EmptyView()
-            } else if threads.isLoading(subject) {
+            } else if threads.isLoading(subject) || review?.isLoading == true {
                 ProgressView().controlSize(.small).frame(width: 26)
             } else {
-                Button("Reload", systemImage: "arrow.clockwise") { Task { await threads.load(subject) } }
+                Button("Reload", systemImage: "arrow.clockwise") { reload(subject) }
                     .labelStyle(.iconOnly)
                     .buttonStyle(.borderless)
                     .frame(width: 26)
-                    .help("Reload the conversation")
+                    .help(review.map { window.pane(for: $0) == .changes } == true ? "Reload the diff" : "Reload the conversation")
             }
         }
+    }
+
+    private func reload(_ subject: InboxSubject) {
+        if let review { return window.reload(review) }
+        Task { await window.inboxThreads.load(subject) }
     }
 }

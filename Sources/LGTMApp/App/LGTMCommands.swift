@@ -17,11 +17,16 @@ struct LGTMCommands: Commands {
     @AppStorage(Preferences.inboxViewModeKey) private var inboxMode = InboxViewMode.native
     @Environment(\.openWindow) private var openWindow
 
-    /// The selected review when the main window is focused and nothing modal covers it.
+    /// The selected review, or the inbox PR open as one, when the main window is focused and nothing modal covers it.
     private var model: ReviewModel? {
-        guard let window, !window.isPresenting, store.mergePrompt == nil, let model = hub.selectedModel, !model.isBusy else { return nil }
+        guard let window, !window.isPresenting, store.mergePrompt == nil,
+              let model = window.shownReview(hub: hub, store: store, preferred: inboxMode), !model.isBusy
+        else { return nil }
         return model
     }
+
+    /// Publishing, discarding and snoozing belong to the user's own reviews, not to a PR opened from the inbox.
+    private var ownsReview: Bool { model != nil && hub.selectedModel != nil }
 
     var body: some Commands {
         CommandGroup(replacing: .newItem) {
@@ -147,10 +152,10 @@ struct LGTMCommands: Commands {
         .disabled(!hasContext || !canApprove)
         Button("Publish…") { window?.confirmingPublish = true }
             .keyboardShortcut("p", modifiers: [.command, .shift])
-            .disabled(!hasContext || model?.canPublish != true)
+            .disabled(!hasContext || model?.canPublish != true || !ownsReview)
         Button("Discard…") { window?.sheet = .discard }
             .keyboardShortcut(.delete)
-            .disabled(!hasContext)
+            .disabled(!hasContext || !ownsReview)
         Divider()
         Button("Edit Title and Description") { window?.editHeader() }
             .keyboardShortcut("e", modifiers: [.command, .option])
@@ -167,7 +172,7 @@ struct LGTMCommands: Commands {
         }
         .keyboardShortcut("h", modifiers: [.command, .shift])
         .disabled(handleable == nil)
-        let snoozable = window?.isPresenting == false && store.snoozePrompt == nil ? model?.target : nil
+        let snoozable = window?.isPresenting == false && store.snoozePrompt == nil && ownsReview ? model?.target : nil
         Button("Snooze…") { if let snoozable { store.snoozePrompt = SnoozePrompt(targets: [snoozable]) } }
             .keyboardShortcut("s", modifiers: [.command, .option])
             .disabled(snoozable == nil)

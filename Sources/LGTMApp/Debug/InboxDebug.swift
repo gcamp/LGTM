@@ -1,5 +1,6 @@
 import AppKit
 import SwiftUI
+import WebKit
 
 /// `inbox`, `snapshot:inbox` and `inbox-shelf`. Read and done only print their `gh` commands.
 @MainActor
@@ -150,9 +151,20 @@ enum InboxDebug {
                 .map { "\($0.items.count) timeline items, \($0.state)\($0.isIssue ? " issue" : "")" }
                 ?? state.inboxThreads.error(for: subject).map { "error: \($0)" } ?? "summary card"
             print("native \(name): \(item.location) “\(item.title)” (\(item.kind)), \(loaded)")
-            try await DebugSnapshot.capture(window, name: "inbox-native-\(name)", webView: subject == .summary ? nil : state.inboxPage.webView)
+            try await DebugSnapshot.capture(window, name: "inbox-native-\(name)", webView: subject == .summary ? nil : state.webView(for: subject))
+            if let target = subject.reviewTarget { try await snapshotChanges(app.hub.model(for: target), state: state, window: window) }
         }
         print("browser after native mode: \(state.inboxBrowser.currentURL?.absoluteString ?? "never loaded")")
+    }
+
+    /// An inbox PR opens as a review, so it has a Changes view too.
+    private static func snapshotChanges(_ model: ReviewModel, state: MainWindowState, window: NSWindow) async throws {
+        state.show(.changes, for: model)
+        try await DebugSnapshot.wait(seconds: 60) { model.diff != nil || model.errorMessage != nil }
+        try await Task.sleep(for: .seconds(2))
+        print("native pr changes: \(model.files.count) files, destination \(model.destination), \(model.errorMessage ?? "no error")")
+        try await DebugSnapshot.capture(window, name: "inbox-native-pr-changes", webView: state.page.webView)
+        state.show(.conversation, for: model)
     }
 
     // MARK: - Acting on a conversation
@@ -211,10 +223,10 @@ enum InboxDebug {
         }
         try await Task.sleep(for: .seconds(1))
         let replyTo = threads.first { !$0.isResolved && $0.can.reply }?.id ?? ""
-        try await run(Self.openReply, on: state, ["part": replyTo, "text": "Good catch — renamed it in the next commit."])
-        try await DebugSnapshot.capture(window, name: "inbox-actions-threads", webView: state.inboxPage.webView)
-        try await run(Self.typeComment, on: state, ["text": "Thanks! One more thought on the **retry policy** below.", "mode": "comment"])
-        try await DebugSnapshot.capture(window, name: "inbox-actions-composer", webView: state.inboxPage.webView)
+        try await run(Self.openReply, on: state.page, ["part": replyTo, "text": "Good catch — renamed it in the next commit."])
+        try await DebugSnapshot.capture(window, name: "inbox-actions-threads", webView: state.page.webView)
+        try await run(Self.typeComment, on: state.page, ["text": "Thanks! One more thought on the **retry policy** below.", "mode": "comment"])
+        try await DebugSnapshot.capture(window, name: "inbox-actions-composer", webView: state.page.webView)
         if let reviewable = await reviewablePR(inbox) {
             window.orderOut(nil)
             app.hub.openInbox(reviewable.id)
@@ -224,8 +236,8 @@ enum InboxDebug {
             try await DebugSnapshot.wait(seconds: 30) { state.inboxThreads.conversation(for: InboxSubject(reviewable)) != nil }
             try await Task.sleep(for: .seconds(1.5))
             print("actions: reviewing \(reviewable.location)")
-            try await run(Self.typeComment, on: state, ["text": "Ship it once CI is green.", "mode": "review"])
-            try await DebugSnapshot.capture(window, name: "inbox-actions-review", webView: state.inboxPage.webView)
+            try await run(Self.typeComment, on: state.page, ["text": "Ship it once CI is green.", "mode": "review"])
+            try await DebugSnapshot.capture(window, name: "inbox-actions-review", webView: state.page.webView)
         }
         guard let issue = await openIssue(app) ?? inbox.first(where: { $0.kind == .issue }) else {
             return print("actions: no issue in the inbox")
@@ -240,7 +252,7 @@ enum InboxDebug {
         try await Task.sleep(for: .seconds(1.5))
         let issueCan = state.inboxThreads.conversation(for: InboxSubject(issue))?.can
         print("actions: issue \(issue.location), viewer can \(issueCan.map { "\($0)" } ?? "-")")
-        try await run(Self.openCloseMenu, on: state, [:])
+        try await run(Self.openCloseMenu, on: state.inboxPage, [:])
         try await DebugSnapshot.capture(window, name: "inbox-actions-issue", webView: state.inboxPage.webView)
         window.orderOut(nil)
     }
@@ -302,8 +314,8 @@ enum InboxDebug {
             verdict: "COMMENTED", threads: threads)
     }
 
-    private static func run(_ script: String, on state: MainWindowState, _ arguments: [String: Any]) async throws {
-        _ = try await state.inboxPage.webView.callAsyncJavaScript(script, arguments: arguments, contentWorld: .page)
+    private static func run(_ script: String, on page: DiffPage, _ arguments: [String: Any]) async throws {
+        _ = try await page.webView.callAsyncJavaScript(script, arguments: arguments, contentWorld: .page)
         try await Task.sleep(for: .milliseconds(400))
     }
 
@@ -440,4 +452,11 @@ enum InboxDebug {
         form.querySelector('button[type=submit]').click();
         return form.getAttribute('action');
         """
+}
+
+private extension MainWindowState {
+    /// A PR opens as a review in the review's page; an issue in the inbox's.
+    func webView(for subject: InboxSubject) -> WKWebView {
+        subject.reviewTarget == nil ? inboxPage.webView : page.webView
+    }
 }

@@ -155,7 +155,8 @@ final class ReviewHub {
 
     func reviewsChanged() {
         let current = Set(targets)
-        models = models.filter { current.contains($0.key) }
+        let inboxPullRequests = Set(store.inboxList.compactMap { InboxSubject($0).reviewTarget })
+        models = models.filter { current.contains($0.key) || inboxPullRequests.contains($0.key) }
         for model in models.values { model.refreshTrial(from: store.localTrials) }
         let projects = Set(store.projects.map(\.id))
         let list = store.inboxList

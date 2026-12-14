@@ -43,6 +43,12 @@ enum InboxSubject: Hashable, Sendable {
         }
     }
 
+    /// A PR is reviewed like one of the user's own: its diff, line comments and Send to Claude.
+    var reviewTarget: ReviewTarget? {
+        if case .pullRequest(let ref) = self { return .pullRequest(repo: ref.repo, number: ref.number) }
+        return nil
+    }
+
     var conversation: ConversationSubject? {
         switch self {
         case .pullRequest(let ref): .pullRequest(ref)
@@ -79,6 +85,8 @@ final class InboxThreadModel {
     /// The `detailsKey` of every thread fetched ahead, so a thread is fetched again only once it moves.
     @ObservationIgnored private var prefetched: Set<String> = []
     @ObservationIgnored private var prefetching = 0
+    /// A PR's conversation is its review model's, so prefetching here fills the review the thread opens in.
+    @ObservationIgnored var pullRequestConversation: ((PullRequestRef) -> ConversationModel)?
 
     nonisolated static let prefetchLimit = 30
     static let prefetchConcurrency = 3
@@ -141,7 +149,8 @@ final class InboxThreadModel {
     private func makeModel(for subject: InboxSubject) -> ConversationModel? {
         guard let key = subject.key else { return nil }
         if let model = models[key] { return model }
-        let model = ConversationModel()
+        let shared: ConversationModel? = if case .pullRequest(let ref) = subject { pullRequestConversation?(ref) } else { nil }
+        let model = shared ?? ConversationModel()
         models[key] = model
         return model
     }
