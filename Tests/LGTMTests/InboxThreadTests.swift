@@ -21,6 +21,17 @@ struct InboxThreadTests {
         #expect(InboxViewMode.resolve(preferred: .web, showsPageOnce: false) == .web)
     }
 
+    @Test func prefetchStartsAtTheSelectionAndFavoursThreadsBelowIt() {
+        let list = (0..<8).map { index in
+            InboxItem(
+                id: "\(index)", reason: "mention", kind: index == 5 ? .release : .pullRequest, title: "T", repo: "o/r",
+                number: index == 5 ? nil : index, url: URL(string: "https://github.com/o/r")!,
+                updatedAt: Date(timeIntervalSince1970: 0), unread: true)
+        }
+        #expect(InboxThreadModel.prefetchOrder(list, around: "3").map(\.id) == ["3", "4", "2", "6", "1", "7", "0"])
+        #expect(InboxThreadModel.prefetchOrder(list, around: nil).map(\.id) == ["0", "1", "2", "3", "4", "6", "7"])
+    }
+
     @Test func onlyPullRequestsAndIssuesHaveAConversation() {
         let ref = PullRequestRef(repo: "o/r", number: 7)
         #expect(InboxSubject(item(.pullRequest)) == .pullRequest(ref))

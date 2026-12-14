@@ -48,6 +48,9 @@ struct MainWindow: View {
         .onChange(of: hub.inboxOpening, initial: true) { _, opening in show(opening) }
         .onChange(of: hub.selectedInboxIDs, initial: true) { _, ids in inbox.hold(Set(ids)) }
         .onChange(of: hub.selection, initial: true) { _, target in markRowRead(target) }
+        .onChange(of: InboxPrefetchKey(threads: store.inboxList.compactMap(\.detailsKey), selected: hub.selectedInboxIDs.first), initial: true) {
+            _, key in window.inboxThreads.prefetch(store.inboxList, around: key.selected)
+        }
         .onChange(of: hub.selectedItems) { _, items in LastSelection.save(items) }
         .onChange(of: store.tipWatcher.tips) { _, tips in
             for (target, tip) in tips { hub.noteTip(tip, for: target) }
@@ -179,6 +182,12 @@ struct MainWindow: View {
     private var publishedBinding: Binding<Bool> {
         Binding(get: { window.publishedURL != nil }, set: { if !$0 { window.publishedURL = nil } })
     }
+}
+
+/// What the inbox prefetch follows: the threads as they last moved, and the selection to fetch around.
+private struct InboxPrefetchKey: Equatable {
+    var threads: [String]
+    var selected: InboxItem.ID?
 }
 
 /// Several rows selected: offer to group them.
