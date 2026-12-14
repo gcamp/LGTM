@@ -9,7 +9,7 @@ enum ReviewStatus: Equatable {
 }
 
 /// A sidebar row: a review, a project's header, which shows the project page, or an inbox notification.
-enum SidebarSelection: Hashable {
+enum SidebarSelection: Hashable, Codable {
     case review(ReviewTarget)
     case project(ProjectID)
     case inbox(InboxItem.ID)
@@ -42,6 +42,9 @@ final class ReviewHub {
     /// The inbox as `reviewsChanged` last saw it, to select a removed notification's neighbour.
     @ObservationIgnored private var inboxOrder: [InboxItem.ID] = []
     @ObservationIgnored private let store: AppStore
+    /// Last run's selection, until its row shows up, the user picks another, or launch is long past.
+    @ObservationIgnored private var selectionToRestore = LastSelection.load()
+    @ObservationIgnored private let restoreDeadline = Date.now.addingTimeInterval(30)
 
     init(store: AppStore) {
         self.store = store
@@ -134,6 +137,14 @@ final class ReviewHub {
     }
 
     /// Call when trials or drafts change: drops models of reviews that are gone and picks up record edits.
+    private static func isListed(_ item: SidebarSelection, reviews: Set<ReviewTarget>, projects: Set<ProjectID>) -> Bool {
+        switch item {
+        case .review(let target): reviews.contains(target)
+        case .project(let id): projects.contains(id)
+        case .inbox: false
+        }
+    }
+
     func reviewsChanged() {
         let current = Set(targets)
         models = models.filter { current.contains($0.key) }
@@ -154,6 +165,15 @@ final class ReviewHub {
                 inbox.contains(id) ? item : folding.row(of: id).flatMap { current.contains($0) ? .review($0) : nil }
             }
         })
+        if let restoring = selectionToRestore {
+            if !selectedItems.isEmpty || Date.now > restoreDeadline {
+                selectionToRestore = nil
+            } else if Self.isListed(restoring, reviews: current, projects: projects) {
+                selectionToRestore = nil
+                selectedItems = [restoring]
+                return
+            }
+        }
         guard selectedItems.isEmpty else { return }
         // A notification marked done hands the selection to the next one, so ⇧⌘D can work down the inbox.
         if let inboxIndex, !list.isEmpty {

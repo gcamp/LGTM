@@ -48,6 +48,7 @@ struct MainWindow: View {
         .onChange(of: hub.inboxOpening, initial: true) { _, opening in show(opening) }
         .onChange(of: hub.selectedInboxIDs, initial: true) { _, ids in inbox.hold(Set(ids)) }
         .onChange(of: hub.selection, initial: true) { _, target in markRowRead(target) }
+        .onChange(of: hub.selectedItems) { _, items in LastSelection.save(items) }
         .onChange(of: store.tipWatcher.tips) { _, tips in
             for (target, tip) in tips { hub.noteTip(tip, for: target) }
         }
