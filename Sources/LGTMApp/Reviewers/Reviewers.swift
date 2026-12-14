@@ -332,7 +332,7 @@ final class ReviewersModel {
     }
 }
 
-/// Search results per repo and query, shared by every review; orgs whose teams can't be read are remembered.
+/// Search results per repo and query, shared by every review; owners that aren't organizations are remembered.
 @MainActor
 final class ReviewerDirectory {
     static let shared = ReviewerDirectory()
@@ -349,7 +349,10 @@ final class ReviewerDirectory {
             do {
                 teams = try await ReviewerClient.searchTeams(org: org, query: query)
             } catch {
-                orgsWithoutTeams.insert(org)
+                // Only a personal account is final; anything else (network, auth) is retried on the next search.
+                if ReviewerClient.isNotAnOrganization(error) { orgsWithoutTeams.insert(org) }
+                NSLog("LGTM: team search in \(org) failed: \(GitHubClient.describe(error))")
+                return await users ?? []
             }
         }
         guard let users = await users else { return teams }

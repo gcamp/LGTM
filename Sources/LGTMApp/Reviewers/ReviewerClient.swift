@@ -109,13 +109,20 @@ enum ReviewerClient {
         }
     }
 
-    /// Throws for a personal repo or a token that can't read the org's teams.
+    /// Throws for a personal repo or a token that can't read the org's teams. A typed "org/" prefix is dropped:
+    /// GitHub matches teams by name and slug only.
     @concurrent static func searchTeams(org: String, query: String) async throws -> [ReviewerCandidate] {
+        let query = query.split(separator: "/", maxSplits: 1).last.map(String.init) ?? query
         let response = try GraphQLResponse<TeamsPayload>.decode(await GraphQL.run(teamsQuery, ["owner": org, "q": query]))
         guard let teams = try response.payload()?.organization?.teams.nodes else { throw GitHubError.graphQL("no organization \(org)") }
         return teams.map {
             ReviewerCandidate(login: $0.combinedSlug, name: $0.name, avatarURL: $0.avatarUrl, isTeam: true, source: .search)
         }
+    }
+
+    /// GitHub's answer for a personal account: it has no teams to search, ever.
+    static func isNotAnOrganization(_ error: Error) -> Bool {
+        String(describing: error).contains("Could not resolve to an Organization")
     }
 
     // MARK: - Maintainers
