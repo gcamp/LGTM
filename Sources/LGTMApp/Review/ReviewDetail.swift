@@ -8,6 +8,7 @@ struct ReviewDetail: View {
     @Environment(ReviewHub.self) private var hub
     @Environment(PRPoller.self) private var poller
     @Environment(\.controlActiveState) private var controlActiveState
+    @Environment(\.openURL) private var openURL
     let model: ReviewModel
     @Bindable var window: MainWindowState
     var inboxItem: InboxItem? = nil
@@ -74,6 +75,7 @@ struct ReviewDetail: View {
                 .findable(window.page.webView, finder: window.finder)
                 .safeAreaInset(edge: .top, spacing: 0) {
                     VStack(spacing: 0) {
+                        if model.isPublishing { PublishingBanner(opensPR: model.context?.trial != nil) }
                         if let phase = model.deliveryPhase {
                             DeliveryBanner(model: model, phase: phase) { window.sheet = .log }
                         }
@@ -222,9 +224,10 @@ struct ReviewDetail: View {
             if inboxItem == nil {
                 Button("Publish", systemImage: "checkmark.seal") { window.confirmingPublish = true }
                     .help(publishExplanation)
-                    .disabled(!model.canPublish)
+                    .disabled(!model.canPublish || model.isBusy)
                 Button("Discard", systemImage: "trash") { window.sheet = .discard }
                     .help("Discard this review (⌘⌫)")
+                    .disabled(model.isBusy)
             }
             Menu("More", systemImage: "ellipsis.circle") {
                 Button("Edit Title and Description", action: window.editHeader)
@@ -287,11 +290,19 @@ struct ReviewDetail: View {
         return "Runs gh pr ready on #\(context.pullRequest?.number ?? 0)."
     }
 
+    /// Opens the published PR in place of the trial or draft, listed at once though search lags.
     private func publish() async {
         let target = model.target
-        guard let url = await model.publish() else { return }
+        guard let context = model.context, let (url, warning) = await model.publish() else { return }
         hub.finished(target)
-        window.publishedURL = url
+        let listed = Publishing.pullRequestRef(url).flatMap { store.listedPR(.pullRequest(repo: $0.repo, number: $0.number)) }
+        if let pr = RemotePR.published(at: url, context: context, listed: listed) {
+            store.notePublished(pr)
+            hub.selection = pr.target
+        } else {
+            openURL(url)
+        }
+        window.publishWarning = warning
         await poller.refresh()
     }
 
@@ -300,5 +311,19 @@ struct ReviewDetail: View {
         Task {
             if await model.discard(options) { hub.finished(target) }
         }
+    }
+}
+
+/// Shown while a publish pushes and opens or readies the PR, which takes seconds.
+private struct PublishingBanner: View {
+    let opensPR: Bool
+
+    var body: some View {
+        HStack(spacing: 8) {
+            ProgressView().controlSize(.small).frame(width: 22)
+            Text(opensPR ? "Pushing and opening the PR…" : "Marking the PR ready for review…")
+            Spacer()
+        }
+        .bannerStrip(.accentColor)
     }
 }

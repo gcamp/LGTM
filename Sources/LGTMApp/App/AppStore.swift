@@ -27,6 +27,8 @@ final class AppStore {
     var mergedPRs: Set<RemotePR.ID> = []
     /// Conversations fetched newer than the PR list, kept over polls until search reports them too.
     @ObservationIgnored var freshConversations: [RemotePR.ID: PRConversation] = [:]
+    /// PRs published from LGTM, kept over polls until search reports them ready.
+    @ObservationIgnored var publishedPRs: [RemotePR.ID: RemotePR] = [:]
     /// `sidebar` as last computed; every view update asked for it several times.
     @ObservationIgnored private var groupingCache: SidebarGrouping? { didSet { if groupingCache == nil { foldingCache = nil } } }
     @ObservationIgnored private var foldingCache: InboxFolding?

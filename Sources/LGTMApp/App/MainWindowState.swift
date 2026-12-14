@@ -23,12 +23,13 @@ final class MainWindowState {
     var showsInspector = true
     var sheet: ReviewSheet?
     var confirmingPublish = false
-    var publishedURL: URL?
+    /// Why a publish only partly worked, e.g. reviewers not requested.
+    var publishWarning: String?
     /// Conversation or Changes, per review, as the user last picked it this session.
     var chosenPanes: [ReviewTarget: ReviewPane] = [:]
 
     /// While a sheet or dialog is up, menu shortcuts must not reach the review behind it.
-    var isPresenting: Bool { sheet != nil || confirmingPublish || publishedURL != nil }
+    var isPresenting: Bool { sheet != nil || confirmingPublish || publishWarning != nil }
 
     func pane(for model: ReviewModel) -> ReviewPane {
         ReviewPane.resolve(for: model.target, hasConversation: model.pullRequestRef != nil, chosen: chosenPanes[model.target])

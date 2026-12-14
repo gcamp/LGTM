@@ -28,4 +28,24 @@ struct FreshPullRequestsTests {
         redrafted.updatedAt = polled
         #expect(store.overlayingFreshConversations([redrafted])[0].section == .draft)
     }
+
+    @MainActor @Test func publishedPRIsListedUntilSearchReportsItReady() throws {
+        let store = AppStore(db: try TestDatabase.make())
+        let context = ReviewContext.forTrial(LocalTrial(
+            id: "t", repoPath: "/r", worktreePath: "/r", branch: "feature", baseRef: "origin/main", title: "Title", body: "",
+            createdAt: polled))
+        let pr = try #require(RemotePR.published(at: URL(string: "https://github.com/O/R/pull/7")!, context: context, listed: nil))
+        #expect(pr.repo == "O/R" && pr.number == 7 && pr.headRef == "feature" && pr.section == .awaitingReview)
+        store.notePublished(pr)
+        #expect(store.remotePRs.map(\.id) == ["O/R#7"])
+
+        // Missing from search, or still a draft there, the published PR stands in; once search has it ready, it's dropped.
+        #expect(store.overlayingPublished([]).map(\.id) == ["O/R#7"])
+        var polledDraft = pr
+        polledDraft.isDraft = true
+        polledDraft.section = .draft
+        #expect(store.overlayingPublished([polledDraft])[0].section == .awaitingReview)
+        #expect(store.overlayingPublished([pr]).count == 1)
+        #expect(store.overlayingPublished([]).isEmpty)
+    }
 }

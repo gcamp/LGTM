@@ -15,7 +15,42 @@ extension RemotePR {
     }
 }
 
+extension RemotePR {
+    /// The ready PR a publish just opened or marked ready, before search lists it.
+    static func published(at url: URL, context: ReviewContext, listed: RemotePR?) -> RemotePR? {
+        guard let (repo, number) = Publishing.pullRequestRef(url) else { return nil }
+        var pr = listed ?? RemotePR(
+            repo: repo, number: number, title: context.title, url: url, headRef: context.branch,
+            isDraft: false, section: .awaitingReview, updatedAt: .now, baseRef: context.baseBranch)
+        pr.isDraft = false
+        if pr.section == .draft { pr.section = .awaitingReview }
+        pr.updatedAt = max(pr.updatedAt, .now)
+        return pr
+    }
+}
+
 extension AppStore {
+    /// Lists a PR just published at once and keeps it over polls until search reports it ready; search lags by minutes.
+    func notePublished(_ pr: RemotePR) {
+        publishedPRs[pr.id] = pr
+        if let index = remotePRs.firstIndex(where: { $0.id == pr.id }) { remotePRs[index] = pr } else { remotePRs.append(pr) }
+    }
+
+    /// A poll's PRs, with those published since added or shown ready; given up on after ten minutes.
+    func overlayingPublished(_ prs: [RemotePR]) -> [RemotePR] {
+        var prs = prs
+        for (id, published) in publishedPRs {
+            if let index = prs.firstIndex(where: { $0.id == id }) {
+                if prs[index].isDraft { prs[index] = published } else { publishedPRs[id] = nil }
+            } else if published.updatedAt.timeIntervalSinceNow > -600 {
+                prs.append(published)
+            } else {
+                publishedPRs[id] = nil
+            }
+        }
+        return prs
+    }
+
     /// Shows a conversation's state in the PR list at once, e.g. after marking it ready; search lags by minutes.
     func noteConversation(_ conversation: PRConversation, for target: ReviewTarget) {
         guard !conversation.isIssue, conversation.state == "OPEN",

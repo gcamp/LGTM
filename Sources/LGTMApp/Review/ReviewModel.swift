@@ -23,6 +23,7 @@ final class ReviewModel {
     private(set) var draft: ReviewDraft
     private(set) var isLoading = false
     private(set) var isBusy = false
+    private(set) var isPublishing = false
     /// Where the review being sent is going, while it is.
     private(set) var sendingTo: ReviewDestination?
     var isSending: Bool { sendingTo != nil }
@@ -519,12 +520,16 @@ final class ReviewModel {
         }
     }
 
-    func publish() async -> URL? {
+    /// The PR's URL once published, and a warning when it was published but something after failed.
+    func publish() async -> (url: URL, warning: String?)? {
         guard let context else { return nil }
         isBusy = true
-        defer { isBusy = false }
+        isPublishing = true
+        defer { isBusy = false; isPublishing = false }
         do {
-            return try await Publishing.publish(context)
+            return try await Publishing.publish(context).map { ($0, nil) }
+        } catch PublishingError.reviewersNotRequested(let logins, let url?, let message) {
+            return (url, PublishingError.reviewersNotRequested(logins, url: url, message).description)
         } catch {
             errorMessage = String(describing: error)
             return nil

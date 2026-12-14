@@ -7,7 +7,6 @@ struct MainWindow: View {
     @Environment(AppStore.self) private var store
     @Environment(ReviewHub.self) private var hub
     @Environment(InboxPoller.self) private var inbox
-    @Environment(\.openURL) private var openURL
     @Environment(\.controlActiveState) private var controlActiveState
     @State private var window: MainWindowState
     @State private var inspectorHeld = false
@@ -81,11 +80,10 @@ struct MainWindow: View {
             Text("They are marked done on GitHub too.")
         }
         .sheet(item: mergePromptBinding) { prompt in MergeSheet(prompt: prompt) }
-        .alert("Published", isPresented: publishedBinding, presenting: window.publishedURL) { url in
-            Button("Open PR") { openURL(url) }
-            Button("Done") {}
-        } message: { url in
-            Text(url.absoluteString)
+        .alert("Published", isPresented: publishWarningBinding, presenting: window.publishWarning) { _ in
+            Button("OK") {}
+        } message: { warning in
+            Text(warning)
         }
     }
 
@@ -180,8 +178,8 @@ struct MainWindow: View {
         Binding(get: { store.mergePrompt }, set: { store.mergePrompt = $0 })
     }
 
-    private var publishedBinding: Binding<Bool> {
-        Binding(get: { window.publishedURL != nil }, set: { if !$0 { window.publishedURL = nil } })
+    private var publishWarningBinding: Binding<Bool> {
+        Binding(get: { window.publishWarning != nil }, set: { if !$0 { window.publishWarning = nil } })
     }
 }
 

@@ -95,9 +95,14 @@ enum Publishing {
 
     /// "https://github.com/Owner/Name/pull/12" → "owner/name#12".
     static func pullRequestKey(_ url: URL) -> String? {
+        pullRequestRef(url).map { Project.pullRequestKey(repo: $0.repo, number: $0.number) }
+    }
+
+    /// "https://github.com/Owner/Name/pull/12" → ("Owner/Name", 12).
+    static func pullRequestRef(_ url: URL) -> (repo: String, number: Int)? {
         let parts = url.pathComponents.filter { $0 != "/" }
         guard parts.count >= 4, parts[2] == "pull", let number = Int(parts[3]) else { return nil }
-        return Project.pullRequestKey(repo: "\(parts[0])/\(parts[1])", number: number)
+        return ("\(parts[0])/\(parts[1])", number)
     }
 
     private static func discardTrial(_ trial: LocalTrial, options: DiscardOptions) async throws {
