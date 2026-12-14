@@ -68,6 +68,7 @@ struct LGTM: App {
             return true
         }
         store.onPullRequestsClosed = inbox.markDone(aboutPullRequests:)
+        AppDelegate.dockMenu = { DockMenu.make(store: store, hub: hub, poller: poller, inbox: inbox) }
         Notifier.onReviewOpened = { key in
             guard let target = ReviewTarget(snoozeKey: key), store.sidebarItem(target) != nil else { return false }
             hub.selection = target

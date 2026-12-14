@@ -112,6 +112,11 @@ enum MainWindowOpener {
 final class AppDelegate: NSObject, NSApplicationDelegate {
     /// Set by the app before launch: applies the Dock settings once NSApp is ready.
     @MainActor static var onLaunch: (() -> Void)?
+    @MainActor static var dockMenu: (() -> NSMenu)?
+
+    @MainActor func applicationDockMenu(_ sender: NSApplication) -> NSMenu? {
+        Self.dockMenu?()
+    }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         MainActor.assumeIsolated { Self.onLaunch?() }

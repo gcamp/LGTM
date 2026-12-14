@@ -76,10 +76,16 @@ final class AppStore {
 
     /// Everything under "To review", PRs that need the user (CI failing, changes requested, ready to merge)
     /// and, when the setting is on, unread GitHub notifications, once per row. Snoozed items don't count.
-    func attentionCount(countingInbox: Bool) -> Int {
+    /// Reviews to do and PRs that need the user, unsnoozed: trials, then drafts, then PRs, each once.
+    var attentionTargets: [ReviewTarget] {
         let candidates = localTrials.map { ReviewTarget.trial($0.id) } + draftsToReview.map(\.target)
             + remotePRs.filter(\.needsAttention).map(\.target)
-        let reviews = Set(candidates.filter { !isSnoozed($0) })
+        var seen: Set<ReviewTarget> = []
+        return candidates.filter { !isSnoozed($0) && seen.insert($0).inserted }
+    }
+
+    func attentionCount(countingInbox: Bool) -> Int {
+        let reviews = Set(attentionTargets)
         guard countingInbox else { return reviews.count }
         let notifiedRows = inboxFolding.unreadRows.filter { !isSnoozed($0) && !reviews.contains($0) }
         return reviews.count + unreadInbox.count + notifiedRows.count
