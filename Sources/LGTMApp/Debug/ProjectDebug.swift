@@ -103,15 +103,6 @@ enum ProjectDebug {
             await app.hub.refresh()
             try await Task.sleep(for: .seconds(2))
             try await DebugSnapshot.capture(window, name: "project")
-            if DebugEnvironment.snapshotsPreview {
-                let items = Array((store.sidebar.groups.first { $0.id == projectId }?.items ?? []).prefix(1))
-                    + Array(store.sidebar.loose.prefix(1))
-                for (index, item) in items.enumerated() {
-                    let preview = DebugSnapshot.window(ItemPreview(item: item).environment(store), size: NSSize(width: 320, height: 260))
-                    try await DebugSnapshot.capture(preview, name: "preview-\(index)")
-                    preview.orderOut(nil)
-                }
-            }
             let allTails = (store.sidebar.groups.map(\.id) + [SidebarLayout.looseKey]).joined(separator: "\n")
             defaults.set(allTails, forKey: tailsKey)
             try await DebugSnapshot.capture(window, name: "project-tails")

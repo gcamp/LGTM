@@ -264,7 +264,6 @@ struct ItemRow: View {
     /// Passed in: the row's `backgroundProminence` goes stale when the selection changes.
     var isSelected = false
     @State private var isHovered = false
-    @State private var showsPreview = false
 
     var body: some View {
         HStack(alignment: .firstTextBaseline, spacing: 6) {
@@ -327,12 +326,6 @@ struct ItemRow: View {
         // Faded white on the accent highlight looks washed out, so a selected row keeps full strength.
         .opacity(isSelected ? 1 : isHandled ? 0.6 : snooze != nil ? 0.7 : 1)
         .onHover { isHovered = $0 }
-        .popover(isPresented: $showsPreview, arrowEdge: .trailing) { ItemPreview(item: item) }
-        .task(id: isHovered) {
-            guard isHovered else { return showsPreview = false }
-            try? await Task.sleep(for: .seconds(1))
-            if !Task.isCancelled { showsPreview = true }
-        }
     }
 
     private var snooze: SnoozeRecord? { store.snooze(for: item.target) }

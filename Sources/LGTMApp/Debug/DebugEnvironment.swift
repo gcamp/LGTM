@@ -33,8 +33,6 @@ enum DebugEnvironment {
     static var filter: String? { values["LGTM_DEBUG_FILTER"] }
     /// LGTM_DEBUG_SEARCH=<text>: types <text> in a project snapshot's sidebar search.
     static var search: String? { values["LGTM_DEBUG_SEARCH"] }
-    /// LGTM_DEBUG_PREVIEW=1: a project snapshot also renders the hover preview of the project's rows and of a PR.
-    static var snapshotsPreview: Bool { flag("LGTM_DEBUG_PREVIEW") }
     /// LGTM_DEBUG_NO_INBOX=1: hides the inbox so a project snapshot's projects fit.
     static var hidesInbox: Bool { flag("LGTM_DEBUG_NO_INBOX") }
     /// LGTM_DEBUG_SNOOZE=1: a project snapshot also renders hover controls and the snooze picker's modes.
