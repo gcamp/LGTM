@@ -155,7 +155,7 @@ button.State:hover { filter: brightness(1.08); }
 .h-note { color: var(--muted); font-size: 12px; margin-top: 4px; }
 
 /* The readiness summary, measured on github.com: status and next action over three cells with progress bars. */
-.readiness { margin-top: 16px; border: 1px solid var(--border); border-radius: 6px; overflow: hidden; }
+.readiness { margin-top: 16px; border: 1px solid var(--border); border-radius: 6px; overflow: hidden; container-type: inline-size; }
 body:not(.view-conversation) #pr-header .readiness { display: none; }
 .rd-top { display: flex; align-items: center; gap: 8px; padding: 12px 16px; flex-wrap: wrap; background: var(--bg); }
 .rd-icon { display: flex; align-items: center; justify-content: center; flex: none; width: 42px; height: 42px; border-radius: 50%;
@@ -175,6 +175,11 @@ body:not(.view-conversation) #pr-header .readiness { display: none; }
   border-radius: 0; background: var(--side); box-shadow: none; font-weight: 400; text-align: left; }
 .rd-cell + .rd-cell { border-left: 1px solid var(--border); }
 .rd-cell:hover, .rd-cell.on { background: var(--btn-hover); }
+/* As on GitHub, the cells stack when the box is too narrow for three side by side. */
+@container (max-width: 600px) {
+  .rd-cells { grid-template-columns: 1fr; }
+  .rd-cell + .rd-cell { border-left: none; border-top: 1px solid var(--border); }
+}
 .rd-label { display: flex; align-items: center; gap: 6px; min-height: 26px; font-size: 12px; color: var(--muted); }
 .rd-label b { color: var(--fg); font-weight: 600; font-size: 13px; }
 .rd-label .spacer { flex: 1; }
