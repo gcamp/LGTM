@@ -63,6 +63,8 @@ final class MergeModel {
     var isFinished: Bool { if case .done = phase { true } else { false } }
     /// Set once the PR is merged, not when auto-merge was only turned on.
     private(set) var didMerge = false
+    /// A merge with nothing left to read, e.g. no worktree cleanup that failed, closes the sheet by itself.
+    private(set) var closesItself = false
 
     func load() async {
         do {
@@ -112,23 +114,30 @@ final class MergeModel {
         store.noteMerged("\(info.repo)#\(info.number)")
         didMerge = true
         var message = "Merged #\(info.number) into \(info.status.baseRef)."
+        var cleanedUp = true
         if removeWorktree {
-            for cleanup in cleanups { message += " " + (await remove(cleanup, headOid: info.headOid)) }
+            for cleanup in cleanups {
+                let (outcome, removed) = await remove(cleanup, headOid: info.headOid)
+                message += " " + outcome
+                cleanedUp = cleanedUp && removed
+            }
         }
+        closesItself = cleanedUp
         phase = .done(Self.dryRun ? message + " (dry run)" : message)
         if !Self.dryRun { await poller.refresh() }
     }
 
-    private func remove(_ cleanup: LocalCleanup, headOid: String) async -> String {
+    /// What to tell the user, and whether the worktree is gone.
+    private func remove(_ cleanup: LocalCleanup, headOid: String) async -> (String, Bool) {
         if Self.dryRun {
             for command in cleanup.commands { print("would run in \(cleanup.clone): \(command.joined(separator: " "))") }
-            return "Removed \(cleanup.worktreeName)."
+            return ("Removed \(cleanup.worktreeName).", true)
         }
         do {
             try await cleanup.remove(headOid: headOid)
-            return "Removed \(cleanup.worktreeName) and its local branch."
+            return ("Removed \(cleanup.worktreeName) and its local branch.", true)
         } catch {
-            return GitHubClient.describe(error)
+            return (GitHubClient.describe(error), false)
         }
     }
 }
@@ -174,6 +183,11 @@ struct MergeSheet: View {
             if !MergeModel.dryRun { NSSound(named: "Glass")?.play() }
             try? await Task.sleep(for: .milliseconds(150))
             celebrations += 1
+        }
+        .task(id: model.closesItself) {
+            guard model.closesItself else { return }
+            try? await Task.sleep(for: .seconds(1))
+            if !Task.isCancelled { dismiss() }
         }
     }
 
