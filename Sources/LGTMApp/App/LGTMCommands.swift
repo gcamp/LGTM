@@ -129,7 +129,7 @@ struct LGTMCommands: Commands {
         }
         .keyboardShortcut("a", modifiers: [.command, .shift])
         .disabled(!hasContext || !canApprove)
-        Button("Publish…") { window?.confirmingPublish = true }
+        Button("Publish") { window?.publishRequested = true }
             .keyboardShortcut("p", modifiers: [.command, .shift])
             .disabled(!hasContext || model?.canPublish != true || model?.isBusy == true || !ownsReview)
         Button("Discard…") { window?.sheet = .discard }

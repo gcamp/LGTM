@@ -50,10 +50,10 @@ struct ReviewDetail: View {
                 if state == .key { Task { await model.reloadIfTipMoved() } }
             }
             .sheet(item: $window.sheet) { sheet in sheetContent(sheet) }
-            .confirmationDialog(publishQuestion, isPresented: $window.confirmingPublish) {
-                Button("Publish") { Task { await publish() } }
-            } message: {
-                Text(publishExplanation)
+            .onChange(of: window.publishRequested) { _, requested in
+                guard requested else { return }
+                window.publishRequested = false
+                if model.canPublish && !model.isBusy { Task { await publish() } }
             }
             .alert(AppName.display, isPresented: errorBinding) {
                 Button("OK") { model.errorMessage = nil }
@@ -222,9 +222,13 @@ struct ReviewDetail: View {
             .help(model.destination == .claude
                 ? "Send your comments to the Claude session (⌘↩)" : "Submit your comments as a review on GitHub (⌘↩)")
             if inboxItem == nil {
-                Button("Publish", systemImage: "checkmark.seal") { window.confirmingPublish = true }
-                    .help(publishExplanation)
-                    .disabled(!model.canPublish || model.isBusy)
+                if model.isPublishing {
+                    ProgressView().controlSize(.small).help(publishingLabel)
+                } else {
+                    Button("Publish", systemImage: "checkmark.seal") { Task { await publish() } }
+                        .help("\(publishExplanation) (⇧⌘P)")
+                        .disabled(!model.canPublish || model.isBusy)
+                }
                 Button("Discard", systemImage: "trash") { window.sheet = .discard }
                     .help("Discard this review (⌘⌫)")
                     .disabled(model.isBusy)
@@ -277,8 +281,8 @@ struct ReviewDetail: View {
         Binding(get: { model.errorMessage != nil && model.diff != nil }, set: { if !$0 { model.errorMessage = nil } })
     }
 
-    private var publishQuestion: String {
-        model.context?.trial != nil ? "Push and open a ready PR?" : "Mark this draft ready for review?"
+    private var publishingLabel: String {
+        model.context?.trial != nil ? "Pushing and opening the PR…" : "Marking the PR ready for review…"
     }
 
     private var publishExplanation: String {

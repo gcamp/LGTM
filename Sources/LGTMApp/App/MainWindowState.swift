@@ -22,14 +22,15 @@ final class MainWindowState {
     private(set) var webPageTarget: ReviewTarget?
     var showsInspector = true
     var sheet: ReviewSheet?
-    var confirmingPublish = false
+    /// Set by the Publish menu command; the review publishes at once, with no confirmation.
+    var publishRequested = false
     /// Why a publish only partly worked, e.g. reviewers not requested.
     var publishWarning: String?
     /// Conversation or Changes, per review, as the user last picked it this session.
     var chosenPanes: [ReviewTarget: ReviewPane] = [:]
 
     /// While a sheet or dialog is up, menu shortcuts must not reach the review behind it.
-    var isPresenting: Bool { sheet != nil || confirmingPublish || publishWarning != nil }
+    var isPresenting: Bool { sheet != nil || publishWarning != nil }
 
     func pane(for model: ReviewModel) -> ReviewPane {
         ReviewPane.resolve(for: model.target, hasConversation: model.pullRequestRef != nil, chosen: chosenPanes[model.target])
