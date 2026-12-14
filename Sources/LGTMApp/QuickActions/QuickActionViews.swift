@@ -256,8 +256,10 @@ struct QuickActionBanner: View {
             Spacer(minLength: 8)
             HStack(spacing: 8) {
                 if let sessionId = run.sessionId {
-                    Button("Show in Claude App") { Task { await showInClaudeApp(sessionId) } }
-                        .help("Opens the session in the Claude desktop app")
+                    if !run.isActive {
+                        Button("Show in Claude App") { Task { await showInClaudeApp(sessionId) } }
+                            .help("Opens the session in the Claude desktop app")
+                    }
                     Button("Show Log", action: showLog)
                         .help("What Claude has been doing in the session")
                 }
@@ -283,7 +285,7 @@ struct QuickActionBanner: View {
 
     private var detail: String {
         let started = "Started \(run.startedAt.formatted(.relative(presentation: .named))) in \(run.directory)"
-        return run.phase == .blocked ? "\(started). Open it in the Claude app to answer." : started
+        return run.phase == .blocked ? "\(started). Run `claude attach \(run.jobId)` in a terminal to answer." : started
     }
 
     private var tint: Color {

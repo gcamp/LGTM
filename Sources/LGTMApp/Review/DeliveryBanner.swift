@@ -67,7 +67,9 @@ struct DeliveryBanner: View {
         case .background(let state):
             let origin = model.draft.delivery?.run?.resumed == true
                 ? "Resumed session \(model.deliverySessionId?.prefix(8) ?? "")" : "Started a new session"
-            if state == .blocked { return "\(origin). Open it in the Claude app to answer." }
+            if state == .blocked {
+                return "\(origin). Run `claude attach \(model.deliveryJobId ?? "")` in a terminal to answer."
+            }
             if state == .idle || state == .gone { return "\(origin). No reply on the comments yet." }
             return "\(origin). Replies appear on the comments."
         case .live:
@@ -85,8 +87,10 @@ struct DeliveryBanner: View {
                 Button("Try Again") { Task { await model.sendReview() } }
                 Button("Mark as Sent") { model.markFailedReviewSent() }
             } else if !phase.isSending, model.deliverySessionId != nil {
-                Button("Show in Claude App") { Task { await model.showInClaudeApp() } }
-                    .help("Opens the session in the Claude desktop app")
+                if model.backgroundState?.isActive != true {
+                    Button("Show in Claude App") { Task { await model.showInClaudeApp() } }
+                        .help("Opens the session in the Claude desktop app")
+                }
                 Button("Show Log", action: showLog)
                     .help("What Claude has been doing in the session")
             }

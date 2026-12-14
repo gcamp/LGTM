@@ -143,8 +143,10 @@ struct ProjectPage: View {
                     .foregroundStyle(.secondary)
             }
             Spacer()
-            Button("Show in Claude App") { Task { await showInClaudeApp(sessionId) } }
-                .controlSize(.small)
+            if live?.status != "busy" {
+                Button("Show in Claude App") { Task { await showInClaudeApp(sessionId) } }
+                    .controlSize(.small)
+            }
         }
         .padding(.vertical, 2)
     }

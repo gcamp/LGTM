@@ -7,6 +7,9 @@ enum BackgroundState: Hashable, Sendable {
     case blocked        // waiting on a permission prompt or other input
     case idle           // turn finished, process still up
     case gone           // stopped or exited
+
+    /// Mid-turn or waiting on input; the desktop app can't open the session until it settles.
+    var isActive: Bool { self == .working || self == .blocked }
 }
 
 /// One entry of `claude agents --json --all`.
