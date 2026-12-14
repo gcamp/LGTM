@@ -24,6 +24,7 @@ enum ClaudeAppLauncher {
 
     static func open(sessionId: String) async throws {
         guard let url = resumeURL(sessionId: sessionId) else { throw ClaudeAppLauncherError.invalidSessionId(sessionId) }
+        try await BackgroundSessions.stopJob(ofSession: sessionId)
         try await Shell.run(["open", url.absoluteString])
     }
 }

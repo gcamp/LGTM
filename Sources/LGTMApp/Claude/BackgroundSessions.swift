@@ -25,6 +25,11 @@ struct AgentEntry: Decodable, Hashable, Sendable {
         if state == "blocked" { return .blocked }
         return status == "busy" ? .working : .idle
     }
+
+    /// Whether this is a live `claude --bg` process running `sessionId`.
+    func isRunningJob(of sessionId: String) -> Bool {
+        self.sessionId == sessionId && kind == "background" && pid != nil
+    }
 }
 
 enum BackgroundSessionError: LocalizedError {
@@ -100,6 +105,17 @@ enum BackgroundSessions {
     /// Whether `sessionId` was itself started with `claude --bg`.
     static func isBackgroundJob(_ sessionId: String) async -> Bool {
         await agents().contains { $0.sessionId == sessionId && $0.kind == "background" }
+    }
+
+    /// Stops the running `claude --bg` job of `sessionId`, if any, and waits for it to exit.
+    /// The desktop app refuses to open a session whose background job is still up.
+    static func stopJob(ofSession sessionId: String) async throws {
+        guard let jobId = await agents().first(where: { $0.isRunningJob(of: sessionId) })?.id else { return }
+        try await Shell.run(["claude", "stop", jobId], environment: .withoutClaudeSession)
+        for _ in 0..<20 {
+            if !(await agents().contains { $0.isRunningJob(of: sessionId) }) { return }
+            try? await Task.sleep(for: .milliseconds(250))
+        }
     }
 
     /// The registry lists a new job a moment after `--bg` returns.

@@ -9,3 +9,13 @@ struct ClaudeAppLauncherTests {
         #expect(ClaudeAppLauncher.resumeURL(sessionId: "2c4db6bf") == nil)
     }
 }
+
+struct BackgroundJobTests {
+    @Test func onlyALiveBackgroundProcessHoldsTheSession() {
+        let job = AgentEntry(pid: 42, id: "1b1e92f5", kind: "background", sessionId: "s1")
+        #expect(job.isRunningJob(of: "s1"))
+        #expect(!job.isRunningJob(of: "s2"))
+        #expect(!AgentEntry(pid: nil, id: "1b1e92f5", kind: "background", sessionId: "s1").isRunningJob(of: "s1"))
+        #expect(!AgentEntry(pid: 42, kind: "interactive", sessionId: "s1").isRunningJob(of: "s1"))
+    }
+}
