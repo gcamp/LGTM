@@ -67,6 +67,8 @@ final class MainWindowState {
             Self.copy(text)
         } else if event.type == "conversation", let request = event.request, let model = hub.model(key: event.key) {
             perform(request, on: model.conversation, page: page)
+        } else if event.type == "upload" || event.type == "preview" {
+            attach(event, repo: hub.model(key: event.key)?.conversation.subject?.ref.repo, page: page)
         } else {
             hub.handle(event)
         }
@@ -83,6 +85,8 @@ final class MainWindowState {
             if let text = event.text { Self.copy(text) }
         case "conversation":
             if let request = event.request { perform(request, on: model, page: inboxPage) }
+        case "upload", "preview":
+            attach(event, repo: model.subject?.ref.repo, page: inboxPage)
         case "saveHeader":
             guard let conversation = model.conversation, let title = event.title, let body = event.body else { return }
             let edit: ConversationMutation = conversation.isIssue
@@ -101,6 +105,28 @@ final class MainWindowState {
         Task {
             let ok = await model.perform(request)
             if let token = request.token { page.call("actionDone", ["token": token, "ok": ok] as [String: Any]) }
+        }
+    }
+
+    /// Uploads a file dropped or pasted in a comment box, or renders a preview, and hands the result back to the page.
+    private func attach(_ event: DiffWebEvent, repo: String?, page: DiffPage) {
+        guard let id = event.id else { return }
+        Task {
+            var answer: [String: Any] = ["id": id]
+            do {
+                guard let repo else { throw Attachments.Failure("No repository to attach to") }
+                if event.type == "preview" {
+                    answer["html"] = try await Attachments.preview(event.text ?? "", repo: repo)
+                } else {
+                    guard let name = event.name, let data = event.data.flatMap({ Data(base64Encoded: $0) }) else {
+                        throw Attachments.Failure("The file couldn't be read")
+                    }
+                    answer["markdown"] = try await Attachments.upload(data, name: name, repo: repo)
+                }
+            } catch {
+                answer["error"] = (error as? Attachments.Failure)?.description ?? GitHubClient.describe(error)
+            }
+            page.call(event.type == "preview" ? "previewDone" : "uploadDone", answer)
         }
     }
 

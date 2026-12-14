@@ -66,6 +66,7 @@ struct ConversationComment: Encodable, Hashable, Sendable {
     var url: String?
     var can = CommentAbilities()
     var reactions: [ReactionGroup] = []
+    var bodyHTML: String?           // GitHub's rendering of `body`, dropped when the body changes here
 }
 
 /// What GitHub lets the viewer do to a review thread.
@@ -82,6 +83,7 @@ struct ConversationThread: Encodable, Hashable, Sendable {
     var can = ThreadAbilities()
     var path: String
     var line: Int?
+    var startLine: Int?             // where a multi-line comment starts
     var isResolved: Bool
     var isOutdated: Bool
     var hunk: [String]          // the last lines of the diff hunk, ending at the commented line
@@ -110,6 +112,7 @@ struct TimelineItem: Encodable, Hashable, Identifiable, Sendable {
     var actor: GitHubActor?
     var url: String?
     var body = ""
+    var bodyHTML: String?
     var verdict: String?                        // a review's state: APPROVED, CHANGES_REQUESTED, COMMENTED, DISMISSED
     var threads: [ConversationThread] = []
     var commits: [CommitEntry] = []             // newest first
@@ -200,12 +203,14 @@ struct PRConversation: Encodable, Hashable, Sendable {
     var stateReason: String?        // an issue's COMPLETED, NOT_PLANNED or REOPENED
     var title = ""
     var body = ""
+    var bodyHTML: String?
     var headRef: String?
     var baseRef: String?
     var mergeable: String           // MERGEABLE, CONFLICTING or UNKNOWN
     var mergeStateStatus: String?
     var reviewDecision: String?
     var author: GitHubActor?
+    var createdAt: Date?
     var labels: [PRLabel] = []
     var reviewers: [ReviewerVerdict] = []
     var checksState: String?

@@ -120,6 +120,8 @@ struct DiffWebEvent: Decodable {
     var resolved: Bool?
     var view: String?           // "view": the pane the page switched to itself
     var request: ConversationRequest?   // "conversation": an action on the GitHub conversation
+    var name: String?           // "upload": the file's name, its bytes in base64 in `data`
+    var data: String?
 }
 
 /// Owns the single web view that shows whichever review is selected, and bridges it to Swift.
@@ -254,6 +256,18 @@ final class DiffPage: NSObject, WKScriptMessageHandler, WKNavigationDelegate, WK
         _ webView: WKWebView, runJavaScriptConfirmPanelWithMessage message: String, initiatedByFrame frame: WKFrameInfo
     ) async -> Bool {
         await WebPanels.confirm(message, in: webView)
+    }
+
+    /// "Click to add files" under a comment box.
+    func webView(
+        _ webView: WKWebView, runOpenPanelWith parameters: WKOpenPanelParameters, initiatedByFrame frame: WKFrameInfo
+    ) async -> [URL]? {
+        let panel = NSOpenPanel()
+        panel.allowsMultipleSelection = parameters.allowsMultipleSelection
+        panel.canChooseDirectories = false
+        panel.allowedContentTypes = [.png, .jpeg, .gif, .webP, .svg, .mpeg4Movie, .quickTimeMovie, .init(filenameExtension: "webm")]
+            .compactMap { $0 }
+        return panel.runModal() == .OK ? panel.urls : nil
     }
 
     /// The content controller retains its handlers; this breaks the cycle back to the page.

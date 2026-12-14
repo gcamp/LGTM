@@ -61,6 +61,21 @@ struct ConversationTests {
         #expect(zip(items, items.dropFirst()).allSatisfy { $0.at >= $1.at })
     }
 
+    @Test func dropsTheClosingThatComesWithAMerge() throws {
+        let events = """
+            {"__typename": "ClosedEvent", "id": "X0", "createdAt": "2026-12-04T09:00:00Z", "actor": {"login": "me", "__typename": "User"}},
+            {"__typename": "ReopenedEvent", "id": "O1", "createdAt": "2026-12-04T09:30:00Z", "actor": {"login": "me", "__typename": "User"}},
+            {"__typename": "MergedEvent", "id": "M1", "createdAt": "2026-12-04T10:00:00Z", "actor": {"login": "me", "__typename": "User"},
+             "commit": {"abbreviatedOid": "ddd4444"}},
+            {"__typename": "ClosedEvent", "id": "X1", "createdAt": "2026-12-04T10:00:00Z", "actor": {"login": "me", "__typename": "User"}},
+            {"__typename": "LabeledEvent", "id": "L1",
+            """
+        let fixture = Self.fixture.replacingOccurrences(of: #"{"__typename": "LabeledEvent", "id": "L1","#, with: events)
+        let ids = try ConversationClient.parse(Data(fixture.utf8)).items.map(\.id)
+        #expect(ids.contains("M1") && !ids.contains("X1"))
+        #expect(ids.contains("X0"), "a closing before the merge is real")
+    }
+
     @Test func groupsConsecutiveCommitsOnly() throws {
         let items = try parse().items
         let commitGroups = items.filter { $0.kind == .commits }

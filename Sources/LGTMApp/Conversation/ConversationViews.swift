@@ -104,6 +104,7 @@ struct ConversationInspector: View {
         List {
             if let conversation = model.conversation.conversation {
                 Section("Status") { StatusRows(conversation: conversation) }
+                if !conversation.isIssue { ActivitySection(conversation: conversation) }
                 ChecksSection(conversation: conversation)
                 ReviewersSection(model: model)
                 AssigneesSection(model: model.conversation, repo: model.pullRequestRef?.repo)
@@ -253,19 +254,22 @@ struct AssigneesSection: View {
     }
 }
 
-/// A label as GitHub draws it: its color as a tinted pill.
+/// A label as GitHub draws it: solid with black or white text in light mode, tinted in dark mode.
 struct LabelChip: View {
     let label: PRLabel
+    @Environment(\.colorScheme) private var colorScheme
 
     var body: some View {
         let color = Color(hex: label.color) ?? .secondary
+        let dark = colorScheme == .dark
         Text(label.name)
-            .font(.caption.weight(.semibold))
+            .font(.caption.weight(.medium))
             .lineLimit(1)
+            .foregroundStyle(dark ? color.mix(with: .white, by: 0.45) : (Color.isLight(hex: label.color) ? .black : .white))
             .padding(.horizontal, 7)
             .padding(.vertical, 1.5)
-            .background(color.opacity(0.22), in: .capsule)
-            .overlay(Capsule().strokeBorder(color.opacity(0.7), lineWidth: 1))
+            .background(dark ? color.opacity(0.18) : color, in: .capsule)
+            .overlay(Capsule().strokeBorder(dark ? color.opacity(0.3) : .clear, lineWidth: 1))
     }
 }
 
@@ -543,5 +547,12 @@ extension Color {
         guard hex.count == 6, let value = UInt32(hex, radix: 16) else { return nil }
         self.init(
             red: Double((value >> 16) & 0xFF) / 255, green: Double((value >> 8) & 0xFF) / 255, blue: Double(value & 0xFF) / 255)
+    }
+
+    /// GitHub's test for black text on a label: its perceived lightness is over 0.453.
+    static func isLight(hex: String) -> Bool {
+        guard hex.count == 6, let value = UInt32(hex, radix: 16) else { return true }
+        let (r, g, b) = (Double((value >> 16) & 0xFF), Double((value >> 8) & 0xFF), Double(value & 0xFF))
+        return (r * 0.2126 + g * 0.7152 + b * 0.0722) / 255 > 0.453
     }
 }

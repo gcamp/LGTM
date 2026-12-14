@@ -213,6 +213,14 @@ function handleAction(element) {
 document.addEventListener("click", (event) => {
   // A click anywhere else closes an open dropdown.
   if (!event.target.closest(".menu-wrap") && closeMenus()) return;
+  // Footnotes and headings link within the page.
+  const anchor = event.target.closest('.md a[href^="#"]');
+  if (anchor) {
+    event.preventDefault();
+    const target = document.getElementById(decodeURIComponent(anchor.getAttribute("href").slice(1)));
+    if (target) target.scrollIntoView({ block: "center", behavior: "smooth" });
+    return;
+  }
   const actionElement = event.target.closest("[data-action]");
   if (actionElement) {
     handleAction(actionElement);

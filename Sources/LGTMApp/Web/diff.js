@@ -202,6 +202,15 @@ function rerenderFile(index) {
   if (section) section.outerHTML = fileHTML(state.files[index], index);
 }
 
+// GitHub's five blocks: the share of added lines in green, removed in red.
+function diffstatHTML(adds, dels) {
+  const total = adds + dels;
+  const added = total ? Math.round((5 * adds) / total) : 0;
+  const removed = total ? 5 - added : 0;
+  const blocks = [...Array(5)].map((_, i) => `<span class="${i < added ? "a" : i < added + removed ? "d" : ""}"></span>`);
+  return `<span class="diffstat" title="${adds + dels} lines changed">${blocks.join("")}</span>`;
+}
+
 function fileHTML(file, index) {
   const collapsed = state.collapsed.has(file.path);
   const commentCount = state.comments.filter((c) => c.path === file.path).length;
@@ -209,9 +218,9 @@ function fileHTML(file, index) {
   const badge = commentCount ? `<span class="badge">${commentCount} comment${commentCount > 1 ? "s" : ""}</span>` : "";
   return `<section class="file${collapsed ? " collapsed" : ""}" id="file-${index}">
     <div class="file-header" data-action="toggle-file" data-f="${index}">
-      <span class="chevron">▸</span><span class="status-${file.status}">${file.status}</span>
+      <span class="chevron">${octicon("triangle-down")}</span><span class="status-${file.status}">${file.status}</span>
       <span class="path">${renamed}${escapeHTML(file.path)}</span>${badge}
-      <span class="add-count">+${file.adds}</span><span class="del-count">−${file.dels}</span>
+      <span class="add-count">+${file.adds}</span><span class="del-count">−${file.dels}</span>${diffstatHTML(file.adds, file.dels)}
     </div>
     ${collapsed ? "" : fileBodyHTML(file, index)}
   </section>`;

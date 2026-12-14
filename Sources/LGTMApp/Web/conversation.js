@@ -50,20 +50,38 @@ function refreshTimes() {
   }
 }
 
-function linkHTML(url, label) {
-  return url && safeURL(url) ? `<a class="gh" href="${escapeHTML(url)}" title="Open on GitHub">${label}</a>` : "";
+function linkHTML(url, label, classes = "gh") {
+  return url && safeURL(url) ? `<a class="${classes}" href="${escapeHTML(url)}" title="Open on GitHub">${label}</a>` : label;
 }
 
-function avatarHTML(actor, small) {
+// GitHub links each timestamp to the item it dates.
+function timeLinkHTML(at, url) {
+  return linkHTML(url, timeHTML(at), "gh time-link");
+}
+
+// `size` is true or "small" for 20px, "medium" for 24px, nothing for 40px.
+function avatarHTML(actor, size) {
   const login = actor ? actor.login : "?";
-  const classes = `avatar${small ? " small" : ""}${actor && actor.isBot ? " bot" : ""}`;
+  const classes = `avatar${size === true ? " small" : size ? " " + size : ""}${actor && actor.isBot ? " bot" : ""}`;
   const image = actor && actor.avatarURL && safeURL(actor.avatarURL) ? `<img src="${escapeHTML(actor.avatarURL)}" alt="">` : "";
   return `<span class="${classes}">${escapeHTML(login.slice(0, 1).toUpperCase())}${image}</span>`;
 }
 
 function actorHTML(actor) {
-  if (!actor) return "";
-  return `<b>${escapeHTML(actor.login)}</b>${actor.isBot ? ` <span class="bot-tag">bot</span>` : ""}`;
+  if (!actor) return "<b>Someone</b>";
+  return `<b class="login">${escapeHTML(actor.login)}</b>${actor.isBot ? ` <span class="Label">Bot</span>` : ""}`;
+}
+
+function isViewer(actor) {
+  const conv = conversationDoc();
+  return !!(actor && conv && actor.login === conv.viewer);
+}
+
+// The label GitHub puts on the right of the author's comments.
+function roleLabelsHTML(actor) {
+  const conv = conversationDoc();
+  const author = conv && conv.author;
+  return actor && author && author.login === actor.login && !actor.isBot ? `<span class="Label">Author</span>` : "";
 }
 
 // GitHub bodies mix in HTML (bots fold their reviews in <details>); the renderer escapes it, so drop the common tags.
@@ -78,10 +96,15 @@ function githubMarkdown(source) {
   }).join("\n");
 }
 
-function bodyHTML(id, body, bot) {
+function bodyHTML(id, body, bot, html) {
   const open = state.timelineOpen.has(id);
   return `<div class="md clamp" data-clamp="${escapeHTML(id)}" style="--clamp: ${bot ? 180 : 400}px"${open ? ` data-open="1"` : ""}>` +
-    `${renderMarkdown(githubMarkdown(body))}</div>`;
+    `${markdownHTML(body, html)}</div>`;
+}
+
+// GitHub's rendering when the fetch brought one, else the local renderer (previews, edits not yet refetched).
+function markdownHTML(body, html) {
+  return html ? cleanGitHubHTML(html) : renderMarkdown(githubMarkdown(body));
 }
 
 // Long bodies fold behind "Show more", measured once they are laid out.
@@ -93,7 +116,8 @@ function clampBodies(root) {
     const open = element.dataset.open === "1";
     element.classList.toggle("clamped", !open);
     element.insertAdjacentHTML("afterend",
-      `<button class="link more" data-action="timeline-toggle" data-id="${escapeHTML(id)}">${open ? "Show less" : "Show more"}</button>`);
+      `<button class="link more" data-action="timeline-toggle" data-id="${escapeHTML(id)}">` +
+      `${octicon(open ? "fold" : "unfold")}${open ? "Show less" : "Show more"}</button>`);
   }
 }
 
@@ -106,6 +130,11 @@ function unseenHTML(ms, actor) {
   return isUnseen(ms, actor) ? `<span class="unseen" title="New since you last looked"></span>` : "";
 }
 
+// MARK: - Comments, as GitHub's Overview lists them: filters and sort, the composer, then the activity
+
+// GitHub's Comments controls: the segment, the filter menu (empty authors = everyone) and the sort.
+const commentView = { filter: "all", sort: "newest", resolved: true, outdated: true, bots: true, authors: new Set() };
+
 function renderTimeline() {
   const element = document.getElementById("timeline");
   const doc = state.timeline;
@@ -116,12 +145,86 @@ function renderTimeline() {
     return;
   }
   const focus = focusedField(element);
-  const items = doc.conversation.items;
-  const list = items.length ? items.map(timelineItemHTML).join("") : `<div class="tl-status">No activity yet.</div>`;
-  element.innerHTML = `<div class="tl-list tl-actions">${discussionHTML(doc.conversation)}</div>` +
-    `<div class="tl-title">Activity<span class="muted">newest first</span></div><div class="tl-list">${list}</div>`;
+  const conv = doc.conversation;
+  const items = visibleItems(conv);
+  const empty = { all: "No activity yet.", unresolved: "No unresolved conversations.", mine: "You haven’t commented yet." }[commentView.filter];
+  const list = items.length ? items.map(timelineItemHTML).join("") : `<div class="tl-status">${empty}</div>`;
+  const composer = `<div class="tl-actions">${discussionHTML(conv)}</div>`;
+  const newest = commentView.sort === "newest";
+  element.innerHTML = commentsHeadHTML(conv) + (newest ? composer : "") + `<div class="tl-list">${list}</div>` + (newest ? "" : composer);
   clampBodies(element);
   restoreFocus(focus);
+}
+
+function commentsHeadHTML(conv) {
+  const unresolved = conv.unresolvedThreads || 0;
+  const filters = [["all", "All", 0], ["unresolved", "Unresolved", unresolved], ["mine", "Mine", 0]].map(([key, title, count]) =>
+    `<button class="${commentView.filter === key ? "on" : ""}" data-action="cm-filter" data-filter="${key}">${title}` +
+    `${count ? `<span class="Counter">${count}</span>` : ""}</button>`).join("");
+  const sorts = [["newest", "Newest first", "sort-desc"], ["oldest", "Oldest first", "sort-asc"]];
+  const sortMenu = discussion.menu === "sort" ? `<div class="menu">${sorts.map(([key, title, icon]) =>
+    `<button data-action="cm-sort" data-sort="${key}"><span class="menu-check">${commentView.sort === key ? octicon("check") : ""}</span>` +
+    `${octicon(icon)}<span>${title}</span></button>`).join("")}</div>` : "";
+  const sortIcon = commentView.sort === "newest" ? "sort-desc" : "sort-asc";
+  const filtered = !commentView.resolved || !commentView.outdated || !commentView.bots || commentView.authors.size > 0;
+  return `<div class="cm-head"><h2>Comments</h2><span class="spacer"></span><div class="cm-filters">${filters}</div>` +
+    `<span class="menu-wrap"><button class="icon-btn${filtered ? " on" : ""}" data-action="menu" data-menu="filter" title="Filter">` +
+    `${octicon("filter")}</button>${discussion.menu === "filter" ? filterMenuHTML(conv) : ""}</span>` +
+    `<span class="menu-wrap"><button class="icon-btn" data-action="menu" data-menu="sort" title="Sort">${octicon(sortIcon)}</button>${sortMenu}</span></div>`;
+}
+
+function filterMenuHTML(conv) {
+  const toggles = [["resolved", "Show resolved comments"], ["outdated", "Show outdated comments"], ["bots", "Show AI and bot comments"]]
+    .map(([key, title]) => `<button data-action="cm-toggle" data-key="${key}">${menuCheckHTML(commentView[key])}<span>${title}</span></button>`).join("");
+  const authors = commentAuthors(conv).map((actor) =>
+    `<button data-action="cm-author" data-login="${escapeHTML(actor.login)}">${menuCheckHTML(commentView.authors.has(actor.login))}` +
+    `${avatarHTML(actor, true)}<span>${escapeHTML(actor.login)}</span></button>`).join("");
+  return `<div class="menu filter">${toggles}${authors ? `<div class="menu-title">Filter comments by author</div>${authors}` : ""}</div>`;
+}
+
+function menuCheckHTML(on) {
+  return `<span class="menu-check">${on ? octicon("check") : ""}</span>`;
+}
+
+// Everyone who wrote a comment, review or thread reply, in order of appearance.
+function commentAuthors(conv) {
+  const seen = new Map();
+  for (const item of conv.items) {
+    if (isTalk(item) && item.actor && item.kind !== "threadComments") seen.set(item.actor.login, item.actor);
+    for (const thread of item.threads || []) for (const comment of thread.comments) seen.set(comment.author.login, comment.author);
+  }
+  return [...seen.values()].sort((a, b) => a.login.localeCompare(b.login));
+}
+
+function isTalk(item) {
+  return item.kind === "comment" || item.kind === "review" || item.kind === "threadComments";
+}
+
+// A PR's list holds only comments, reviews and commits, as on GitHub; an issue's keeps its events.
+function visibleItems(conv) {
+  let items = conv.isIssue ? conv.items : conv.items.filter((item) => isTalk(item) || item.kind === "commits");
+  items = items.map((item) => item.threads && item.threads.length && !item.threads.every(threadShown)
+    ? withThreads(item, item.threads.filter(threadShown), true) : item).filter(Boolean);
+  if (!commentView.bots) items = items.filter((item) => !isTalk(item) || !item.actor || !item.actor.isBot);
+  const who = commentView.filter === "mine" ? new Set([conv.viewer]) : commentView.authors;
+  if (commentView.filter === "unresolved") {
+    items = items.map((item) => withThreads(item, item.threads.filter((thread) => !thread.isResolved))).filter(Boolean);
+  }
+  if (who.size) {
+    items = items.filter(isTalk).map((item) => item.actor && who.has(item.actor.login) && item.kind !== "threadComments" ? item
+      : withThreads(item, item.threads.filter((thread) => thread.comments.some((c) => who.has(c.author.login))))).filter(Boolean);
+  }
+  return commentView.sort === "newest" ? items : [...items].reverse();
+}
+
+function threadShown(thread) {
+  return (commentView.resolved || !thread.isResolved) && (commentView.outdated || !thread.isOutdated);
+}
+
+// The item cut down to these threads; keepText leaves a review's own text when only threads were filtered out.
+function withThreads(item, threads, keepText = false) {
+  if (keepText && (item.body || !threads.length && item.kind === "review")) return Object.assign({}, item, { threads });
+  return threads.length ? Object.assign({}, item, { threads, body: "", reactions: [] }) : null;
 }
 
 // Re-rendering replaces the text boxes; the one being typed in keeps its focus and caret.
@@ -140,76 +243,123 @@ function restoreFocus(focus) {
 
 function timelineItemHTML(item) {
   switch (item.kind) {
-    case "review": case "comment": case "threadComments": return cardHTML(item);
+    case "comment": return commentCardHTML(item, "commented", "");
+    case "review": case "threadComments": return reviewHTML(item);
     case "commits": return commitsHTML(item);
     default: return eventHTML(item);
   }
 }
 
-const VERDICTS = { APPROVED: "Approved", CHANGES_REQUESTED: "Changes requested", COMMENTED: "Commented", DISMISSED: "Dismissed" };
+// A comment or review: avatar, who, then what and when in small type; the body holds the text, reactions and threads.
+function commentCardHTML(item, verb, tone, threads = "") {
+  const own = item.kind !== "threadComments";
+  const tools = own ? commentToolsHTML(item.id, commentKind(item.kind), item.can, item.pending, item.url) : "";
+  const badge = item.kind === "review" ? VERDICT_BADGES[item.verdict] || "" : "";
+  const head = activityHeadHTML(item.actor, badge, verb, item.at, item.pending ? null : item.url, tools, item.pending);
+  let text = "";
+  if (isEditing(item.id)) text = editFormHTML();
+  else if (item.body) text = bodyHTML(item.id, item.body, item.actor && item.actor.isBot, item.bodyHTML) + (own ? reactionBarHTML(item) : "");
+  else if (own && (item.reactions || []).length) text = reactionBarHTML(item);
+  const body = text || threads ? `<div class="tl-body">${text}${threads ? `<div class="tl-threads">${threads}</div>` : ""}</div>` : "";
+  const classes = ["tl-card", tone, item.pending ? "pending" : ""].filter(Boolean).join(" ");
+  return `<div class="tl-item"><div class="${classes}">${head}${body}</div></div>`;
+}
 
-function cardHTML(item) {
-  const bot = item.actor && item.actor.isBot;
-  let action = "commented";
-  if (item.kind === "review") {
-    action = `<span class="verdict ${escapeHTML(item.verdict || "")}">${escapeHTML(VERDICTS[item.verdict] || "Reviewed")}</span>`;
-  } else if (item.kind === "threadComments") {
-    const replied = item.threads.some((thread) => thread.replyTo);
+// The header GitHub gives comments, reviews and thread replies alike.
+function activityHeadHTML(actor, badge, verb, at, url, tools, pending) {
+  const when = pending ? timeHTML(at) : timeLinkHTML(at, url);
+  return `<div class="tl-head">${unseenHTML(at, actor)}<span class="av-wrap">${avatarHTML(actor, "medium")}${badge}</span>` +
+    `<span class="who">${actorHTML(actor)} <span class="what">${verb ? verb + " " : ""}${when}</span></span>` +
+    `<span class="spacer"></span>${roleLabelsHTML(actor)}${tools ? `<span class="tools">${tools}</span>` : ""}</div>`;
+}
+
+// The add-reaction button and the reactions so far, under a comment's body.
+function reactionBarHTML(item) {
+  const can = (item.can || {}).react && !item.pending;
+  const groups = reactionsHTML(item.id, item.reactions, can);
+  return groups || can ? `<div class="desc-reactions">${can ? reactionPickerHTML(item.id) : ""}${groups}</div>` : "";
+}
+
+// An event on the activity line: its icon, then who did what and when.
+function eventRowHTML(icon, tone, item, text, trailing = "") {
+  return `<div class="ti"><span class="ti-icon${tone ? " " + tone : ""}">${octicon(icon)}</span>` +
+    `<div class="ti-body">${unseenHTML(item.at, item.actor)}${item.actor ? avatarHTML(item.actor, true) : ""}${actorHTML(item.actor)} ` +
+    `${text} ${timeLinkHTML(item.at, item.url)}${trailing}</div></div>`;
+}
+
+const REVIEW_VERBS = {
+  APPROVED: ["check", "success", "approved"],
+  CHANGES_REQUESTED: ["file-diff", "danger", "requested changes"],
+  COMMENTED: ["eye", "", "reviewed"],
+  DISMISSED: ["eye", "", "reviewed"],
+};
+
+// GitHub's badge on the reviewer's avatar: a check for an approval, the diff sign for requested changes.
+const VERDICT_BADGES = {
+  APPROVED: `<span class="av-badge success" title="Approved">${octicon("check", 12)}</span>`,
+  CHANGES_REQUESTED: `<span class="av-badge danger" title="Requested changes">${octicon("file-diff", 12)}</span>`,
+};
+
+// Every review is a card, even a bare verdict; its border is green for an approval and red for requested changes.
+function reviewHTML(item) {
+  let [, tone, verb] = REVIEW_VERBS[item.verdict] || REVIEW_VERBS.COMMENTED;
+  if (item.kind === "threadComments") {
     const count = item.threads.length;
-    action = `${replied ? "replied" : "commented"} on ${count === 1 ? "a thread" : `${count} threads`}`;
+    verb = `${item.threads.some((thread) => thread.replyTo) ? "replied on" : "commented on"} ${count === 1 ? "a thread" : `${count} threads`}`;
   }
-  const editable = item.kind !== "threadComments";
-  const tools = editable ? commentToolsHTML(item.id, commentKind(item.kind), item.can, item.pending) : "";
-  const head = `<div class="tl-head">${unseenHTML(item.at, item.actor)}${actorHTML(item.actor)} ${action}` +
-    `<span>·</span>${timeHTML(item.at)}<span class="spacer"></span>${item.pending ? "" : linkHTML(item.url, "Open on GitHub")}` +
-    `${tools ? `<span class="tools">${tools}</span>` : ""}</div>`;
-  const reactions = editable ? reactionsHTML(item.id, item.reactions, (item.can || {}).react) : "";
-  let body = item.body ? `<div class="tl-body">${bodyHTML(item.id, item.body, bot)}${reactions}</div>` : "";
-  if (editable && isEditing(item.id)) body = `<div class="tl-body">${editFormHTML()}</div>`;
-  else if (!item.body && reactions) body = `<div class="tl-body">${reactions}</div>`;
-  const threads = item.threads.map(timelineThreadHTML).join("");
-  return `<div class="tl-item">${avatarHTML(item.actor)}` +
-    `<div class="tl-card${bot ? " bot" : ""}${item.pending ? " pending" : ""}">${head}${body}${threads}</div></div>`;
+  if (item.verdict === "DISMISSED") verb += ` <span class="Label">Dismissed</span>`;
+  return commentCardHTML(item, verb, tone, item.threads.map(timelineThreadHTML).join(""));
 }
 
+// A review thread as the Overview draws it: a collapsible box with the file, the hunk, the comments and a reply bar.
 function timelineThreadHTML(thread) {
-  const location = thread.line != null ? `${thread.path}:${thread.line}` : thread.path;
-  const tags = (thread.isResolved ? `<span class="tag resolved">resolved</span>` : "") +
-    (thread.isOutdated ? `<span class="tag outdated">outdated</span>` : "");
-  const open = !thread.isResolved || state.timelineOpen.has(thread.id);
-  const toggle = thread.isResolved
-    ? `<button class="link" data-action="timeline-toggle" data-id="${escapeHTML(thread.id)}">${open ? "Hide" : "Show"}</button>` : "";
-  const head = `<div class="th-head"><a class="th-loc" data-action="show-path" data-path="${escapeHTML(thread.path)}" ` +
-    `${state.diffless ? "" : `title="Show in Changes"`}>${escapeHTML(location)}</a>${tags}<span class="spacer"></span>${toggle}</div>`;
-  const first = thread.comments[0];
-  if (!open) {
-    const summary = first ? `<b>${escapeHTML(first.author.login)}</b>: ${escapeHTML(firstLine(first.body))}` : "";
-    const count = thread.comments.length;
-    const more = count > 1 ? `<span class="th-count">${count} comments</span>` : "";
-    return `<div class="thread resolved collapsed">${head}<div class="th-summary">${summary}</div>${more}</div>`;
-  }
+  const collapsed = thread.isResolved !== state.timelineOpen.has(thread.id);
+  const can = thread.can || {};
+  const tags = (thread.isOutdated ? `<span class="Label attention">Outdated</span>` : "") +
+    (thread.isResolved ? `<span class="Label">Resolved</span>` : "");
+  const line = thread.line != null ? `<span class="th-line">Line ${thread.line}</span>` : "";
+  const show = state.diffless ? "" : `<button class="icon-btn" data-action="show-path" data-path="${escapeHTML(thread.path)}" ` +
+    `title="Show in Changes">${octicon("file-symlink-file")}</button>`;
+  const resolve = thread.isResolved
+    ? (can.unresolve ? `<button class="icon-btn on" data-action="th-unresolve" data-id="${escapeHTML(thread.threadId)}" title="Unresolve conversation">${octicon("check-circle-fill")}</button>` : "")
+    : (can.resolve ? `<button class="icon-btn" data-action="th-resolve" data-id="${escapeHTML(thread.threadId)}" title="Resolve conversation">${octicon("check-circle")}</button>` : "");
+  const head = `<div class="th-head"><button class="icon-btn chevron" data-action="timeline-toggle" data-id="${escapeHTML(thread.id)}" ` +
+    `title="${collapsed ? "Expand" : "Collapse"}">${octicon(collapsed ? "chevron-right" : "chevron-down")}</button>` +
+    `<span class="th-file"><a class="th-loc" data-action="show-path" data-path="${escapeHTML(thread.path)}">${escapeHTML(thread.path)}</a>${line}</span>` +
+    `${tags}<span class="spacer"></span>${show}${resolve}</div>`;
+  if (collapsed) return `<div class="thread collapsed${thread.isResolved ? " resolved" : ""}">${head}</div>`;
   const replyTo = thread.replyTo
-    ? `<div class="th-replyto">In reply to <b>${escapeHTML(thread.replyTo.author.login)}</b>: ${escapeHTML(firstLine(thread.replyTo.body))}</div>` : "";
-  const lang = languageFor(thread.path);
-  const hunk = thread.hunk.length ? `<div class="hunk">${thread.hunk.map((line) => hunkLineHTML(line, lang)).join("")}</div>` : "";
+    ? `<div class="th-replyto">${octicon("comment")} In reply to <b>${escapeHTML(thread.replyTo.author.login)}</b>: ` +
+      `${escapeHTML(firstLine(thread.replyTo.body))}</div>` : "";
   const comments = thread.comments.map(threadCommentHTML).join("");
-  return `<div class="thread${thread.isResolved ? " resolved" : ""}">${head}${replyTo}${hunk}${comments}${threadFooterHTML(thread)}</div>`;
+  return `<div class="thread${thread.isResolved ? " resolved" : ""}">${head}${hunkHTML(thread)}${replyTo}${comments}${threadFooterHTML(thread)}</div>`;
 }
 
-function hunkLineHTML(line, lang) {
+// The hunk's tail ends on the commented line, so new-side numbers count back from it; removed lines get none.
+function hunkHTML(thread) {
+  const span = thread.line != null && thread.startLine != null ? thread.line - thread.startLine + 1 : 1;
+  const lines = thread.hunk.slice(-Math.max(1, span));
+  if (!lines.length) return "";
+  const lang = languageFor(thread.path);
+  let next = thread.line;
+  const labels = [];
+  for (let i = lines.length - 1; i >= 0; i--) labels[i] = lines[i][0] === "-" || next == null ? "" : next--;
+  return `<div class="hunk">${lines.map((line, i) => hunkLineHTML(line, lang, labels[i])).join("")}</div>`;
+}
+
+function hunkLineHTML(line, lang, number = "") {
   const kind = line[0] === "+" ? "add" : line[0] === "-" ? "del" : "ctx";
-  return `<div class="${kind}"><span class="sign">${escapeHTML(line[0] || " ")}</span>${highlight(line.slice(1), lang)}</div>`;
+  return `<div class="${kind}"><span class="ln">${number}</span><span class="code"><span class="sign">${escapeHTML(line[0] || " ")}</span>` +
+    `${highlight(line.slice(1), lang)}</span></div>`;
 }
 
 function threadCommentHTML(comment) {
   const pending = comment.id.startsWith("pending-");
-  const tools = commentToolsHTML(comment.id, "PullRequestReviewComment", comment.can, pending);
-  const meta = `<div class="tc-meta">${avatarHTML(comment.author, true)}${unseenHTML(comment.at, comment.author)}` +
-    `${actorHTML(comment.author)}<span>·</span>${timeHTML(comment.at)}<span class="spacer"></span>${pending ? "" : linkHTML(comment.url, "↗")}` +
-    `${tools ? `<span class="tools">${tools}</span>` : ""}</div>`;
-  const body = isEditing(comment.id) ? `<div class="tc-edit">${editFormHTML()}</div>`
-    : bodyHTML(comment.id, comment.body, comment.author.isBot) + reactionsHTML(comment.id, comment.reactions, (comment.can || {}).react);
-  return `<div class="tc${pending ? " pending" : ""}">${meta}${body}</div>`;
+  const tools = commentToolsHTML(comment.id, "PullRequestReviewComment", comment.can, pending, comment.url);
+  const head = activityHeadHTML(comment.author, "", "", comment.at, pending ? null : comment.url, tools, pending);
+  const body = isEditing(comment.id) ? editFormHTML()
+    : bodyHTML(comment.id, comment.body, comment.author.isBot, comment.bodyHTML) + reactionBarHTML(Object.assign({ pending }, comment));
+  return `<div class="tc${pending ? " pending" : ""}">${head}<div class="tc-body">${body}</div></div>`;
 }
 
 function firstLine(text) {
@@ -219,47 +369,75 @@ function firstLine(text) {
 
 const COMMITS_SHOWN = 5;
 
+// One row per commit on the activity line: who, the headline, its short sha with a copy button, and when.
 function commitsHTML(item) {
   const count = item.commits.length;
   const open = state.timelineOpen.has(item.id);
-  const shown = open ? item.commits : item.commits.slice(0, COMMITS_SHOWN);
-  const rows = shown.map((commit) => `<li>${commit.url && safeURL(commit.url)
-    ? `<a href="${escapeHTML(commit.url)}" title="Open on GitHub"><code>${escapeHTML(commit.oid)}</code></a>`
-    : `<code>${escapeHTML(commit.oid)}</code> `}${escapeHTML(commit.headline)}</li>`).join("");
+  const ordered = commentView.sort === "newest" ? item.commits : [...item.commits].reverse();
+  const shown = open ? ordered : ordered.slice(0, COMMITS_SHOWN);
+  const rows = shown.map((commit) => {
+    const link = commit.url && safeURL(commit.url);
+    const headline = link ? `<a class="commit-msg" href="${escapeHTML(commit.url)}" title="${escapeHTML(commit.headline)}">${escapeHTML(commit.headline)}</a>`
+      : `<span class="commit-msg">${escapeHTML(commit.headline)}</span>`;
+    const copy = `<button class="icon-btn" data-action="copy" data-copy="${escapeHTML(commit.oid)}" title="Copy the commit's sha">${octicon("copy")}</button>`;
+    return `<div class="ti commit"><span class="ti-icon">${octicon("git-commit")}</span><div class="ti-body">` +
+      `${unseenHTML(commit.at, item.actor)}${item.actor ? avatarHTML(item.actor, true) : ""}${headline}` +
+      `<span class="commit-at">· ${timeHTML(commit.at)}</span><span class="spacer"></span><span class="sha">${escapeHTML(commit.oid)}</span>${copy}</div></div>`;
+  }).join("");
   const more = count > COMMITS_SHOWN
-    ? `<li><button class="link" data-action="timeline-toggle" data-id="${escapeHTML(item.id)}">${open ? "Show fewer" : `Show ${count - COMMITS_SHOWN} more`}</button></li>` : "";
-  const who = item.actor ? `${actorHTML(item.actor)} ` : "";
-  return `<div class="tl-event"><span class="ev-dot commits"></span>${unseenHTML(item.at, item.actor)}` +
-    `<span>${who}${item.actor ? "pushed" : "Pushed"} ${count === 1 ? "a commit" : `${count} commits`}</span><span>·</span>${timeHTML(item.at)}` +
-    `<ul class="commit-list">${rows}${more}</ul></div>`;
+    ? `<div class="ti commit"><span class="ti-icon"></span><div class="ti-body"><button class="link" data-action="timeline-toggle" ` +
+      `data-id="${escapeHTML(item.id)}">${open ? "Show fewer commits" : `Show ${count - COMMITS_SHOWN} more commits`}</button></div></div>` : "";
+  return `<div class="tl-group commits">${rows}${more}</div>`;
 }
 
 function eventHTML(item) {
   const detail = escapeHTML(item.detail || "");
-  let text = "", dot = "";
+  const conv = conversationDoc();
+  const noun = conv && conv.isIssue ? "issue" : "pull request";
+  let text = "", icon = "dot-fill", tone = "";
   switch (item.kind) {
-    case "reviewRequested": text = `requested a review from <b>${detail}</b>`; break;
-    case "readyForReview": text = "marked this ready for review"; dot = "ready"; break;
-    case "convertedToDraft": text = "converted this to a draft"; break;
-    case "merged": text = `merged this${detail ? ` as <code>${detail}</code>` : ""}`; dot = "merged"; break;
+    case "reviewRequested": text = `requested a review from <b>${detail}</b>`; icon = "eye"; break;
+    case "readyForReview": text = `marked this ${noun} as ready for review`; icon = "eye"; break;
+    case "convertedToDraft": text = `marked this ${noun} as draft`; icon = "git-pull-request-draft"; break;
+    case "merged": {
+      const into = conv && conv.baseRef ? ` into <span class="branch base">${escapeHTML(conv.baseRef)}</span>` : "";
+      text = `merged ${detail ? `commit <code>${detail}</code>` : "this"}${into}`; icon = "git-merge"; tone = "done";
+      break;
+    }
     case "closed":
       // An issue's closing carries its reason: done reads as completed, otherwise as not planned.
-      if (item.detail === "COMPLETED") { text = "closed this as completed"; dot = "merged"; }
-      else if (item.detail === "NOT_PLANNED") { text = "closed this as not planned"; dot = "not-planned"; }
-      else { text = "closed this"; dot = "closed"; }
+      if (item.detail === "COMPLETED") { text = "closed this as completed"; icon = "issue-closed"; tone = "done"; }
+      else if (item.detail === "NOT_PLANNED") { text = "closed this as not planned"; icon = "skip"; tone = "neutral"; }
+      else { text = `closed this ${noun}`; icon = conv && conv.isIssue ? "issue-closed" : "git-pull-request-closed"; tone = "danger"; }
       break;
-    case "reopened": text = "reopened this"; dot = "reopened"; break;
-    case "forcePushed": text = `force-pushed <code>${detail}</code>`; break;
-    case "labeled":
-      text = `added the <span class="label-chip" style="--chip: #${escapeHTML((item.color || "888888").replace(/[^0-9a-f]/gi, ""))}">${detail}</span> label`;
-      break;
+    case "reopened": text = `reopened this ${noun}`; icon = conv && conv.isIssue ? "issue-reopened" : "git-pull-request"; tone = "success"; break;
+    case "forcePushed": text = `force-pushed the branch <code>${detail}</code>`; icon = "repo-push"; break;
+    case "labeled": text = `added the ${labelChipHTML(item.detail || "", item.color)} label`; icon = "tag"; break;
     default: return "";
   }
-  return `<div class="tl-event"><span class="ev-dot ${dot}"></span>${unseenHTML(item.at, item.actor)}` +
-    `<span>${actorHTML(item.actor) || "Someone"} ${text}</span><span>·</span>${timeHTML(item.at)}${linkHTML(item.url, "↗")}</div>`;
+  return eventRowHTML(icon, tone, item, text);
+}
+
+// GitHub's label: its color behind black or white text, whichever reads; dark mode tints it instead.
+function labelChipHTML(name, color) {
+  const hex = (color || "888888").replace(/[^0-9a-f]/gi, "").padEnd(6, "8").slice(0, 6);
+  const [r, g, b] = [0, 2, 4].map((at) => parseInt(hex.slice(at, at + 2), 16));
+  const light = (r * 0.2126 + g * 0.7152 + b * 0.0722) / 255 > 0.453;
+  return `<span class="label-chip${light ? " light" : ""}" style="--chip: #${hex}">${escapeHTML(name)}</span>`;
 }
 
 // MARK: - Header
+
+const STATE_ICONS = {
+  open: "git-pull-request", draft: "git-pull-request-draft", merged: "git-merge", closed: "git-pull-request-closed",
+  completed: "issue-closed", "not-planned": "skip", trial: "git-branch",
+};
+
+function stateIcon(name) {
+  const conv = conversationDoc();
+  if (conv && conv.isIssue && name === "open") return "issue-opened";
+  return STATE_ICONS[name] || "git-pull-request";
+}
 
 function renderHeader() {
   const element = document.getElementById("pr-header");
@@ -273,19 +451,54 @@ function renderHeader() {
         <button class="primary" data-action="save-header">Save</button></div>`;
     return;
   }
-  const items = header.meta.map((item, index) => metaItemHTML(item, index < header.meta.length - 1)).join("");
-  const pill = header.state ? `<span class="pill ${escapeHTML(header.state)}">${escapeHTML(STATE_LABELS[header.state] || header.state)}</span>` : "";
-  const number = header.number ? `<span class="h-number">${escapeHTML(header.number)}</span>` : "";
+  // GitHub leads with the author and the branches; the rest follows in Swift's order.
+  const meta = [...header.meta.filter((item) => item.avatar), ...header.meta.filter((item) => item.copy),
+    ...header.meta.filter((item) => !item.avatar && !item.copy)];
+  const items = meta.map((item, index) => metaItemHTML(item, index < meta.length - 1)).join("");
+  const edit = header.editable === false ? ""
+    : `<button class="icon-btn h-edit" data-action="edit-header" title="Edit the title and description">${octicon("pencil")}</button>`;
+  element.innerHTML = `<h1 class="h-title">${escapeHTML(header.title)}${edit}</h1>
+    <div class="h-meta">${statePillHTML(header)}${items}</div>${readinessHTML()}${descriptionHTML(header)}`;
+  clampBodies(element);
+  watchMetaWrapping(element.querySelector(".h-meta"));
+}
+
+// The state pill; on an open PR the viewer can change, it opens GitHub's menu for draft and ready.
+function statePillHTML(header) {
+  if (!header.state) return "";
+  const label = `${octicon(stateIcon(header.state))}${escapeHTML(STATE_LABELS[header.state] || header.state)}`;
+  const conv = conversationDoc();
+  const can = conv && !conv.isIssue && conv.state === "OPEN" && (conv.can || {}).update;
+  if (!can) return `<span class="State ${escapeHTML(header.state)}">${label}</span>`;
+  const menu = discussion.menu === "state" ? `<div class="menu">${conv.isDraft
+    ? `<button data-action="pr-ready">${octicon("eye")}<span>Ready for review</span></button>`
+    : `<button data-action="pr-draft">${octicon("git-pull-request-draft")}<span>Convert to draft</span></button>`}</div>` : "";
+  return `<span class="menu-wrap state-wrap"><button class="State ${escapeHTML(header.state)}" data-action="menu" data-menu="state">` +
+    `${label}${octicon("triangle-down")}</button>${menu}</span>`;
+}
+
+// The description, as the Overview shows it: a card headed by who created it.
+function descriptionHTML(header) {
   const descId = "desc-" + header.key;
   const body = header.body.trim()
     ? `<div class="md clamp" data-clamp="${escapeHTML(descId)}" style="--clamp: 420px"${state.timelineOpen.has(descId) ? ` data-open="1"` : ""}>` +
-      `${renderMarkdown(githubMarkdown(header.body))}</div>`
-    : `<div class="h-empty">No description.</div>`;
-  const edit = header.editable === false ? "" : `<button data-action="edit-header" title="Edit the title and description">Edit</button>`;
-  element.innerHTML = `<div class="h-top"><h1 class="h-title">${escapeHTML(header.title)}${number}</h1>${edit}</div>
-    <div class="h-meta">${pill}${items}</div><div class="h-desc">${body}${descriptionReactionsHTML()}</div>`;
-  clampBodies(element);
-  watchMetaWrapping(element.querySelector(".h-meta"));
+      `${markdownHTML(header.body, descriptionSource(header))}</div>`
+    : `<div class="h-empty">No description provided.</div>`;
+  const conv = conversationDoc();
+  const author = conv && conv.author;
+  const when = conv && conv.createdAt ? ` ${timeHTML(conv.createdAt)}` : "";
+  const who = author ? `<span class="who"><span class="what">Created by</span> ${actorHTML(author)}<span class="what">${when}</span></span>`
+    : `<span class="who"><b>Description</b></span>`;
+  const edit = header.editable === false ? ""
+    : `<button class="icon-btn" data-action="edit-header" title="Edit the title and description">${octicon("pencil")}</button>`;
+  const head = `<div class="tl-head">${who}<span class="spacer"></span>${roleLabelsHTML(author)}${edit}</div>`;
+  return `<div class="h-desc"><div class="tl-card">${head}<div class="tl-body">${body}${descriptionReactionsHTML()}</div></div></div>`;
+}
+
+// GitHub's rendering of the description, unless the header shows a body it didn't render.
+function descriptionSource(header) {
+  const conv = conversationDoc();
+  return conv && conv.bodyHTML && conv.body.trim() === header.body.trim() ? conv.bodyHTML : null;
 }
 
 // The PR's or issue's own reactions, under its description, once the conversation has loaded.
@@ -327,11 +540,12 @@ function middleTruncate(text, max) {
   return text.slice(0, head) + "…" + text.slice(text.length - (max - 1 - head));
 }
 
-// "branch → base" shows as two chips; clicking the branch copies its full name.
+// "branch → base" shows as GitHub does, base ← branch; the copy button copies the branch's full name.
 function branchHTML(item) {
   const base = item.text.slice(item.copy.length).replace(/^\s*→\s*/, "");
-  return `<span class="branch" data-action="copy" data-copy="${escapeHTML(item.copy)}" title="${escapeHTML(item.copy)} — click to copy">` +
-    `${escapeHTML(middleTruncate(item.copy, 48))}</span><span class="arrow">→</span><span class="branch base">${escapeHTML(base)}</span>`;
+  return `<span class="branch base">${escapeHTML(base)}</span><span class="arrow">${octicon("arrow-left")}</span>` +
+    `<span class="branch" title="${escapeHTML(item.copy)}">${escapeHTML(middleTruncate(item.copy, 48))}</span>` +
+    `<button class="icon-btn copy" data-action="copy" data-copy="${escapeHTML(item.copy)}" title="Copy the branch name">${octicon("copy")}</button>`;
 }
 
 function metaItemHTML(item, hasNext) {
@@ -339,7 +553,7 @@ function metaItemHTML(item, hasNext) {
   if (item.copy && item.text.startsWith(item.copy)) return `<span class="item">${branchHTML(item)}${sep}</span>`;
   const classes = ["item", item.minor ? "shrink" : "", item.tone].filter(Boolean).join(" ");
   const avatar = item.avatar && safeURL(item.avatar) ? `<img class="h-avatar" src="${escapeHTML(item.avatar)}" alt="">` : "";
-  const text = escapeHTML(item.text);
+  const text = item.avatar ? `<b>${escapeHTML(item.text)}</b>` : escapeHTML(item.text);
   const link = item.linkTitle && item.linkAction
     ? `<button class="link" data-action="${escapeHTML(item.linkAction)}">${escapeHTML(item.linkTitle)}</button>` : "";
   const content = item.url && safeURL(item.url) ? `<a class="text" href="${escapeHTML(item.url)}">${text}</a>` : `<span class="text">${text}</span>`;

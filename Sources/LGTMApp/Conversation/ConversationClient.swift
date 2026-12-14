@@ -23,8 +23,8 @@ enum ConversationClient {
           repository(owner: $owner, name: $name) {
             viewerPermission
             pullRequest(number: $number) {
-              url updatedAt state isDraft mergeable mergeStateStatus reviewDecision author { \(actorFields) }
-              title body headRefName baseRefName \(subjectFields)
+              url createdAt updatedAt state isDraft mergeable mergeStateStatus reviewDecision author { \(actorFields) }
+              title body bodyHTML headRefName baseRefName \(subjectFields)
               reviewRequests(first: 20) { nodes { requestedReviewer { \(reviewerFields) } } }
               latestReviews(first: 30) { nodes { author { \(actorFields) } state } }
               commits(last: 1) { nodes { commit { statusCheckRollup { state contexts(first: 50) { nodes {
@@ -33,9 +33,9 @@ enum ConversationClient {
                 ... on StatusContext { context state targetUrl }
               } } } } } }
               reviewThreads(first: 100) { nodes {
-                id isResolved isOutdated path line originalLine viewerCanReply viewerCanResolve viewerCanUnresolve
+                id isResolved isOutdated path line originalLine startLine originalStartLine viewerCanReply viewerCanResolve viewerCanUnresolve
                 comments(first: 50) { nodes {
-                  id author { \(actorFields) } body createdAt url diffHunk pullRequestReview { id } \(commentAbilities)
+                  id author { \(actorFields) } body bodyHTML createdAt url diffHunk pullRequestReview { id } \(commentAbilities)
                 } }
               } }
               timelineItems(last: 100, itemTypes: [ISSUE_COMMENT, PULL_REQUEST_REVIEW, PULL_REQUEST_COMMIT,
@@ -43,8 +43,8 @@ enum ConversationClient {
                 REOPENED_EVENT, HEAD_REF_FORCE_PUSHED_EVENT, LABELED_EVENT]) {
                 nodes {
                   __typename
-                  ... on IssueComment { id author { \(actorFields) } body createdAt url \(commentAbilities) }
-                  ... on PullRequestReview { id author { \(actorFields) } body state submittedAt createdAt url
+                  ... on IssueComment { id author { \(actorFields) } body bodyHTML createdAt url \(commentAbilities) }
+                  ... on PullRequestReview { id author { \(actorFields) } body bodyHTML state submittedAt createdAt url
                     viewerCanUpdate viewerCanReact \(reactionFields) }
                   ... on PullRequestCommit { id url commit { abbreviatedOid messageHeadline committedDate
                     author { user { \(actorFields) } name } } }
@@ -70,11 +70,11 @@ enum ConversationClient {
           repository(owner: $owner, name: $name) {
             viewerPermission
             issue(number: $number) {
-              url updatedAt state stateReason title body author { \(actorFields) } \(subjectFields)
+              url createdAt updatedAt state stateReason title body bodyHTML author { \(actorFields) } \(subjectFields)
               timelineItems(last: 100, itemTypes: [ISSUE_COMMENT, CLOSED_EVENT, REOPENED_EVENT, LABELED_EVENT]) {
                 nodes {
                   __typename
-                  ... on IssueComment { id author { \(actorFields) } body createdAt url \(commentAbilities) }
+                  ... on IssueComment { id author { \(actorFields) } body bodyHTML createdAt url \(commentAbilities) }
                   ... on ClosedEvent { id createdAt actor { \(actorFields) } url stateReason }
                   ... on ReopenedEvent { id createdAt actor { \(actorFields) } }
                   ... on LabeledEvent { id createdAt actor { \(actorFields) } label { name color } }
@@ -102,9 +102,11 @@ enum ConversationClient {
             reviewDecision: pr.reviewDecision)
         conversation.title = pr.title ?? ""
         conversation.body = pr.body ?? ""
+        conversation.bodyHTML = pr.bodyHTML
         conversation.headRef = pr.headRefName
         conversation.baseRef = pr.baseRefName
         conversation.author = pr.author?.actor
+        conversation.createdAt = pr.createdAt
         applySubject(from: data, to: &conversation)
         conversation.can.review = !conversation.viewerDidAuthor && conversation.can.comment && pr.state == "OPEN"
         conversation.reviewers = reviewers(pr)
@@ -123,6 +125,8 @@ enum ConversationClient {
             url: issue.url, updatedAt: issue.updatedAt, viewer: payload?.viewer?.login ?? "", state: issue.state, isDraft: false,
             isIssue: true, stateReason: issue.stateReason, title: issue.title, body: issue.body, mergeable: "UNKNOWN")
         conversation.author = issue.author?.actor
+        conversation.bodyHTML = issue.bodyHTML
+        conversation.createdAt = issue.createdAt
         applySubject(from: data, to: &conversation)
         conversation.items = TimelineBuilder(url: issue.url, nodes: issue.timelineItems.nodes, threads: []).items()
         return conversation
@@ -229,9 +233,12 @@ private struct TimelineBuilder {
                 byReview[reviewId, default: []].append(part)
             }
         }
+        // A merged PR can't reopen, so a closing at or after its merge is the merge's own, which GitHub doesn't show.
+        let mergedAt = nodes.filter { $0.__typename == "MergedEvent" }.compactMap(\.createdAt).min()
         var items: [TimelineItem] = []
         for node in nodes {
             guard var item = item(for: node) else { continue }
+            if item.kind == .closed, let mergedAt, item.at >= mergedAt { continue }
             if item.kind == .commits, let last = items.last, last.kind == .commits {
                 items[items.count - 1] = merged(last, item)
                 continue
@@ -283,6 +290,7 @@ private struct TimelineBuilder {
                     reply: thread.viewerCanReply ?? false, resolve: thread.viewerCanResolve ?? false,
                     unresolve: thread.viewerCanUnresolve ?? false),
                 path: thread.path, line: thread.line ?? thread.originalLine,
+                startLine: thread.line != nil ? thread.startLine : thread.originalStartLine,
                 isResolved: thread.isResolved, isOutdated: thread.isOutdated, hunk: hunk,
                 comments: isOrigin ? comments.map(\.comment) : grouped[reviewId] ?? [],
                 replyTo: isOrigin ? nil : first.comment)
@@ -312,6 +320,7 @@ private struct TimelineBuilder {
         case "IssueComment":
             guard let at else { return nil }
             var item = TimelineItem(id: id, kind: .comment, at: at, actor: actor, url: node.url, body: node.body ?? "")
+            item.bodyHTML = node.bodyHTML
             item.can = node.abilities
             item.reactions = node.reactionGroups.reactions
             return item
@@ -320,6 +329,7 @@ private struct TimelineBuilder {
             var item = TimelineItem(
                 id: id, kind: .review, at: at, actor: actor, url: node.url,
                 body: (node.body ?? "").trimmingCharacters(in: .whitespacesAndNewlines), verdict: node.state)
+            item.bodyHTML = node.bodyHTML
             item.can = node.abilities
             item.can.delete = false
             item.reactions = node.reactionGroups.reactions
@@ -467,6 +477,7 @@ enum ConversationResponse {
         var id: String
         var author: Actor?
         var body: String
+        var bodyHTML: String?
         var createdAt: Date
         var url: String?
         var diffHunk: String?
@@ -480,7 +491,7 @@ enum ConversationResponse {
             ConversationComment(
                 id: id, author: author?.actor ?? GitHubActor(login: "ghost", isBot: false), body: body, at: createdAt, url: url,
                 can: CommentAbilities(update: viewerCanUpdate ?? false, delete: viewerCanDelete ?? false, react: viewerCanReact ?? false),
-                reactions: reactionGroups.reactions)
+                reactions: reactionGroups.reactions, bodyHTML: bodyHTML)
         }
     }
     struct Thread: Decodable {
@@ -493,6 +504,8 @@ enum ConversationResponse {
         var path: String
         var line: Int?
         var originalLine: Int?
+        var startLine: Int?
+        var originalStartLine: Int?
         var comments: Connection<Comment>
     }
 
@@ -518,6 +531,7 @@ enum ConversationResponse {
         var author: Actor?
         var actor: Actor?
         var body: String?
+        var bodyHTML: String?
         var state: String?
         var submittedAt: Date?
         var createdAt: Date?
@@ -595,6 +609,7 @@ enum ConversationResponse {
 
     struct PullRequest: Decodable {
         var url: String
+        var createdAt: Date?
         var updatedAt: Date
         var state: String
         var isDraft: Bool
@@ -604,6 +619,7 @@ enum ConversationResponse {
         var author: Actor?
         var title: String?
         var body: String?
+        var bodyHTML: String?
         var headRefName: String?
         var baseRefName: String?
         var reviewRequests: Connection<Request>
@@ -615,11 +631,13 @@ enum ConversationResponse {
 
     struct Issue: Decodable {
         var url: String
+        var createdAt: Date?
         var updatedAt: Date
         var state: String
         var stateReason: String?
         var title: String
         var body: String
+        var bodyHTML: String?
         var author: Actor?
         var timelineItems: Connection<Node>
     }

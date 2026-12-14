@@ -423,6 +423,7 @@ extension PRConversation {
         case .editPullRequest(_, let title, let body), .editIssue(_, let title, let body):
             copy.title = title
             copy.body = body
+            copy.bodyHTML = nil
         }
         return copy
     }
@@ -458,10 +459,11 @@ extension PRConversation {
 
     private mutating func setBody(of id: String, to body: String) {
         for index in items.indices {
-            if items[index].id == id { items[index].body = body }
+            if items[index].id == id { (items[index].body, items[index].bodyHTML) = (body, nil) }
             for thread in items[index].threads.indices {
                 for c in items[index].threads[thread].comments.indices where items[index].threads[thread].comments[c].id == id {
                     items[index].threads[thread].comments[c].body = body
+                    items[index].threads[thread].comments[c].bodyHTML = nil
                 }
             }
         }

@@ -24,6 +24,29 @@ function isBlockStart(lines, i) {
     /^\s{0,3}([-*_])(\s*\1){2,}\s*$/.test(line) || isTableStart(lines, i);
 }
 
+const UNSAFE_TAGS = "script, style, iframe, frame, object, embed, form, link, meta, base, textarea, select, button";
+const URL_ATTRIBUTES = new Set(["href", "src", "srcset", "poster", "action", "formaction", "xlink:href", "background"]);
+
+// GitHub's own rendering (bodyHTML), already sanitized there; this drops anything that could run or navigate here anyway.
+function cleanGitHubHTML(html) {
+  const template = document.createElement("template");
+  template.innerHTML = html;
+  for (const element of template.content.querySelectorAll(UNSAFE_TAGS)) element.remove();
+  for (const element of template.content.querySelectorAll("*")) {
+    if (element.tagName === "INPUT" && element.type !== "checkbox") { element.remove(); continue; }
+    for (const { name, value } of [...element.attributes]) {
+      const lower = name.toLowerCase();
+      if (lower.startsWith("on") || (URL_ATTRIBUTES.has(lower) && !safeURL(value.trim()) && !value.startsWith("#"))) element.removeAttribute(name);
+    }
+    if (element.tagName === "INPUT") element.disabled = true;
+    if (element.tagName === "IMG" && localImages.has(element.getAttribute("src"))) element.src = localImages.get(element.getAttribute("src"));
+  }
+  return template.innerHTML;
+}
+
+// Images uploaded from this page, shown from memory until GitHub serves them.
+const localImages = new Map();
+
 function renderMarkdown(source) {
   return renderBlocks(source.replace(/<!--[\s\S]*?-->/g, "").replace(/\r\n?/g, "\n").split("\n"));
 }
@@ -143,8 +166,10 @@ function inline(text) {
   let html = text.replace(/(`+)([^`]|[^`][\s\S]*?[^`])\1(?!`)/g,
     (_, ticks, code) => stashHTML(stash, `<code>${escapeHTML(code.trim())}</code>`));
   html = escapeHTML(html);
-  html = html.replace(/!?\[([^\]]*)\]\(([^)\s]+)[^)]*\)/g, (whole, label, url) =>
-    safeURL(url) ? stashHTML(stash, `<a href="${url}">${label || "image"}</a>`) : whole);
+  html = html.replace(/!\[([^\]]*)\]\(([^)\s]+)[^)]*\)/g, (whole, alt, url) =>
+    safeURL(url) ? stashHTML(stash, `<a href="${url}"><img src="${localImages.get(url) || url}" alt="${alt}"></a>`) : whole);
+  html = html.replace(/\[([^\]]*)\]\(([^)\s]+)[^)]*\)/g, (whole, label, url) =>
+    safeURL(url) ? stashHTML(stash, `<a href="${url}">${label || url}</a>`) : whole);
   html = html.replace(/(^|[\s(])(https?:\/\/[^\s<)]*[^\s<).,;:!?])/g,
     (_, before, url) => before + stashHTML(stash, `<a href="${url}">${url}</a>`));
   html = html.replace(/(\*\*|__)(?=\S)([\s\S]*?\S)\1/g, "<strong>$2</strong>");

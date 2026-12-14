@@ -167,4 +167,6 @@ window.lgtm = {
     if (!state.editingHeader) renderHeader();
   },
   actionDone(result) { actionDone(result); },
+  uploadDone(result) { uploadDone(result); },
+  previewDone(result) { previewDone(result); },
 };

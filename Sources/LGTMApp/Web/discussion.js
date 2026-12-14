@@ -19,10 +19,6 @@ const REACTIONS = {
   THUMBS_UP: "👍", THUMBS_DOWN: "👎", LAUGH: "😄", HOORAY: "🎉", CONFUSED: "😕", HEART: "❤️", ROCKET: "🚀", EYES: "👀",
 };
 
-const SMILEY = `<svg viewBox="0 0 16 16" width="15" height="15" aria-hidden="true" fill="none" stroke="currentColor" ` +
-  `stroke-width="1.4" stroke-linecap="round"><circle cx="8" cy="8" r="6.3"/><path d="M5.3 9.7c.7.8 1.6 1.2 2.7 1.2s2-.4 2.7-1.2"/>` +
-  `<circle cx="5.9" cy="6.4" r=".55" fill="currentColor"/><circle cx="10.1" cy="6.4" r=".55" fill="currentColor"/></svg>`;
-
 function conversationDoc() {
   return state.timeline && state.timeline.conversation;
 }
@@ -44,46 +40,152 @@ function actionDone(result) {
   renderTimeline();
 }
 
-// MARK: - Status box and composer, above the newest activity
+// MARK: - Readiness summary, at the top of the Overview
+
+const readiness = { panel: null };   // the expanded cell: "checks" or "approvals"
 
 function discussionHTML(conv) {
-  return statusBoxHTML(conv) + composerHTML(conv);
+  return composerHTML(conv);
 }
 
-function statusBoxHTML(conv) {
-  if (conv.isIssue || conv.state !== "OPEN") return "";
+// GitHub's compact merge box: what blocks the merge and the next action, over checks, comments and approvals.
+function readinessHTML() {
+  const conv = conversationDoc();
+  if (!conv || conv.isIssue) return "";
+  if (conv.state !== "OPEN") return endedHTML(conv);
   const can = conv.can || {};
-  let icon = "ready", title = "", detail = "", buttons = "";
-  if (conv.isDraft) {
-    icon = "draft";
-    title = "This pull request is still a work in progress";
-    detail = "Draft pull requests can't be merged.";
-    if (can.update) buttons = `<button class="primary" data-action="pr-ready">Ready for review</button>`;
-  } else {
-    [icon, title, detail] = mergeSummary(conv);
-    if (can.merge) {
-      const ready = icon === "ready";
-      buttons = `<button class="${ready ? "merge" : ""}" data-action="pr-merge" title="Merge with the repo’s method (⇧⌘M)">Merge…</button>`;
-    }
-    if (can.update) buttons = `<button class="link muted-link" data-action="pr-draft">Convert to draft</button>` + buttons;
+  const [tone, icon, title, detail] = readinessStatus(conv);
+  const requested = (conv.reviewers || []).some((r) => r.verdict === "REQUESTED" && r.reviewer.login === conv.viewer);
+  let buttons = "";
+  if (conv.isDraft && can.update) buttons += `<button data-action="pr-ready">Ready for review</button>`;
+  if (requested && can.review) buttons += `<button data-action="rd-review">Start your review</button>`;
+  if (can.merge && !conv.isDraft) {
+    buttons += `<button class="${tone === "success" ? "primary" : ""}" data-action="pr-merge" title="Merge with the repo’s method (⇧⌘M)">Merge pull request…</button>`;
   }
-  return `<div class="tl-item status-box"><span class="sb-icon ${icon}"></span><div class="tl-card"><div class="sb-row">` +
-    `<div class="sb-text"><b>${escapeHTML(title)}</b>${detail ? `<span>${escapeHTML(detail)}</span>` : ""}</div>` +
-    `<div class="sb-actions">${buttons}</div></div></div></div>`;
+  const panel = readiness.panel === "checks" ? checksPanelHTML(conv) : readiness.panel === "approvals" ? approvalsPanelHTML(conv) : "";
+  return `<div class="readiness"><div class="rd-top"><span class="rd-icon ${tone}"><span>${octicon(icon)}</span></span>` +
+    `<div class="rd-text"><b>${title}</b>${detail ? `<span>${detail}</span>` : ""}</div><div class="rd-actions">${buttons}</div></div>` +
+    `<div class="rd-cells">${checksCellHTML(conv)}${commentsCellHTML(conv)}${approvalsCellHTML(conv)}</div>${panel}</div>`;
 }
 
-function mergeSummary(conv) {
-  const review = { APPROVED: "Approved.", CHANGES_REQUESTED: "Changes were requested.", REVIEW_REQUIRED: "A review is required." }[conv.reviewDecision] || "";
-  if (conv.mergeable === "CONFLICTING") return ["blocked", "This branch has conflicts", "Resolve them before merging."];
-  switch (conv.mergeStateStatus) {
-    case "CLEAN": return ["ready", "Ready to merge", review || "All checks have passed."];
-    case "BEHIND": return ["warn", "This branch is out of date", "Update it with the base branch to merge."];
-    case "UNSTABLE": return ["warn", "Some checks were not successful", review];
-    case "BLOCKED": return ["blocked", "Merging is blocked", review || "Required checks or reviews are missing."];
-    case "HAS_HOOKS": return ["ready", "Ready to merge", review];
-    default: return ["pending", "Checking whether this can merge…", review];
-  }
+function checkCounts(conv) {
+  const counts = { failed: 0, pending: 0, passed: 0, skipped: 0 };
+  for (const check of conv.checks || []) counts[check.state]++;
+  return counts;
 }
+
+// Failed optional checks don't block a mergeable PR, so the merge state is read before the checks.
+// What ended the PR: "Merged, gcamp merged in abc1234 5 days ago." or its closing.
+function endedHTML(conv) {
+  const merged = conv.state === "MERGED";
+  const event = conv.items.find((item) => item.kind === (merged ? "merged" : "closed"));
+  const actor = event && event.actor ? `<b>${escapeHTML(event.actor.login)}</b> ` : "";
+  const when = event ? ` ${timeLinkHTML(event.at, event.url)}.` : "";
+  const detail = merged
+    ? `${actor}merged${event && event.detail ? ` in <code>${escapeHTML(event.detail)}</code>` : ""}${when}`
+    : `${actor}closed this pull request${when}`;
+  return `<div class="readiness"><div class="rd-top"><span class="rd-icon ${merged ? "done" : "danger"}"><span>` +
+    `${octicon(merged ? "git-merge" : "git-pull-request-closed")}</span></span>` +
+    `<div class="rd-text"><b>${merged ? "Merged" : "Closed"}</b><span>${detail}</span></div></div></div>`;
+}
+
+function readinessStatus(conv) {
+  const checks = checkCounts(conv);
+  const plural = (n, word) => `${n} ${word}${n === 1 ? "" : "s"}`;
+  // A reviewer sees their own part first, as on GitHub.
+  if (!conv.viewerDidAuthor && !conv.isDraft) {
+    const mine = (conv.reviewers || []).find((r) => r.reviewer.login === conv.viewer);
+    if (mine && mine.verdict === "REQUESTED") return ["attention", "clock", "Review requested", "Your review has been requested."];
+    if (mine && mine.verdict !== "DISMISSED") return ["success", "check", "Review submitted", "You’re all set, thanks for your time!"];
+  }
+  if (conv.isDraft) return ["neutral", "git-pull-request-draft", "Draft", "This pull request is still a work in progress and can’t be merged."];
+  if (conv.mergeable === "CONFLICTING") return ["danger", "x", "Conflicts must be resolved", "This branch has conflicts with the base branch."];
+  if (conv.mergeStateStatus === "CLEAN" || conv.mergeStateStatus === "HAS_HOOKS") return ["success", "check", "Ready to merge", "No action needed."];
+  if (conv.mergeStateStatus === "UNSTABLE") return ["success", "check", "Ready to merge", "Some optional checks failed, but nothing blocks merging."];
+  if (conv.reviewDecision === "CHANGES_REQUESTED") return ["danger", "x", "Changes requested", "Address the requested changes before merging."];
+  if (checks.failed) return ["danger", "x", "Checks failing", `${plural(checks.failed, "check")} failed.`];
+  if (conv.mergeStateStatus === "BEHIND") return ["attention", "clock", "Required to update", "Update your branch with the base branch before merging."];
+  if (conv.reviewDecision === "REVIEW_REQUIRED") return ["attention", "clock", "Approval required", "Request an approving review before this can merge."];
+  if (checks.pending) return ["attention", "clock", "Checks in progress", `${plural(checks.pending, "check")} haven’t finished yet.`];
+  if (conv.mergeStateStatus === "BLOCKED") return ["danger", "x", "Merging is blocked", "Required checks or reviews are missing."];
+  return ["neutral", "clock", "Checking mergeability…", ""];
+}
+
+function cellHTML(key, action, title, detail, segments, trailing) {
+  const shown = segments.filter(([count]) => count > 0);
+  const bar = shown.length ? shown.map(([count, tone]) => `<span class="${tone}" style="flex: ${count}"></span>`).join("") : `<span style="flex: 1"></span>`;
+  return `<button class="rd-cell${readiness.panel === key ? " on" : ""}" data-action="${action}" data-panel="${key}">` +
+    `<span class="rd-label"><b>${title}</b>${detail ? `<span>${detail}</span>` : ""}<span class="spacer"></span>${octicon(trailing, 14)}</span>` +
+    `<span class="rd-bar">${bar}</span></button>`;
+}
+
+function checksCellHTML(conv) {
+  const c = checkCounts(conv);
+  const detail = c.failed ? `${c.failed} failing` : c.pending ? `${c.pending} in progress` : (conv.checks || []).length ? "" : "None";
+  return cellHTML("checks", "rd-toggle", "Checks", detail,
+    [[c.passed, "success"], [c.failed, "danger"], [c.pending, "attention"], [c.skipped, "neutral"]],
+    readiness.panel === "checks" ? "chevron-down" : "chevron-right");
+}
+
+function commentsCellHTML(conv) {
+  const threads = new Set(conv.items.flatMap((item) => item.threads.map((thread) => thread.threadId)));
+  const unresolved = conv.unresolvedThreads || 0;
+  const resolved = Math.max(threads.size - unresolved, 0);
+  const detail = unresolved ? `${unresolved} unresolved` : "";
+  return cellHTML("comments", "rd-comments", "Comments", detail, [[resolved, "success"], [unresolved, "neutral"]], "chevron-right");
+}
+
+function approvalsCellHTML(conv) {
+  const count = (verdict) => (conv.reviewers || []).filter((r) => r.verdict === verdict).length;
+  const [approved, changes, requested] = ["APPROVED", "CHANGES_REQUESTED", "REQUESTED"].map(count);
+  const required = conv.reviewDecision === "REVIEW_REQUIRED";
+  const stillRequired = required && !requested ? 1 : 0;
+  const detail = changes ? `${changes} requested changes` : requested ? `${requested} pending` : stillRequired ? "1 still required" : "";
+  return cellHTML("approvals", "rd-toggle", "Approvals", detail,
+    [[approved, "success"], [changes, "danger"], [requested, "neutral"], [stillRequired, "attention"]],
+    readiness.panel === "approvals" ? "chevron-down" : "chevron-right");
+}
+
+const CHECK_ICONS = { failed: ["x-circle-fill", "danger"], pending: ["dot-fill", "attention"], passed: ["check-circle-fill", "success"], skipped: ["skip", "neutral"] };
+
+function checksPanelHTML(conv) {
+  const rows = (conv.checks || []).map((check) => {
+    const [icon, tone] = CHECK_ICONS[check.state] || CHECK_ICONS.pending;
+    const link = check.url && safeURL(check.url) ? `<a class="gh" href="${escapeHTML(check.url)}">Details</a>` : "";
+    return `<div class="rd-row"><span class="rd-glyph ${tone}">${octicon(icon)}</span><span class="name" title="${escapeHTML(check.name)}">` +
+      `${escapeHTML(check.name)}</span>${link}</div>`;
+  }).join("");
+  return `<div class="rd-panel">${rows || `<div class="rd-empty">No checks ran on this pull request.</div>`}</div>`;
+}
+
+const VERDICT_ROWS = {
+  REQUESTED: ["dot-fill", "attention", "Awaiting review"], APPROVED: ["check", "success", "Approved"],
+  CHANGES_REQUESTED: ["file-diff", "danger", "Requested changes"], COMMENTED: ["comment", "neutral", "Commented"],
+  DISMISSED: ["x", "neutral", "Dismissed"],
+};
+
+function approvalsPanelHTML(conv) {
+  const rows = (conv.reviewers || []).map(({ reviewer, verdict }) => {
+    const [icon, tone, text] = VERDICT_ROWS[verdict] || VERDICT_ROWS.COMMENTED;
+    return `<div class="rd-row">${avatarHTML(reviewer, true)}<span class="name">${actorHTML(reviewer)}</span>` +
+      `<span class="rd-verdict ${tone}">${octicon(icon)}${text}</span></div>`;
+  }).join("");
+  return `<div class="rd-panel">${rows || `<div class="rd-empty">No reviewers yet.</div>`}</div>`;
+}
+
+// The Comments cell jumps to the unresolved conversations.
+function showUnresolved() {
+  commentView.filter = "unresolved";
+  renderTimeline();
+  scrollToComments();
+}
+
+function scrollToComments() {
+  const head = document.querySelector(".cm-head");
+  if (head) document.getElementById("main").scrollTop += head.getBoundingClientRect().top - 12;
+}
+
+// MARK: - Composer
 
 function composerHTML(conv) {
   const can = conv.can || {};
@@ -101,20 +203,21 @@ function composerHTML(conv) {
   if (!can.comment) {
     body = `<div class="cmp-locked">This conversation is locked; only collaborators can comment.</div>`;
   } else if (discussion.preview) {
-    body = `<div class="cmp-preview md">${hasText ? renderMarkdown(githubMarkdown(text)) : `<span class="h-empty">Nothing to preview</span>`}</div>`;
+    body = `<div class="cmp-preview md">${hasText ? previewHTML(text) : `<span class="h-empty">Nothing to preview</span>`}</div>`;
   } else {
     const placeholder = reviewing ? "Leave a review comment" : "Leave a comment";
     body = `<textarea id="cmp-text" class="cmp-text" placeholder="${placeholder}">${escapeHTML(text)}</textarea>`;
   }
   const verdicts = reviewing ? verdictsHTML() : "";
-  const hint = can.comment ? `<span class="cmp-hint">Markdown supported · ⌘↩ to ${reviewing ? "submit" : "comment"}</span>` : "";
+  const hint = can.comment ? attachButtonHTML("cmp-text") + `<span class="spacer"></span>` +
+    `<span class="cmp-hint">${octicon("markdown")}Markdown is supported · ⌘↩ to ${reviewing ? "submit" : "comment"}</span>` : "";
   const primary = !can.comment ? "" : reviewing
     ? `<button class="primary" data-action="cmp-review"${hasText || discussion.verdict === "APPROVE" ? "" : " disabled"}>Submit review</button>`
     : `<button class="primary" data-action="cmp-comment"${hasText ? "" : " disabled"}>Comment</button>`;
   const state = reviewing ? "" : stateButtonHTML(conv, noun, hasText);
   const head = `<div class="cmp-head"><div class="tabs">${tabs}</div>${modes}</div>`;
-  return `<div class="tl-item composer">${avatarHTML(viewerActor(conv))}<div class="tl-card">${can.comment ? head : ""}` +
-    `<div class="cmp-body">${body}</div>${verdicts}<div class="cmp-foot">${hint}<span class="spacer"></span>${state}${primary}</div></div></div>`;
+  return `<div class="tl-item composer"><div class="tl-card">${can.comment ? head : ""}<div class="cmp-body">${body}</div>${verdicts}` +
+    `${hint ? `<div class="cmp-hint-row">${hint}</div>` : ""}</div><div class="cmp-foot"><span class="spacer"></span>${state}${primary}</div></div>`;
 }
 
 function viewerActor(conv) {
@@ -137,20 +240,20 @@ function stateButtonHTML(conv, noun, hasText) {
   const can = conv.can || {};
   if (conv.state === "OPEN" && can.close) {
     const label = hasText && can.comment ? "Close with comment" : `Close ${noun}`;
-    if (!conv.isIssue) return `<button class="state-btn" data-action="cmp-close"><span class="glyph closed"></span>${label}</button>`;
+    if (!conv.isIssue) return `<button class="state-btn" data-action="cmp-close">${octicon(conv.isIssue ? "issue-closed" : "git-pull-request-closed", 16, "closed")}${label}</button>`;
     const open = discussion.menu === "close";
     const menu = open ? `<div class="menu up">` +
-      `<button data-action="cmp-close" data-reason="COMPLETED"><span class="glyph completed"></span><span><b>Close as completed</b>` +
+      `<button data-action="cmp-close" data-reason="COMPLETED">${octicon("issue-closed", 16, "completed")}<span><b>Close as completed</b>` +
       `<span>Done, closed, fixed, resolved</span></span></button>` +
-      `<button data-action="cmp-close" data-reason="NOT_PLANNED"><span class="glyph not-planned"></span><span><b>Close as not planned</b>` +
+      `<button data-action="cmp-close" data-reason="NOT_PLANNED">${octicon("skip", 16, "not-planned")}<span><b>Close as not planned</b>` +
       `<span>Won't fix, can't repro, duplicate, stale</span></span></button></div>` : "";
     return `<span class="split menu-wrap"><button class="state-btn" data-action="cmp-close" data-reason="COMPLETED">` +
-      `<span class="glyph completed"></span>${label}</button><button class="state-btn caret" data-action="menu" data-menu="close" ` +
-      `title="Choose a reason">▾</button>${menu}</span>`;
+      `${octicon("issue-closed", 16, "completed")}${label}</button><button class="state-btn caret" data-action="menu" data-menu="close" ` +
+      `title="Choose a reason">${octicon("triangle-down")}</button>${menu}</span>`;
   }
   if (conv.state === "CLOSED" && can.reopen) {
     const label = hasText && can.comment ? "Reopen with comment" : `Reopen ${noun}`;
-    return `<button class="state-btn" data-action="cmp-reopen"><span class="glyph reopen"></span>${label}</button>`;
+    return `<button class="state-btn" data-action="cmp-reopen">${octicon(conv.isIssue ? "issue-reopened" : "git-pull-request", 16, "reopen")}${label}</button>`;
   }
   return "";
 }
@@ -161,17 +264,16 @@ function commentKind(kind) {
   return { comment: "IssueComment", review: "PullRequestReview", thread: "PullRequestReviewComment" }[kind];
 }
 
-// The header's trailing controls: add a reaction, then Edit and Delete behind "⋯".
-function commentToolsHTML(id, kind, can, pending) {
+// The header's "⋯" menu: copy the link, then Edit and Delete when GitHub allows them. Reactions sit under the body.
+function commentToolsHTML(id, kind, can, pending, url) {
   if (pending) return `<span class="sending">Sending…</span>`;
   can = can || {};
-  const react = can.react ? reactionPickerHTML(id) : "";
-  const items = (can.update ? `<button data-action="c-edit" data-id="${escapeHTML(id)}" data-kind="${kind}">Edit</button>` : "") +
-    (can.delete ? `<button class="danger" data-action="c-delete" data-id="${escapeHTML(id)}" data-kind="${kind}">Delete</button>` : "");
+  const items = (url ? `<button data-action="copy" data-copy="${escapeHTML(url)}">${octicon("link-external")}<span>Copy link</span></button>` : "") +
+    (can.update ? `<button data-action="c-edit" data-id="${escapeHTML(id)}" data-kind="${kind}">${octicon("pencil")}<span>Edit</span></button>` : "") +
+    (can.delete ? `<button class="danger" data-action="c-delete" data-id="${escapeHTML(id)}" data-kind="${kind}">${octicon("x")}<span>Delete</span></button>` : "");
   const menuId = "c:" + id;
-  const menu = items ? `<span class="menu-wrap"><button class="icon-btn" data-action="menu" data-menu="${escapeHTML(menuId)}" ` +
-    `title="More">⋯</button>${discussion.menu === menuId ? `<div class="menu">${items}</div>` : ""}</span>` : "";
-  return react + menu;
+  return items ? `<span class="menu-wrap"><button class="icon-btn" data-action="menu" data-menu="${escapeHTML(menuId)}" ` +
+    `title="More">${octicon("kebab-horizontal")}</button>${discussion.menu === menuId ? `<div class="menu">${items}</div>` : ""}</span>` : "";
 }
 
 function reactionPickerHTML(id) {
@@ -180,7 +282,7 @@ function reactionPickerHTML(id) {
     ? `<div class="menu palette">${Object.entries(REACTIONS).map(([content, emoji]) =>
       `<button data-action="react" data-id="${escapeHTML(id)}" data-content="${content}" title="${content.toLowerCase().replace("_", " ")}">${emoji}</button>`).join("")}</div>` : "";
   return `<span class="menu-wrap"><button class="icon-btn" data-action="menu" data-menu="${escapeHTML(menuId)}" title="Add a reaction">` +
-    `${SMILEY}</button>${palette}</span>`;
+    `${octicon("smiley")}</button>${palette}</span>`;
 }
 
 function reactionsHTML(id, groups, canReact) {
@@ -201,25 +303,26 @@ function isEditing(id) {
 function editFormHTML() {
   const edit = discussion.editing;
   return `<div class="edit-form"><textarea id="ed-text" class="cmp-text">${escapeHTML(edit.text)}</textarea>` +
-    `<div class="actions"><button data-action="c-edit-cancel">Cancel</button>` +
+    `<div class="actions">${attachButtonHTML("ed-text")}<span class="spacer"></span><button data-action="c-edit-cancel">Cancel</button>` +
     `<button class="primary" data-action="c-edit-save">Update comment</button></div></div>`;
 }
 
 // MARK: - Review threads: reply and resolve
 
+// GitHub's reply bar: a field that opens the reply box, and Resolve beside it.
 function threadFooterHTML(thread) {
   const can = thread.can || {};
   const draft = discussion.replies[thread.id];
   const resolve = thread.isResolved
-    ? (can.unresolve ? `<button data-action="th-unresolve" data-id="${escapeHTML(thread.threadId)}">Unresolve conversation</button>` : "")
-    : (can.resolve ? `<button data-action="th-resolve" data-id="${escapeHTML(thread.threadId)}">Resolve conversation</button>` : "");
+    ? (can.unresolve ? `<button data-action="th-unresolve" data-id="${escapeHTML(thread.threadId)}">Unresolve</button>` : "")
+    : (can.resolve ? `<button data-action="th-resolve" data-id="${escapeHTML(thread.threadId)}">Resolve</button>` : "");
   if (draft != null && can.reply) {
-    return `<div class="th-reply"><textarea id="rp-${escapeHTML(thread.id)}" class="cmp-text small" placeholder="Reply…">${escapeHTML(draft)}</textarea>` +
-      `<div class="actions">${resolve}<span class="spacer"></span><button data-action="th-reply-cancel" data-id="${escapeHTML(thread.id)}">Cancel</button>` +
+    return `<div class="th-reply"><textarea id="rp-${escapeHTML(thread.id)}" class="cmp-text small" placeholder="Write a reply">${escapeHTML(draft)}</textarea>` +
+      `<div class="actions">${resolve}${attachButtonHTML("rp-" + thread.id)}<span class="spacer"></span><button data-action="th-reply-cancel" data-id="${escapeHTML(thread.id)}">Cancel</button>` +
       `<button class="primary" data-action="th-reply-send" data-id="${escapeHTML(thread.id)}" data-thread="${escapeHTML(thread.threadId)}">Reply</button></div></div>`;
   }
   if (!can.reply && !resolve) return "";
-  const reply = can.reply ? `<button class="reply-stub" data-action="th-reply-open" data-id="${escapeHTML(thread.id)}">Reply…</button>` : `<span class="spacer"></span>`;
+  const reply = can.reply ? `<button class="reply-stub" data-action="th-reply-open" data-id="${escapeHTML(thread.id)}">Write a reply</button>` : `<span class="spacer"></span>`;
   return `<div class="th-foot">${reply}${resolve}</div>`;
 }
 
@@ -238,10 +341,10 @@ function closeMenus() {
   return true;
 }
 
-// The description's reactions live in the header, the rest in the timeline.
+// The state menu, readiness summary and description's reactions live in the header, the rest in the timeline.
 function renderDiscussionViews(menuId) {
   const conv = conversationDoc();
-  if (menuId && conv && menuId === "rx:" + conv.id && !state.editingHeader) renderHeader();
+  if (menuId && (menuId === "state" || (conv && menuId === "rx:" + conv.id)) && !state.editingHeader) renderHeader();
   renderTimeline();
 }
 
@@ -342,11 +445,35 @@ function handleDiscussionAction(element) {
     case "cmp-close": submitComposer("close", element.dataset.reason); return true;
     case "cmp-reopen": submitComposer("reopen"); return true;
     case "cmp-review": submitReview(); return true;
-    case "pr-ready": sendRequest({ action: "ready" }); return true;
+    case "pr-ready": discussion.menu = null; sendRequest({ action: "ready" }); renderDiscussionViews("state"); return true;
     case "pr-draft":
+      discussion.menu = null;
+      renderDiscussionViews("state");
       if (confirm("Convert this pull request to a draft? Code owners are no longer asked to review until it is ready.")) sendRequest({ action: "draft" });
       return true;
     case "pr-merge": post({ type: "merge" }); return true;
+    case "attach-pick": pickFiles(element.dataset.field); return true;
+    case "cm-filter": commentView.filter = element.dataset.filter; renderTimeline(); return true;
+    case "cm-toggle": commentView[element.dataset.key] = !commentView[element.dataset.key]; renderTimeline(); return true;
+    case "cm-author": {
+      const login = element.dataset.login;
+      if (!commentView.authors.delete(login)) commentView.authors.add(login);
+      renderTimeline();
+      return true;
+    }
+    case "cm-sort": commentView.sort = element.dataset.sort; discussion.menu = null; renderTimeline(); return true;
+    case "rd-toggle":
+      readiness.panel = readiness.panel === element.dataset.panel ? null : element.dataset.panel;
+      if (!state.editingHeader) renderHeader();
+      return true;
+    case "rd-comments": showUnresolved(); return true;
+    case "rd-review":
+      discussion.mode = "review";
+      commentView.sort = "newest";
+      renderTimeline();
+      scrollToComments();
+      focusLater("cmp-text");
+      return true;
     case "c-edit": startCommentEdit(id, element.dataset.kind); return true;
     case "c-edit-save": saveCommentEdit(); return true;
     case "c-edit-cancel": cancelCommentEdit(); return true;
@@ -409,5 +536,123 @@ function handleDiscussionInput(event) {
 
 // A new thread starts with nothing typed.
 function resetDiscussion() {
+  Object.assign(attachments, { error: null, preview: null });
   Object.assign(discussion, { composer: "", mode: "comment", verdict: "COMMENT", preview: false, replies: {}, editing: null, menu: null });
+  Object.assign(commentView, { filter: "all", resolved: true, outdated: true, bots: true, authors: new Set() });
+  readiness.panel = null;
 }
+
+// MARK: - Attachments and GitHub's preview
+
+// Uploads in flight by id, the last refusal, and GitHub's rendering of the composer's text.
+const attachments = { next: 0, pending: {}, error: null, preview: null };
+
+function attachButtonHTML(fieldId) {
+  const error = attachments.error && attachments.error.field === fieldId
+    ? `<span class="attach-error">${octicon("alert-fill")}${escapeHTML(attachments.error.message)}</span>` : "";
+  return `<button class="link attach" data-action="attach-pick" data-field="${escapeHTML(fieldId)}">` +
+    `${octicon("paperclip")}Paste, drop, or click to add files</button>${error}`;
+}
+
+function pickFiles(fieldId) {
+  const input = document.createElement("input");
+  input.type = "file";
+  input.multiple = true;
+  input.accept = "image/png,image/jpeg,image/gif,image/webp,image/svg+xml,video/mp4,video/quicktime,video/webm";
+  input.addEventListener("change", () => {
+    const field = document.getElementById(fieldId);
+    if (field) attachFiles(field, input.files);
+  });
+  input.click();
+}
+
+// Each file leaves GitHub's "Uploading…" placeholder at the caret, replaced by its markdown once Swift has uploaded it.
+function attachFiles(field, files) {
+  attachments.error = null;
+  for (const file of files) {
+    const id = "up" + ++attachments.next;
+    const placeholder = `![Uploading ${file.name.replace(/[\[\]]/g, "")}…]()`;
+    const before = field.value.slice(0, field.selectionStart);
+    const text = (before && !before.endsWith("\n") ? "\n" : "") + placeholder + "\n";
+    field.setRangeText(text, field.selectionStart, field.selectionEnd, "end");
+    field.dispatchEvent(new Event("input", { bubbles: true }));
+    attachments.pending[id] = { placeholder, field: field.id, local: URL.createObjectURL(file) };
+    const reader = new FileReader();
+    reader.addEventListener("load", () => {
+      post({ type: "upload", id, name: file.name, data: String(reader.result).replace(/^data:[^,]*,/, "") });
+    });
+    reader.readAsDataURL(file);
+  }
+}
+
+function uploadDone(result) {
+  const upload = attachments.pending[result.id];
+  if (!upload) return;
+  delete attachments.pending[result.id];
+  const markdown = result.markdown || "";
+  const url = /\((https:[^)\s]+)\)$/.exec(markdown);
+  if (url) localImages.set(url[1], upload.local); else URL.revokeObjectURL(upload.local);
+  if (result.error) attachments.error = { field: upload.field, message: result.error };
+  replaceInField(upload.field, upload.placeholder, markdown);
+}
+
+// The draft behind a box is the truth; the box itself may have been re-rendered since the upload started.
+function replaceInField(fieldId, from, to) {
+  if (fieldId === "cmp-text") discussion.composer = replacePlaceholder(discussion.composer, from, to);
+  else if (fieldId === "ed-text" && discussion.editing) discussion.editing.text = replacePlaceholder(discussion.editing.text, from, to);
+  else if (fieldId.startsWith("rp-") && discussion.replies[fieldId.slice(3)] != null) {
+    discussion.replies[fieldId.slice(3)] = replacePlaceholder(discussion.replies[fieldId.slice(3)], from, to);
+  }
+  const field = document.getElementById(fieldId);
+  if (field && field.value.includes(from)) {
+    const caret = field.selectionStart;
+    field.value = replacePlaceholder(field.value, from, to);
+    if (document.activeElement === field) field.setSelectionRange(caret, caret);
+  }
+  renderTimeline();
+}
+
+// A failed upload takes its placeholder's line with it.
+function replacePlaceholder(text, from, to) {
+  return to ? text.replace(from, to) : text.replace(from + "\n", "").replace(from, "");
+}
+
+// GitHub renders the preview; the local renderer stands in until it answers.
+function previewHTML(text) {
+  const shown = attachments.preview;
+  if (shown && shown.text === text && shown.html != null) return cleanGitHubHTML(shown.html);
+  if (!shown || shown.text !== text) {
+    attachments.preview = { id: "pv" + ++attachments.next, text, html: null };
+    post({ type: "preview", id: attachments.preview.id, text });
+  }
+  return renderMarkdown(githubMarkdown(text));
+}
+
+function previewDone(result) {
+  const shown = attachments.preview;
+  if (!shown || shown.id !== result.id || result.error) return;
+  shown.html = result.html;
+  if (discussion.preview) renderTimeline();
+}
+
+function isCommentBox(element) {
+  return element && element.tagName === "TEXTAREA" && element.classList.contains("cmp-text");
+}
+
+document.addEventListener("paste", (event) => {
+  const files = event.clipboardData && event.clipboardData.files;
+  if (!isCommentBox(event.target) || !files || !files.length) return;
+  event.preventDefault();
+  attachFiles(event.target, files);
+});
+
+document.addEventListener("dragover", (event) => {
+  if (isCommentBox(event.target) && event.dataTransfer.types.includes("Files")) event.preventDefault();
+});
+
+document.addEventListener("drop", (event) => {
+  if (!isCommentBox(event.target) || !event.dataTransfer.files.length) return;
+  event.preventDefault();
+  event.target.focus();
+  attachFiles(event.target, event.dataTransfer.files);
+});
