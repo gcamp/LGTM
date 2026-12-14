@@ -21,7 +21,7 @@ enum SidebarStatus: String, CaseIterable, Hashable {
         }
     }
 
-    /// What `ReviewHub.needsAttention` counts: reviews to do and PRs waiting on the user.
+    /// The Needs Me preset: reviews to do and PRs waiting on the user.
     static let needsMe: Set<SidebarStatus> = [.notReviewed, .newCommits, .ciFailing, .changesRequested, .readyToMerge]
 
     /// Every status an item has; a draft PR carries both `.draft` and its review status. A snoozed item is only snoozed.

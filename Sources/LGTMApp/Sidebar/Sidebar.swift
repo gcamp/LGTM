@@ -135,7 +135,7 @@ struct Sidebar: View {
         }
         let expanded = section.isTailExpanded
         let hidden = tail.hiddenCount(expanded: expanded, selection: selection)
-        if expanded || hidden > 0 {
+        if !tail.waiting.isEmpty && (expanded || hidden > 0) {
             WaitingTailToggle(count: expanded ? tail.waiting.count : hidden, expanded: expanded) { toggleTail(section.id) }
                 .padding(.leading, indent)
         }
@@ -332,16 +332,6 @@ extension AppStore {
     func sidebarItem(_ target: ReviewTarget) -> ProjectItem? {
         if case .trial(let id) = target, let trial = localTrials.first(where: { $0.id == id }) { return .trial(trial) }
         return listedPR(target).map(ProjectItem.pullRequest)
-    }
-}
-
-extension ReviewHub {
-    /// A PR that needs the user, or a trial or draft they haven't reviewed or that has new commits.
-    func needsAttention(_ items: [ProjectItem]) -> Bool {
-        items.contains { item in
-            if case .pullRequest(let pr) = item, pr.section != .draft { return pr.needsAttention }
-            return status(for: item.target) != .waiting
-        }
     }
 }
 

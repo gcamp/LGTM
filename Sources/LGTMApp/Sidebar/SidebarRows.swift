@@ -29,13 +29,7 @@ struct SidebarSectionHeader: View {
                     .opacity(isHovered || !isExpanded ? 1 : 0)
                 Spacer(minLength: 4)
                 if badge > 0 {
-                    Text("\(badge)")
-                        .font(.caption.weight(.semibold).monospacedDigit())
-                        .foregroundStyle(.white)
-                        .padding(.horizontal, 7)
-                        .padding(.vertical, 1)
-                        .background(Color.accentColor, in: .capsule)
-                        .help(badgeHelp)
+                    SidebarCountBadge(count: badge, unread: true).help(badgeHelp)
                 } else if count > 0 {
                     Text("\(count)")
                         .font(.caption.monospacedDigit())
@@ -59,10 +53,9 @@ struct SidebarSectionHeader: View {
     }
 }
 
-/// A project's row: name, whether it has notes, how many items the user can act on and whether any needs them.
+/// A project's row: name, whether it has notes, and one badge for how many items the user can act on.
 struct ProjectHeader: View {
     @Environment(AppStore.self) private var store
-    @Environment(ReviewHub.self) private var hub
     @Environment(ProjectStore.self) private var projects
     let group: ProjectGroup
     let tail: SidebarTail
@@ -70,6 +63,7 @@ struct ProjectHeader: View {
 
     var body: some View {
         let hasNotes = projects.projectsWithNotes.contains(group.id)
+        let unread = group.items.contains { store.rowNotifications($0.target).contains(where: \.unread) }
         HStack(spacing: 6) {
             Image(systemName: group.project.archived ? "archivebox" : "folder")
                 .foregroundStyle(folderStyle)
@@ -79,33 +73,68 @@ struct ProjectHeader: View {
                 .lineLimit(1)
             if hasNotes {
                 Image(systemName: "note.text")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
+                    .font(.caption2)
+                    .foregroundStyle(.tertiary)
             }
             Spacer(minLength: 4)
-            if group.items.contains(where: { store.rowNotifications($0.target).contains(where: \.unread) }) {
-                Image(systemName: "bell.fill")
-                    .font(.caption2)
-                    .foregroundStyle(.tint)
-                    .help("Unread GitHub notifications")
-            }
-            if hub.needsAttention(tail.actionable.filter { !store.isSnoozed($0.target) }) {
-                Circle().fill(.orange).frame(width: 7, height: 7)
-                    .help("Something here needs you")
-            }
-            if !tail.actionable.isEmpty {
-                Text("\(tail.actionable.count)")
-                    .font(.caption.monospacedDigit())
-                    .foregroundStyle(.secondary)
-                    .help(tail.waiting.isEmpty ? "" : "\(tail.waiting.count) more waiting on others")
+            if unread || !tail.actionable.isEmpty {
+                SidebarCountBadge(count: tail.actionable.count, unread: unread)
+                    .help(badgeHelp(unread: unread))
             }
         }
         .help(hasNotes ? "Click to see notes" : "")
     }
 
+    private func badgeHelp(unread: Bool) -> String {
+        var parts = ["\(tail.actionable.count) for you"]
+        if !tail.waiting.isEmpty { parts.append("\(tail.waiting.count) waiting on others") }
+        if unread { parts.append("unread GitHub notifications") }
+        return parts.joined(separator: ", ")
+    }
+
     /// Accent-tinted, except archived or selected, where it would vanish into the accent highlight.
     private var folderStyle: AnyShapeStyle {
         group.project.archived || isSelected ? AnyShapeStyle(.secondary) : AnyShapeStyle(.tint)
+    }
+}
+
+/// A sidebar count in a capsule: quiet gray, or accent-filled with a bell while it carries unread notifications.
+/// On a selected row it turns white so it doesn't vanish into the accent highlight.
+struct SidebarCountBadge: View {
+    let count: Int
+    var unread = false
+    @Environment(\.backgroundProminence) private var prominence
+
+    var body: some View {
+        HStack(spacing: 2) {
+            if unread { Image(systemName: "bell.fill").imageScale(.small) }
+            if count > 0 || !unread { Text("\(count)") }
+        }
+        .font(.caption.weight(unread ? .semibold : .medium).monospacedDigit())
+        .foregroundStyle(foreground)
+        .padding(.horizontal, 6)
+        .frame(minWidth: 22, minHeight: 17)
+        .background(fill, in: .capsule)
+        .fixedSize()
+    }
+
+    private var isOnAccent: Bool { prominence == .increased }
+
+    private var foreground: Color {
+        switch (unread, isOnAccent) {
+        case (true, true): .accentColor
+        case (true, false), (false, true): .white
+        case (false, false): .secondary
+        }
+    }
+
+    private var fill: Color {
+        switch (unread, isOnAccent) {
+        case (true, true): .white
+        case (true, false): .accentColor
+        case (false, true): .white.opacity(0.22)
+        case (false, false): .primary.opacity(0.08)
+        }
     }
 }
 
@@ -190,11 +219,11 @@ struct ItemRow: View {
                 Text(item.title)
                     .lineLimit(2)
                 HStack(spacing: 4) {
-                    Text(location)
+                    Text(location).lineLimit(1)
                     Text("·")
-                    Text(branch).lineLimit(1).truncationMode(.middle)
+                    Text(branch).lineLimit(1).truncationMode(.middle).layoutPriority(-1)
                     Spacer(minLength: 4)
-                    Text(item.date.shortAge)
+                    Text(item.date.shortAge).lineLimit(1).fixedSize()
                 }
                 .font(.caption)
                 .foregroundStyle(.secondary)
@@ -270,13 +299,11 @@ struct ItemRow: View {
                 }
             }
         } else {
+            // No icon, so the status lines up with the title like a PR's does.
             switch hub.status(for: item.target) {
-            case .unreviewed:
-                Label("Not reviewed", systemImage: "circle.dashed").foregroundStyle(.secondary)
-            case .waiting:
-                Label("Waiting on Claude", systemImage: "hourglass").foregroundStyle(.blue)
-            case .newCommits:
-                Label("New commits", systemImage: "arrow.triangle.branch").foregroundStyle(.green)
+            case .unreviewed: Text("Not reviewed").foregroundStyle(.secondary)
+            case .waiting: Text("Waiting on Claude").foregroundStyle(.blue)
+            case .newCommits: Text("New commits").foregroundStyle(.green)
             }
         }
     }
