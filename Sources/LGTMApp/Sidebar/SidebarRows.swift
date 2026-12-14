@@ -261,6 +261,7 @@ struct ItemRow: View {
     @Environment(QuickActionRunner.self) private var quickActions
     let item: ProjectItem
     @State private var isHovered = false
+    @State private var showsPreview = false
 
     var body: some View {
         HStack(alignment: .firstTextBaseline, spacing: 6) {
@@ -322,6 +323,12 @@ struct ItemRow: View {
         .padding(.vertical, 3)
         .opacity(isHandled ? 0.6 : snooze != nil ? 0.7 : 1)
         .onHover { isHovered = $0 }
+        .popover(isPresented: $showsPreview, arrowEdge: .trailing) { ItemPreview(item: item) }
+        .task(id: isHovered) {
+            guard isHovered else { return showsPreview = false }
+            try? await Task.sleep(for: .seconds(1))
+            if !Task.isCancelled { showsPreview = true }
+        }
     }
 
     private var snooze: SnoozeRecord? { store.snooze(for: item.target) }
