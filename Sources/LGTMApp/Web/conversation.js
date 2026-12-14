@@ -108,11 +108,12 @@ function markdownHTML(body, html) {
 }
 
 // Long bodies fold behind "Show more", measured once they are laid out.
+// Only when the fold hides at least a third of the body: hiding a line or two saves less than the button costs.
 function clampBodies(root) {
   for (const element of root.querySelectorAll(".clamp")) {
     const id = element.dataset.clamp;
     const limit = parseInt(element.style.getPropertyValue("--clamp"), 10);
-    if (element.scrollHeight <= limit + 60) continue;
+    if (element.scrollHeight <= limit * 1.5) continue;
     const open = element.dataset.open === "1";
     element.classList.toggle("clamped", !open);
     element.insertAdjacentHTML("afterend",
