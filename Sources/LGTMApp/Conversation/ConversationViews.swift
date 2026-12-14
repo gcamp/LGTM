@@ -175,7 +175,14 @@ struct LabelsSection: View {
 
     var body: some View {
         if let conversation = model.conversation, let repo, !conversation.labels.isEmpty || conversation.can.label {
-            InspectorSection("Labels", headerAction: conversation.can.label ? { showsPicker = true } : nil) {
+            InspectorSection("Labels", headerAction: conversation.can.label ? { showsPicker.toggle() } : nil) {
+                if conversation.can.label, showsPicker {
+                    LabelPicker(repo: repo, applied: Set(conversation.labels.compactMap(\.id))) { label in
+                        toggle(label, in: conversation)
+                    } close: {
+                        showsPicker = false
+                    }
+                }
                 if conversation.labels.isEmpty {
                     InspectorPlaceholder("None yet")
                 }
@@ -192,12 +199,7 @@ struct LabelsSection: View {
                 }
             } accessory: {
                 if conversation.can.label {
-                    InspectorHeaderButton(title: "Edit Labels", systemImage: "gearshape") { showsPicker = true }
-                        .popover(isPresented: $showsPicker, arrowEdge: .leading) {
-                            LabelPicker(repo: repo, applied: Set(conversation.labels.compactMap(\.id))) { label in
-                                toggle(label, in: conversation)
-                            }
-                        }
+                    InspectorPickerButton(title: "Edit Labels", systemImage: "gearshape", isOpen: $showsPicker)
                 }
             }
         }
@@ -219,7 +221,14 @@ struct AssigneesSection: View {
 
     var body: some View {
         if let conversation = model.conversation, let repo {
-            InspectorSection("Assignees", headerAction: conversation.can.assign ? { showsPicker = true } : nil) {
+            InspectorSection("Assignees", headerAction: conversation.can.assign ? { showsPicker.toggle() } : nil) {
+                if conversation.can.assign, showsPicker {
+                    AssigneePicker(repo: repo, assigned: Set(conversation.assignees.map(\.login))) { user in
+                        toggle(user, in: conversation)
+                    } close: {
+                        showsPicker = false
+                    }
+                }
                 if conversation.assignees.isEmpty {
                     HStack(spacing: 0) {
                         InspectorPlaceholder("No one")
@@ -242,12 +251,7 @@ struct AssigneesSection: View {
                 }
             } accessory: {
                 if conversation.can.assign {
-                    InspectorHeaderButton(title: "Edit Assignees", systemImage: "gearshape") { showsPicker = true }
-                        .popover(isPresented: $showsPicker, arrowEdge: .leading) {
-                            AssigneePicker(repo: repo, assigned: Set(conversation.assignees.map(\.login))) { user in
-                                toggle(user, in: conversation)
-                            }
-                        }
+                    InspectorPickerButton(title: "Edit Assignees", systemImage: "gearshape", isOpen: $showsPicker)
                 }
             }
         }
@@ -311,6 +315,7 @@ struct LabelPicker: View {
     let repo: String
     let applied: Set<String>
     let toggle: (PRLabel) -> Void
+    let close: () -> Void
     @State private var labels: [PRLabel] = []
     @State private var query = ""
     @State private var isLoading = true
@@ -319,7 +324,8 @@ struct LabelPicker: View {
     var body: some View {
         let shown = labels.filter { query.isEmpty || $0.name.localizedCaseInsensitiveContains(query) }
         ChecklistPicker(
-            prompt: "Filter labels", query: $query, isLoading: isLoading, isEmpty: shown.isEmpty, empty: error ?? "No labels match."
+            prompt: "Filter labels", query: $query, isLoading: isLoading, isEmpty: shown.isEmpty, empty: error ?? "No labels match.",
+            close: close
         ) {
             ForEach(shown, id: \.name) { label in
                 ChecklistRow(checked: label.id.map(applied.contains) ?? false) {
@@ -351,12 +357,15 @@ struct AssigneePicker: View {
     let repo: String
     let assigned: Set<String>
     let toggle: (GitHubActor) -> Void
+    let close: () -> Void
     @State private var users: [GitHubActor] = []
     @State private var query = ""
     @State private var isLoading = true
 
     var body: some View {
-        ChecklistPicker(prompt: "Search people", query: $query, isLoading: isLoading, isEmpty: users.isEmpty, empty: "No one matches.") {
+        ChecklistPicker(
+            prompt: "Search people", query: $query, isLoading: isLoading, isEmpty: users.isEmpty, empty: "No one matches.", close: close
+        ) {
             ForEach(users, id: \.login) { user in
                 ChecklistRow(checked: assigned.contains(user.login)) {
                     toggle(user)
@@ -381,13 +390,14 @@ struct AssigneePicker: View {
     }
 }
 
-/// A popover list of checkable rows under a search field.
+/// An inline list of checkable rows under a search field, opened under its section's header.
 struct ChecklistPicker<Rows: View>: View {
     let prompt: String
     @Binding var query: String
     let isLoading: Bool
     let isEmpty: Bool
     let empty: String
+    let close: () -> Void
     @ViewBuilder let rows: Rows
     @FocusState private var focused: Bool
 
@@ -398,6 +408,10 @@ struct ChecklistPicker<Rows: View>: View {
                 TextField(prompt, text: $query)
                     .textFieldStyle(.plain)
                     .focused($focused)
+                    .onKeyPress(.escape) {
+                        close()
+                        return .handled
+                    }
                 if isLoading { ProgressView().controlSize(.small) }
             }
             .padding(10)
@@ -415,9 +429,10 @@ struct ChecklistPicker<Rows: View>: View {
                         .padding(12)
                 }
             }
+            .frame(maxHeight: 260)
+            .fixedSize(horizontal: false, vertical: true)
         }
-        .frame(width: 300, height: 340)
-        // onAppear runs before the popover's window is key, so focus set there is dropped: set it a turn later.
+        .inspectorPicker()
         .task { focused = true }
     }
 }

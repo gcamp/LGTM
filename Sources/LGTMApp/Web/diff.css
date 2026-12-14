@@ -281,7 +281,8 @@ body:not(.view-conversation) #pr-header .readiness { display: none; }
 #conversation:empty { display: none; }
 #conversation { border: 1px solid var(--border); border-radius: 6px; padding: 8px 16px; margin-bottom: 16px; background: var(--card); }
 #conversation .conv-title { font-weight: 600; }
-body.view-conversation #conversation, body.view-conversation #files { display: none; }
+body.view-conversation #files { display: none; }
+body.view-conversation #conversation { max-width: 1012px; margin: 16px auto; box-sizing: border-box; }
 body:not(.view-conversation) #timeline { display: none; }
 /* Changes keeps the title row; the description belongs to Conversation, unless there is none. */
 body:not(.view-conversation) #pr-header:not(.no-conversation) .h-desc { display: none; }

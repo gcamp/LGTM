@@ -116,6 +116,25 @@ struct InspectorHeaderButton: View {
     }
 }
 
+/// A section header's button that opens its inline picker, and turns into an × that closes it.
+struct InspectorPickerButton: View {
+    let title: String
+    let systemImage: String
+    @Binding var isOpen: Bool
+
+    var body: some View {
+        InspectorHeaderButton(title: isOpen ? "Done" : title, systemImage: isOpen ? "xmark" : systemImage) { isOpen.toggle() }
+    }
+}
+
+extension View {
+    /// The box an inline picker sits in under its section's header.
+    func inspectorPicker() -> some View {
+        background(.background.opacity(0.6), in: .rect(cornerRadius: 8))
+            .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(.quaternary))
+    }
+}
+
 extension EnvironmentValues {
     /// Whether the pointer is over a clickable section header, so its button lights as if hovered itself.
     @Entry var inspectorHeaderHovered = false

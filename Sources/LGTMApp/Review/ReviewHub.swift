@@ -311,6 +311,13 @@ final class ReviewHub {
             ReviewTarget.pullRequest(repo: $0.repo, number: $0.number).storageKey == storageKey
         }) {
             Notifier.post(title: "Claude replied on \(pr.headRef)", body: body, url: pr.url, kind: .claudeReplied)
+        } else if let target = models.keys.first(where: { $0.storageKey == storageKey }),
+            case .pullRequest(let repo, let number) = target
+        {
+            // A PR opened from the inbox is in neither list.
+            Notifier.post(
+                title: "Claude replied on \(repo)#\(number)", body: body,
+                url: URL(string: "https://github.com/\(repo)/pull/\(number)"), kind: .claudeReplied)
         }
     }
 

@@ -77,9 +77,7 @@ struct ReviewersSection: View {
             }
         } accessory: {
             if canAdd {
-                InspectorHeaderButton(title: showsPicker ? "Done" : "Add Reviewer", systemImage: showsPicker ? "xmark" : "plus") {
-                    showsPicker.toggle()
-                }
+                InspectorPickerButton(title: "Add Reviewer", systemImage: "plus", isOpen: $showsPicker)
             }
         }
         .task(id: context?.trial) {
@@ -269,8 +267,7 @@ struct AddReviewerPicker: View {
                 }
             }
         }
-        .background(.background.opacity(0.6), in: .rect(cornerRadius: 8))
-        .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(.quaternary))
+        .inspectorPicker()
         .task { searchFocused = true }
         .onChange(of: query) { highlighted = 0 }
         .task(id: query) { await search(query) }
