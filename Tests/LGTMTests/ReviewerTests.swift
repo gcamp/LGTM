@@ -126,6 +126,41 @@ struct ReviewerRosterTests {
     }
 }
 
+/// What a stubbed `gh` saw: each call's arguments, and whether two ever ran at once.
+private actor CommandLog {
+    var calls: [[String]] = []
+    var running = 0
+    var overlapped = false
+
+    func run(_ args: [String]) async throws {
+        running += 1
+        if running > 1 { overlapped = true }
+        calls.append(args)
+        try await Task.sleep(for: .milliseconds(30))
+        running -= 1
+    }
+}
+
+@MainActor
+struct ReviewerQueueTests {
+    @Test func quickAddsRunOneAtATimeAndEachLoginOnce() async {
+        let model = ReviewersModel()
+        let log = CommandLog()
+        model.runCommand = { try await log.run($0) }
+        let ref = PullRequestRef(repo: "o/r", number: 7)
+        await withTaskGroup(of: Void.self) { group in
+            for login in ["alice", "bob", "carol"] {
+                group.addTask { await model.apply(.add(GitHubActor(login: login, isBot: false)), on: ref) {} }
+            }
+        }
+        let calls = await log.calls
+        let logins = calls.flatMap { $0[$0.firstIndex(of: "--add-reviewer")! + 1].split(separator: ",").map(String.init) }
+        #expect(logins.sorted() == ["alice", "bob", "carol"])
+        #expect(await !log.overlapped)
+        #expect(model.changes.isEmpty)
+    }
+}
+
 struct ReviewerRecordTests {
     @Test func olderTrialRecordsDecodeWithoutReviewers() throws {
         let json = """

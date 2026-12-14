@@ -102,6 +102,11 @@ enum ReviewerChange: Hashable, Sendable {
     case remove(String)
     case rerequest(String)
 
+    var isAdd: Bool {
+        if case .add = self { return true }
+        return false
+    }
+
     var login: String {
         switch self {
         case .add(let actor): actor.login
@@ -193,7 +198,12 @@ final class ReviewersModel {
     private(set) var repo: String?
     private(set) var isLoadingSuggestions = false
     var errorMessage: String?
+    /// Runs a `gh` command; tests replace it.
+    @ObservationIgnored var runCommand: @Sendable ([String]) async throws -> Void = { _ = try await Shell.run($0) }
     @ObservationIgnored private var suggestionsLoaded = false
+    /// The last change in line: each waits for the one before, so concurrent `gh pr edit`s can't overwrite each other.
+    @ObservationIgnored private var queue: Task<Void, Never>?
+    @ObservationIgnored private var sent: Set<ReviewerChange> = []
 
     /// An inbox PR: nothing is held, people are searched in its repo.
     func prepare(repo: String) {
@@ -278,35 +288,62 @@ final class ReviewersModel {
         await apply(.rerequest(login), on: ref, conversation: conversation)
     }
 
-    /// Shows the change at once; the refreshed conversation replaces it, a failure rolls it back.
     private func apply(_ change: ReviewerChange, on ref: PullRequestRef, conversation: ConversationModel) async {
-        changes.append(change)
-        do {
-            try await Self.perform(change, on: ref, dryRun: Self.dryRun)
-            guard !Self.dryRun else { return }
-            await conversation.load(ref)
-            changes.removeAll { $0 == change }
-        } catch {
-            changes.removeAll { $0 == change }
-            errorMessage = "Couldn't \(change.verb) \(change.login): \(GitHubClient.describe(error))"
-        }
+        await apply(change, on: ref) { await conversation.load(ref) }
     }
 
-    @concurrent private static func perform(_ change: ReviewerChange, on ref: PullRequestRef, dryRun: Bool) async throws {
+    /// Shows the change at once and runs it after those before it; the refreshed conversation replaces it, a failure
+    /// rolls it back.
+    func apply(_ change: ReviewerChange, on ref: PullRequestRef, refresh: @escaping @MainActor () async -> Void) async {
+        changes.append(change)
+        let previous = queue
+        let turn = Task { await previous?.value; await send(change, on: ref, refresh: refresh) }
+        queue = turn
+        await turn.value
+    }
+
+    /// Adds still waiting go in the same request; a change an earlier batch already sent is skipped.
+    private func send(_ change: ReviewerChange, on ref: PullRequestRef, refresh: @MainActor () async -> Void) async {
+        guard changes.contains(change), !sent.contains(change) else { return }
+        let batch = change.isAdd ? changes.filter { $0.isAdd && !sent.contains($0) } : [change]
+        sent.formUnion(batch)
+        do {
+            try await Self.perform(batch, on: ref, dryRun: Self.dryRun, run: runCommand)
+        } catch {
+            settle(batch)
+            let logins = batch.map(\.login).formatted(.list(type: .and))
+            errorMessage = "Couldn't \(change.verb) \(logins): \(GitHubClient.describe(error))"
+            return
+        }
+        guard !Self.dryRun else { return }
+        await refresh()
+        settle(batch)
+    }
+
+    private func settle(_ batch: [ReviewerChange]) {
+        changes.removeAll(where: batch.contains)
+        sent.subtract(batch)
+    }
+
+    @concurrent private static func perform(
+        _ batch: [ReviewerChange], on ref: PullRequestRef, dryRun: Bool, run: @Sendable ([String]) async throws -> Void
+    ) async throws {
         let args: [String]
-        switch change {
-        case .add(let actor):
-            args = ReviewerCommands.add([actor.login], number: ref.number, repo: ref.repo)
+        switch batch.first {
+        case .add:
+            args = ReviewerCommands.add(batch.map(\.login), number: ref.number, repo: ref.repo)
         case .remove(let login):
             args = ReviewerCommands.remove([login], number: ref.number, repo: ref.repo)
         case .rerequest(let login):
             let ids = try await ReviewerClient.ids(ref, login: login)
             args = ReviewerCommands.rerequest(pullRequestId: ids.pullRequest, userId: ids.user)
+        case nil:
+            return
         }
         if dryRun {
             print("dry run: \(Shell.displayLine(args))")
         } else {
-            try await Shell.run(args)
+            try await run(args)
         }
     }
 

@@ -318,6 +318,7 @@ final class ConversationModel {
     @ObservationIgnored private var fetchesStarted = 0
     /// A load asked for while one runs; the running one fetches again so the newer state isn't lost.
     @ObservationIgnored private var refetchRequested = false
+    @ObservationIgnored private var waiters: [CheckedContinuation<Void, Never>] = []
 
     func load(_ ref: PullRequestRef) async {
         await load(.pullRequest(ref))
@@ -326,11 +327,17 @@ final class ConversationModel {
     func load(_ subject: ConversationSubject) async {
         self.subject = subject
         guard !isLoading else {
+            // Returns once the running load has fetched again, so the caller sees what it just changed.
             refetchRequested = true
+            await withCheckedContinuation { waiters.append($0) }
             return
         }
         isLoading = true
-        defer { isLoading = false }
+        defer {
+            isLoading = false
+            for waiter in waiters { waiter.resume() }
+            waiters = []
+        }
         repeat {
             refetchRequested = false
             guard let subject = self.subject else { return }
