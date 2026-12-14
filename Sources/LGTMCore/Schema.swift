@@ -3,7 +3,7 @@ import Foundation
 /// The database schema, versioned by `PRAGMA user_version`: migration N moves version N to N + 1.
 /// Forward-only, so never edit one that shipped; add the next.
 enum Schema {
-    static let migrations: [String] = [version1]
+    static let migrations: [String] = [version1, version2]
 
     static func migrate(_ db: Database) throws {
         // Read the version inside the write transaction, so the app and the CLI opening a new file can't both migrate it.
@@ -128,5 +128,10 @@ enum Schema {
         CREATE TABLE dismissed_suggestions (
             session_id TEXT PRIMARY KEY
         );
+        """
+
+    /// A snooze can wait on a trial with no PR yet; publishing the trial moves it to the PR.
+    private static let version2 = """
+        ALTER TABLE snoozes ADD COLUMN blocker_trial TEXT;
         """
 }

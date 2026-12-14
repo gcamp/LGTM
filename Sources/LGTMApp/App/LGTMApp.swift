@@ -34,7 +34,7 @@ struct LGTM: App {
         let quickActions = QuickActionRunner(projects: projects)
         hub.quickActions = quickActions
         storeChanges = StoreChangeObserver(
-            reloads: [trialStore.scheduleReload, projects.scheduleReload, store.replyStore.scheduleReload])
+            reloads: [trialStore.scheduleReload, projects.scheduleReload, store.replyStore.scheduleReload, store.reloadSnoozes])
         _quickActions = State(initialValue: quickActions)
         _store = State(initialValue: store)
         _poller = State(initialValue: poller)

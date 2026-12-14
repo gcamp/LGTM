@@ -7,6 +7,8 @@ enum Help {
           lgtm trial register      Register the current branch as a trial for review
           lgtm trial update <id>   Change a trial's title or body
           lgtm trial list          List registered trials
+          lgtm trial snooze <id>   Hide a trial until a PR or another trial merges, or until a date
+          lgtm trial unsnooze <id> Bring a snoozed trial back
           lgtm project find        Find the project of a session or PR
           lgtm project create      Start a project
           lgtm project join <id>   Add sessions, trials and PRs to a project
@@ -18,7 +20,7 @@ enum Help {
         """
 
     static let trial = """
-        Usage: lgtm trial <register|update|list> [options]
+        Usage: lgtm trial <register|update|list|snooze|unsnooze> [options]
         Run `lgtm trial <command> --help` for each command's options.
         """
 
@@ -54,6 +56,23 @@ enum Help {
         Prints the registered trials, newest first.
           --session <id>   Only the trials this Claude Code session registered
           --loose          Only the trials in no project
+        """
+
+    static let trialSnooze = """
+        Usage: lgtm trial snooze <id> (--until-pr <ref> | --until-trial <id> | --until <date>) [--note <text>]
+
+        Snoozes the trial in LGTM, as the app's Snooze does, and prints the snooze. Rerunning it replaces the snooze.
+          --until-pr <ref>      Wakes when that PR merges or closes: owner/repo#n, repo#n, #n or a PR link
+          --until-trial <id>    Wakes when that trial's PR merges or closes, once it's published from LGTM; also wakes
+                                if that trial is discarded unpublished
+          --until <date>        Wakes at an ISO 8601 time, e.g. 2026-12-15T09:00 (local) or with an offset
+          --note <text>         Why it waits, shown on the row and in the wake notification
+        """
+
+    static let trialUnsnooze = """
+        Usage: lgtm trial unsnooze <id>
+
+        Removes the trial's snooze and prints it as {"snoozed": false}. Safe to rerun.
         """
 
     static let project = """

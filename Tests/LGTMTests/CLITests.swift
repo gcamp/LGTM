@@ -138,10 +138,63 @@ struct ToolTests {
         #expect(unknown.status == 1 && unknown.error == "The review has no comment c4 (it has c1).")
     }
 
+    @Test func snoozesUntilAPullRequestOrADate() async throws {
+        try await Shell.run(["git", "remote", "add", "origin", "git@github.com:Acme/myrepo.git"], in: repo.path)
+        _ = await run(["trial", "register", "--title", "T"])
+        let id = "myrepo-gcamp-fix"
+        let result = await run(["trial", "snooze", id, "--until-pr", "actions#12", "--note", " after the shared workflow "])
+        #expect(result.status == 0, "\(result.error ?? "")")
+        #expect(result.output.contains(#""untilPR" : "Acme/actions#12""#) && result.output.contains(#""note" : "after the shared workflow""#))
+        #expect(try SnoozeRecords.record(id, in: db)?.blocker == PullRequestRef(repo: "Acme/actions", number: 12))
+
+        #expect(await run(["trial", "snooze", id, "--until", "2999-01-02T09:00"]).status == 0)
+        #expect(try SnoozeRecords.record(id, in: db)?.blocker == nil)
+        #expect(await run(["trial", "snooze", id, "--until", "2001-01-01T09:00:00Z"]).status == 2)
+        #expect(await run(["trial", "snooze", id]).status == 2)
+        #expect(await run(["trial", "snooze", id, "--until-pr", "o/r#1", "--until", "2999-01-01T00:00:00Z"]).status == 2)
+        #expect(await run(["trial", "snooze", id, "--until-pr", "nope"]).status == 2)
+        #expect(await run(["trial", "snooze", "nope", "--until-pr", "o/r#1"]).status == 1)
+
+        let unsnoozed = await run(["trial", "unsnooze", id])
+        #expect(unsnoozed.status == 0 && unsnoozed.output.contains(#""snoozed" : false"#))
+        #expect(try SnoozeRecords.record(id, in: db) == nil)
+        #expect(await run(["trial", "unsnooze", "nope"]).status == 1)
+    }
+
+    @Test func snoozesUntilAnotherTrialMerges() async throws {
+        _ = await run(["trial", "register", "--title", "T"])
+        let id = "myrepo-gcamp-fix"
+        try TrialRecords.save(LocalTrial(id: "actions-shared", repoPath: "/x", worktreePath: "/x", branch: "shared", baseRef: "origin/main",
+                                         title: "S", body: "", createdAt: .now), in: db)
+        let result = await run(["trial", "snooze", id, "--until-trial", "actions-shared"])
+        #expect(result.status == 0 && result.output.contains(#""untilTrial" : "actions-shared""#), "\(result.error ?? "")")
+        #expect(await run(["trial", "snooze", id, "--until-trial", id]).status == 2)
+        #expect(await run(["trial", "snooze", id, "--until-trial", "gone"]).status == 1)
+
+        // Publishing the blocker moves the snooze to its PR.
+        #expect(try SnoozeRecords.trialPublished("actions-shared", as: PullRequestRef(repo: "Acme/actions", number: 9), in: db) == 1)
+        let moved = try #require(try SnoozeRecords.record(id, in: db))
+        #expect(moved.blocker == PullRequestRef(repo: "Acme/actions", number: 9) && moved.blockerTrial == nil)
+
+        // A blocker that already mirrors a draft waits on that PR from the start.
+        var drafted = try #require(try TrialRecords.record("actions-shared", in: db))
+        drafted.draftPRNumber = 4
+        drafted.draftPRRepo = "Acme/actions"
+        try TrialRecords.save(drafted, in: db)
+        #expect(await run(["trial", "snooze", id, "--until-trial", "actions-shared"]).output.contains(#""untilPR" : "Acme/actions#4""#))
+    }
+
+    @Test func readsGitHubRemotes() {
+        #expect(Checkout.repo(fromRemote: "git@github.com:Acme/actions.git") == "Acme/actions")
+        #expect(Checkout.repo(fromRemote: "https://github.com/Acme/actions") == "Acme/actions")
+        #expect(Checkout.repo(fromRemote: "https://gitlab.com/a/b.git") == nil)
+    }
+
     @Test func printsHelp() async {
         #expect(await run(["--help"]).output.hasPrefix("lgtm: registers"))
         #expect(await run(["reply", "--help"]).output.hasPrefix("Usage: lgtm reply"))
         #expect(await run(["trial", "register", "-h"]).output.hasPrefix("Usage: lgtm trial register"))
+        #expect(await run(["trial", "snooze", "--help"]).output.hasPrefix("Usage: lgtm trial snooze"))
         #expect(await run(["frob"]).status == 2)
     }
 }

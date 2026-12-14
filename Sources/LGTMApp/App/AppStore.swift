@@ -22,6 +22,8 @@ final class AppStore {
     /// Snoozed PRs and trials by `ReviewTarget.snoozeKey`, and the snooze sheet the window shows.
     var snoozes: [String: SnoozeRecord]
     var snoozePrompt: SnoozePrompt?
+    /// The trials last read, nil before the first read; a snooze on a trial that left unpublished wakes.
+    @ObservationIgnored var liveTrialIds: Set<TrialID>?
     /// The PR the merge sheet is open for, and those merged this session, kept out until search catches up.
     var mergePrompt: MergePrompt?
     var mergedPRs: Set<RemotePR.ID> = []

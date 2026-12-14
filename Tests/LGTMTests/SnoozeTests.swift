@@ -1,6 +1,7 @@
 import Foundation
 import Testing
 @testable import LGTMApp
+import LGTMCore
 
 struct SnoozeTests {
     static let toronto: Calendar = {
@@ -135,11 +136,29 @@ struct SnoozeTests {
         ]
         records["trial-a"]?.wokeAt = now
         records["trial-a"]?.seenChecksFailed = true
+        records["trial-b"] = SnoozeRecord(wake: .trialMerged("actions-shared"), note: nil, at: now)
         let db = try TestDatabase.make()
-        SnoozedItems.save(records, in: db)
+        SnoozedItems.save(records.mapValues(Optional.some), in: db)
         #expect(SnoozedItems.load(in: db) == records)
-        SnoozedItems.save([:], in: db)
-        #expect(SnoozedItems.load(in: db).isEmpty)
+        SnoozedItems.save(["trial-a": nil, "trial-b": nil], in: db)
+        #expect(Array(SnoozedItems.load(in: db).keys) == ["Acme/lgtm#7"])
+    }
+
+    @Test func savesOnlyTheChangedRows() throws {
+        let db = try TestDatabase.make()
+        let record = SnoozeRecord(wake: .until(.distantFuture), note: nil, at: Self.date("2026-12-11T12:00:00Z"))
+        SnoozedItems.save(["from-cli": record], in: db)
+        SnoozedItems.save(["from-app": record], in: db)
+        #expect(Set(SnoozedItems.load(in: db).keys) == ["from-cli", "from-app"])
+    }
+
+    @Test func aTrialBlockerWakesOnlyWhenTheTrialLeavesUnpublished() {
+        let now = Self.date("2026-12-11T12:00:00-05:00")
+        let records = ["trial-a": SnoozeRecord(wake: .trialMerged("shared"), note: nil, at: now)]
+        #expect(SnoozedItems.dueKeys(records, at: now) == [])
+        #expect(SnoozedItems.dueKeys(records, at: now, liveTrials: ["shared"]) == [])
+        #expect(SnoozedItems.dueKeys(records, at: now, liveTrials: []) == ["trial-a"])
+        #expect(SnoozeFormat.wakeLabel(records["trial-a"]!, now: now) == "until shared merges")
     }
 
     @Test func prunesClosedPRsAndGoneTrials() {

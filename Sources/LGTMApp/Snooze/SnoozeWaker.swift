@@ -35,15 +35,22 @@ extension AppStore {
     }
 
     func snooze(_ targets: [ReviewTarget], wake: SnoozeWake, note: String?) {
+        var changes: [String: SnoozeRecord?] = [:]
         for target in targets {
-            snoozes[target.snoozeKey] = SnoozeRecord(wake: wake, note: note, at: .now, pr: listedPR(target))
+            let record = SnoozeRecord(wake: wake, note: note, at: .now, pr: listedPR(target))
+            snoozes[target.snoozeKey] = record
+            changes[target.snoozeKey] = record
         }
-        SnoozedItems.save(snoozes)
+        SnoozedItems.save(changes)
     }
 
     func unsnooze(_ targets: [ReviewTarget]) {
-        for target in targets { snoozes[target.snoozeKey] = nil }
-        SnoozedItems.save(snoozes)
+        var changes: [String: SnoozeRecord?] = [:]
+        for target in targets {
+            snoozes[target.snoozeKey] = nil
+            changes.updateValue(nil, forKey: target.snoozeKey)
+        }
+        SnoozedItems.save(changes)
     }
 
     /// Looking at a review clears its activity and "Back from snooze" dots.
@@ -55,28 +62,43 @@ extension AppStore {
             record.markSeen(listedPR(target))
             guard record != before else { return }
             snoozes[key] = record
+            SnoozedItems.save([key: record])
         } else {
             snoozes[key] = nil
+            SnoozedItems.save([key: nil])
         }
-        SnoozedItems.save(snoozes)
+    }
+
+    /// Picks up snoozes the `lgtm` CLI wrote, and trial blockers that publishing moved to their PR.
+    func reloadSnoozes() {
+        let loaded = SnoozedItems.load()
+        if loaded != snoozes { snoozes = loaded }
     }
 
     /// Wakes the due snoozes and returns their keys.
     func wakeSnoozes(at now: Date, closedBlockers: Set<PullRequestRef> = []) -> [String] {
-        let due = SnoozedItems.dueKeys(snoozes, at: now, closedBlockers: closedBlockers)
+        // The database is the truth: a trial blocker published a moment ago must not read as discarded.
+        reloadSnoozes()
+        let due = SnoozedItems.dueKeys(snoozes, at: now, closedBlockers: closedBlockers, liveTrials: liveTrialIds)
         guard !due.isEmpty else { return [] }
-        for key in due { snoozes[key]?.wokeAt = now }
-        SnoozedItems.save(snoozes)
+        var changes: [String: SnoozeRecord?] = [:]
+        for key in due {
+            snoozes[key]?.wokeAt = now
+            changes[key] = snoozes[key]
+        }
+        SnoozedItems.save(changes)
         return due
     }
 
     /// `openPRs` after a successful poll, `trials` once the trial registry has been read.
     func pruneSnoozes(openPRs: [RemotePR]? = nil, trials: [LocalTrial]? = nil) {
+        if let trials { liveTrialIds = Set(trials.map(\.id)) }
         let pruned = SnoozedItems.pruned(
             snoozes, openPRs: openPRs.map { Set($0.map(\.id)) }, trials: trials.map { Set($0.map(\.id)) })
         guard pruned != snoozes else { return }
+        let removed = Set(snoozes.keys).subtracting(pruned.keys)
         snoozes = pruned
-        SnoozedItems.save(snoozes)
+        SnoozedItems.save(Dictionary(uniqueKeysWithValues: removed.map { ($0, SnoozeRecord?.none) }))
     }
 
     /// The PRs active snoozes wait on.

@@ -65,6 +65,8 @@ struct Tool {
         case ("trial", "register"): return wantsHelp ? Help.trialRegister : try await register(Array(args.dropFirst(2)))
         case ("trial", "update"): return wantsHelp ? Help.trialUpdate : try updateTrial(Array(args.dropFirst(2)))
         case ("trial", "list"): return wantsHelp ? Help.trialList : try listTrials(Array(args.dropFirst(2)))
+        case ("trial", "snooze"): return wantsHelp ? Help.trialSnooze : try await snooze(Array(args.dropFirst(2)))
+        case ("trial", "unsnooze"): return wantsHelp ? Help.trialUnsnooze : try unsnooze(Array(args.dropFirst(2)))
         case ("project", "find"): return wantsHelp ? Help.projectFind : try findProject(Array(args.dropFirst(2)))
         case ("project", "create"): return wantsHelp ? Help.projectCreate : try createProject(Array(args.dropFirst(2)))
         case ("project", "join"): return wantsHelp ? Help.projectJoin : try joinProject(Array(args.dropFirst(2)))
@@ -174,6 +176,88 @@ struct Tool {
         var trials = try TrialRecords.list(session: arguments.value("session"), in: openDatabase())
         if arguments.isSet("loose") { trials.removeAll { $0.projectId != nil } }
         return try Self.json(trials)
+    }
+
+    // MARK: - Snoozes
+
+    private func snooze(_ args: [String]) async throws -> String {
+        let command = "trial snooze"
+        let arguments = try Arguments(args, command: command, options: ["note", "until-pr", "until-trial", "until"])
+        let id = try arguments.operand("id", command: command)
+        let db = try openDatabase()
+        guard let trial = try TrialRecords.record(id, in: db) else { throw TrialError.notFound(id) }
+        let wakes = ["until-pr", "until-trial", "until"].filter { arguments.value($0) != nil }
+        guard wakes.count == 1 else { throw UsageError("Pass one of --until-pr, --until-trial or --until") }
+        let wake: SnoozeWake
+        if let text = arguments.value("until-pr") {
+            var defaultRepo = trial.draftPRRepo
+            if defaultRepo == nil { defaultRepo = await Checkout.originRepo(trial.repoPath) }
+            guard let blocker = PullRequestRef.parse(text, defaultRepo: defaultRepo) else {
+                throw UsageError("--until-pr takes owner/repo#n, repo#n or a PR link, not \(text)")
+            }
+            wake = .merged(blocker)
+        } else if let blockerId = arguments.value("until-trial") {
+            guard blockerId != id else { throw UsageError("A trial can't wait on itself") }
+            guard let blocker = try TrialRecords.record(blockerId, in: db) else { throw TrialError.notFound(blockerId) }
+            // A trial that mirrors a GitHub draft already has its PR.
+            var repo = blocker.draftPRRepo
+            if blocker.draftPRNumber != nil, repo == nil { repo = await Checkout.originRepo(blocker.repoPath) }
+            if let number = blocker.draftPRNumber, let repo {
+                wake = .merged(PullRequestRef(repo: repo, number: number))
+            } else {
+                wake = .trialMerged(blockerId)
+            }
+        } else {
+            let text = arguments.value("until") ?? ""
+            guard let date = Self.date(text) else { throw UsageError("--until takes an ISO 8601 date and time, not \(text)") }
+            guard date > .now else { throw UsageError("--until \(text) is in the past") }
+            wake = .until(date)
+        }
+        let record = SnoozeRecord(wake: wake, note: arguments.value("note"), at: .now)
+        try SnoozeRecords.save([id: record], in: db)
+        db.notifyChanged()
+        return try Self.json(SnoozeOutput(trial: id, record: record))
+    }
+
+    private func unsnooze(_ args: [String]) throws -> String {
+        let command = "trial unsnooze"
+        let id = try Arguments(args, command: command).operand("id", command: command)
+        let db = try openDatabase()
+        guard try SnoozeRecords.record(id, in: db) != nil || TrialRecords.record(id, in: db) != nil else { throw TrialError.notFound(id) }
+        try SnoozeRecords.save([id: nil], in: db)
+        db.notifyChanged()
+        return try Self.json(SnoozeOutput(trial: id, record: nil))
+    }
+
+    /// "2026-12-15T09:00:00-05:00", or without an offset in the local time zone.
+    static func date(_ text: String) -> Date? {
+        if let date = try? Date(text, strategy: .iso8601) { return date }
+        let local = DateFormatter()
+        local.locale = Locale(identifier: "en_US_POSIX")
+        for format in ["yyyy-MM-dd'T'HH:mm:ss", "yyyy-MM-dd'T'HH:mm", "yyyy-MM-dd HH:mm"] {
+            local.dateFormat = format
+            if let date = local.date(from: text) { return date }
+        }
+        return nil
+    }
+
+    /// A trial's snooze as `lgtm` prints it; `snoozed` is false after unsnooze.
+    struct SnoozeOutput: Encodable {
+        var trial: TrialID
+        var snoozed: Bool
+        var note: String?
+        var until: Date?
+        var untilPR: String?
+        var untilTrial: TrialID?
+
+        init(trial: TrialID, record: SnoozeRecord?) {
+            self.trial = trial
+            snoozed = record != nil
+            note = record?.note
+            until = record?.until
+            untilPR = record?.blocker.map { "\($0.repo)#\($0.number)" }
+            untilTrial = record?.blockerTrial
+        }
     }
 
     // MARK: - Projects
@@ -338,6 +422,21 @@ struct Checkout {
     /// origin's default branch, e.g. "origin/main", or "origin/main" when origin/HEAD isn't set.
     func defaultBase() async -> String {
         (try? await Self.git(["symbolic-ref", "--short", "refs/remotes/origin/HEAD"], in: worktreePath)) ?? "origin/main"
+    }
+
+    /// "owner/name" of the checkout's GitHub origin, for bare `repo#n` and `#n` references.
+    static func originRepo(_ path: String) async -> String? {
+        guard let url = try? await git(["remote", "get-url", "origin"], in: path) else { return nil }
+        return repo(fromRemote: url)
+    }
+
+    /// git@github.com:Owner/Name.git or https://github.com/Owner/Name → "Owner/Name".
+    static func repo(fromRemote url: String) -> String? {
+        guard let range = url.range(of: "github.com") else { return nil }
+        var path = url[range.upperBound...].drop { $0 == ":" || $0 == "/" }
+        if path.hasSuffix(".git") { path = path.dropLast(4) }
+        let parts = path.split(separator: "/")
+        return parts.count == 2 ? parts.joined(separator: "/") : nil
     }
 
     private static func git(_ args: [String], in directory: String) async throws -> String {

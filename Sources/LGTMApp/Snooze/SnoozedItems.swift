@@ -1,72 +1,11 @@
 import Foundation
+import LGTMCore
 
-/// A GitHub PR named by repo and number, e.g. the one a snooze waits on.
-struct PullRequestRef: Codable, Hashable, Sendable {
-    var repo: String    // "owner/name"
-    var number: Int
-
-    var label: String { "\(GitHubRepo.shortName(repo))#\(number)" }
-
-    /// Accepts `owner/repo#n`, `repo#n` or `#n` resolved against `defaultRepo`'s owner and repo, or a GitHub PR URL.
-    static func parse(_ text: String, defaultRepo: String?) -> PullRequestRef? {
-        let text = text.trimmingCharacters(in: .whitespacesAndNewlines)
-        if let url = URL(string: text), let host = url.host(), host.lowercased().hasSuffix("github.com") {
-            let parts = url.path().split(separator: "/").map(String.init)
-            guard parts.count >= 4, ["pull", "pulls"].contains(parts[2]), let number = Int(parts[3]) else { return nil }
-            return make(owner: parts[0], name: parts[1], number: number)
-        }
-        let halves = text.split(separator: "#", omittingEmptySubsequences: false).map(String.init)
-        guard halves.count == 2, let number = Int(halves[1]) else { return nil }
-        let defaults = defaultRepo?.split(separator: "/").map(String.init) ?? []
-        let path = halves[0].split(separator: "/", omittingEmptySubsequences: false).map(String.init)
-        switch path.count {
-        case 1 where path[0].isEmpty && defaults.count == 2: return make(owner: defaults[0], name: defaults[1], number: number)
-        case 1 where defaults.count == 2: return make(owner: defaults[0], name: path[0], number: number)
-        case 2: return make(owner: path[0], name: path[1], number: number)
-        default: return nil
-        }
-    }
-
-    /// Names go into a GraphQL request, so only GitHub's own owner and repo characters pass.
-    private static func make(owner: String, name: String, number: Int) -> PullRequestRef? {
-        guard isName(owner), isName(name), number > 0 else { return nil }
-        return PullRequestRef(repo: "\(owner)/\(name)", number: number)
-    }
-
-    private static func isName(_ part: String) -> Bool {
-        !part.isEmpty && part.unicodeScalars.allSatisfy { $0.isASCII && (CharacterSet.alphanumerics.contains($0) || "-_.".unicodeScalars.contains($0)) }
-    }
-}
-
-/// When a snoozed item comes back: at a date, or once another PR merges or closes.
-enum SnoozeWake: Hashable {
-    case until(Date)
-    case merged(PullRequestRef)
-}
-
-/// A snoozed PR or trial, a row of `snoozes`. `wokeAt` keeps the "Back from snooze" dot until it's seen.
-struct SnoozeRecord: Hashable {
-    var until: Date?
-    var blocker: PullRequestRef?
-    var note: String?
-    var snoozedAt: Date
-    var seenUpdatedAt: Date?        // the PR's updatedAt when last looked at, for the activity dot
-    var seenChecksFailed: Bool?
-    var wokeAt: Date?
-
+extension SnoozeRecord {
     init(wake: SnoozeWake, note: String?, at date: Date, pr: RemotePR?) {
-        switch wake {
-        case .until(let until): self.until = until
-        case .merged(let blocker): self.blocker = blocker
-        }
-        let note = note?.trimmingCharacters(in: .whitespacesAndNewlines)
-        self.note = note?.isEmpty == false ? note : nil
-        snoozedAt = date
-        seenUpdatedAt = pr?.updatedAt
-        seenChecksFailed = pr?.checksFailed
+        self.init(wake: wake, note: note, at: date)
+        markSeen(pr)
     }
-
-    var isActive: Bool { wokeAt == nil }
 
     /// A review, comment or push moves `updatedAt`; CI failing doesn't, so it is tracked on its own.
     func hasActivity(_ pr: RemotePR) -> Bool {
@@ -79,55 +18,26 @@ struct SnoozeRecord: Hashable {
         seenUpdatedAt = pr.updatedAt
         seenChecksFailed = pr.checksFailed
     }
-
-    func isDue(at now: Date, closedBlockers: Set<PullRequestRef>) -> Bool {
-        guard isActive else { return false }
-        if let until, until <= now { return true }
-        if let blocker, closedBlockers.contains(blocker) { return true }
-        return false
-    }
 }
 
 enum SnoozedItems {
     static func load(in db: Database = .shared) -> [String: SnoozeRecord] {
-        var records: [String: SnoozeRecord] = [:]
-        for row in (try? db.query("SELECT * FROM snoozes")) ?? [] {
-            guard let key = row.string("item_key"), let snoozedAt = row.date("snoozed_at") else { continue }
-            var record = SnoozeRecord(wake: .until(.distantFuture), note: row.string("note"), at: snoozedAt, pr: nil)
-            record.until = row.date("wake_at")
-            if let repo = row.string("blocker_repo"), let number = row.int("blocker_number") {
-                record.blocker = PullRequestRef(repo: repo, number: number)
-            }
-            record.seenUpdatedAt = row.date("seen_updated_at")
-            record.seenChecksFailed = row.bool("seen_checks_failed")
-            record.wokeAt = row.date("woke_at")
-            records[key] = record
-        }
-        return records
+        (try? SnoozeRecords.all(in: db)) ?? [:]
     }
 
-    static func save(_ records: [String: SnoozeRecord], in db: Database = .shared) {
+    /// Writes the changed keys only (nil deletes), so a snooze the CLI just wrote survives.
+    static func save(_ changes: [String: SnoozeRecord?], in db: Database = .shared) {
         do {
-            try db.transaction {
-                try db.execute("DELETE FROM snoozes")
-                for (key, record) in records {
-                    try db.execute(
-                        """
-                        INSERT INTO snoozes (item_key, wake_at, blocker_repo, blocker_number, note, snoozed_at, seen_updated_at,
-                            seen_checks_failed, woke_at)
-                        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
-                        """,
-                        key, record.until, record.blocker?.repo, record.blocker?.number, record.note, record.snoozedAt,
-                        record.seenUpdatedAt, record.seenChecksFailed, record.wokeAt)
-                }
-            }
+            try SnoozeRecords.save(changes, in: db)
         } catch {
             NSLog("LGTM: couldn't save the snoozes: \(error)")
         }
     }
 
-    static func dueKeys(_ records: [String: SnoozeRecord], at now: Date, closedBlockers: Set<PullRequestRef> = []) -> [String] {
-        records.filter { $0.value.isDue(at: now, closedBlockers: closedBlockers) }.map(\.key).sorted()
+    static func dueKeys(
+        _ records: [String: SnoozeRecord], at now: Date, closedBlockers: Set<PullRequestRef> = [], liveTrials: Set<TrialID>? = nil
+    ) -> [String] {
+        records.filter { $0.value.isDue(at: now, closedBlockers: closedBlockers, liveTrials: liveTrials) }.map(\.key).sorted()
     }
 
     /// The soonest timed wake still ahead.
@@ -242,6 +152,7 @@ enum SnoozeFormat {
 
     static func wakeLabel(_ record: SnoozeRecord, now: Date, calendar: Calendar = .current) -> String {
         if let blocker = record.blocker { return "until \(blocker.label) merges" }
+        if let trial = record.blockerTrial { return "until \(trial) merges" }
         guard let until = record.until else { return "snoozed" }
         return "until \(time(until, now: now, calendar: calendar))"
     }

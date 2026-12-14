@@ -1,0 +1,151 @@
+import Foundation
+
+/// A GitHub PR named by repo and number, e.g. the one a snooze waits on.
+public struct PullRequestRef: Codable, Hashable, Sendable {
+    public var repo: String    // "owner/name"
+    public var number: Int
+
+    public init(repo: String, number: Int) {
+        self.repo = repo
+        self.number = number
+    }
+
+    public var label: String { "\(repo.split(separator: "/").last.map(String.init) ?? repo)#\(number)" }
+
+    /// Accepts `owner/repo#n`, `repo#n` or `#n` resolved against `defaultRepo`'s owner and repo, or a GitHub PR URL.
+    public static func parse(_ text: String, defaultRepo: String?) -> PullRequestRef? {
+        let text = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        if let url = URL(string: text), let host = url.host(), host.lowercased().hasSuffix("github.com") {
+            let parts = url.path().split(separator: "/").map(String.init)
+            guard parts.count >= 4, ["pull", "pulls"].contains(parts[2]), let number = Int(parts[3]) else { return nil }
+            return make(owner: parts[0], name: parts[1], number: number)
+        }
+        let halves = text.split(separator: "#", omittingEmptySubsequences: false).map(String.init)
+        guard halves.count == 2, let number = Int(halves[1]) else { return nil }
+        let defaults = defaultRepo?.split(separator: "/").map(String.init) ?? []
+        let path = halves[0].split(separator: "/", omittingEmptySubsequences: false).map(String.init)
+        switch path.count {
+        case 1 where path[0].isEmpty && defaults.count == 2: return make(owner: defaults[0], name: defaults[1], number: number)
+        case 1 where defaults.count == 2: return make(owner: defaults[0], name: path[0], number: number)
+        case 2: return make(owner: path[0], name: path[1], number: number)
+        default: return nil
+        }
+    }
+
+    /// Names go into a GraphQL request, so only GitHub's own owner and repo characters pass.
+    private static func make(owner: String, name: String, number: Int) -> PullRequestRef? {
+        guard isName(owner), isName(name), number > 0 else { return nil }
+        return PullRequestRef(repo: "\(owner)/\(name)", number: number)
+    }
+
+    private static func isName(_ part: String) -> Bool {
+        !part.isEmpty && part.unicodeScalars.allSatisfy { $0.isASCII && (CharacterSet.alphanumerics.contains($0) || "-_.".unicodeScalars.contains($0)) }
+    }
+}
+
+/// When a snoozed item comes back: at a date, once another PR merges or closes, or once a trial's PR does.
+public enum SnoozeWake: Hashable, Sendable {
+    case until(Date)
+    case merged(PullRequestRef)
+    /// Becomes `.merged` when the trial is published from LGTM; wakes if the trial goes away unpublished.
+    case trialMerged(TrialID)
+}
+
+/// A snoozed PR or trial, a row of `snoozes`. `wokeAt` keeps the "Back from snooze" dot until it's seen.
+public struct SnoozeRecord: Hashable, Sendable {
+    public var until: Date?
+    public var blocker: PullRequestRef?
+    public var blockerTrial: TrialID?
+    public var note: String?
+    public var snoozedAt: Date
+    public var seenUpdatedAt: Date?        // the PR's updatedAt when last looked at, for the activity dot
+    public var seenChecksFailed: Bool?
+    public var wokeAt: Date?
+
+    public init(wake: SnoozeWake, note: String?, at date: Date) {
+        switch wake {
+        case .until(let until): self.until = until
+        case .merged(let blocker): self.blocker = blocker
+        case .trialMerged(let trial): blockerTrial = trial
+        }
+        let note = note?.trimmingCharacters(in: .whitespacesAndNewlines)
+        self.note = note?.isEmpty == false ? note : nil
+        snoozedAt = date
+    }
+
+    public var isActive: Bool { wokeAt == nil }
+
+    /// `liveTrials` is nil until the trials have been read, so a trial blocker never wakes on a guess.
+    public func isDue(at now: Date, closedBlockers: Set<PullRequestRef>, liveTrials: Set<TrialID>? = nil) -> Bool {
+        guard isActive else { return false }
+        if let until, until <= now { return true }
+        if let blocker, closedBlockers.contains(blocker) { return true }
+        if let blockerTrial, let liveTrials, !liveTrials.contains(blockerTrial) { return true }
+        return false
+    }
+}
+
+/// The `snoozes` table, keyed by "owner/name#n" for a PR or the trial id. Writes touch only their own rows, so the app
+/// and the CLI never drop each other's snoozes.
+public enum SnoozeRecords {
+    public static func all(in db: Database = .shared) throws -> [String: SnoozeRecord] {
+        var records: [String: SnoozeRecord] = [:]
+        for row in try db.query("SELECT * FROM snoozes") {
+            guard let key = row.string("item_key"), let record = record(row) else { continue }
+            records[key] = record
+        }
+        return records
+    }
+
+    public static func record(_ key: String, in db: Database = .shared) throws -> SnoozeRecord? {
+        try db.query("SELECT * FROM snoozes WHERE item_key = ?", key).first.flatMap(record)
+    }
+
+    /// Writes each record, and deletes the keys mapped to nil, in one transaction.
+    public static func save(_ changes: [String: SnoozeRecord?], in db: Database = .shared) throws {
+        try db.transaction {
+            for (key, record) in changes {
+                guard let record else {
+                    try db.execute("DELETE FROM snoozes WHERE item_key = ?", key)
+                    continue
+                }
+                try db.execute(
+                    """
+                    INSERT OR REPLACE INTO snoozes (item_key, wake_at, blocker_repo, blocker_number, blocker_trial, note,
+                        snoozed_at, seen_updated_at, seen_checks_failed, woke_at)
+                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    """,
+                    key, record.until, record.blocker?.repo, record.blocker?.number, record.blockerTrial, record.note,
+                    record.snoozedAt, record.seenUpdatedAt, record.seenChecksFailed, record.wokeAt)
+            }
+        }
+    }
+
+    /// After a trial is published: snoozes waiting on it now wait on its PR. Returns how many it moved.
+    @discardableResult
+    public static func trialPublished(_ trial: TrialID, as pullRequest: PullRequestRef, in db: Database = .shared) throws -> Int {
+        let moved = try db.transaction {
+            let count = try db.query("SELECT COUNT(*) AS n FROM snoozes WHERE blocker_trial = ?", trial).first?.int("n") ?? 0
+            try db.execute(
+                "UPDATE snoozes SET blocker_repo = ?, blocker_number = ?, blocker_trial = NULL WHERE blocker_trial = ?",
+                pullRequest.repo, pullRequest.number, trial)
+            return count
+        }
+        if moved > 0 { db.notifyChanged() }
+        return moved
+    }
+
+    private static func record(_ row: Row) -> SnoozeRecord? {
+        guard let snoozedAt = row.date("snoozed_at") else { return nil }
+        var record = SnoozeRecord(wake: .until(.distantFuture), note: row.string("note"), at: snoozedAt)
+        record.until = row.date("wake_at")
+        if let repo = row.string("blocker_repo"), let number = row.int("blocker_number") {
+            record.blocker = PullRequestRef(repo: repo, number: number)
+        }
+        record.blockerTrial = row.string("blocker_trial")
+        record.seenUpdatedAt = row.date("seen_updated_at")
+        record.seenChecksFailed = row.bool("seen_checks_failed")
+        record.wokeAt = row.date("woke_at")
+        return record
+    }
+}
