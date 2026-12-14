@@ -53,7 +53,9 @@ struct MainWindow: View {
             hub.prefetchNeighbors()
         }
         .onChange(of: InboxPrefetchKey(threads: store.inboxList.compactMap(\.detailsKey), selected: hub.selectedInboxIDs.first), initial: true) {
-            _, key in window.inboxThreads.prefetch(store.inboxList, around: key.selected)
+            _, key in
+            window.inboxThreads.prefetch(store.inboxList, around: key.selected)
+            hub.prefetchInboxNeighbors()
         }
         .onChange(of: hub.selectedItems) { _, items in LastSelection.save(items) }
         .onChange(of: store.tipWatcher.tips) { _, tips in

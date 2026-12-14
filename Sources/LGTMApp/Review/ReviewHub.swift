@@ -223,6 +223,23 @@ final class ReviewHub {
         Set(items.filter(isClaudeActive).map(\.id))
     }
 
+    /// Loads the reviews of the inbox PRs around the selected thread, so working down the inbox never waits on a diff.
+    func prefetchInboxNeighbors() {
+        let selected = Set(selectedInboxIDs)
+        guard selected.count == 1 else { return }
+        let list = store.inboxList
+        let order = inboxRowOrder(list, selected: selected)
+        guard let index = order.firstIndex(where: selected.contains) else { return }
+        let pullRequests = Dictionary(
+            list.compactMap { item in InboxSubject(item).reviewTarget.map { (item.id, $0) } }, uniquingKeysWith: { first, _ in first })
+        let below = order[index...].compactMap { pullRequests[$0] }.prefix(3)
+        let above = order[..<index].reversed().compactMap { pullRequests[$0] }.prefix(1)
+        for target in below + above {
+            let model = model(for: target)
+            if model.diff == nil, model.errorMessage == nil, !model.isLoading { Task { await model.loadOrRefresh() } }
+        }
+    }
+
     /// Forgets a published or discarded review and selects its neighbour.
     func finished(_ target: ReviewTarget) {
         let list = targets
