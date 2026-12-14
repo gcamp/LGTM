@@ -184,6 +184,18 @@ struct ConversationActionTests {
         #expect(pr.applying(.convertToDraft(pullRequestId: "PR_1")).isDraft)
     }
 
+    @Test func aSubmittedReviewUpdatesTheViewersVerdictAtOnce() {
+        var pr = conversation()
+        pr.reviewers = [ReviewerVerdict(reviewer: alice, verdict: "APPROVED"),
+                        ReviewerVerdict(reviewer: GitHubActor(login: "me", isBot: false), verdict: "REQUESTED")]
+        let approved = pr.applying(.review(pullRequestId: "PR_1", event: .approve, body: ""))
+        #expect(approved.reviewers.map(\.verdict) == ["APPROVED", "APPROVED"])
+        let commented = approved.applying(.review(pullRequestId: "PR_1", event: .comment, body: "Nit"))
+        #expect(commented.reviewers.map(\.verdict) == ["APPROVED", "APPROVED"])
+        let unrequested = conversation().applying(.submitReview(pullRequestId: "PR_1", event: .requestChanges, body: "No", threads: []))
+        #expect(unrequested.reviewers.map(\.reviewer.login) == ["me"] && unrequested.reviewers[0].verdict == "CHANGES_REQUESTED")
+    }
+
     // MARK: - Parsing what GitHub allows
 
     @Test func parsesTheViewersAbilitiesReactionsAndAssignees() throws {

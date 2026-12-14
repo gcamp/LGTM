@@ -3,6 +3,7 @@ import SwiftUI
 /// Sends the review to Claude, or for a PR submits it on GitHub: an overall note, then where it goes and what it carries.
 struct SendReviewSheet: View {
     @Environment(\.dismiss) private var dismiss
+    @Environment(PRPoller.self) private var poller
     let model: ReviewModel
     var initialVerdict = ConversationMutation.ReviewEvent.comment
     @State private var overall = ""
@@ -128,7 +129,10 @@ struct SendReviewSheet: View {
     private func submit() {
         dismiss()
         let verdict = verdict
-        Task { _ = await model.submitGitHubReview(event: verdict) }
+        Task {
+            // The sidebar's status comes from the PR list, which otherwise waits for the next poll.
+            if await model.submitGitHubReview(event: verdict) { await poller.refresh() }
+        }
     }
 
     private func summary(_ destination: ReviewDestination) -> String {

@@ -380,6 +380,7 @@ extension PRConversation {
                 id: "pending-\(UUID().uuidString)", kind: .review, at: now, actor: viewerActor, body: body, verdict: verdict)
             item.pending = true
             copy.items.insert(item, at: 0)
+            copy.noteViewerReview(verdict)
         case .reply(let threadId, let body):
             let reply = ConversationComment(id: "pending-\(UUID().uuidString)", author: viewerActor, body: body, at: now)
             copy.updateThreads(threadId) { $0.comments.append(reply) }
@@ -426,6 +427,15 @@ extension PRConversation {
             copy.bodyHTML = nil
         }
         return copy
+    }
+
+    /// The viewer's place among the reviewers once their review lands; a comment answers a request but keeps a verdict.
+    private mutating func noteViewerReview(_ verdict: String) {
+        guard let index = reviewers.firstIndex(where: { $0.reviewer.login == viewer }) else {
+            reviewers.append(ReviewerVerdict(reviewer: viewerActor, verdict: verdict))
+            return
+        }
+        if verdict != "COMMENTED" || reviewers[index].verdict == "REQUESTED" { reviewers[index].verdict = verdict }
     }
 
     private static func setResolved(_ thread: inout ConversationThread, _ resolved: Bool) {
