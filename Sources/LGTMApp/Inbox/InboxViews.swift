@@ -117,15 +117,16 @@ struct InboxUnreadDot: View {
     }
 }
 
-/// The title, bold while unread, with a note under it once the thread was done on GitHub.
+/// The title, bold while unread or while Claude works on it, with a note under it once the thread was done on GitHub.
 struct InboxRowText: View {
     let item: InboxItem
     let spacing: CGFloat
+    var isClaudeActive = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: spacing) {
             Text(item.title)
-                .fontWeight(item.unread ? .semibold : .regular)
+                .fontWeight(item.unread || isClaudeActive ? .semibold : .regular)
                 .lineLimit(2)
             InboxCaption(item: item)
             if item.doneOnGitHub {
@@ -269,13 +270,14 @@ struct InboxSidebarRow: View {
     @State private var isHovered = false
 
     var body: some View {
+        let isClaudeActive = hub.isClaudeActive(on: item)
         HStack(alignment: .firstTextBaseline, spacing: 6) {
             InboxUnreadDot(item: item)
             GlyphImage(item.glyph.symbol)
                 .foregroundStyle(item.glyph.color)
                 .frame(width: 18)
             VStack(alignment: .leading, spacing: 3) {
-                InboxRowText(item: item, spacing: 3)
+                InboxRowText(item: item, spacing: 3, isClaudeActive: isClaudeActive)
                 if let target = InboxSubject(item).reviewTarget { ClaudeStatusLabel(target: target) }
             }
             InboxDoneButton(item: item).revealed(isHovered)
@@ -283,7 +285,7 @@ struct InboxSidebarRow: View {
         // The dot sits in the projects' chevron column, so the glyph and title line up with a project's folder and name.
         .padding(.leading, -13)
         .padding(.vertical, 3)
-        .opacity(item.rowOpacity)
+        .opacity(isClaudeActive ? 1 : item.rowOpacity)
         .onHover { isHovered = $0 }
         .simultaneousGesture(TapGesture().onEnded(openUnlessExtendingSelection))
     }

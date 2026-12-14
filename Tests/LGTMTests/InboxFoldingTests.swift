@@ -77,6 +77,14 @@ struct InboxFoldingTests {
         #expect(InboxRows.successor(of: ["4"], in: ["1", "2", "4"], listed: ["1", "2"]) == "2")
     }
 
+    @Test func threadsClaudeWorksOnStayOnTop() {
+        var items = (1...4).map { thread("\($0)", number: $0) }
+        for index in items.indices where index != 1 { items[index].unread = false }
+        let rows = InboxRows(items, selected: [], active: ["4"])
+        #expect(rows.order(showsRead: false) == ["4", "2"])
+        #expect(rows.read.map(\.id) == ["1", "3"])
+    }
+
     private func thread(_ id: String, number: Int, kind: InboxSubjectKind = .pullRequest) -> InboxItem {
         InboxItem(
             id: id, reason: "author", kind: kind, title: "T\(id)", repo: "o/r", number: number,

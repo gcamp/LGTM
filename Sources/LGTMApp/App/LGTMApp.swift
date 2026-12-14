@@ -32,6 +32,7 @@ struct LGTM: App {
         let projects = ProjectStore(store: store)
         _projects = State(initialValue: projects)
         let quickActions = QuickActionRunner(projects: projects)
+        hub.quickActions = quickActions
         storeChanges = StoreChangeObserver(
             reloads: [trialStore.scheduleReload, projects.scheduleReload, store.replyStore.scheduleReload])
         _quickActions = State(initialValue: quickActions)

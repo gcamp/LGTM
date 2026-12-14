@@ -1,16 +1,25 @@
 import Foundation
 
-/// The Inbox section's rows: unread threads and the selected ones on top, then the read ones behind the footer's toggle.
+/// The Inbox section's rows: threads Claude is working on, then unread and selected ones, then the read ones behind the
+/// footer's toggle.
 struct InboxRows {
     static let showsReadKey = "showsReadInbox"
 
     var shown: [InboxItem] = []
     var read: [InboxItem] = []
 
-    init(_ items: [InboxItem], selected: Set<InboxItem.ID>) {
+    init(_ items: [InboxItem], selected: Set<InboxItem.ID>, active: Set<InboxItem.ID> = []) {
+        var working: [InboxItem] = []
         for item in items {
-            if item.unread || selected.contains(item.id) { shown.append(item) } else { read.append(item) }
+            if active.contains(item.id) {
+                working.append(item)
+            } else if item.unread || selected.contains(item.id) {
+                shown.append(item)
+            } else {
+                read.append(item)
+            }
         }
+        shown = working + shown
     }
 
     func order(showsRead: Bool) -> [InboxItem.ID] {

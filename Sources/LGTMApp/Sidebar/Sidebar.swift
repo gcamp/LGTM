@@ -42,8 +42,9 @@ struct Sidebar: View {
                     title: "Inbox", isExpanded: sectionExpansion(.inbox), count: inboxList.count, badge: unread,
                     badgeHelp: "\(unread) unread of \(inboxList.count)")
                 if !collapsedSections.contains(.inbox) || search.isActive {
-                    // Unread threads, and the selected one so opening it doesn't move it; read ones fold below.
-                    let rows = InboxRows(inboxList, selected: Set(selection.compactMap(Self.inboxId)))
+                    // Claude's threads, unread ones, and the selected one so opening it doesn't move it; read ones fold below.
+                    let rows = InboxRows(
+                        inboxList, selected: Set(selection.compactMap(Self.inboxId)), active: hub.claudeActiveInbox(inboxList))
                     let (top, read) = search.isActive ? (inboxList, []) : (rows.shown, rows.read)
                     ForEach(top) { item in
                         InboxSidebarRow(item: item).tag(SidebarSelection.inbox(item.id))

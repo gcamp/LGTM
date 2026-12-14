@@ -50,6 +50,8 @@ final class ReviewHub {
     /// The inbox as `reviewsChanged` last saw it, to select a removed notification's neighbour.
     @ObservationIgnored private var lastInbox: [InboxItem] = []
     @ObservationIgnored private let store: AppStore
+    /// Set once at launch, for what Claude is running on inbox threads.
+    @ObservationIgnored var quickActions: QuickActionRunner?
     /// Last run's selection, until its row shows up, the user picks another, or launch is long past.
     @ObservationIgnored private var selectionToRestore = LastSelection.load()
     @ObservationIgnored private let restoreDeadline = Date.now.addingTimeInterval(30)
@@ -203,7 +205,22 @@ final class ReviewHub {
         let search = SidebarSearch(sidebarQuery)
         if search.isActive { return items.filter(search.matches).map(\.id) }
         let showsRead = UserDefaults.standard.bool(forKey: InboxRows.showsReadKey)
-        return InboxRows(items, selected: selected).order(showsRead: showsRead)
+        return InboxRows(items, selected: selected, active: claudeActiveInbox(items)).order(showsRead: showsRead)
+    }
+
+    /// Whether Claude is busy on the thread's PR, from a quick action or the last review sent.
+    func isClaudeActive(on item: InboxItem) -> Bool {
+        guard let target = InboxSubject(item).reviewTarget else { return false }
+        if quickActions?.activeRun(for: target) != nil { return true }
+        switch model(for: target).deliveryPhase {
+        case .sending?, .background(nil)?, .background(.working?)?, .background(.blocked?)?: return true
+        default: return false
+        }
+    }
+
+    /// The threads that stay on top of the inbox while Claude works on them.
+    func claudeActiveInbox(_ items: [InboxItem]) -> Set<InboxItem.ID> {
+        Set(items.filter(isClaudeActive).map(\.id))
     }
 
     /// Forgets a published or discarded review and selects its neighbour.
