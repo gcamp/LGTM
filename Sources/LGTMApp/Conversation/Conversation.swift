@@ -49,6 +49,7 @@ struct ReactionGroup: Encodable, Hashable, Sendable {
     var content: String
     var count: Int
     var viewerHasReacted: Bool
+    var reactors: [String] = []     // logins of the first few, for the chip's tooltip
 }
 
 /// What GitHub lets the viewer do to one comment, review or description, from its `viewerCan*` fields.

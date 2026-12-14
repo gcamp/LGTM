@@ -285,14 +285,26 @@ function reactionPickerHTML(id) {
     `${octicon("smiley")}</button>${palette}</span>`;
 }
 
+// "You, alice and 2 others reacted with 👍", from the first few reactors GitHub sent and the total count.
+function reactorsTitle(group, emoji) {
+  const others = (group.reactors || []).filter((login) => !isViewer({ login }));
+  const names = (group.viewerHasReacted ? ["You"] : []).concat(others);
+  const rest = group.count - names.length;
+  if (rest > 0) names.push(`${rest} other${rest === 1 ? "" : "s"}`);
+  if (!names.length) return "";
+  const list = names.length === 1 ? names[0] : `${names.slice(0, -1).join(", ")} and ${names[names.length - 1]}`;
+  return `${list} reacted with ${emoji}`;
+}
+
 function reactionsHTML(id, groups, canReact) {
   if (!groups || !groups.length) return "";
   return `<div class="reactions">${groups.map((group) => {
     const emoji = REACTIONS[group.content] || group.content;
     const classes = `rx${group.viewerHasReacted ? " on" : ""}`;
+    const title = escapeHTML(reactorsTitle(group, emoji));
     return canReact
-      ? `<button class="${classes}" data-action="react" data-id="${escapeHTML(id)}" data-content="${group.content}">${emoji}<span>${group.count}</span></button>`
-      : `<span class="${classes}">${emoji}<span>${group.count}</span></span>`;
+      ? `<button class="${classes}" title="${title}" data-action="react" data-id="${escapeHTML(id)}" data-content="${group.content}">${emoji}<span>${group.count}</span></button>`
+      : `<span class="${classes}" title="${title}">${emoji}<span>${group.count}</span></span>`;
   }).join("")}</div>`;
 }
 

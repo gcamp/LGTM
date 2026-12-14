@@ -5,7 +5,7 @@ enum ConversationClient {
     static let hunkLines = 4
 
     private static let actorFields = "login __typename avatarUrl(size: 48)"
-    private static let reactionFields = "reactionGroups { content viewerHasReacted reactors { totalCount } }"
+    private static let reactionFields = "reactionGroups { content viewerHasReacted reactors(first: 10) { totalCount nodes { ... on Actor { login } } } }"
     private static let commentAbilities = "viewerCanUpdate viewerCanDelete viewerCanReact \(reactionFields)"
     private static let subjectFields = """
         id locked viewerCanUpdate viewerCanReact viewerCanClose viewerCanReopen viewerCanLabel viewerCanAssign viewerDidAuthor \
@@ -466,10 +466,11 @@ enum ConversationResponse {
     }
 
     struct Reaction: Decodable {
-        struct Count: Decodable { var totalCount: Int }
+        struct Reactor: Decodable { var login: String? }
+        struct Reactors: Decodable { var totalCount: Int; var nodes: [Reactor?]? }
         var content: String
         var viewerHasReacted: Bool
-        var reactors: Count
+        var reactors: Reactors
     }
 
     struct Comment: Decodable {
@@ -647,7 +648,8 @@ extension Optional<[ConversationResponse.Reaction]> {
     /// Only the emoji someone used.
     var reactions: [ReactionGroup] {
         (self ?? []).filter { $0.reactors.totalCount > 0 }.map {
-            ReactionGroup(content: $0.content, count: $0.reactors.totalCount, viewerHasReacted: $0.viewerHasReacted)
+            ReactionGroup(content: $0.content, count: $0.reactors.totalCount, viewerHasReacted: $0.viewerHasReacted,
+                          reactors: ($0.reactors.nodes ?? []).compactMap { $0?.login })
         }
     }
 }
