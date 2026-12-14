@@ -18,4 +18,9 @@ struct BackgroundJobTests {
         #expect(!AgentEntry(pid: nil, id: "1b1e92f5", kind: "background", sessionId: "s1").isRunningJob(of: "s1"))
         #expect(!AgentEntry(pid: 42, kind: "interactive", sessionId: "s1").isRunningJob(of: "s1"))
     }
+
+    @Test func aJobBlockedBeforeItsProcessStartsIsBlockedNotGone() {
+        #expect(AgentEntry(pid: nil, id: "723ad5c9", kind: "background", state: "blocked").backgroundState == .blocked)
+        #expect(AgentEntry(pid: nil, id: "723ad5c9", kind: "background", state: "done").backgroundState == .gone)
+    }
 }

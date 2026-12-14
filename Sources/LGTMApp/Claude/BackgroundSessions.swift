@@ -24,8 +24,9 @@ struct AgentEntry: Decodable, Hashable, Sendable {
     var state: String?          // "working", "blocked", "done"…
 
     var backgroundState: BackgroundState {
-        guard pid != nil else { return .gone }
+        // A job stuck on a startup prompt (like approving a repo's MCP servers) has no process yet.
         if state == "blocked" { return .blocked }
+        guard pid != nil else { return .gone }
         return status == "busy" ? .working : .idle
     }
 
