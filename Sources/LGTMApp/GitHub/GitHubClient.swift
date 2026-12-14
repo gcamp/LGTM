@@ -39,6 +39,7 @@ enum GitHubClient {
             }
             // Search pages shift when a PR is opened mid-fetch, so one can come back on two pages.
             prs += search.nodes.compactMap(\.remotePR).filter { seen.insert($0.id).inserted }
+            ReviewThreadCounts.note(Dictionary(search.nodes.compactMap(\.reviewThreadCount), uniquingKeysWith: max))
             cursor = search.pageInfo.hasNextPage ? search.pageInfo.endCursor : nil
         } while cursor != nil && prs.count < maxResults
         return prs
@@ -116,6 +117,11 @@ private struct Node: Decodable {
     var latestOpinionatedReviews: Reviews?
     var reviews: Count?
     var reviewThreads: Count?
+
+    var reviewThreadCount: (PullRequestRef, Int)? {
+        guard let number, let repository, let count = reviewThreads?.totalCount else { return nil }
+        return (PullRequestRef(repo: repository.nameWithOwner, number: number), count)
+    }
 
     /// Newest outstanding changes-requested review; a reviewer's later approval replaces theirs.
     var changesRequestedAt: Date? {

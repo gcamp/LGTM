@@ -9,6 +9,8 @@ enum LaunchCache {
     static let inbox = "inbox.json"
     /// What each Claude transcript said when last scanned, so launch only rescans those that changed.
     static let transcriptFacts = "transcript-facts.json"
+    /// Each PR's review thread count, which sizes its conversation query.
+    static let reviewThreadCounts = "review-thread-counts.json"
 
     private static let folder = LGTMPaths.root.appendingPathComponent("Cache")
 

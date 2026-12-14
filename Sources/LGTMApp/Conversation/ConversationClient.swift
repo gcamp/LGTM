@@ -18,7 +18,7 @@ enum ConversationClient {
         """
 
     static let query = """
-        query($owner: String!, $name: String!, $number: Int!) {
+        query($owner: String!, $name: String!, $number: Int!, $threads: Int!) {
           viewer { login avatarUrl(size: 48) }
           repository(owner: $owner, name: $name) {
             viewerPermission
@@ -32,7 +32,7 @@ enum ConversationClient {
                 ... on CheckRun { name status conclusion detailsUrl checkSuite { workflowRun { workflow { name } } } }
                 ... on StatusContext { context state targetUrl }
               } } } } } }
-              reviewThreads(first: 100) { nodes {
+              reviewThreads(first: $threads) { totalCount nodes {
                 id isResolved isOutdated path line originalLine startLine originalStartLine viewerCanReply viewerCanResolve viewerCanUnresolve
                 comments(first: 50) { nodes {
                   id author { \(actorFields) } body bodyHTML createdAt url diffHunk pullRequestReview { id } \(commentAbilities)
@@ -89,8 +89,22 @@ enum ConversationClient {
         try parseIssue(await GraphQL.pullRequest(issueQuery, repo: repo, number: number))
     }
 
+    /// Asks for as many review threads as the PR had, and again for more when a review added some since.
     @concurrent static func fetch(_ ref: PullRequestRef) async throws -> PRConversation {
-        try parse(await GraphQL.pullRequest(query, repo: ref.repo, number: ref.number))
+        guard let (owner, name) = GitHubRepo.split(ref.repo) else { throw GitHubError.graphQL("bad repo \(ref.repo)") }
+        var page = ReviewThreadCounts.page(for: ref)
+        while true {
+            let data = try await GraphQL.run(query, ["owner": owner, "name": name, "number": ref.number, "threads": page])
+            let conversation = try parse(data)
+            guard let total = reviewThreadCount(in: data) else { return conversation }
+            ReviewThreadCounts.note([ref: total])
+            guard total > page, page < ReviewThreadCounts.maxPage else { return conversation }
+            page = ReviewThreadCounts.page(for: ref)
+        }
+    }
+
+    static func reviewThreadCount(in data: Data) -> Int? {
+        try? GraphQLResponse<ConversationResponse.ThreadCountPayload>.decode(data).data?.repository?.pullRequest?.reviewThreads.totalCount
     }
 
     static func parse(_ data: Data) throws -> PRConversation {
@@ -594,6 +608,14 @@ enum ConversationResponse {
         }
         struct Repository: Decodable { var assignableUsers: Connection<User> }
         var viewer: User?
+        var repository: Repository?
+    }
+
+    /// The query's payload again, read for the review thread count only.
+    struct ThreadCountPayload: Decodable {
+        struct Repository: Decodable { var pullRequest: PullRequest? }
+        struct PullRequest: Decodable { var reviewThreads: Count }
+        struct Count: Decodable { var totalCount: Int }
         var repository: Repository?
     }
 

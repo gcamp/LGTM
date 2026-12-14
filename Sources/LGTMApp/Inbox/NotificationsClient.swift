@@ -91,6 +91,7 @@ enum NotificationsClient {
                 continue
             }
             result.merge(parseDetails(Data(output.utf8), batch: batch)) { _, new in new }
+            ReviewThreadCounts.note(parseReviewThreadCounts(Data(output.utf8), batch: batch))
         }
         return result
     }
@@ -110,7 +111,8 @@ enum NotificationsClient {
     private static func subjectField(_ kind: InboxSubjectKind, number: Int) -> String? {
         switch kind {
         case .pullRequest:
-            "pullRequest(number: \(number)) { state isDraft author { login } commits(last: 1) { nodes { commit { statusCheckRollup { state } } } } }"
+            "pullRequest(number: \(number)) { state isDraft author { login } reviewThreads { totalCount } "
+                + "commits(last: 1) { nodes { commit { statusCheckRollup { state } } } } }"
         case .issue:
             "issue(number: \(number)) { state author { login } }"
         default:
@@ -120,6 +122,19 @@ enum NotificationsClient {
 
     private static func quoted(_ string: String) -> String {
         "\"" + string.replacingOccurrences(of: "\\", with: "\\\\").replacingOccurrences(of: "\"", with: "\\\"") + "\""
+    }
+
+    /// Each PR's review thread count, which sizes its conversation query.
+    static func parseReviewThreadCounts(_ data: Data, batch: [InboxItem]) -> [PullRequestRef: Int] {
+        guard let nodes = try? JSONDecoder().decode(EnrichmentResponse.self, from: data).data else { return [:] }
+        var counts: [PullRequestRef: Int] = [:]
+        for (index, item) in batch.enumerated() {
+            guard let number = item.number, let count = (nodes["n\(index)"] ?? nil)?.pullRequest?.reviewThreads?.totalCount else {
+                continue
+            }
+            counts[PullRequestRef(repo: item.repo, number: number)] = count
+        }
+        return counts
     }
 
     static func parseDetails(_ data: Data, batch: [InboxItem]) -> [InboxItem.ID: InboxDetails] {
@@ -141,6 +156,7 @@ enum NotificationsClient {
 
 private struct EnrichmentResponse: Decodable {
     struct Author: Decodable { var login: String }
+    struct Count: Decodable { var totalCount: Int }
     struct PullRequest: Decodable {
         struct Commits: Decodable {
             struct Entry: Decodable { var commit: Commit }
@@ -151,6 +167,7 @@ private struct EnrichmentResponse: Decodable {
         var state: String
         var isDraft: Bool
         var author: Author?
+        var reviewThreads: Count?
         var commits: Commits?
 
         var details: InboxDetails {

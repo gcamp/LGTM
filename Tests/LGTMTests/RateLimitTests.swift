@@ -1,6 +1,7 @@
 import Foundation
 import Testing
 @testable import LGTMCore
+@testable import LGTMApp
 
 struct RateLimitTests {
     private let now = Date(timeIntervalSince1970: 1_800_000_000)
@@ -59,5 +60,34 @@ struct RateLimitTests {
         let limit = GitHubRateLimit { _ in "" }
         let failure = Shell.Failure(command: "gh pr view", status: 1, stderr: "Could not resolve to a PullRequest")
         #expect(await limit.pause(after: failure, resources: [.graphql], now: now) == nil)
+    }
+}
+
+struct ReviewThreadCountTests {
+    @Test func asksForTheKnownThreadsWithRoomForNewOnes() {
+        #expect(ReviewThreadCounts.page(forCount: 0) == 5)
+        #expect(ReviewThreadCounts.page(forCount: 12) == 17)
+        #expect(ReviewThreadCounts.page(forCount: 98) == 100)
+        #expect(ReviewThreadCounts.page(forCount: nil) == 100)
+    }
+
+    @Test func readsTheConversationsThreadCount() {
+        let data = Data(#"{"data":{"repository":{"pullRequest":{"reviewThreads":{"totalCount":7,"nodes":[]}}}}}"#.utf8)
+        #expect(ConversationClient.reviewThreadCount(in: data) == 7)
+        #expect(ConversationClient.reviewThreadCount(in: Data(#"{"data":{"repository":null}}"#.utf8)) == nil)
+    }
+
+    @Test func readsThreadCountsFromInboxEnrichment() {
+        let item = { (id: String, number: Int) in
+            InboxItem(
+                id: id, reason: "mention", kind: .pullRequest, title: "T", repo: "o/r", number: number,
+                url: URL(string: "https://github.com/o/r/pull/\(number)")!, updatedAt: .now, unread: true)
+        }
+        let data = Data(#"""
+            {"data":{"n0":{"pullRequest":{"state":"OPEN","isDraft":false,"reviewThreads":{"totalCount":3},"commits":{"nodes":[]}}},
+            "n1":null}}
+            """#.utf8)
+        let counts = NotificationsClient.parseReviewThreadCounts(data, batch: [item("a", 1), item("b", 2)])
+        #expect(counts == [PullRequestRef(repo: "o/r", number: 1): 3])
     }
 }
