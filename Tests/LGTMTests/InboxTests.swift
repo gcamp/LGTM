@@ -167,6 +167,25 @@ struct InboxTests {
         #expect(overrides.done.isEmpty && overrides.read.keys.sorted() == ["2"])
     }
 
+    // Approving or commenting moves the thread on GitHub but leaves it read.
+    @Test func ownActivityDoesNotReopenADoneThread() {
+        let now = Date(timeIntervalSince1970: 1_800_000_000)
+        var overrides = InboxOverrides()
+        overrides.done["1"] = now
+        var approved = item("1", at: now.addingTimeInterval(30))
+        approved.unread = false
+        overrides.prune(keeping: [approved])
+        #expect(overrides.apply(to: [approved]).isEmpty)
+
+        // Someone else's comment makes it unread: it comes back, and stays once read.
+        let commented = item("1", at: now.addingTimeInterval(60))
+        overrides.prune(keeping: [commented])
+        #expect(overrides.apply(to: [commented]).map(\.id) == ["1"])
+        var read = commented
+        read.unread = false
+        #expect(overrides.apply(to: [read]).map(\.id) == ["1"])
+    }
+
     // GitHub keeps listing threads marked done, so the marks have to survive a restart.
     @Test func doneMarksSurviveARestart() throws {
         let now = Date(timeIntervalSince1970: 1_800_000_000)

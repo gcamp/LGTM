@@ -331,18 +331,20 @@ struct InboxOverrides: Equatable {
 
     func apply(to items: [InboxItem]) -> [InboxItem] {
         items.compactMap { item in
-            if let doneAt = done[item.id], item.updatedAt <= doneAt { return nil }
+            if let doneAt = done[item.id], item.updatedAt <= doneAt || !item.unread { return nil }
             var item = item
             if let readAt = read[item.id], item.updatedAt <= readAt { item.unread = false }
             return item
         }
     }
 
-    /// Forgets marks on threads GitHub no longer lists.
+    /// Forgets marks on threads GitHub no longer lists, and done marks on threads someone else's activity made unread.
+    /// The user's own review or comment moves a thread but leaves it read, so it stays done.
     mutating func prune(keeping items: [InboxItem]) {
         let ids = Set(items.map(\.id))
+        let reopened = Set(items.filter { item in done[item.id].map { item.unread && item.updatedAt > $0 } ?? false }.map(\.id))
         read = read.filter { ids.contains($0.key) }
-        done = done.filter { ids.contains($0.key) }
+        done = done.filter { ids.contains($0.key) && !reopened.contains($0.key) }
     }
 
     /// Threads to announce: new since the previous poll, or updated since then.
