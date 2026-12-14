@@ -2,7 +2,7 @@ import AppKit
 import SwiftUI
 
 /// `reviewers:` prints the reviewers, suggestions and the `gh` commands edits would run; `snapshot:reviewers:` renders
-/// the Add Reviewer popover, then a dry-run add. A trial's picks are written to its record, so trials need LGTM_HOME.
+/// the Add Reviewer picker, then a dry-run add. A trial's picks are written to its record, so trials need LGTM_HOME.
 @MainActor
 enum ReviewerDebug {
     static func run(_ command: String, app: DebugApp) async -> Bool {
@@ -96,12 +96,9 @@ enum ReviewerDebug {
         if model.pullRequestRef != nil, case .pullRequest = target { state.show(.conversation, for: model) }
         let window = DebugSnapshot.window(app.mainWindow(state))
         try await Task.sleep(for: .seconds(4))
-        guard let popover = DebugSnapshot.popover() else { return print("no popover window") }
-        print("search focused in \(type(of: popover)): \(popover.firstResponder is NSTextView ? "yes" : "no (\(popover.firstResponder.map { "\(type(of: $0))" } ?? "none"))")")
+        print("search focused: \(window.firstResponder is NSTextView ? "yes" : "no (\(window.firstResponder.map { "\(type(of: $0))" } ?? "none"))")")
         try await DebugSnapshot.capture(
-            [.init(name: "reviewers-window", window: window, webView: state.page.webView), .init(name: "reviewers-popover", window: popover)],
-            settle: .milliseconds(1500))
-        popover.close()
+            [.init(name: "reviewers-window", window: window, webView: state.page.webView)], settle: .milliseconds(1500))
         window.orderOut(nil)
 
         // A dry-run add: the inspector shows the pick at once, as GitHub would after `gh pr edit`.

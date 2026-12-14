@@ -12,7 +12,7 @@ import Foundation
 ///   `snapshot:inbox-actions` renders only those
 /// - `projects`, `prs`, `inbox`, `storage`, `recent-merges`: the grouping, the PRs, the inbox and the database, read-only
 /// - `merge:<pr>`, `snapshot:merge:<pr>`: the merge settings and blockers, the sheet before and after a dry-run merge
-/// - `reviewers:<target>`, `snapshot:reviewers:<target>`: the reviewer suggestions, and the Add Reviewer popover
+/// - `reviewers:<target>`, `snapshot:reviewers:<target>`: the reviewer suggestions, and the Add Reviewer picker
 /// - `quick-action:<action>:<target>`: a quick action's plan and prompt; `quick-action-e2e:<repo>:<branch>` really runs one
 /// - `dock-menu`: the Dock icon's menu
 /// - `claude-health`: the Claude Code check and its Settings section

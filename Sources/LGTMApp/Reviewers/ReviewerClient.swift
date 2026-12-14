@@ -39,7 +39,7 @@ enum ReviewerCommands {
     }
 }
 
-/// Read-only lookups for the Add Reviewer popover: GitHub's suggestions, people and teams search, recent committers.
+/// Read-only lookups for the Add Reviewer picker: GitHub's suggestions, people and teams search, recent committers.
 enum ReviewerClient {
     /// What GitHub knows about who could review a PR, plus its files for the maintainer search.
     struct PullRequestSuggestions: Sendable {

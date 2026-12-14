@@ -1,7 +1,7 @@
 import Foundation
 import Observation
 
-/// Someone the Add Reviewer popover offers: a user login, or a team as "org/slug".
+/// Someone the Add Reviewer picker offers: a user login, or a team as "org/slug".
 struct ReviewerCandidate: Hashable, Sendable, Identifiable {
     enum Source: Hashable, Sendable {
         case claude, github, maintainer, search
@@ -181,7 +181,7 @@ enum ReviewerDestination: Hashable {
     }
 }
 
-/// One review's reviewers: picks held for publishing, changes in flight, and the suggestions for the popover.
+/// One review's reviewers: picks held for publishing, changes in flight, and the suggestions for the picker.
 @MainActor
 @Observable
 final class ReviewersModel {
@@ -227,7 +227,7 @@ final class ReviewersModel {
             github: conversation?.reviewers ?? [], held: destination?.holdsReviewers == true ? held : [], changes: changes)
     }
 
-    /// Who the popover leaves out: the author, the user, and everyone already listed.
+    /// Who the picker leaves out: the author, the user, and everyone already listed.
     func excluded(_ entries: [ReviewerEntry], conversation: PRConversation?) -> Set<String> {
         var logins = Set(entries.map(\.id))
         for login in [viewer, author, conversation?.viewer, conversation?.author?.login] {

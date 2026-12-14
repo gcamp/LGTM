@@ -37,7 +37,17 @@ struct ReviewersSection: View {
         let github = conversation.conversation
         let entries = reviewers.entries(conversation: github, destination: destination)
         let canAdd = destination != nil && (github.map { $0.state == "OPEN" } ?? true)
-        InspectorSection("Reviewers", headerAction: canAdd ? { showsPicker = true } : nil) {
+        InspectorSection("Reviewers", headerAction: canAdd ? { showsPicker.toggle() } : nil) {
+            // Inline under the header, so it opens by the pointer and never covers the reviewers just picked.
+            if canAdd, showsPicker, let destination {
+                AddReviewerPicker(reviewers: reviewers, excluded: reviewers.excluded(entries, conversation: github)) {
+                    candidate in
+                    Task { await reviewers.add(candidate, to: destination, conversation: conversation) }
+                } close: {
+                    showsPicker = false
+                }
+                .task { await reviewers.loadSuggestions(ref: ref, files: files) }
+            }
             if entries.isEmpty {
                 InspectorPlaceholder("No reviewers")
             }
@@ -66,15 +76,10 @@ struct ReviewersSection: View {
                 Text(error).font(.caption).foregroundStyle(.red)
             }
         } accessory: {
-            if canAdd, let destination {
-                InspectorHeaderButton(title: "Add Reviewer", systemImage: "plus") { showsPicker = true }
-                    .popover(isPresented: $showsPicker, arrowEdge: .leading) {
-                        AddReviewerPicker(reviewers: reviewers, excluded: reviewers.excluded(entries, conversation: github)) {
-                            candidate in
-                            Task { await reviewers.add(candidate, to: destination, conversation: conversation) }
-                        }
-                        .task { await reviewers.loadSuggestions(ref: ref, files: files) }
-                    }
+            if canAdd {
+                InspectorHeaderButton(title: showsPicker ? "Done" : "Add Reviewer", systemImage: showsPicker ? "xmark" : "plus") {
+                    showsPicker.toggle()
+                }
             }
         }
         .task(id: context?.trial) {
@@ -213,6 +218,7 @@ struct AddReviewerPicker: View {
     let reviewers: ReviewersModel
     let excluded: Set<String>
     let onAdd: (ReviewerCandidate) -> Void
+    let close: () -> Void
     @State private var query = DebugUI.reviewerQuery
     @State private var found: [ReviewerCandidate] = []
     @State private var isSearching = false
@@ -232,6 +238,10 @@ struct AddReviewerPicker: View {
                     .onSubmit { add(rows) }
                     .onKeyPress(.downArrow) { move(1, in: rows) }
                     .onKeyPress(.upArrow) { move(-1, in: rows) }
+                    .onKeyPress(.escape) {
+                        close()
+                        return .handled
+                    }
                 if isSearching || reviewers.isLoadingSuggestions { ProgressView().controlSize(.small) }
             }
             .padding(10)
@@ -252,13 +262,15 @@ struct AddReviewerPicker: View {
                     }
                     .padding(.vertical, 4)
                 }
+                .frame(maxHeight: 260)
+                .fixedSize(horizontal: false, vertical: true)
                 .onChange(of: highlighted) { _, index in
                     if rows.indices.contains(index) { proxy.scrollTo(rows[index].id) }
                 }
             }
         }
-        .frame(width: 340, height: 360)
-        // onAppear runs before the popover's window is key, so focus set there is dropped: set it a turn later.
+        .background(.background.opacity(0.6), in: .rect(cornerRadius: 8))
+        .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(.quaternary))
         .task { searchFocused = true }
         .onChange(of: query) { highlighted = 0 }
         .task(id: query) { await search(query) }

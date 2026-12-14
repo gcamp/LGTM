@@ -7,7 +7,7 @@ enum DebugUI {
     static var forcesHover = false
     /// Opens the sidebar's filter popover.
     static var showsFilterPopover = false
-    /// Opens the Add Reviewer popover with `reviewerQuery` typed.
+    /// Opens the Add Reviewer picker with `reviewerQuery` typed.
     static var showsReviewerPicker = false
     static var reviewerQuery = ""
     /// The review kind the send sheet starts on, e.g. APPROVE.
