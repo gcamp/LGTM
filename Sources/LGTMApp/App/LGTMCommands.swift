@@ -14,13 +14,12 @@ struct LGTMCommands: Commands {
     let quickActions: QuickActionRunner
     @FocusedValue(\.mainWindow) private var window
     @AppStorage(SidebarFilter.storageKey) private var filter = SidebarFilter()
-    @AppStorage(Preferences.inboxViewModeKey) private var inboxMode = InboxViewMode.native
     @Environment(\.openWindow) private var openWindow
 
     /// The selected review, or the inbox PR open as one, when the main window is focused and nothing modal covers it.
     private var model: ReviewModel? {
         guard let window, !window.isPresenting, store.mergePrompt == nil,
-              let model = window.shownReview(hub: hub, store: store, preferred: inboxMode), !model.isBusy
+              let model = window.shownReview(hub: hub, store: store), !model.isBusy
         else { return nil }
         return model
     }
@@ -95,12 +94,9 @@ struct LGTMCommands: Commands {
             let items = selectedInbox
             Button("Open") { if let item = items.first { hub.openInbox(item.id) } }
                 .disabled(items.count != 1)
-            Button("Open in Browser") { openInBrowser(items) }
+            Button("Open in Browser") { items.forEach { inbox.openInBrowser($0) } }
                 .keyboardShortcut(items.isEmpty ? nil : Self.openInBrowserShortcut)
                 .disabled(items.isEmpty)
-            Toggle("Show GitHub Page", isOn: githubPageBinding)
-                .keyboardShortcut("g", modifiers: [.command, .option])
-                .disabled(window == nil || window?.isPresenting == true)
             Button("Mark as Read") { inbox.markRead(items) }
                 .keyboardShortcut("u", modifiers: [.command, .shift])
                 .disabled(!items.contains(where: \.unread))
@@ -115,23 +111,6 @@ struct LGTMCommands: Commands {
 
     /// Shared with the Review menu, which only takes it while no notification is selected.
     private static let openInBrowserShortcut = KeyboardShortcut("o", modifiers: [.command, .shift])
-
-    /// The open thread goes where the user navigated to in the window.
-    private func openInBrowser(_ items: [InboxItem]) {
-        for item in items {
-            inbox.openInBrowser(item, at: window?.browserURL(for: item))
-        }
-    }
-
-    /// Checked while threads open as their GitHub page; the open thread counts its one-off page too.
-    private var githubPageBinding: Binding<Bool> {
-        Binding(get: {
-            let opened = window?.openedThreadId.flatMap { window?.inboxMode(for: $0, preferred: inboxMode) }
-            return (opened ?? inboxMode) == .web
-        }, set: { on in
-            window?.setInboxMode(on ? .web : .native)
-        })
-    }
 
     /// Notifications selected in the main window, when it is focused and nothing modal covers it.
     private var selectedInbox: [InboxItem] {

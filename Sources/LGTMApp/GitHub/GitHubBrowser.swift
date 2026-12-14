@@ -3,7 +3,7 @@ import Observation
 import SwiftUI
 import WebKit
 
-/// A GitHub page in the main window: an inbox thread, or a link opened from a review. Its web view uses the default,
+/// A GitHub page in the main window, opened from a review's link. Its web view uses the default,
 /// persistent data store, so signing in to github.com once lasts.
 @MainActor
 @Observable

@@ -15,12 +15,6 @@ struct InboxThreadTests {
             mergeable: "UNKNOWN")
     }
 
-    @Test func aThreadSentToItsPageOnceShowsTheWebWhateverThePreference() {
-        #expect(InboxViewMode.resolve(preferred: .native, showsPageOnce: false) == .native)
-        #expect(InboxViewMode.resolve(preferred: .native, showsPageOnce: true) == .web)
-        #expect(InboxViewMode.resolve(preferred: .web, showsPageOnce: false) == .web)
-    }
-
     @Test func prefetchStartsAtTheSelectionAndFavoursThreadsBelowIt() {
         let list = (0..<8).map { index in
             InboxItem(

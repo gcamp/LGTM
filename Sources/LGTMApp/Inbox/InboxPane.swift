@@ -1,33 +1,24 @@
 import SwiftUI
 
-/// An opened inbox thread: a toolbar above LGTM's rendering of it, or its GitHub page.
+/// An opened inbox thread: a toolbar above LGTM's rendering of it; its GitHub page is a click away in the browser.
 struct InboxPane: View {
     @Environment(InboxPoller.self) private var inbox
     @Environment(ReviewHub.self) private var hub
-    @AppStorage(Preferences.inboxViewModeKey) private var preferredMode = InboxViewMode.native
     let item: InboxItem
     let window: MainWindowState
 
     var body: some View {
-        let mode = window.inboxMode(for: item.id, preferred: preferredMode)
         VStack(spacing: 0) {
-            toolbar(mode)
+            toolbar
             Divider()
-            if mode == .web {
-                GitHubWebView(browser: window.inboxBrowser)
-                    .findable(window.inboxBrowser.webView, finder: window.finder)
-            } else if let review {
+            if let review {
                 ReviewDetail(model: review, window: window, inboxItem: item)
             } else {
                 InboxNativeView(item: item, window: window)
             }
         }
-        // The page loads only when shown, so native mode never touches github.com.
-        .onChange(of: mode == .web ? item.id : nil, initial: true) { _, id in
-            if id != nil { window.loadPage(of: item, at: inbox.pageURL(for: item)) }
-        }
         .toolbar {
-            if mode == .native && InboxSubject(item) != .summary && review == nil {
+            if InboxSubject(item) != .summary && review == nil {
                 ToolbarItem(placement: .primaryAction) {
                     Button(window.showsInspector ? "Hide Summary" : "Show Summary", systemImage: "sidebar.trailing") {
                         window.showsInspector.toggle()
@@ -43,13 +34,9 @@ struct InboxPane: View {
         InboxSubject(item).reviewTarget.map(hub.model(for:))
     }
 
-    private func toolbar(_ mode: InboxViewMode) -> some View {
+    private var toolbar: some View {
         HStack(spacing: 10) {
-            if mode == .web {
-                BrowserNavigation(browser: window.inboxBrowser)
-            } else {
-                InboxReloadButton(item: item, window: window, review: review)
-            }
+            InboxReloadButton(item: item, window: window, review: review)
             GlyphImage(item.glyph.symbol)
                 .foregroundStyle(item.glyph.color)
                 .padding(.leading, 4)
@@ -67,15 +54,7 @@ struct InboxPane: View {
                     .fixedSize()
             }
             Spacer(minLength: 8)
-            Picker("Show", selection: modeBinding(mode)) {
-                Label(InboxSubject(item).title, systemImage: "text.bubble").tag(InboxViewMode.native)
-                Label("GitHub", systemImage: "globe").tag(InboxViewMode.web)
-            }
-            .pickerStyle(.segmented)
-            .labelsHidden()
-            .fixedSize()
-            .help("Show the thread in \(AppName.display) or as its GitHub page (⌥⌘G)")
-            Button("Open in Browser", systemImage: "safari") { inbox.openInBrowser(item, at: window.browserURL(for: item)) }
+            Button("Open in Browser", systemImage: "safari") { inbox.openInBrowser(item) }
                 .labelStyle(.iconOnly)
                 .help("Open in Browser (⇧⌘O)")
             subscriptionButton
@@ -99,10 +78,6 @@ struct InboxPane: View {
             Button("Unsubscribe", systemImage: "bell.slash") { Task { await threads.setSubscribed(false, item, inbox: inbox) } }
                 .help("Stop notifications for this thread until you comment or are mentioned")
         }
-    }
-
-    private func modeBinding(_ mode: InboxViewMode) -> Binding<InboxViewMode> {
-        Binding(get: { mode }, set: { window.setInboxMode($0) })
     }
 }
 

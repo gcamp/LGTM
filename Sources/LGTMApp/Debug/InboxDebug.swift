@@ -45,8 +45,7 @@ enum InboxDebug {
         print("after mark all done: \(store.inbox.count) left")
     }
 
-    /// The sidebar and popover, a PR, an issue and another thread in native mode, then a thread's GitHub page dropped
-    /// as if done on github.com.
+    /// The sidebar and popover, then a PR (its conversation and changes), an issue and another thread, then their actions.
     private static func snapshot(_ app: DebugApp) async {
         let store = app.store
         let inbox = app.inbox
@@ -54,9 +53,6 @@ enum InboxDebug {
         ConversationModel.dryRun = true
         ReviewersModel.dryRun = true
         MergeModel.dryRun = true
-        let defaults = UserDefaults.standard
-        let savedMode = defaults.object(forKey: Preferences.inboxViewModeKey)
-        defer { defaults.set(savedMode, forKey: Preferences.inboxViewModeKey) }
         do {
             await app.loadProjectState()
             print(
@@ -78,25 +74,9 @@ enum InboxDebug {
             let window = DebugSnapshot.window(app.mainWindow(state))
             try await Task.sleep(for: .seconds(1.5))
             try await DebugSnapshot.capture(window, name: "inbox", webView: state.page.webView)
-            defaults.set(InboxViewMode.native.rawValue, forKey: Preferences.inboxViewModeKey)
             await simulateMissingKinds(app)
             try await snapshotNative(app, state: state, window: window)
             try await snapshotActions(app)
-            defaults.set(InboxViewMode.web.rawValue, forKey: Preferences.inboxViewModeKey)
-            let real = store.inboxList.filter { !$0.id.hasPrefix("debug-") }
-            guard real.count >= 2 else { return print("fewer than two threads, none to open") }
-            let opened = real[1]
-            app.hub.openInbox(opened.id)
-            print("opening \(inbox.pageURL(for: opened))")
-            try await Task.sleep(for: .seconds(1))
-            try await DebugSnapshot.wait(seconds: 20) { !state.inboxBrowser.isLoading }
-            try await Task.sleep(for: .seconds(2))
-            print("pane shows \(state.inboxBrowser.currentURL?.absoluteString ?? "nothing")")
-            try await DebugSnapshot.capture(window, name: "inbox-pane", webView: state.inboxBrowser.webView)
-            inbox.simulate(unread: [], done: [opened.id])
-            try await Task.sleep(for: .seconds(1))
-            print("after done on GitHub: \(inbox.item(opened.id).map { "kept, doneOnGitHub=\($0.doneOnGitHub)" } ?? "removed")")
-            try await DebugSnapshot.capture(window, name: "inbox-gone", webView: state.inboxBrowser.webView)
         } catch {
             print("error: \(error)")
         }
@@ -128,7 +108,7 @@ enum InboxDebug {
         app.inbox.simulate(adding: added)
     }
 
-    /// The first PR, issue and thread of another kind, each opened in native mode; the browser must stay unused.
+    /// The first PR, issue and thread of another kind, each opened.
     private static func snapshotNative(_ app: DebugApp, state: MainWindowState, window: NSWindow) async throws {
         let inbox = app.store.inboxList
         let picks: [(String, InboxItem?)] = [
@@ -154,7 +134,6 @@ enum InboxDebug {
             try await DebugSnapshot.capture(window, name: "inbox-native-\(name)", webView: subject == .summary ? nil : state.webView(for: subject))
             if let target = subject.reviewTarget { try await snapshotChanges(app.hub.model(for: target), state: state, window: window) }
         }
-        print("browser after native mode: \(state.inboxBrowser.currentURL?.absoluteString ?? "never loaded")")
     }
 
     /// An inbox PR opens as a review, so it has a Changes view too.
@@ -175,10 +154,6 @@ enum InboxDebug {
         ConversationModel.dryRun = true
         ReviewersModel.dryRun = true
         MergeModel.dryRun = true
-        let defaults = UserDefaults.standard
-        let savedMode = defaults.object(forKey: Preferences.inboxViewModeKey)
-        defer { defaults.set(savedMode, forKey: Preferences.inboxViewModeKey) }
-        defaults.set(InboxViewMode.native.rawValue, forKey: Preferences.inboxViewModeKey)
         await app.inbox.refresh()
         do {
             try await snapshotActions(app)

@@ -217,8 +217,8 @@ final class InboxPoller {
     }
 
     /// Opens the thread's page, or `url` when the user navigated from it, in the default browser and marks it read.
-    func openInBrowser(_ item: InboxItem, at url: URL? = nil) {
-        NSWorkspace.shared.open(url ?? pageURL(for: item))
+    func openInBrowser(_ item: InboxItem) {
+        NSWorkspace.shared.open(pageURL(for: item))
         if item.unread { markRead([item]) }
     }
 

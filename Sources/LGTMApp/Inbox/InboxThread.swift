@@ -1,22 +1,6 @@
 import Foundation
 import Observation
 
-/// How an opened inbox thread shows: rendered by LGTM, or as its github.com page.
-enum InboxViewMode: String, CaseIterable, Identifiable, Sendable {
-    case native, web
-
-    var id: String { rawValue }
-
-    /// The user's pick, unless this thread was sent to its GitHub page just this once.
-    static func resolve(preferred: InboxViewMode, showsPageOnce: Bool) -> InboxViewMode {
-        showsPageOnce ? .web : preferred
-    }
-
-    static var preferred: InboxViewMode {
-        UserDefaults.standard.string(forKey: Preferences.inboxViewModeKey).flatMap(InboxViewMode.init(rawValue:)) ?? .native
-    }
-}
-
 /// What LGTM can render for a thread: a PR's or an issue's conversation, or only a summary of the notification.
 enum InboxSubject: Hashable, Sendable {
     case pullRequest(PullRequestRef)
@@ -64,11 +48,6 @@ enum InboxSubject: Hashable, Sendable {
         case .issue(let ref): "inbox:issue:\(ref.repo)#\(ref.number)"
         case .summary: nil
         }
-    }
-
-    /// The native toggle's title.
-    var title: String {
-        self == .summary ? "Summary" : "Conversation"
     }
 }
 

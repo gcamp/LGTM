@@ -36,7 +36,7 @@ struct InboxNativeView: View {
             if let key = subject.key {
                 conversation(subject, key: key)
             } else {
-                InboxSummaryCard(item: item, window: window)
+                InboxSummaryCard(item: item)
             }
         }
         .task(id: item.detailsKey ?? item.id) { await window.inboxThreads.loadIfStale(item) }
@@ -63,7 +63,7 @@ struct InboxNativeView: View {
                 Text(error)
             } actions: {
                 Button("Try Again") { Task { await threads.load(subject) } }
-                Button("Show GitHub Page") { window.showPageOnce(item.id) }
+                Button("Open in Browser") { inbox.openInBrowser(item) }
             }
         } else {
             VStack(spacing: 10) {
@@ -81,7 +81,6 @@ struct InboxNativeView: View {
 struct InboxSummaryCard: View {
     @Environment(InboxPoller.self) private var inbox
     let item: InboxItem
-    let window: MainWindowState
 
     var body: some View {
         GeometryReader { proxy in
@@ -160,9 +159,8 @@ struct InboxSummaryCard: View {
 
     private var actions: some View {
         HStack(spacing: 10) {
-            Button("Show GitHub Page", systemImage: "globe") { window.showPageOnce(item.id) }
-                .buttonStyle(.borderedProminent)
             Button("Open in Browser", systemImage: "safari") { inbox.openInBrowser(item) }
+                .buttonStyle(.borderedProminent)
         }
         .controlSize(.large)
     }

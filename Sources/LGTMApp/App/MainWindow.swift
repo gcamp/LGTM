@@ -9,7 +9,6 @@ struct MainWindow: View {
     @Environment(InboxPoller.self) private var inbox
     @Environment(\.openURL) private var openURL
     @Environment(\.controlActiveState) private var controlActiveState
-    @AppStorage(Preferences.inboxViewModeKey) private var inboxMode = InboxViewMode.native
     @State private var window: MainWindowState
     @State private var inspectorHeld = false
 
@@ -36,8 +35,7 @@ struct MainWindow: View {
         .onAppear {
             window.page.onEvent = { [window, hub] event in window.handle(event, hub: hub) }
             window.page.onOpenLink = { [window, hub] url, inBrowser in window.openLink(url, hub: hub, inBrowser: inBrowser) }
-            window.inboxBrowser.onDone = inbox.doneOnPage
-            window.inboxPage.onOpenLink = { [window] url, inBrowser in window.openInboxLink(url, inBrowser: inBrowser) }
+            window.inboxPage.onOpenLink = { url, _ in NSWorkspace.shared.open(url) }
             window.inboxPage.onEvent = { [window, store] event in window.handleInbox(event, store: store) }
             window.reviewBrowser.onDone = inbox.doneOnPage
             window.inboxThreads.pullRequestConversation = { [hub] ref in
@@ -112,17 +110,14 @@ struct MainWindow: View {
     private var shownInboxItem: InboxItem? { window.shownInboxItem(hub: hub, store: store) }
 
     /// A PR shows as a review, so its inspector is the review's.
-    private var shownReview: ReviewModel? { window.shownReview(hub: hub, store: store, preferred: inboxMode) }
+    private var shownReview: ReviewModel? { window.shownReview(hub: hub, store: store) }
 
-    /// An issue open in native mode has a summary for the inspector.
+    /// An open issue has a summary for the inspector.
     private var inspectedInboxItem: InboxItem? {
-        guard let item = shownInboxItem, window.inboxMode(for: item.id, preferred: inboxMode) == .native,
-              InboxSubject(item) != .summary
-        else { return nil }
-        return item
+        shownInboxItem.flatMap { InboxSubject($0) == .summary ? nil : $0 }
     }
 
-    /// Opening marks the thread read through the API, which a GitHub page would also do, so native mode does too.
+    /// Opening marks the thread read through the API, as its GitHub page would.
     private func show(_ opening: InboxOpening?) {
         guard let opening, let item = inbox.item(opening.id) else { return }
         window.openThread(item.id)
