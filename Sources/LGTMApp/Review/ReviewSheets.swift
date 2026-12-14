@@ -193,7 +193,15 @@ struct DiscardSheet: View {
     @Environment(\.dismiss) private var dismiss
     let context: ReviewContext
     let onDiscard: (Publishing.DiscardOptions) -> Void
-    @State private var options = Publishing.DiscardOptions()
+    @State private var options: Publishing.DiscardOptions
+
+    /// A trial's own worktree and branch go with it by default; a branch checked out in the main checkout can't be deleted.
+    init(context: ReviewContext, onDiscard: @escaping (Publishing.DiscardOptions) -> Void) {
+        self.context = context
+        self.onDiscard = onDiscard
+        let ownWorktree = context.trial.map(Publishing.hasSeparateWorktree) ?? false
+        _options = State(initialValue: Publishing.DiscardOptions(removeWorktree: ownWorktree, deleteBranch: ownWorktree))
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
