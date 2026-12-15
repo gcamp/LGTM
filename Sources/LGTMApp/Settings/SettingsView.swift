@@ -159,7 +159,7 @@ private struct GeneralSettingsPane: View {
             try LaunchAtLogin.set(enabled)
             launchError = nil
         } catch {
-            launchError = error.localizedDescription
+            launchError = error.userMessage
         }
     }
 

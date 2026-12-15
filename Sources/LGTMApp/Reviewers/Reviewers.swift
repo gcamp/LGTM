@@ -267,7 +267,7 @@ final class ReviewersModel {
                 viewer = try await ReviewerClient.viewer()
             }
         } catch {
-            NSLog("LGTM: reviewer suggestions failed: \(GitHubClient.describe(error))")
+            NSLog("LGTM: reviewer suggestions failed: \(error.userMessage)")
         }
         guard claude.isEmpty, let repo, !changed.isEmpty else { return }
         let excluded = Set([viewer, author].compactMap(\.self))
@@ -325,7 +325,7 @@ final class ReviewersModel {
         } catch {
             settle(batch)
             let logins = batch.map(\.login).formatted(.list(type: .and))
-            errorMessage = "Couldn't \(change.verb) \(logins): \(GitHubClient.describe(error))"
+            errorMessage = "Couldn't \(change.verb) \(logins): \(error.userMessage)"
             return
         }
         guard !Self.dryRun else { return }
@@ -377,7 +377,7 @@ final class ReviewersModel {
             }
             held = logins
         } catch {
-            errorMessage = String(describing: error)
+            errorMessage = error.userMessage
         }
     }
 }
@@ -401,7 +401,7 @@ final class ReviewerDirectory {
             } catch {
                 // Only a personal account is final; anything else (network, auth) is retried on the next search.
                 if ReviewerClient.isNotAnOrganization(error) { orgsWithoutTeams.insert(org) }
-                NSLog("LGTM: team search in \(org) failed: \(GitHubClient.describe(error))")
+                NSLog("LGTM: team search in \(org) failed: \(error.userMessage)")
                 return await users ?? []
             }
         }

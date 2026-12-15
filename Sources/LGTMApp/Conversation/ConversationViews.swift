@@ -275,7 +275,7 @@ struct AssigneesSection: View {
             else { return }
             toggle(viewer, in: conversation)
         } catch {
-            model.actionError = "Couldn't assign you: \(GitHubClient.describe(error))"
+            model.actionError = "Couldn't assign you: \(error.userMessage)"
         }
     }
 }
@@ -349,7 +349,7 @@ struct LabelPicker: View {
             do {
                 labels = try await GitHubWork.$surface.withValue(.labels) { try await ConversationClient.labels(repo: repo) }
             } catch {
-                self.error = GitHubClient.describe(error)
+                self.error = error.userMessage
             }
             isLoading = false
         }

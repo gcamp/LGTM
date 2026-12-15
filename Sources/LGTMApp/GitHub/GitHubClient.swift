@@ -52,15 +52,6 @@ enum GitHubClient {
         if reviewDecision == "APPROVED" && (checks == nil || checks == "SUCCESS") { return .readyToMerge }
         return .awaitingReview
     }
-
-    /// Turns a gh failure into something actionable in the menu.
-    static func describe(_ error: Error) -> String {
-        guard let failure = error as? Shell.Failure else { return String(describing: error) }
-        if failure.stderr.contains("auth login") { return "gh is not logged in. Run `gh auth login`." }
-        if failure.status == 127 { return "gh was not found. Install it with `brew install gh`." }
-        return failure.stderr.trimmingCharacters(in: .whitespacesAndNewlines)
-    }
-
 }
 
 enum GitHubError: Error, CustomStringConvertible {

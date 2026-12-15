@@ -160,7 +160,7 @@ final class MainWindowState {
                     answer["markdown"] = try await Attachments.upload(data, name: name, repo: repo)
                 }
             } catch {
-                answer["error"] = (error as? Attachments.Failure)?.description ?? GitHubClient.describe(error)
+                answer["error"] = error.userMessage
             }
             page.call(event.type == "preview" ? "previewDone" : "uploadDone", answer)
         }

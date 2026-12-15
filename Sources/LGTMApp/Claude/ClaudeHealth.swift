@@ -128,19 +128,15 @@ enum ClaudeHealthCheck {
         do {
             report.version = try await installedVersion()
         } catch {
-            report.versionError = message(of: error)
+            report.versionError = String(error.userMessage.prefix(200))
         }
         do {
             report.background = backgroundSessions(
                 try await Shell.run(["claude", "agents", "--json", "--all"], environment: .withoutClaudeSession))
         } catch {
-            report.background = .failed(message(of: error))
+            report.background = .failed(String(error.userMessage.prefix(200)))
         }
         return report
-    }
-
-    private static func message(of error: Error) -> String {
-        String(((error as? Shell.Failure)?.message ?? error.localizedDescription).prefix(200))
     }
 
     /// The registry files of running sessions, named <pid>.json, and the pids with a <pid>.<hash>.key beside them.

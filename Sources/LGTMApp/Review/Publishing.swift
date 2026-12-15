@@ -66,7 +66,7 @@ enum Publishing {
                 // gh opens the PR before requesting reviewers, so a failed request can leave it open.
                 guard let opened = try? await pullRequestURL(trial.branch, repo: repo, in: trial.repoPath) else { throw error }
                 url = opened
-                failure = GitHubClient.describe(error)
+                failure = error.userMessage
             }
         }
         if let key = url.flatMap(pullRequestKey) { ProjectStore.recordPublished(trial, pullRequest: key) }
@@ -91,7 +91,7 @@ enum Publishing {
             try await Shell.run(ReviewerCommands.add(logins, number: number, repo: repo), in: directory)
             return nil
         } catch {
-            return GitHubClient.describe(error)
+            return error.userMessage
         }
     }
 

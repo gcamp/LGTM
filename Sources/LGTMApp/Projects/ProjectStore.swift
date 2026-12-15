@@ -126,7 +126,7 @@ final class ProjectStore {
         do {
             id = try ProjectRecords.create(name: name, sessionIds: sessionIds, in: db).id
         } catch {
-            store.lastError = "Couldn't create the project: \(error)"
+            store.lastError = "Couldn't create the project: \(error.userMessage)"
             return nil
         }
         reload()
@@ -149,7 +149,7 @@ final class ProjectStore {
         do {
             try ProjectRecords.delete(id, in: db)
         } catch {
-            store.lastError = "Couldn't delete the project: \(error)"
+            store.lastError = "Couldn't delete the project: \(error.userMessage)"
         }
         try? FileManager.default.removeItem(at: notesURL(for: id).deletingLastPathComponent())
         reload()
@@ -204,7 +204,7 @@ final class ProjectStore {
         do {
             try Data(text.utf8).write(to: notesURL(for: id), options: .atomic)
         } catch {
-            store.lastError = "Couldn't save the notes: \(error.localizedDescription)"
+            store.lastError = "Couldn't save the notes: \(error.userMessage)"
         }
         notesChanged()
     }
@@ -228,7 +228,7 @@ final class ProjectStore {
             do {
                 try ProjectRecords.save(project, in: db)
             } catch {
-                store.lastError = "Couldn't save project \(project.name): \(error)"
+                store.lastError = "Couldn't save project \(project.name): \(error.userMessage)"
             }
         }
         reload()

@@ -49,7 +49,7 @@ enum ProjectDebug {
                 }
             }
         } catch {
-            print("error: \(GitHubClient.describe(error))")
+            print("error: \(error.userMessage)")
         }
     }
 

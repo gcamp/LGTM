@@ -137,7 +137,7 @@ final class ReviewModel {
             bumpDiffVersion()
             errorMessage = nil
         } catch {
-            errorMessage = String(describing: error)
+            errorMessage = error.userMessage
         }
     }
 
@@ -327,7 +327,7 @@ final class ReviewModel {
     func sendReview() async -> Bool {
         guard let message = formattedReview() else { return false }
         guard draft.pendingCount > 0 || draft.hasPendingOverall else {
-            errorMessage = ReviewError.nothingToSend.localizedDescription
+            errorMessage = ReviewError.nothingToSend.userMessage
             return false
         }
         let commentIds = Set(draft.pendingComments.map(\.id))
@@ -390,7 +390,7 @@ final class ReviewModel {
         let threads = pending.compactMap(DraftReviewThread.init)
         let body = draft.overallComment.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !threads.isEmpty || !body.isEmpty || event == .approve else {
-            errorMessage = ReviewError.nothingToSend.localizedDescription
+            errorMessage = ReviewError.nothingToSend.userMessage
             return false
         }
         sendingTo = .github
@@ -440,7 +440,7 @@ final class ReviewModel {
         do {
             result = try await ReviewDeliveries.current.deliver(message, to: deliveryContext(context))
         } catch {
-            result = .clipboard(reason: String(describing: error))
+            result = .clipboard(reason: error.userMessage)
         }
         draft.delivery = record(for: result, replyCount: replyCount)
         if case .clipboard = result {
@@ -456,7 +456,7 @@ final class ReviewModel {
         do {
             if let tip = diff?.tip { try recordReviewedHead(tip, context: context) }
         } catch {
-            errorMessage = String(describing: error)
+            errorMessage = error.userMessage
         }
         if let tip = diff?.tip { tipWatcher?.reviewSent(context, tip: tip) }
         return true
@@ -515,7 +515,7 @@ final class ReviewModel {
         do {
             try await SessionOpener.open(sessionId: deliverySessionId, threadId: draft.delivery?.run?.threadId)
         } catch {
-            errorMessage = String(describing: error)
+            errorMessage = error.userMessage
         }
     }
 
@@ -554,7 +554,7 @@ final class ReviewModel {
             }
             self.context = context
         } catch {
-            errorMessage = String(describing: error)
+            errorMessage = error.userMessage
         }
     }
 
@@ -571,7 +571,7 @@ final class ReviewModel {
         } catch PublishingError.reviewersNotRequested(let logins, let url?, let message) {
             return (url, PublishingError.reviewersNotRequested(logins, url: url, message).description)
         } catch {
-            errorMessage = String(describing: error)
+            errorMessage = error.userMessage
             return nil
         }
     }
@@ -584,7 +584,7 @@ final class ReviewModel {
             try await Publishing.discard(context, options: options)
             return true
         } catch {
-            errorMessage = String(describing: error)
+            errorMessage = error.userMessage
             return false
         }
     }
@@ -611,7 +611,7 @@ final class ReviewModel {
         do {
             try draft.save(for: target)
         } catch {
-            errorMessage = String(describing: error)
+            errorMessage = error.userMessage
         }
     }
 }

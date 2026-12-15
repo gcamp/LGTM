@@ -136,7 +136,7 @@ final class InboxPoller {
             lastError = nil
             lastRefreshed = .now
         } catch {
-            lastError = GitHubClient.describe(error)
+            lastError = error.userMessage
         }
     }
 
@@ -289,7 +289,7 @@ final class InboxPoller {
             try await Shell.run(command)
             return true
         } catch {
-            lastError = GitHubClient.describe(error)
+            lastError = error.userMessage
             return false
         }
     }

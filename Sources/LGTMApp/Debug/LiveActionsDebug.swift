@@ -21,7 +21,7 @@ enum LiveActionsDebug {
             await run.exercisePullRequest()
             await run.exerciseIssue()
         } catch {
-            print("setup failed: \(GitHubClient.describe(error))")
+            print("setup failed: \(error.userMessage)")
         }
         await run.cleanUp()
         run.report()

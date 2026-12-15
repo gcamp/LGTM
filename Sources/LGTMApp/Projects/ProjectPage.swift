@@ -157,7 +157,7 @@ struct ProjectPage: View {
         do {
             try await SessionOpener.open(sessionId: sessionId)
         } catch {
-            sessionError = String(describing: error)
+            sessionError = error.userMessage
         }
     }
 

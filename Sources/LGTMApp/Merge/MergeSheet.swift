@@ -77,7 +77,7 @@ final class MergeModel {
             cleanups = await LocalCleanup.find(repo: info.repo, branch: info.headRef, headOid: info.headOid)
             phase = .ready
         } catch {
-            phase = .failed(GitHubClient.describe(error))
+            phase = .failed(error.userMessage)
         }
     }
 
@@ -108,7 +108,7 @@ final class MergeModel {
                 try await Shell.run(request.arguments)
             }
         } catch {
-            phase = .failed(GitHubClient.describe(error))
+            phase = .failed(error.userMessage)
             return
         }
         if auto {
@@ -141,7 +141,7 @@ final class MergeModel {
             try await cleanup.remove(headOid: headOid)
             return ("Removed \(cleanup.worktreeName) and its local branch.", true)
         } catch {
-            return (GitHubClient.describe(error), false)
+            return (error.userMessage, false)
         }
     }
 }

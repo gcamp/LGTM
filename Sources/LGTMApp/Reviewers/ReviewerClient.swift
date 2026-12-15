@@ -122,7 +122,13 @@ enum ReviewerClient {
 
     /// GitHub's answer for a personal account: it has no teams to search, ever.
     static func isNotAnOrganization(_ error: Error) -> Bool {
-        String(describing: error).contains("Could not resolve to an Organization")
+        let notFound = "Could not resolve to an Organization"
+        switch error {
+        case GitHubError.graphQL(let message): return message.contains(notFound)
+        // gh exits non-zero when the response carries errors, so it usually arrives as a Shell failure.
+        case let failure as Shell.Failure: return failure.stderr.contains(notFound)
+        default: return false
+        }
     }
 
     // MARK: - Maintainers

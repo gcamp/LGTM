@@ -46,7 +46,7 @@ final class PRPoller {
             lastRefreshed = .now
             onRefreshed?()
         } catch {
-            store.lastError = GitHubClient.describe(error)
+            store.lastError = error.userMessage
         }
     }
 

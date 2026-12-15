@@ -383,7 +383,7 @@ final class ConversationModel {
                 loadedBy = purpose
                 errorMessage = nil
             } catch {
-                errorMessage = GitHubClient.describe(error)
+                errorMessage = error.userMessage
             }
         } while refetchRequested
     }
@@ -436,7 +436,7 @@ final class ConversationModel {
                 try await Self.run(mutation, dryRun: Self.dryRun)
             } catch {
                 unconfirmed.drop(change)
-                actionError = "Couldn't \(mutation.verb): \(GitHubClient.describe(error))"
+                actionError = "Couldn't \(mutation.verb): \(error.userMessage)"
                 await reload()
                 return false
             }
