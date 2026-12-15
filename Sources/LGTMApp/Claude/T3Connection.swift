@@ -38,15 +38,18 @@ struct T3ConnectionStore: Sendable {
         return Self.isUsable(connection, now: now, environmentId: environmentId) ? status.expiresAt : nil
     }
 
-    /// Nil when there is none; reads the Keychain only when the status says a usable connection is there.
+    /// Nil when there is none; skips the Keychain when the status says the connection is unusable.
+    /// A connection saved before the status existed has none, so its item is read and the status backfilled.
     func load(now: Date = .now, environmentId: String? = T3Home.environmentId()) -> T3Connection? {
-        guard expiresAt(now: now, environmentId: environmentId) != nil else { return nil }
+        let hasStatus = UserDefaults.standard.data(forKey: statusKey) != nil
+        if hasStatus, expiresAt(now: now, environmentId: environmentId) == nil { return nil }
         guard let data = try? item.read(), let connection = try? JSONDecoder().decode(T3Connection.self, from: data),
               Self.isUsable(connection, now: now, environmentId: environmentId)
         else {
             delete()
             return nil
         }
+        if !hasStatus { try? save(connection) }
         return connection
     }
 

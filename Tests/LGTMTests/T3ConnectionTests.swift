@@ -53,12 +53,21 @@ struct T3ConnectionStoreTests {
         #expect(keychain.store.expiresAt(now: now, environmentId: "env") == expiresAt)
     }
 
-    @Test func neverReadsAnItemWithoutAStatus() throws {
+    @Test func backfillsTheStatusOfAConnectionSavedWithoutOne() throws {
         let keychain = TestKeychain()
-        defer { try? keychain.item.delete() }
+        defer { keychain.store.delete() }
         let connection = T3Connection(token: "t", expiresAt: now.addingTimeInterval(3600), environmentId: "env")
         try keychain.item.write(try JSONEncoder().encode(connection))
-        #expect(keychain.store.load(now: now, environmentId: "env") == nil)
+        #expect(keychain.store.expiresAt(now: now, environmentId: "env") == nil)
+        #expect(keychain.store.load(now: now, environmentId: "env") == connection)
+        #expect(keychain.store.expiresAt(now: now, environmentId: "env") == connection.expiresAt)
+    }
+
+    @Test func neverReadsAnItemWhoseStatusIsUnusable() throws {
+        let keychain = TestKeychain()
+        defer { keychain.store.delete() }
+        try keychain.store.save(T3Connection(token: "t", expiresAt: now.addingTimeInterval(3600), environmentId: "env"))
+        #expect(keychain.store.load(now: now.addingTimeInterval(7200), environmentId: "env") == nil)
         #expect(try keychain.item.read() != nil)
     }
 
