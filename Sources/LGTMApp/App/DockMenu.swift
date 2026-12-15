@@ -30,11 +30,7 @@ enum DockMenu {
         }
         if menu.numberOfItems > 0 { menu.addItem(.separator()) }
         menu.addItem(ActionItem(title: "Refresh") {
-            Task {
-                await poller.refresh()
-                await inbox.refresh()
-                await hub.refresh()
-            }
+            Task { await Refresh.all(poller: poller, inbox: inbox, hub: hub) }
         })
         return menu
     }

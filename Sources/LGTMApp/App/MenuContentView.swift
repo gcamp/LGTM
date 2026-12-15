@@ -140,8 +140,7 @@ struct MenuContentView: View {
     }
 
     private func refresh() {
-        Task { await poller.refresh() }
-        Task { await inbox.refresh() }
+        Task { await Refresh.all(poller: poller, inbox: inbox, hub: hub) }
     }
 
     private func openNotification(_ id: InboxItem.ID) {

@@ -58,11 +58,7 @@ struct LGTMCommands: Commands {
                 .disabled(window == nil)
             Divider()
             Button("Refresh Pull Requests") {
-                Task {
-                    await poller.refresh()
-                    await inbox.refresh()
-                    await hub.refresh()
-                }
+                Task { await Refresh.all(poller: poller, inbox: inbox, hub: hub) }
             }
             .keyboardShortcut("r", modifiers: [.command, .shift])
             Divider()
