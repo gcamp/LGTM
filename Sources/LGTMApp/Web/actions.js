@@ -281,6 +281,7 @@ document.addEventListener("mousedown", (event) => {
 document.addEventListener("keydown", (event) => {
   if (handleDiscussionKey(event)) return;
   if (event.key === "Escape" && closeMenus()) return;
+  if (handleQuoteKey(event)) return;
   const id = event.target.id;
   const typing = event.target.closest("input, textarea, select, button, [contenteditable]");
   if (event.key === " " && !typing && !event.metaKey && !event.altKey && !event.ctrlKey && !event.shiftKey &&

@@ -264,11 +264,12 @@ function commentKind(kind) {
   return { comment: "IssueComment", review: "PullRequestReview", thread: "PullRequestReviewComment" }[kind];
 }
 
-// The header's "⋯" menu: copy the link, then Edit and Delete when GitHub allows them. Reactions sit under the body.
+// The header's "⋯" menu: copy the link, quote, then Edit and Delete when GitHub allows them. Reactions sit under the body.
 function commentToolsHTML(id, kind, can, pending, url) {
   if (pending) return `<span class="sending">Sending…</span>`;
   can = can || {};
   const items = (url ? `<button data-action="copy" data-copy="${escapeHTML(url)}">${octicon("link-external")}<span>Copy link</span></button>` : "") +
+    (quoteTarget(id) ? `<button data-action="c-quote" data-id="${escapeHTML(id)}">${octicon("quote")}<span>Quote reply</span></button>` : "") +
     (can.update ? `<button data-action="c-edit" data-id="${escapeHTML(id)}" data-kind="${kind}">${octicon("pencil")}<span>Edit</span></button>` : "") +
     (can.delete ? `<button class="danger" data-action="c-delete" data-id="${escapeHTML(id)}" data-kind="${kind}">${octicon("x")}<span>Delete</span></button>` : "");
   const menuId = "c:" + id;
@@ -337,6 +338,95 @@ function threadFooterHTML(thread) {
   const reply = can.reply ? `<button class="reply-stub" data-action="th-reply-open" data-id="${escapeHTML(thread.id)}">Write a reply</button>` : `<span class="spacer"></span>`;
   return `<div class="th-foot">${reply}${resolve}</div>`;
 }
+
+// MARK: - Quote reply
+
+// The selection when a comment's "⋯" was pressed: opening the menu re-renders the body and loses it.
+let menuQuote = null;
+
+// The body a selection lies in, by comment id ("desc-…" for the description), and the quoted text.
+function selectedQuote() {
+  const selection = window.getSelection();
+  if (state.view !== "conversation" || !selection.rangeCount || selection.isCollapsed) return null;
+  const node = selection.getRangeAt(0).commonAncestorContainer;
+  const body = (node.nodeType === Node.ELEMENT_NODE ? node : node.parentElement).closest(".md[data-clamp]");
+  const text = selection.toString().trim();
+  return body && text ? { id: body.dataset.clamp, text } : null;
+}
+
+// Where a quote of this comment goes: its thread's reply box when it can take one, else the composer.
+function quoteTarget(commentId) {
+  const conv = conversationDoc();
+  if (!conv) return null;
+  for (const item of conv.items) {
+    const thread = item.threads.find((t) => t.comments.some((c) => c.id === commentId));
+    if (thread && (thread.can || {}).reply) return { partId: thread.id };
+  }
+  return (conv.can || {}).comment ? { partId: null } : null;
+}
+
+function quoteMarkdown(text) {
+  return text.split("\n").map((line) => "> " + line).join("\n") + "\n\n";
+}
+
+// A quote starts its own paragraph after whatever is already typed.
+function appendQuote(text, quote) {
+  if (!text) return quote;
+  return text + (text.endsWith("\n\n") ? "" : text.endsWith("\n") ? "\n" : "\n\n") + quote;
+}
+
+function insertQuote(commentId, text) {
+  const target = quoteTarget(commentId);
+  if (!target) return false;
+  const quote = quoteMarkdown(text);
+  let field;
+  if (target.partId) {
+    discussion.replies[target.partId] = appendQuote(discussion.replies[target.partId] || "", quote);
+    field = "rp-" + target.partId;
+  } else {
+    discussion.composer = appendQuote(discussion.composer, quote);
+    discussion.preview = false;
+    field = "cmp-text";
+  }
+  discussion.menu = null;
+  renderTimeline();
+  focusAndReveal(field);
+  return true;
+}
+
+function focusAndReveal(id) {
+  requestAnimationFrame(() => {
+    const element = document.getElementById(id);
+    if (!element) return;
+    element.focus({ preventScroll: true });
+    element.setSelectionRange(element.value.length, element.value.length);
+    element.scrollIntoView({ block: "nearest", behavior: "smooth" });
+  });
+}
+
+// The menu's Quote reply: the selection within this comment, else its whole Markdown source.
+function quoteComment(id) {
+  const selected = menuQuote && menuQuote.id === id ? menuQuote.text : null;
+  menuQuote = null;
+  const comment = conversationDoc() && findComment(conversationDoc(), id);
+  const text = selected || (comment && (comment.body || "").replace(/\r\n?/g, "\n").trim());
+  if (text) insertQuote(id, text);
+}
+
+// GitHub's `r`: quotes the selected text of a comment into the box that answers it.
+function handleQuoteKey(event) {
+  if (event.key !== "r" || event.metaKey || event.ctrlKey || event.altKey || event.shiftKey) return false;
+  if (event.target.closest("input, textarea, select, [contenteditable]")) return false;
+  const quote = selectedQuote();
+  if (!quote || !insertQuote(quote.id, quote.text)) return false;
+  event.preventDefault();
+  return true;
+}
+
+document.addEventListener("mousedown", (event) => {
+  const button = event.target.closest('[data-action="menu"]');
+  if (button && button.dataset.menu.startsWith("c:")) menuQuote = selectedQuote();
+}, true);
 
 // MARK: - Actions
 
@@ -484,6 +574,7 @@ function handleDiscussionAction(element) {
     case "c-edit": startCommentEdit(id, element.dataset.kind); return true;
     case "c-edit-save": saveCommentEdit(); return true;
     case "c-edit-cancel": cancelCommentEdit(); return true;
+    case "c-quote": quoteComment(id); return true;
     case "c-delete": deleteConversationComment(id, element.dataset.kind); return true;
     case "react": toggleReaction(id, element.dataset.content); return true;
     case "th-reply-open": discussion.replies[id] = discussion.replies[id] || ""; renderTimeline(); focusLater("rp-" + id); return true;
