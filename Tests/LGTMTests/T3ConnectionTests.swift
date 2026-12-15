@@ -31,15 +31,42 @@ struct T3ConnectionStoreTests {
         let connection = T3Connection(token: "t", expiresAt: now.addingTimeInterval(3600), environmentId: "env")
         try keychain.store.save(connection)
         #expect(keychain.store.load(now: now, environmentId: "env") == connection)
+        #expect(keychain.store.expiresAt(now: now, environmentId: "env") == connection.expiresAt)
         #expect(keychain.store.load(now: now.addingTimeInterval(3590), environmentId: "env") == nil)
-        #expect(try keychain.item.read() == nil)
+        #expect(keychain.store.expiresAt(now: now.addingTimeInterval(3590), environmentId: "env") == nil)
     }
 
-    @Test func dropsAConnectionToAnotherEnvironment() throws {
+    @Test func ignoresAConnectionToAnotherEnvironment() throws {
         let keychain = TestKeychain()
         defer { keychain.store.delete() }
         try keychain.store.save(T3Connection(token: "t", expiresAt: now.addingTimeInterval(3600), environmentId: "env"))
         #expect(keychain.store.load(now: now, environmentId: "other") == nil)
+        #expect(keychain.store.expiresAt(now: now, environmentId: "other") == nil)
+    }
+
+    @Test func readsTheStatusWithoutTheKeychain() throws {
+        let keychain = TestKeychain()
+        defer { keychain.store.delete() }
+        let expiresAt = now.addingTimeInterval(3600)
+        try keychain.store.save(T3Connection(token: "t", expiresAt: expiresAt, environmentId: "env"))
+        try keychain.item.delete()
+        #expect(keychain.store.expiresAt(now: now, environmentId: "env") == expiresAt)
+    }
+
+    @Test func neverReadsAnItemWithoutAStatus() throws {
+        let keychain = TestKeychain()
+        defer { try? keychain.item.delete() }
+        let connection = T3Connection(token: "t", expiresAt: now.addingTimeInterval(3600), environmentId: "env")
+        try keychain.item.write(try JSONEncoder().encode(connection))
+        #expect(keychain.store.load(now: now, environmentId: "env") == nil)
+        #expect(try keychain.item.read() != nil)
+    }
+
+    @Test func deleteForgetsBoth() throws {
+        let keychain = TestKeychain()
+        try keychain.store.save(T3Connection(token: "t", expiresAt: now.addingTimeInterval(3600), environmentId: "env"))
+        keychain.store.delete()
+        #expect(keychain.store.expiresAt(now: now, environmentId: "env") == nil)
         #expect(try keychain.item.read() == nil)
     }
 }

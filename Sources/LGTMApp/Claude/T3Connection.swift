@@ -16,18 +16,34 @@ struct T3Connection: Codable, Equatable, Sendable {
     }
 }
 
-/// The connection's Keychain item; the token is kept nowhere else.
+/// The token lives only in the Keychain item; its expiry and environment sit in UserDefaults too.
+/// Reading the item can make macOS prompt, so status checks use those details alone.
 struct T3ConnectionStore: Sendable {
     static let live = T3ConnectionStore(item: KeychainItem(service: "me.gcamp.lgtm.t3-mcp", account: "default"))
     let item: KeychainItem
 
-    /// Nil when there is none; an expired one, or one for another T3 environment, is deleted on the way.
+    private struct Status: Codable {
+        var expiresAt: Date
+        var environmentId: String?
+    }
+
+    private var statusKey: String { "\(item.service).status" }
+
+    /// When the stored connection expires, read without touching the Keychain; nil when there is none usable.
+    func expiresAt(now: Date = .now, environmentId: String? = T3Home.environmentId()) -> Date? {
+        guard let data = UserDefaults.standard.data(forKey: statusKey),
+              let status = try? JSONDecoder().decode(Status.self, from: data)
+        else { return nil }
+        let connection = T3Connection(token: "", expiresAt: status.expiresAt, environmentId: status.environmentId)
+        return Self.isUsable(connection, now: now, environmentId: environmentId) ? status.expiresAt : nil
+    }
+
+    /// Nil when there is none; reads the Keychain only when the status says a usable connection is there.
     func load(now: Date = .now, environmentId: String? = T3Home.environmentId()) -> T3Connection? {
-        guard let data = try? item.read(), let connection = try? JSONDecoder().decode(T3Connection.self, from: data) else {
-            return nil
-        }
-        let otherEnvironment = connection.environmentId != nil && environmentId != nil && connection.environmentId != environmentId
-        guard !connection.isExpired(at: now), !otherEnvironment else {
+        guard expiresAt(now: now, environmentId: environmentId) != nil else { return nil }
+        guard let data = try? item.read(), let connection = try? JSONDecoder().decode(T3Connection.self, from: data),
+              Self.isUsable(connection, now: now, environmentId: environmentId)
+        else {
             delete()
             return nil
         }
@@ -36,10 +52,18 @@ struct T3ConnectionStore: Sendable {
 
     func save(_ connection: T3Connection) throws {
         try item.write(try JSONEncoder().encode(connection))
+        let status = Status(expiresAt: connection.expiresAt, environmentId: connection.environmentId)
+        UserDefaults.standard.set(try JSONEncoder().encode(status), forKey: statusKey)
     }
 
     func delete() {
+        UserDefaults.standard.removeObject(forKey: statusKey)
         try? item.delete()
+    }
+
+    private static func isUsable(_ connection: T3Connection, now: Date, environmentId: String?) -> Bool {
+        let otherEnvironment = connection.environmentId != nil && environmentId != nil && connection.environmentId != environmentId
+        return !connection.isExpired(at: now) && !otherEnvironment
     }
 }
 
@@ -347,7 +371,7 @@ final class T3ConnectionModel {
 
     init(store: T3ConnectionStore) {
         self.store = store
-        expiresAt = store.load()?.expiresAt
+        expiresAt = store.expiresAt()
     }
 
     var isConnected: Bool { expiresAt.map { $0 > .now } ?? false }
