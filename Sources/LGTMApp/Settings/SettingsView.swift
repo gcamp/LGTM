@@ -105,9 +105,9 @@ struct SettingsFooter: View {
 }
 
 private struct GeneralSettingsPane: View {
-    @AppStorage(Preferences.showsMenuBarKey) private var showsMenuBar = false
-    @AppStorage(Preferences.dockModeKey) private var dockMode = DockMode.always
-    @AppStorage(Preferences.badgesDockKey) private var badgesDock = true
+    @AppStorage(Preferences.showsMenuBarKey) private var showsMenuBar = Preferences.defaultShowsMenuBar
+    @AppStorage(Preferences.dockModeKey) private var dockMode = Preferences.defaultDockMode
+    @AppStorage(Preferences.badgesDockKey) private var badgesDock = Preferences.defaultBadgesDock
     @State private var badgeBlocked = false
     @State private var launchAtLogin = LaunchAtLogin.isEnabled
     @State private var launchError: String?
@@ -116,7 +116,7 @@ private struct GeneralSettingsPane: View {
         SettingsForm {
             Section {
                 Toggle("Show in menu bar", isOn: $showsMenuBar)
-                Picker("Show in Dock", selection: $dockMode) {
+                Picker("Show in Dock", selection: shownDockMode) {
                     Text("Always").tag(DockMode.always)
                     Text("Only while a window is open").tag(DockMode.whileWindowOpen)
                 }
@@ -146,12 +146,14 @@ private struct GeneralSettingsPane: View {
             }
         }
         .onAppear(perform: refreshBadgePermission)
-        .onChange(of: showsMenuBar) { _, shown in
-            if !shown { dockMode = .always }
-        }
         .onChange(of: launchAtLogin) { _, enabled in
             updateLaunchAtLogin(enabled)
         }
+    }
+
+    /// Shows the mode in effect; the stored choice comes back when the menu bar item does.
+    private var shownDockMode: Binding<DockMode> {
+        Binding(get: { DockMode.effective(dockMode, showsMenuBar: showsMenuBar) }, set: { dockMode = $0 })
     }
 
     private func updateLaunchAtLogin(_ enabled: Bool) {
@@ -180,8 +182,8 @@ private struct GeneralSettingsPane: View {
 
 private struct GitHubSettingsPane: View {
     @AppStorage(Preferences.pollIntervalKey) private var pollInterval = Preferences.defaultPollInterval
-    @AppStorage(Preferences.inboxInBadgeKey) private var countsInboxInBadge = true
-    @AppStorage(Preferences.showsInboxKey) private var showsInbox = true
+    @AppStorage(Preferences.inboxInBadgeKey) private var countsInboxInBadge = Preferences.defaultInboxInBadge
+    @AppStorage(Preferences.showsInboxKey) private var showsInbox = Preferences.defaultShowsInbox
 
     private static let intervals: [Double] = [60, 120, 300, 600, 900]
 
@@ -205,7 +207,7 @@ private struct GitHubSettingsPane: View {
 
 private struct NotificationSettingsPane: View {
     @AppStorage(Preferences.notificationsEnabledKey) private var notificationsEnabled = false
-    @AppStorage(Preferences.showsInboxKey) private var showsInbox = true
+    @AppStorage(Preferences.showsInboxKey) private var showsInbox = Preferences.defaultShowsInbox
 
     var body: some View {
         SettingsForm {

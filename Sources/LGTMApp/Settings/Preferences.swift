@@ -1,7 +1,7 @@
 import Foundation
 import ServiceManagement
 
-/// UserDefaults keys shared by SettingsView (@AppStorage) and the code that reads them outside views.
+/// UserDefaults keys and defaults shared by SettingsView (@AppStorage) and the code that reads them outside views.
 enum Preferences {
     static let notificationsEnabledKey = "notificationsEnabled"
     static let pollIntervalKey = "pollIntervalSeconds"
@@ -20,6 +20,12 @@ enum Preferences {
     /// The app new agent runs start in: "claude" (default) or "t3".
     static let agentAppKey = "agentApp"
 
+    static let defaultShowsInbox = true
+    static let defaultInboxInBadge = true
+    static let defaultBadgesDock = true
+    static let defaultShowsMenuBar = false
+    static let defaultDockMode = DockMode.always
+
     static var notificationsEnabled: Bool { UserDefaults.standard.bool(forKey: notificationsEnabledKey) }
 
     static var pollInterval: Double {
@@ -27,19 +33,23 @@ enum Preferences {
         return value > 0 ? value : defaultPollInterval
     }
 
-    static var showsInbox: Bool { bool(showsInboxKey, default: true) }
-    static var countsInboxInBadge: Bool { showsInbox && bool(inboxInBadgeKey, default: true) }
-    static var badgesDock: Bool { bool(badgesDockKey, default: true) }
-    static var showsMenuBar: Bool { bool(showsMenuBarKey, default: false) }
+    static var showsInbox: Bool { bool(showsInboxKey, default: defaultShowsInbox) }
+    static var countsInboxInBadge: Bool {
+        countsInboxInBadge(showsInbox: showsInbox, inboxInBadge: bool(inboxInBadgeKey, default: defaultInboxInBadge))
+    }
+    static var badgesDock: Bool { bool(badgesDockKey, default: defaultBadgesDock) }
+    static var showsMenuBar: Bool { bool(showsMenuBarKey, default: defaultShowsMenuBar) }
+
+    /// The badge counts the inbox only while the inbox shows; views pass their @AppStorage values to stay live.
+    static func countsInboxInBadge(showsInbox: Bool, inboxInBadge: Bool) -> Bool {
+        showsInbox && inboxInBadge
+    }
 
     static var dockMode: DockMode {
-        UserDefaults.standard.string(forKey: dockModeKey).flatMap(DockMode.init(rawValue:)) ?? .always
+        UserDefaults.standard.string(forKey: dockModeKey).flatMap(DockMode.init(rawValue:)) ?? defaultDockMode
     }
 
-    /// Never leaves the app with neither a menu bar item nor a Dock icon.
-    static func coerceDockMode() {
-        if !showsMenuBar && dockMode != .always { UserDefaults.standard.set(DockMode.always.rawValue, forKey: dockModeKey) }
-    }
+    static var effectiveDockMode: DockMode { DockMode.effective(dockMode, showsMenuBar: showsMenuBar) }
 
     private static func bool(_ key: String, default value: Bool) -> Bool {
         UserDefaults.standard.object(forKey: key) as? Bool ?? value

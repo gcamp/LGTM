@@ -9,7 +9,7 @@ struct MenuContentView: View {
     @Environment(\.openWindow) private var openWindow
     @Environment(\.openURL) private var openURL
     @Environment(\.dismiss) private var dismiss
-    @AppStorage(Preferences.showsInboxKey) private var showsInbox = true
+    @AppStorage(Preferences.showsInboxKey) private var showsInbox = Preferences.defaultShowsInbox
 
     private static let githubSections: [PRSection] = [.ciFailing, .changesRequested, .readyToMerge, .awaitingReview]
 

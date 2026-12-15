@@ -14,7 +14,7 @@ struct Sidebar: View {
     @AppStorage(SidebarFilter.storageKey) private var filter = SidebarFilter()
     @AppStorage("collapsedProjects") private var collapsedList = ""
     @AppStorage("expandedWaitingTails") private var expandedTailList = ""
-    @AppStorage(Preferences.showsInboxKey) private var showsInbox = true
+    @AppStorage(Preferences.showsInboxKey) private var showsInbox = Preferences.defaultShowsInbox
     @AppStorage("collapsedSidebarSections") private var collapsedSectionList = ""
     @AppStorage(InboxRows.showsReadKey) private var showsReadInbox = false
     @State private var renaming: Project?

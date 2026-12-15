@@ -6,6 +6,7 @@ import SwiftUI
 enum DockMode: String, CaseIterable {
     case always, whileWindowOpen
 
+    /// The one rule for what the Dock does; the stored choice is kept for when the menu bar item returns.
     static func effective(_ mode: DockMode, showsMenuBar: Bool) -> DockMode {
         showsMenuBar ? mode : .always
     }

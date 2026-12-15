@@ -11,8 +11,8 @@ struct LGTM: App {
     @State private var dockPresence: DockPresence
     @State private var claudeHealth = ClaudeHealthMonitor()
     @NSApplicationDelegateAdaptor(AppDelegate.self) private var appDelegate
-    @AppStorage(Preferences.showsMenuBarKey) private var showsMenuBar = false
-    @AppStorage(Preferences.dockModeKey) private var dockMode = DockMode.always
+    @AppStorage(Preferences.showsMenuBarKey) private var showsMenuBar = Preferences.defaultShowsMenuBar
+    @AppStorage(Preferences.dockModeKey) private var dockMode = Preferences.defaultDockMode
     private let trialStore: TrialStore
     private let snoozeWaker: SnoozeWaker
     private let storeChanges: StoreChangeObserver
@@ -55,10 +55,9 @@ struct LGTM: App {
         try? Telemetry.prune()
         Notifier.configure()
         LaunchAtLogin.restore()
-        Preferences.coerceDockMode()
         let dockBadge = DockBadge(store: store)
         AppDelegate.onLaunch = {
-            dockPresence.showsAlways = DockMode.effective(Preferences.dockMode, showsMenuBar: Preferences.showsMenuBar) == .always
+            dockPresence.showsAlways = Preferences.effectiveDockMode == .always
             dockBadge.start()
         }
         Notifier.onThreadOpened = { id in
@@ -157,11 +156,12 @@ extension LGTM {
 
 struct MenuBarLabel: View {
     let store: AppStore
-    @AppStorage(Preferences.inboxInBadgeKey) private var countsInbox = true
-    @AppStorage(Preferences.showsInboxKey) private var showsInbox = true
+    @AppStorage(Preferences.inboxInBadgeKey) private var inboxInBadge = Preferences.defaultInboxInBadge
+    @AppStorage(Preferences.showsInboxKey) private var showsInbox = Preferences.defaultShowsInbox
 
     var body: some View {
-        let count = store.attentionCount(countingInbox: countsInbox && showsInbox)
+        let countsInbox = Preferences.countsInboxInBadge(showsInbox: showsInbox, inboxInBadge: inboxInBadge)
+        let count = store.attentionCount(countingInbox: countsInbox)
         if count > 0 {
             Label { Text("\(count)") } icon: { Image(nsImage: Octicon.gitPullRequest.templateImage()) }
                 .labelStyle(.titleAndIcon)
