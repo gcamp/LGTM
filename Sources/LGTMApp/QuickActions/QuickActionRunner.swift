@@ -214,23 +214,19 @@ enum QuickActionError: LocalizedError {
 @MainActor
 @Observable
 final class QuickActionRunner {
-    static let pollInterval: Duration = .seconds(4)
-    /// A new job can read idle for a moment before it picks up its first message.
-    nonisolated static let startupGrace: TimeInterval = 10
     static let keptRuns = 200
 
     private(set) var runs: [QuickActionRun]
     private(set) var launches: [ReviewTarget: QuickActionLaunch] = [:]
     /// Why T3 couldn't be asked about a run's thread, by job id; kept after the run is given up as ended.
-    private(set) var problems: [String: String] = [:]
-    @ObservationIgnored private var outages = T3Outages()
+    var problems: [String: String] { poller.problems }
+    @ObservationIgnored private let poller = AgentRunPoller()
     @ObservationIgnored private let projects: any ProjectLookup
     @ObservationIgnored private let db: Database
     /// Model override for debug runs, e.g. "haiku".
     @ObservationIgnored var model: String?
     /// App override for debug runs; the setting otherwise.
     @ObservationIgnored var agentApp: AgentApp?
-    @ObservationIgnored private var pollTask: Task<Void, Never>?
 
     init(projects: any ProjectLookup, db: Database = .shared) {
         self.projects = projects
@@ -310,7 +306,7 @@ final class QuickActionRunner {
             runs[index].phase = .ended
             runs[index].finishedAt = .now
         }
-        problems[run.jobId] = nil
+        poller.clearProblem(run.jobId)
         save()
     }
 
@@ -431,27 +427,16 @@ final class QuickActionRunner {
     // MARK: - Tracking
 
     private func startPolling() {
-        guard pollTask == nil else { return }
-        pollTask = Task { [weak self] in
-            while !Task.isCancelled {
-                try? await Task.sleep(for: Self.pollInterval)
-                guard let self, await self.poll() else { return }
-            }
-        }
+        poller.start { [weak self] in await self?.poll() ?? false }
     }
 
     /// Updates every active run; returns false, ending the loop, once none is left.
     private func poll() async -> Bool {
         let active = runs.filter(\.isActive)
-        let entries = active.contains { $0.owner == .claude } ? await BackgroundSessions.agents() : []
+        let reading = await poller.read(Dictionary(active.map { ($0.jobId, $0.owner) }) { first, _ in first })
         var states: [String: BackgroundState] = [:]
         for run in active {
-            switch run.owner {
-            case .claude: states[run.jobId] = entries.first { $0.id == run.jobId }?.backgroundState ?? .gone
-            case .t3:
-                guard outages.shouldPoll(run.jobId) else { continue }
-                states[run.jobId] = settle(run.jobId, poll: await T3Threads.state(of: run.jobId))
-            }
+            states[run.jobId] = poller.settle(run.jobId, app: run.owner, in: reading)
         }
         var changed = fillThreadSessions()
         for index in runs.indices where runs[index].isActive {
@@ -464,24 +449,7 @@ final class QuickActionRunner {
             changed = true
         }
         if changed { save() }
-        guard runs.contains(where: \.isActive) else {
-            pollTask = nil
-            return false
-        }
-        return true
-    }
-
-    /// A T3 run's state, or nil while T3 is unreachable; after a minute of that the run counts as ended.
-    private func settle(_ jobId: String, poll: T3ThreadPoll) -> BackgroundState? {
-        switch poll {
-        case .state(let state):
-            outages.succeed(jobId)
-            problems[jobId] = nil
-            return state
-        case .unreachable(let reason):
-            problems[jobId] = reason
-            return outages.fail(jobId, interval: Double(Self.pollInterval.components.seconds)) ? .gone : nil
-        }
+        return runs.contains(where: \.isActive)
     }
 
     /// T3 may record a thread's Claude session only after the launch returned; the log and the project need it.
@@ -497,10 +465,10 @@ final class QuickActionRunner {
     }
 
     nonisolated static func phase(for state: BackgroundState, startedAt: Date, now: Date = .now) -> QuickActionRun.Phase {
-        switch state {
+        switch AgentRunPoller.graced(state, since: startedAt, now: now) {
         case .working: .working
         case .blocked: .blocked
-        case .idle: now.timeIntervalSince(startedAt) < startupGrace ? .working : .finished
+        case .idle: .finished
         case .gone: .ended
         }
     }

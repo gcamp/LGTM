@@ -132,14 +132,10 @@ enum BackgroundSessions {
     }
 }
 
-/// Polls `claude agents --json`, and `t3 thread show` for T3 threads, for the background runs reviews are waiting on.
+/// Follows the background runs reviews are waiting on.
 @MainActor
 @Observable
 final class BackgroundRunTracker {
-    static let pollInterval: Duration = .seconds(4)
-    /// A job can read idle for a moment before it picks up the message it was just given.
-    static let startupGrace: TimeInterval = 10
-
     private struct Tracked {
         var since: Date
         var app: AgentApp
@@ -148,10 +144,9 @@ final class BackgroundRunTracker {
     /// Latest state per job id (a T3 thread's id).
     private(set) var states: [String: BackgroundState] = [:]
     /// Why T3 couldn't be asked about a thread, while it can't, and after the run was given up as gone.
-    private(set) var problems: [String: String] = [:]
+    var problems: [String: String] { poller.problems }
     @ObservationIgnored private var tracked: [String: Tracked] = [:]
-    @ObservationIgnored private var outages = T3Outages()
-    @ObservationIgnored private var pollTask: Task<Void, Never>?
+    @ObservationIgnored private let poller = AgentRunPoller()
 
     /// Starts following a job that was just given a message.
     func track(_ jobId: String, app: AgentApp = .claude) {
@@ -168,52 +163,21 @@ final class BackgroundRunTracker {
     }
 
     private func startPolling() {
-        guard pollTask == nil else { return }
-        pollTask = Task { [weak self] in
-            while !Task.isCancelled {
-                try? await Task.sleep(for: Self.pollInterval)
-                guard let self, await self.poll() else { return }
-            }
-        }
+        poller.start { [weak self] in await self?.poll() ?? false }
     }
 
     /// Updates every tracked job; stops tracking those that settled, and the loop when none is left.
     private func poll() async -> Bool {
         let jobs = tracked
-        let entries = jobs.values.contains { $0.app == .claude } ? await BackgroundSessions.agents() : []
-        var polls: [String: T3ThreadPoll] = [:]
-        for (jobId, job) in jobs where job.app == .t3 && outages.shouldPoll(jobId) {
-            polls[jobId] = await T3Threads.state(of: jobId)
-        }
+        let reading = await poller.read(jobs.mapValues(\.app))
         // Read `tracked` only after the last await; a job tracked again meanwhile waits for the next poll.
         for (jobId, job) in tracked where jobs[jobId]?.since == job.since {
-            guard var state = settle(jobId, app: job.app, entries: entries, poll: polls[jobId]) else { continue }
-            if state == .idle && Date.now.timeIntervalSince(job.since) < Self.startupGrace { state = .working }
+            guard let settled = poller.settle(jobId, app: job.app, in: reading) else { continue }
+            let state = AgentRunPoller.graced(settled, since: job.since)
             if states[jobId] != state { states[jobId] = state }
             if state == .idle || state == .gone { tracked[jobId] = nil }
         }
-        guard !tracked.isEmpty else {
-            pollTask = nil
-            return false
-        }
-        return true
-    }
-
-    /// The job's state from this poll, or nil when there is nothing new, e.g. T3 is briefly unreachable.
-    private func settle(_ jobId: String, app: AgentApp, entries: [AgentEntry], poll: T3ThreadPoll?) -> BackgroundState? {
-        switch (app, poll) {
-        case (.claude, _):
-            return entries.first { $0.id == jobId }?.backgroundState ?? .gone
-        case (.t3, .state(let state)?):
-            outages.succeed(jobId)
-            problems[jobId] = nil
-            return state
-        case (.t3, .unreachable(let reason)?):
-            problems[jobId] = reason
-            return outages.fail(jobId, interval: Double(Self.pollInterval.components.seconds)) ? .gone : nil
-        case (.t3, nil):
-            return nil
-        }
+        return !tracked.isEmpty
     }
 }
 
