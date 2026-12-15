@@ -259,7 +259,7 @@ struct QuickActionBanner: View {
             icon.bannerIcon()
             VStack(alignment: .leading, spacing: 1) {
                 Text(run.statusTitle).font(.callout.weight(.semibold))
-                Text(openError ?? detail).font(.caption).foregroundStyle(.secondary).lineLimit(2)
+                Text(openError ?? detail).font(.caption).foregroundStyle(.secondary).lineLimit(3)
             }
             Spacer(minLength: 8)
             HStack(spacing: 8) {
@@ -294,7 +294,9 @@ struct QuickActionBanner: View {
 
     private var detail: String {
         let started = "Started \(run.startedAt.formatted(.relative(presentation: .named))) in \(run.directory)"
-        return run.phase == .blocked ? "\(started). \(run.owner.answerHint(jobId: run.jobId))" : started
+        let detail = run.phase == .blocked ? "\(started). \(run.owner.answerHint(jobId: run.jobId))" : started
+        guard run.owner == .t3, !T3ConnectionModel.shared.isConnected else { return detail }
+        return "\(detail) \(T3ConnectionModel.autoModeHint)"
     }
 
     private var tint: Color {

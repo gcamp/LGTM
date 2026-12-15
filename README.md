@@ -27,6 +27,7 @@ that share notes across sessions.
   Quick actions run the same way. If none of that works, the review is copied to the clipboard.
 - **T3 Code**: with Settings › Agent Work set to T3 Code, new quick actions and review sessions start as T3 threads in
   LGTM's worktree. A session T3 runs gets reviews through `t3 thread send` and opens in T3, whatever the setting.
+  Threads start in auto mode once you connect LGTM to T3 there and approve it with Auto access; otherwise supervised.
 
 ## State
 

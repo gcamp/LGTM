@@ -15,6 +15,7 @@ import Foundation
 /// - `reviewers:<target>`, `snapshot:reviewers:<target>`: the reviewer suggestions, and the Add Reviewer picker
 /// - `quick-action:<action>:<target>`: a quick action's plan and prompt; `quick-action-e2e:<repo>:<branch>` really runs one
 /// - `dock-menu`: the Dock icon's menu
+/// - `t3-connect`, `t3-connection`, `t3-disconnect`: LGTM's connection to T3 Code for auto mode
 /// - `claude-health`: the Claude Code and T3 Code checks and the Claude Code Settings section
 /// - `live-actions`: with LGTM_DEBUG_LIVE=1, really runs every conversation action on a throwaway PR and issue in
 ///   Acme/actions-playground, the only repo it writes to, then closes them and deletes its branches
@@ -44,6 +45,7 @@ enum DebugCommands {
         if await LiveActionsDebug.run(command, app: app) { return true }
         if await LaunchDebug.run(command, app: app) { return true }
         if await SelectionDebug.run(command, app: app) { return true }
+        if await T3Debug.run(command) { return true }
         if command == "dock-menu" {
             await app.loadProjectState()
             let menu = DockMenu.make(store: app.store, hub: app.hub, poller: app.poller, inbox: app.inbox)

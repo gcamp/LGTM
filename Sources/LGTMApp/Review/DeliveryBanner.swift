@@ -66,9 +66,11 @@ struct DeliveryBanner: View {
             return "\(reason). The review is on the clipboard: paste it into a Claude session, then Mark as Sent."
         case .background(let state):
             let origin = origin(resumed: model.draft.delivery?.run?.resumed == true)
-            if state == .blocked { return "\(origin). \(model.deliveryApp.answerHint(jobId: model.deliveryJobId ?? ""))" }
-            if state == .idle || state == .gone { return "\(origin). No reply on the comments yet." }
-            return "\(origin). Replies appear on the comments."
+            if state == .blocked {
+                return "\(origin). \(model.deliveryApp.answerHint(jobId: model.deliveryJobId ?? ""))\(autoModeHint)"
+            }
+            if state == .idle || state == .gone { return "\(origin). No reply on the comments yet.\(autoModeHint)" }
+            return "\(origin). Replies appear on the comments.\(autoModeHint)"
         case .live:
             if model.backgroundState == .blocked { return "Claude is waiting for input." }
             return "Replies will appear on the comments."
@@ -101,6 +103,13 @@ struct DeliveryBanner: View {
             }
         }
         .controlSize(.small)
+    }
+
+    /// A new T3 thread started without LGTM's connection runs supervised.
+    private var autoModeHint: String {
+        guard model.deliveryApp == .t3, model.draft.delivery?.run?.resumed == false, !T3ConnectionModel.shared.isConnected
+        else { return "" }
+        return " \(T3ConnectionModel.autoModeHint)"
     }
 
     /// Where the delivery went, for a background one.

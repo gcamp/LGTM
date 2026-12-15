@@ -5,6 +5,7 @@ struct AgentAppSettingsSection: View {
     @AppStorage(Preferences.agentAppKey) private var agentApp = AgentApp.claude
     @State private var report: T3HealthReport?
     @State private var isChecking = false
+    private let connection = T3ConnectionModel.shared
 
     init(report: T3HealthReport? = nil) {
         _report = State(initialValue: report)
@@ -20,7 +21,10 @@ struct AgentAppSettingsSection: View {
             Text("Quick actions, and reviews with no session to go to, start there. A session stays with the app running it.")
                 .font(.caption)
                 .foregroundStyle(.secondary)
-            if agentApp == .t3 { t3Rows }
+            if agentApp == .t3 {
+                t3Rows
+                connectionRow
+            }
         }
         .task(id: agentApp) {
             if agentApp == .t3 && report == nil { await check() }
@@ -45,6 +49,44 @@ struct AgentAppSettingsSection: View {
             Button("Check Again") { Task { await check() } }
                 .disabled(isChecking)
         }
+    }
+
+    /// Auto mode needs LGTM approved as an MCP client on T3's own consent page.
+    @ViewBuilder private var connectionRow: some View {
+        HStack(alignment: .firstTextBaseline) {
+            VStack(alignment: .leading, spacing: 2) {
+                Text(connectionTitle)
+                Text(connectionDetail)
+                    .font(.caption)
+                    .foregroundStyle(connection.problem == nil ? Color.secondary : .orange)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .textSelection(.enabled)
+            }
+            Spacer()
+            if connection.isWaitingForApproval {
+                ProgressView().controlSize(.small)
+                Button("Cancel") { connection.cancel() }
+            } else if connection.isConnected {
+                Button("Disconnect") { Task { await connection.disconnect() } }
+            } else {
+                Button("Connect to T3") { Task { await connection.connect() } }
+                    .disabled(report?.server == nil)
+            }
+        }
+    }
+
+    private var connectionTitle: String {
+        if connection.isWaitingForApproval { return "Waiting for approval in T3 Code…" }
+        guard connection.isConnected, let expiresAt = connection.expiresAt else { return "Not connected" }
+        return "Connected (expires \(expiresAt.formatted(date: .abbreviated, time: .shortened)))"
+    }
+
+    private var connectionDetail: String {
+        if connection.isWaitingForApproval { return "Pick Auto on T3's page, then Approve." }
+        if let problem = connection.problem { return problem }
+        return connection.isConnected
+            ? "Threads start in auto mode."
+            : "Without a connection threads start supervised and stop at every permission prompt."
     }
 
     private func check() async {

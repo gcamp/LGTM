@@ -22,6 +22,8 @@ enum T3Home {
 
 enum T3Error: LocalizedError, Equatable {
     case serverNotRunning
+    /// The token was refused: expired, revoked, or unknown to this server.
+    case unauthorized
     /// The one line a failing `t3` command printed.
     case command(String)
     /// An MCP tool's refusal, with T3's code for it.
@@ -31,6 +33,7 @@ enum T3Error: LocalizedError, Equatable {
     var errorDescription: String? {
         switch self {
         case .serverNotRunning: "T3 Code isn't running. Start T3 Code, then retry."
+        case .unauthorized: "T3 Code refused LGTM's token."
         case .command(let line): line
         case .tool(_, let message): message
         case .unexpected(let detail): "T3 Code answered unexpectedly (\(detail))"
@@ -125,18 +128,16 @@ enum T3Threads {
 
     // MARK: - Commands
 
-    /// Starts a thread in LGTM's `worktree` of `clone`, whose first turn is `message`.
+    /// Starts a thread in LGTM's `worktree` of `clone`, whose first turn is `message`: in auto mode through LGTM's
+    /// connection to T3, else supervised with a short-lived token.
     static func start(message: String, worktree: String, clone: String, title: String, model: String?) async throws -> BackgroundRun {
-        let session = try await T3MCPSession.connect()
-        let threadId: String
-        do {
-            let projectId = try await projectId(for: clone, in: session)
-            threadId = try await launch(message, title: title, projectId: projectId, worktree: worktree, model: model, in: session)
-        } catch {
-            await session.close()
-            throw error
+        let launch = Launch(message: message, title: title, worktree: worktree, clone: clone, model: model)
+        var threadId: String?
+        if let connection = T3ConnectionStore.live.load() {
+            threadId = try await launchConnected(launch, token: connection.token)
         }
-        await session.close()
+        if threadId == nil { threadId = try await launchSupervised(launch) }
+        guard let threadId else { throw T3Error.unexpected("no thread id") }
         return BackgroundRun(
             jobId: threadId, sessionId: await lookUpSessionId(ofThread: threadId), directory: worktree, resumed: false, app: .t3)
     }
@@ -189,6 +190,55 @@ enum T3Threads {
 
     // MARK: - Launching
 
+    private struct Launch {
+        var message: String
+        var title: String
+        var worktree: String
+        var clone: String
+        var model: String?
+    }
+
+    /// Nil when T3 refused the stored connection, which is then deleted so the caller falls back.
+    private static func launchConnected(_ launch: Launch, token: String) async throws -> String? {
+        do {
+            let session = try await T3MCPSession.connect(token: token)
+            let projectId = try await projectId(for: launch.clone, in: session)
+            return try await session.call("t3_thread_launch", arguments(launch, projectId: projectId, mode: "auto"), as: Launched.self)
+                .threadId
+        } catch {
+            guard let reason = T3OAuth.discardReason(for: error) else { throw error }
+            T3ConnectionStore.live.delete()
+            await T3ConnectionModel.shared.lost(reason)
+            return nil
+        }
+    }
+
+    /// A token from `t3 auth session issue` is capped at approval-required, so the thread runs supervised.
+    private static func launchSupervised(_ launch: Launch) async throws -> String {
+        let session = try await T3MCPSession.connect()
+        do {
+            let projectId = try await projectId(for: launch.clone, in: session)
+            let threadId = try await session.call(
+                "t3_thread_launch", arguments(launch, projectId: projectId, mode: nil), as: Launched.self
+            ).threadId
+            await session.close()
+            return threadId
+        } catch {
+            await session.close()
+            throw error
+        }
+    }
+
+    private static func arguments(_ launch: Launch, projectId: String, mode: String?) -> [String: Any] {
+        var arguments: [String: Any] = [
+            "projectId": projectId, "title": launch.title, "message": launch.message,
+            "workspaceStrategy": ["type": "existing_worktree", "worktreePath": launch.worktree],
+            "modelSelection": ["instanceId": provider, "model": modelSlug(for: launch.model)],
+        ]
+        arguments["runtimeMode"] = mode
+        return arguments
+    }
+
     /// The T3 project whose folder is `clone`, added when there is none.
     private static func projectId(for clone: String, in session: T3MCPSession) async throws -> String {
         let root = FilePaths.canonical(clone)
@@ -201,24 +251,6 @@ enum T3Threads {
         let output = try await t3(["project", "add", root])
         guard let id = projectId(inAddOutput: output) else { throw T3Error.unexpected("project add: \(output.prefix(200))") }
         return id
-    }
-
-    private static func launch(
-        _ message: String, title: String, projectId: String, worktree: String, model: String?, in session: T3MCPSession
-    ) async throws -> String {
-        var arguments: [String: Any] = [
-            "projectId": projectId, "title": title, "message": message,
-            "workspaceStrategy": ["type": "existing_worktree", "worktreePath": worktree],
-            "modelSelection": ["instanceId": provider, "model": modelSlug(for: model)],
-            "runtimeMode": "auto",
-        ]
-        do {
-            return try await session.call("t3_thread_launch", arguments, as: Launched.self).threadId
-        } catch T3Error.tool(code: "runtime_mode_escalation_denied", _) {
-            // A token from `t3 auth session issue` is capped at approval-required; T3 has no CLI way to raise it.
-            arguments["runtimeMode"] = nil
-            return try await session.call("t3_thread_launch", arguments, as: Launched.self).threadId
-        }
     }
 
     /// T3 records the thread's Claude session a moment after the launch returns.
@@ -250,6 +282,8 @@ struct T3MCPSession: Sendable {
     private let origin: URL
     private let token: String
     private let sessionId: String?
+    /// A token issued for this session alone, revoked by `close()`; LGTM's stored connection is not.
+    private let ownsToken: Bool
 
     /// Both scopes T3 asks of an MCP client that starts threads; the subject is the one `/mcp` accepts.
     static let tokenArguments = [
@@ -257,9 +291,11 @@ struct T3MCPSession: Sendable {
         "--scope", "orchestration:read", "--scope", "orchestration:operate",
     ]
 
-    static func connect() async throws -> T3MCPSession {
+    /// With `token`, signs in with LGTM's stored connection; without, with a short-lived token issued now.
+    static func connect(token stored: String? = nil) async throws -> T3MCPSession {
         let origin = try T3Server.origin()
-        let token = try await T3Threads.t3(tokenArguments).trimmingCharacters(in: .whitespacesAndNewlines)
+        var token = stored ?? ""
+        if stored == nil { token = try await T3Threads.t3(tokenArguments).trimmingCharacters(in: .whitespacesAndNewlines) }
         guard !token.isEmpty else { throw T3Error.unexpected("auth session issue printed no token") }
         let endpoint = origin.appendingPathComponent("mcp")
         let initialize: [String: Any] = [
@@ -271,7 +307,8 @@ struct T3MCPSession: Sendable {
         ]
         let (_, response) = try await post(initialize, to: endpoint, token: token, sessionId: nil)
         let session = T3MCPSession(
-            endpoint: endpoint, origin: origin, token: token, sessionId: response.value(forHTTPHeaderField: "Mcp-Session-Id"))
+            endpoint: endpoint, origin: origin, token: token, sessionId: response.value(forHTTPHeaderField: "Mcp-Session-Id"),
+            ownsToken: stored == nil)
         _ = try await post(
             ["jsonrpc": "2.0", "method": "notifications/initialized"], to: endpoint, token: token, sessionId: session.sessionId)
         return session
@@ -291,15 +328,10 @@ struct T3MCPSession: Sendable {
         }
     }
 
-    /// Ends the token's session now rather than when it expires.
+    /// Ends a short-lived token's session now rather than when it expires.
     func close() async {
-        var request = URLRequest(url: origin.appendingPathComponent("oauth/mcp/revoke"))
-        request.httpMethod = "POST"
-        request.setValue("application/x-www-form-urlencoded", forHTTPHeaderField: "Content-Type")
-        var form = URLComponents()
-        form.queryItems = [URLQueryItem(name: "token", value: token)]
-        request.httpBody = Data((form.percentEncodedQuery ?? "").replacingOccurrences(of: "+", with: "%2B").utf8)
-        _ = try? await URLSession.shared.data(for: request)
+        guard ownsToken else { return }
+        try? await T3OAuthFlow.revoke(token, origin: origin)
     }
 
     /// The structured content of a `tools/call` response, or the error it carries.
@@ -348,8 +380,9 @@ struct T3MCPSession: Sendable {
         } catch {
             throw T3Error.serverNotRunning
         }
-        guard let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode) else {
-            let status = (response as? HTTPURLResponse)?.statusCode ?? 0
+        let status = (response as? HTTPURLResponse)?.statusCode ?? 0
+        if status == 401 { throw T3Error.unauthorized }
+        guard let http = response as? HTTPURLResponse, (200..<300).contains(status) else {
             throw T3Error.unexpected("HTTP \(status) from \(endpoint.path): \(String(decoding: data, as: UTF8.self).prefix(200))")
         }
         return (data, http)
