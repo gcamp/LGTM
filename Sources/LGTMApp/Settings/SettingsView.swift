@@ -5,8 +5,10 @@ struct SettingsView: View {
     var body: some View {
         TabView {
             ForEach(SettingsPane.allCases, id: \.self) { pane in
-                Tab(pane.title, systemImage: pane.symbol) {
+                Tab {
                     SettingsPaneView(pane: pane)
+                } label: {
+                    Label { Text(pane.title) } icon: { pane.icon }
                 }
             }
         }
@@ -25,13 +27,33 @@ enum SettingsPane: String, CaseIterable {
         }
     }
 
-    var symbol: String {
+    var icon: Image {
         switch self {
-        case .general: "gearshape"
-        case .github: "arrow.triangle.branch"
-        case .notifications: "bell.badge"
-        case .agents: "sparkles"
+        case .general: Image(systemName: "gearshape")
+        case .github: Image(nsImage: GitHubMark.image)
+        case .notifications: Image(systemName: "bell.badge")
+        case .agents: Image(systemName: "sparkles")
         }
+    }
+}
+
+/// GitHub's Octocat mark, from Primer Octicons (`mark-github-24`), tinted like an SF Symbol.
+enum GitHubMark {
+    static let image = load()
+
+    private static func load() -> NSImage {
+        let url = Bundle.module.url(forResource: "github-mark", withExtension: "svg", subdirectory: "Icons")
+        guard let url, let mark = NSImage(contentsOf: url) else {
+            return NSImage(systemSymbolName: "arrow.triangle.branch", accessibilityDescription: "GitHub") ?? NSImage()
+        }
+        // The toolbar fills a fixed box with each icon; inset the solid mark so it weighs like the outlined symbols.
+        let image = NSImage(size: NSSize(width: 24, height: 24), flipped: false) { bounds in
+            mark.draw(in: bounds.insetBy(dx: 3, dy: 3))
+            return true
+        }
+        image.isTemplate = true
+        image.accessibilityDescription = "GitHub"
+        return image
     }
 }
 
