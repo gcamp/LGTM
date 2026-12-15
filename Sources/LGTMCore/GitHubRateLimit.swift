@@ -89,11 +89,7 @@ public actor GitHubRateLimit {
 
     /// When a rate-limited budget frees up, from `Retry-After` or an exhausted budget's `X-RateLimit-Reset`.
     static func resumeDate(headers text: String, now: Date) -> Date? {
-        var headers: [String: String] = [:]
-        for line in text.split(whereSeparator: \.isNewline) {
-            guard let colon = line.firstIndex(of: ":") else { continue }
-            headers[line[..<colon].lowercased()] = line[line.index(after: colon)...].trimmingCharacters(in: .whitespaces)
-        }
+        guard let headers = HTTPResponse.parse(text)?.headers else { return nil }
         if let seconds = headers["retry-after"].flatMap(TimeInterval.init), seconds > 0 { return now.addingTimeInterval(seconds) }
         guard headers["x-ratelimit-remaining"] == "0", let reset = headers["x-ratelimit-reset"].flatMap(TimeInterval.init) else {
             return nil
