@@ -8,7 +8,9 @@ struct Sidebar: View {
     @Environment(ReviewHub.self) private var hub
     @Environment(InboxPoller.self) private var inbox
     @Environment(QuickActionRunner.self) private var quickActions
+    @Environment(PRPoller.self) private var poller
     @Binding var selection: Set<SidebarSelection>
+    let window: MainWindowState
     @AppStorage(SidebarFilter.storageKey) private var filter = SidebarFilter()
     @AppStorage("collapsedProjects") private var collapsedList = ""
     @AppStorage("expandedWaitingTails") private var expandedTailList = ""
@@ -19,6 +21,7 @@ struct Sidebar: View {
     @State private var newName = ""
     @State private var deleting: Project?
     @FocusState private var searchFocused: Bool
+    @State private var drawnRows = DrawnSidebarRows()
 
     var body: some View {
         let query = hub.sidebarQuery
@@ -35,6 +38,7 @@ struct Sidebar: View {
         let sidebar = layout.shown
         let searchedInbox = store.inboxList.filter { !search.isActive || search.matches($0) }
         let inboxList = filter.inbox(searchedInbox, selected: Set(selection.compactMap(Self.inboxId)))
+        let listed = rowIDs(layout, inbox: inboxList)
         List(selection: $selection) {
             // Headers are plain rows: a Section header gets macOS's own hover chevron beside ours.
             if showsInbox && !inboxList.isEmpty {
@@ -110,7 +114,7 @@ struct Sidebar: View {
             }
         }
         // Rows done, snoozed, merged or new slide out and in rather than jump.
-        .animation(.snappy, value: rowIDs(layout, inbox: inboxList))
+        .modifier(SidebarRowAnimation(rows: listed, selected: Self.rowKeys(selection), drawn: drawnRows))
         .contextMenu(forSelectionType: SidebarSelection.self) { items in
             menu(for: items)
         } primaryAction: { items in
@@ -195,6 +199,12 @@ struct Sidebar: View {
             Button("Merge…", systemImage: "arrow.triangle.merge") { store.promptMerge(pr) }
             Divider()
         }
+        if !reviews.isEmpty, reviews.count == items.count, reviews.allSatisfy(store.isPublishable) {
+            Button(reviews.count == 1 ? "Publish" : "Publish \(reviews.count) Items", systemImage: "checkmark.seal") {
+                publish(reviews)
+            }
+            Divider()
+        }
         if !reviews.isEmpty, reviews.count == items.count {
             SnoozeMenu(targets: reviews)
             Divider()
@@ -211,6 +221,17 @@ struct Sidebar: View {
         if projectIds.count == 1, reviews.isEmpty, let project = projects.project(projectIds[0]) {
             projectMenu(project)
         }
+    }
+
+    /// The selection as `rowIDs` names its rows.
+    private static func rowKeys(_ selection: Set<SidebarSelection>) -> Set<String> {
+        Set(selection.map { item in
+            switch item {
+            case .review(let target): target.storageKey
+            case .project(let id): id
+            case .inbox(let id): id
+            }
+        })
     }
 
     private func rowIDs(_ layout: SidebarLayout, inbox: [InboxItem]) -> [String] {
@@ -262,6 +283,15 @@ struct Sidebar: View {
         }
         Divider()
         Button("Delete…", role: .destructive) { deleting = project }
+    }
+
+    /// Opens or readies a PR for each trial and draft, one after another; what failed shows once all are done.
+    private func publish(_ targets: [ReviewTarget]) {
+        Task {
+            let problems = await hub.publish(targets)
+            if !problems.isEmpty { window.publishWarning = problems.joined(separator: "\n\n") }
+            await poller.refresh()
+        }
     }
 
     private func newProject(from targets: [ReviewTarget]) {
@@ -365,6 +395,12 @@ extension View {
 }
 
 extension AppStore {
+    /// A trial, or one of the user's draft PRs: what Publish opens or marks ready.
+    func isPublishable(_ target: ReviewTarget) -> Bool {
+        if case .trial = target { return sidebarItem(target) != nil }
+        return listedPR(target)?.isDraft == true
+    }
+
     /// The sidebar row for a review, wherever it is grouped.
     func sidebarItem(_ target: ReviewTarget) -> ProjectItem? {
         if case .trial(let id) = target, let trial = localTrials.first(where: { $0.id == id }) { return .trial(trial) }
@@ -388,5 +424,31 @@ extension ReviewHub {
         case .replied?, .failed?, .background(.blocked?)?: return true
         default: return false
         }
+    }
+}
+
+/// The rows and selection the sidebar last drew. Not observed: it only informs the next change's animation.
+final class DrawnSidebarRows {
+    var rows: Set<String> = []
+    var selected: Set<String> = []
+
+    /// No slide when a selected row leaves or arrives: the List then leaves its old row view drawn over the new rows.
+    func animation(to new: [String], selected now: Set<String>) -> Animation? {
+        let changed = rows.symmetricDifference(new)
+        return changed.isDisjoint(with: selected.union(now)) ? .snappy : nil
+    }
+}
+
+/// Slides the sidebar's rows in and out as they change, except where the selected row is involved.
+private struct SidebarRowAnimation: ViewModifier {
+    let rows: [String]
+    let selected: Set<String>
+    let drawn: DrawnSidebarRows
+
+    func body(content: Content) -> some View {
+        content
+            .animation(drawn.animation(to: rows, selected: selected), value: rows)
+            .onChange(of: rows, initial: true) { _, rows in drawn.rows = Set(rows) }
+            .onChange(of: selected, initial: true) { _, selected in drawn.selected = selected }
     }
 }
