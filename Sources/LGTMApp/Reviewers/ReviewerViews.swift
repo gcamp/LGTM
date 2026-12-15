@@ -80,7 +80,8 @@ struct ReviewersSection: View {
                 InspectorPickerButton(title: "Add Reviewer", systemImage: "plus", isOpen: $showsPicker)
             }
         }
-        .task(id: context?.trial) {
+        // Keyed on the whole context: a PR's trial is always nil, and its context can arrive after this section shows.
+        .task(id: context) {
             if let context { reviewers.prepare(context) }
         }
         .confirmationDialog(
