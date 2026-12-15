@@ -161,21 +161,21 @@ struct ReviewDetail: View {
     private func age(of context: ReviewContext) -> String? {
         if let trial = context.trial { return "created \(trial.createdAt.formatted(.relative(presentation: .named)))" }
         guard let pullRequest = context.pullRequest,
-              let remote = store.listedPR(.pullRequest(repo: pullRequest.repo, number: pullRequest.number))
+              let remote = store.listedPR(.pullRequest(pullRequest.ref))
         else { return nil }
         return "updated \(remote.updatedAt.formatted(.relative(presentation: .named)))"
     }
 
     /// A PR's diff comes from GitHub; a trial's is local, so it never waits on GitHub.
     private var githubDiffSubject: String? {
-        guard case .pullRequest(let repo, let number) = model.target else { return nil }
-        return PullRequestRef(repo: repo, number: number).waitSubject
+        guard case .pullRequest(let ref) = model.target else { return nil }
+        return ref.waitSubject
     }
 
     /// The listed PR behind this review, whose `updatedAt` tells when the conversation is stale.
     private var remotePR: RemotePR? {
         guard let ref = model.pullRequestRef else { return nil }
-        return store.listedPR(.pullRequest(repo: ref.repo, number: ref.number))
+        return store.listedPR(.pullRequest(ref))
     }
 
     /// The Conversation view only needs the review's context; the page shows the timeline's own loading state.

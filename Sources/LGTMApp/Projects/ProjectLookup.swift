@@ -3,7 +3,7 @@ import Foundation
 /// The project a quick action's PR or trial belongs to, and where its session is recorded.
 @MainActor
 protocol ProjectLookup: AnyObject {
-    /// `key` is "owner/name#n", lowercased like `RemotePR.draftKey`.
+    /// `key` is a `PullRequestRef.key`.
     func project(forPullRequest key: String) -> Project?
     func project(for trial: LocalTrial) -> Project?
     func notesURL(for id: ProjectID) -> URL

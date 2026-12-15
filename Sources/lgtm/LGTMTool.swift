@@ -150,7 +150,7 @@ struct Tool {
             sessionId: arguments.value("session") ?? input.session ?? session, draftPRNumber: draft?.number,
             draftPRRepo: draft?.repo, suggestedReviewers: suggested)
         let follows = arguments.value("follows") ?? input.follows
-        if let follows, Project.pullRequestKey(follows) == nil { throw UsageError("--follows takes owner/name#n, not \(follows)") }
+        if let follows, PullRequestRef.parse(follows) == nil { throw UsageError("--follows takes owner/name#n, not \(follows)") }
         let db = try openDatabase()
         var trial = try TrialRecords.register(registration, in: db)
         if trial.projectId == nil, let project = try ProjectRecords.find(session: trial.sessionId, pullRequest: follows, in: db) {
@@ -274,7 +274,7 @@ struct Tool {
             snoozed = record != nil
             note = record?.note
             until = record?.until
-            untilPR = record?.blocker.map { "\($0.repo)#\($0.number)" }
+            untilPR = record?.blocker?.description
             untilTrial = record?.blockerTrial
         }
     }
@@ -286,7 +286,7 @@ struct Tool {
         let arguments = try Arguments(args, command: command, options: ["session", "pr"])
         try arguments.noOperands(command: command)
         let pullRequest = arguments.value("pr")
-        if let pullRequest, Project.pullRequestKey(pullRequest) == nil { throw UsageError("--pr takes owner/name#n, not \(pullRequest)") }
+        if let pullRequest, PullRequestRef.parse(pullRequest) == nil { throw UsageError("--pr takes owner/name#n, not \(pullRequest)") }
         let db = try openDatabase()
         let project = try ProjectRecords.find(session: arguments.value("session") ?? session, pullRequest: pullRequest, in: db)
         return try project.map { try Self.json(ProjectOutput(project: $0, db: db)) } ?? "null"
@@ -396,11 +396,10 @@ struct Tool {
     /// "12" or "owner/name#12".
     static func draftPR(_ text: String) throws -> (number: Int, repo: String?) {
         if let number = Int(text), number > 0 { return (number, nil) }
-        guard let key = Project.pullRequestKey(text), let hash = key.lastIndex(of: "#"), let number = Int(key[key.index(after: hash)...]) else {
+        guard let ref = PullRequestRef.parse(text) else {
             throw UsageError("--draft-pr takes a PR number or owner/name#n, not \(text)")
         }
-        let original = text.trimmingCharacters(in: .whitespaces)
-        return (number, String(original[..<(original.lastIndex(of: "#") ?? original.endIndex)]))
+        return (ref.number, ref.repo)
     }
 
     /// "login: why", or a bare login.

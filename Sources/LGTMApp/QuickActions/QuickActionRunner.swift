@@ -102,7 +102,7 @@ final class QuickActionRunner {
 
     func project(for subject: QuickActionSubject) -> Project? {
         switch subject {
-        case .pullRequest(let pr): projects.project(forPullRequest: pr.draftKey)
+        case .pullRequest(let pr): projects.project(forPullRequest: pr.id)
         case .trial(let trial): projects.project(for: trial)
         }
     }

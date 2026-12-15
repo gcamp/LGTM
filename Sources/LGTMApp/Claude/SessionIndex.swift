@@ -2,7 +2,7 @@ import Foundation
 
 /// Which Claude session made each PR and what each session is called, read from every transcript in ~/.claude/projects.
 struct SessionIndex: Sendable, Equatable {
-    /// "owner/name#n" → the session whose transcript first links the PR (Claude Code logs a `pr-link` when it opens one).
+    /// `PullRequestRef.key` → the session whose transcript first links the PR (Claude Code logs a `pr-link` when it opens one).
     var creatorByPullRequest: [String: String] = [:]
     /// Branch → the earliest session that worked on it, for PRs no transcript links.
     var sessionByBranch: [String: String] = [:]
@@ -13,7 +13,7 @@ struct SessionIndex: Sendable, Equatable {
     static let sharedBranches: Set<String> = ["main", "master", "develop", "HEAD"]
 
     func creator(of pr: RemotePR) -> String? {
-        if let session = creatorByPullRequest[pr.draftKey] { return session }
+        if let session = creatorByPullRequest[pr.id] { return session }
         return Self.sharedBranches.contains(pr.headRef) ? nil : sessionByBranch[pr.headRef]
     }
 }
@@ -132,7 +132,7 @@ actor SessionIndexer {
     private static func pullRequestLink(_ object: [String: Any], sessionId: String) -> TranscriptFacts.PullRequestLink? {
         guard let repo = object["prRepository"] as? String, let number = object["prNumber"] as? Int else { return nil }
         return TranscriptFacts.PullRequestLink(
-            key: Project.pullRequestKey(repo: repo, number: number), sessionId: object["sessionId"] as? String ?? sessionId,
+            key: PullRequestRef(repo: repo, number: number).key, sessionId: object["sessionId"] as? String ?? sessionId,
             at: object["timestamp"] as? String ?? "")
     }
 }

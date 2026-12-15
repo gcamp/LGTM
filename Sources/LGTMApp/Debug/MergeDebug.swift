@@ -11,7 +11,7 @@ enum MergeDebug {
             await app.loadProjectState()
             for item in await RecentMerges.load() {
                 let project = ProjectMembership.project(
-                    forPullRequest: item.pr.draftKey, creator: app.store.sessionIndex.creator(of: item.pr), in: app.store.projects)
+                    forPullRequest: item.pr.id, creator: app.store.sessionIndex.creator(of: item.pr), in: app.store.projects)
                 print("\(item.mergedAt.ISO8601Format()) \(item.pr.id) [\(project?.id ?? "-")] \(item.pr.title)")
             }
         } else if let prompt = prompt(in: command, after: "merge:") {
@@ -29,8 +29,8 @@ enum MergeDebug {
     }
 
     private static func prompt(in command: String, after prefix: String) -> MergePrompt? {
-        guard case .pullRequest(let repo, let number) = DebugCommands.target(in: command, after: prefix) else { return nil }
-        return MergePrompt(repo: repo, number: number, title: "")
+        guard case .pullRequest(let ref) = DebugCommands.target(in: command, after: prefix) else { return nil }
+        return MergePrompt(repo: ref.repo, number: ref.number, title: "")
     }
 
     private static func printMerge(_ prompt: MergePrompt) async {

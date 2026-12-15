@@ -221,7 +221,7 @@ final class ProjectStore {
     private func session(of member: ProjectMember) -> String? {
         switch member {
         case .trial(let id): return store.localTrials.first { $0.id == id }?.sessionId ?? TrialStore.record(id)?.sessionId
-        case .pullRequest(let key): return store.remotePRs.first { $0.draftKey == key }.flatMap(store.sessionIndex.creator)
+        case .pullRequest(let key): return store.remotePRs.first { $0.id == key }.flatMap(store.sessionIndex.creator)
         }
     }
 

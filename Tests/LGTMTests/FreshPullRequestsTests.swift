@@ -17,7 +17,7 @@ struct FreshPullRequestsTests {
     @MainActor @Test func markingReadyShowsInTheListUntilSearchCatchesUp() throws {
         let store = AppStore(db: try TestDatabase.make())
         store.remotePRs = [draft(updatedAt: polled)]
-        store.noteConversation(ready(updatedAt: polled.addingTimeInterval(60)), for: .pullRequest(repo: "o/r", number: 1))
+        store.noteConversation(ready(updatedAt: polled.addingTimeInterval(60)), for: .pullRequest(PullRequestRef(repo: "o/r", number: 1)))
         #expect(store.remotePRs[0].section == .awaitingReview && !store.remotePRs[0].isDraft)
 
         // A poll search hasn't caught up with keeps the newer state; one that has replaces it.
@@ -37,10 +37,10 @@ struct FreshPullRequestsTests {
         let pr = try #require(RemotePR.published(at: URL(string: "https://github.com/O/R/pull/7")!, context: context, listed: nil))
         #expect(pr.repo == "O/R" && pr.number == 7 && pr.headRef == "feature" && pr.section == .awaitingReview)
         store.notePublished(pr)
-        #expect(store.remotePRs.map(\.id) == ["O/R#7"])
+        #expect(store.remotePRs.map(\.id) == ["o/r#7"])
 
         // Missing from search, or still a draft there, the published PR stands in; once search has it ready, it's dropped.
-        #expect(store.overlayingPublished([]).map(\.id) == ["O/R#7"])
+        #expect(store.overlayingPublished([]).map(\.id) == ["o/r#7"])
         var polledDraft = pr
         polledDraft.isDraft = true
         polledDraft.section = .draft

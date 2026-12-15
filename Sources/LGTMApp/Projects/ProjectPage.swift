@@ -186,7 +186,7 @@ struct ProjectPage: View {
     @ViewBuilder private func mergedSection(_ project: Project) -> some View {
         let merged = recentMerges.filter {
             ProjectMembership.project(
-                forPullRequest: $0.pr.draftKey, creator: store.sessionIndex.creator(of: $0.pr), in: store.projects)?.id == project.id
+                forPullRequest: $0.pr.id, creator: store.sessionIndex.creator(of: $0.pr), in: store.projects)?.id == project.id
         }
         if !merged.isEmpty {
             VStack(alignment: .leading, spacing: 8) {

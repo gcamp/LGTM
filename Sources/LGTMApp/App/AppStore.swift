@@ -9,7 +9,7 @@ final class AppStore {
     var remotePRs: [RemotePR] = [] {
         didSet {
             groupingCache = nil
-            let closed = Set(oldValue.map(\.draftKey)).subtracting(remotePRs.map(\.draftKey))
+            let closed = Set(oldValue.map(\.id)).subtracting(remotePRs.map(\.id))
             if !closed.isEmpty { onPullRequestsClosed?(closed) }
         }
     }
@@ -33,7 +33,7 @@ final class AppStore {
     /// `sidebar` as last computed; every view update asked for it several times.
     @ObservationIgnored private var groupingCache: SidebarGrouping? { didSet { if groupingCache == nil { foldingCache = nil } } }
     @ObservationIgnored private var foldingCache: InboxFolding?
-    /// PRs that left the open list, merged or closed, by "owner/name#n".
+    /// PRs that left the open list, merged or closed, by `PullRequestRef.key`.
     @ObservationIgnored var onPullRequestsClosed: (@MainActor (Set<String>) -> Void)?
     @ObservationIgnored let tipWatcher = BranchTipWatcher()
     @ObservationIgnored let replyStore: ReplyStore
@@ -46,8 +46,8 @@ final class AppStore {
 
     /// GitHub drafts the user reviews locally, minus those a local trial already mirrors.
     var draftsToReview: [RemotePR] {
-        let mirrored = Set(localTrials.compactMap(\.draftKey))
-        return remotePRs.filter { $0.section == .draft && !mirrored.contains($0.draftKey) }
+        let mirrored = Set(localTrials.compactMap(\.draftPullRequest))
+        return remotePRs.filter { $0.section == .draft && !mirrored.contains($0.ref) }
     }
 
     /// The main window's sidebar: every trial and open PR, grouped by project.
@@ -63,8 +63,8 @@ final class AppStore {
 
     /// The open PR behind `target`, as last polled.
     func listedPR(_ target: ReviewTarget) -> RemotePR? {
-        guard case .pullRequest(let repo, let number) = target else { return nil }
-        return remotePRs.first { $0.repo == repo && $0.number == number }
+        guard case .pullRequest(let ref) = target else { return nil }
+        return remotePRs.first { $0.ref == ref }
     }
 
     /// The project holding a review, archived ones included.
@@ -72,13 +72,13 @@ final class AppStore {
         switch target {
         case .trial(let id):
             return localTrials.first { $0.id == id }.flatMap(project(for:))
-        case .pullRequest(let repo, let number):
-            return project(forPullRequest: Project.pullRequestKey(repo: repo, number: number))
+        case .pullRequest(let ref):
+            return project(forPullRequest: ref.key)
         }
     }
 
     func project(forPullRequest key: String) -> Project? {
-        let pr = remotePRs.first { $0.draftKey == key }
+        let pr = remotePRs.first { $0.id == key }
         return ProjectMembership.project(forPullRequest: key, creator: pr.flatMap(sessionIndex.creator), in: projects)
     }
 

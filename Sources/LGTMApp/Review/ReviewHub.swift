@@ -265,7 +265,7 @@ final class ReviewHub {
     /// Lists the PR a trial or draft became in its place, though search lags; nil when it can't be built.
     func published(_ target: ReviewTarget, context: ReviewContext, at url: URL) -> RemotePR? {
         finished(target)
-        let listed = Publishing.pullRequestRef(url).flatMap { store.listedPR(.pullRequest(repo: $0.repo, number: $0.number)) }
+        let listed = PullRequestRef.parse(url.absoluteString).flatMap { store.listedPR(.pullRequest($0)) }
         guard let pr = RemotePR.published(at: url, context: context, listed: listed) else { return nil }
         store.notePublished(pr)
         Task { await refetchAfterPublish(pr.target) }
@@ -334,7 +334,7 @@ final class ReviewHub {
                 Task { await GitHubWork.$purpose.withValue(.prefetch) { await model.loadOrRefresh() } }
             }
             guard let ref = model.pullRequestRef else { continue }
-            let updatedAt = store.listedPR(.pullRequest(repo: ref.repo, number: ref.number))?.updatedAt
+            let updatedAt = store.listedPR(.pullRequest(ref))?.updatedAt
             Task { await GitHubWork.$purpose.withValue(.prefetch) { await model.conversation.loadIfStale(ref, updatedAt: updatedAt) } }
         }
     }
@@ -363,17 +363,15 @@ final class ReviewHub {
         let body = String(first.body.prefix(200))
         if let trial = store.localTrials.first(where: { ReviewTarget.trial($0.id).storageKey == storageKey }) {
             Notifier.post(title: "Claude replied on \(trial.branch)", body: body, url: nil, kind: .claudeReplied)
-        } else if let pr = store.remotePRs.first(where: {
-            ReviewTarget.pullRequest(repo: $0.repo, number: $0.number).storageKey == storageKey
-        }) {
+        } else if let pr = store.remotePRs.first(where: { $0.target.storageKey == storageKey }) {
             Notifier.post(title: "Claude replied on \(pr.headRef)", body: body, url: pr.url, kind: .claudeReplied)
         } else if let target = models.keys.first(where: { $0.storageKey == storageKey }),
-            case .pullRequest(let repo, let number) = target
+            case .pullRequest(let ref) = target
         {
             // A PR opened from the inbox is in neither list.
             Notifier.post(
-                title: "Claude replied on \(repo)#\(number)", body: body,
-                url: URL(string: "https://github.com/\(repo)/pull/\(number)"), kind: .claudeReplied)
+                title: "Claude replied on \(ref)", body: body,
+                url: URL(string: "https://github.com/\(ref.repo)/pull/\(ref.number)"), kind: .claudeReplied)
         }
     }
 

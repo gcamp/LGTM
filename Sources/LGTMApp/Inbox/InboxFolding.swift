@@ -12,7 +12,7 @@ struct InboxFolding: Equatable {
     init(inbox: [InboxItem], sidebar: SidebarGrouping) {
         let rows = Self.rows(of: sidebar)
         for item in inbox {
-            if let target = item.pullRequestKey.flatMap({ rows[$0] }) {
+            if let target = item.pullRequestRef.flatMap({ rows[$0] }) {
                 byRow[target, default: []].append(item)
             } else {
                 unfolded.append(item)
@@ -29,13 +29,13 @@ struct InboxFolding: Equatable {
         byRow.first { $0.value.contains { $0.id == id } }?.key
     }
 
-    /// Every row by "owner/name#n"; a trial stands for the draft PR it mirrors.
-    private static func rows(of sidebar: SidebarGrouping) -> [String: ReviewTarget] {
-        var rows: [String: ReviewTarget] = [:]
+    /// Every row by its PR; a trial stands for the draft PR it mirrors.
+    private static func rows(of sidebar: SidebarGrouping) -> [PullRequestRef: ReviewTarget] {
+        var rows: [PullRequestRef: ReviewTarget] = [:]
         for item in sidebar.groups.flatMap(\.items) + sidebar.loose {
             switch item {
-            case .trial(let trial): if let key = trial.draftKey { rows[key] = item.target }
-            case .pullRequest(let pr): rows[pr.draftKey] = item.target
+            case .trial(let trial): if let ref = trial.draftPullRequest { rows[ref] = item.target }
+            case .pullRequest(let pr): rows[pr.ref] = item.target
             }
         }
         return rows
@@ -43,10 +43,10 @@ struct InboxFolding: Equatable {
 }
 
 extension InboxItem {
-    /// "owner/name#n" for a PR thread, the key the sidebar's rows go by.
-    var pullRequestKey: String? {
+    /// The PR a PR thread is about, which the sidebar's rows go by.
+    var pullRequestRef: PullRequestRef? {
         guard kind == .pullRequest, let number else { return nil }
-        return Project.pullRequestKey(repo: repo, number: number)
+        return PullRequestRef(repo: repo, number: number)
     }
 
     /// What happened, for a row of the user's own PR, where "Author" says nothing.

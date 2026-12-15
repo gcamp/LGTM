@@ -3,7 +3,7 @@ import Testing
 @testable import LGTMApp
 
 struct ReviewStorageTests {
-    private let target = ReviewTarget.pullRequest(repo: "Acme/infra", number: 7)
+    private let target = ReviewTarget.pullRequest(PullRequestRef(repo: "Acme/infra", number: 7))
 
     private func draft() -> ReviewDraft {
         let comment = ReviewComment(
@@ -55,7 +55,7 @@ struct AppStateStorageTests {
     @Test func quickActionRunsKeepTheirOrder() throws {
         let db = try TestDatabase.make()
         let first = QuickActionRun(
-            jobId: "b", sessionId: "s", action: .fixCI, target: .pullRequest(repo: "o/r", number: 1), title: "Fix",
+            jobId: "b", sessionId: "s", action: .fixCI, target: .pullRequest(PullRequestRef(repo: "o/r", number: 1)), title: "Fix",
             url: URL(string: "https://github.com/o/r/pull/1"), directory: "/r", sessionDirectory: "/r", projectId: "p",
             startedAt: TestDatabase.date, phase: .finished, finishedAt: TestDatabase.date, dismissed: true)
         let second = QuickActionRun(

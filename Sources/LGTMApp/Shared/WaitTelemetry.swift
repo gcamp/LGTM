@@ -111,7 +111,7 @@ private struct WaitTelemetryModifier: ViewModifier {
 
 extension PullRequestRef {
     /// How waits name a PR or an issue: "owner/name#n".
-    var waitSubject: String { "\(repo)#\(number)" }
+    var waitSubject: String { description }
 }
 
 extension View {

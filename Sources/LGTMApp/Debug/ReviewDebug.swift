@@ -114,8 +114,8 @@ enum ReviewDebug {
         ReviewModel.keepsPicksInMemory = true
         store.replyStore.start()
         await app.loadProjectState()
-        if case .pullRequest(let repo, let number) = target, store.listedPR(target) == nil {
-            store.remotePRs.append(try await remoteDraft(repo: repo, number: number))
+        if case .pullRequest(let ref) = target, store.listedPR(target) == nil {
+            store.remotePRs.append(try await remoteDraft(repo: ref.repo, number: ref.number))
         }
         hub.selection = target
         let state = MainWindowState()

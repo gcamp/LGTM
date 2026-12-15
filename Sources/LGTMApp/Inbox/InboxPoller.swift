@@ -270,7 +270,7 @@ final class InboxPoller {
 
     /// Threads about PRs that were merged or closed, which their row showed until then.
     func markDone(aboutPullRequests keys: Set<String>) {
-        let items = store.inbox.filter { $0.pullRequestKey.map(keys.contains) ?? false }
+        let items = store.inbox.filter { $0.pullRequestRef.map { keys.contains($0.key) } ?? false }
         if !items.isEmpty { markDone(items) }
     }
 

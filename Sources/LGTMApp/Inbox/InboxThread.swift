@@ -29,7 +29,7 @@ enum InboxSubject: Hashable, Sendable {
 
     /// A PR is reviewed like one of the user's own: its diff, line comments and Send to Claude.
     var reviewTarget: ReviewTarget? {
-        if case .pullRequest(let ref) = self { return .pullRequest(repo: ref.repo, number: ref.number) }
+        if case .pullRequest(let ref) = self { return .pullRequest(ref) }
         return nil
     }
 

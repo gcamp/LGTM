@@ -49,9 +49,9 @@ struct ProjectTests {
         let prs = [pr(2, age: 10), pr(9), pr(5, age: 100), pr(6, age: 50)]
         let grouping = ProjectMembership.grouping(projects: projects, trials: trials, pullRequests: prs, index: SessionIndex(), includeArchived: false)
         #expect(grouping.groups.map(\.id) == ["new", "old"])
-        #expect(grouping.groups[0].items.map(\.target) == [.pullRequest(repo: "O/R", number: 2)])
+        #expect(grouping.groups[0].items.map(\.target) == [.pullRequest(PullRequestRef(repo: "O/R", number: 2))])
         // t3 sits in an archived project, so it stays hidden; #9 is mirrored by t4.
-        #expect(grouping.loose.map(\.target) == [.trial("t4"), .pullRequest(repo: "O/R", number: 6), .pullRequest(repo: "O/R", number: 5)])
+        #expect(grouping.loose.map(\.target) == [.trial("t4"), .pullRequest(PullRequestRef(repo: "O/R", number: 6)), .pullRequest(PullRequestRef(repo: "O/R", number: 5))])
         let all = ProjectMembership.grouping(projects: projects, trials: trials, pullRequests: prs, index: SessionIndex(), includeArchived: true)
         #expect(all.groups.map(\.id) == ["arch", "new", "old"])
     }
@@ -139,7 +139,7 @@ struct ProjectReviewMessageTests {
     }
 
     @Test func readsThePullRequestKeyFromItsURL() {
-        #expect(Publishing.pullRequestKey(URL(string: "https://github.com/Acme/namedstruct/pull/106")!) == "acme/namedstruct#106")
-        #expect(Publishing.pullRequestKey(URL(string: "https://github.com/Acme/namedstruct")!) == nil)
+        #expect(PullRequestRef.parse("https://github.com/Acme/namedstruct/pull/106")?.key == "acme/namedstruct#106")
+        #expect(PullRequestRef.parse("https://github.com/Acme/namedstruct") == nil)
     }
 }

@@ -9,6 +9,8 @@ struct PullRequestInfo: Codable, Hashable, Sendable {
     var headRefOid: String
     var baseRefName: String
     var isDraft: Bool
+
+    var ref: PullRequestRef { PullRequestRef(repo: repo, number: number) }
 }
 
 /// Everything needed to diff, review, deliver and publish one target, resolved from the registry or GitHub.
@@ -38,8 +40,8 @@ struct ReviewContext: Hashable, Sendable {
         case .trial(let id):
             guard let trial = TrialStore.record(id) else { throw ReviewError.missingTrial(id) }
             return forTrial(trial)
-        case .pullRequest(let repo, let number):
-            return try await forPullRequest(repo: repo, number: number)
+        case .pullRequest(let ref):
+            return try await forPullRequest(ref)
         }
     }
 
@@ -54,7 +56,8 @@ struct ReviewContext: Hashable, Sendable {
             projectId: project?.id, projectName: project?.name)
     }
 
-    private static func forPullRequest(repo: String, number: Int) async throws -> ReviewContext {
+    private static func forPullRequest(_ ref: PullRequestRef) async throws -> ReviewContext {
+        let (repo, number) = (ref.repo, ref.number)
         let json = try await Shell.run([
             "gh", "pr", "view", "\(number)", "-R", repo,
             "--json", "title,body,url,headRefName,headRefOid,baseRefName,isDraft",
@@ -65,12 +68,11 @@ struct ReviewContext: Hashable, Sendable {
             baseRefName: view.baseRefName, isDraft: view.isDraft)
         let state = PullRequestState.load(repo: repo, number: number)
         let clone = RepoLocator.clone(of: repo)
-        let key = Project.pullRequestKey(repo: repo, number: number)
-        let session = await SessionLocator.session(ofPullRequest: key, branch: view.headRefName)
+        let session = await SessionLocator.session(ofPullRequest: ref.key, branch: view.headRefName)
         let sessionDirectory = session?.cwd.flatMap { FileManager.default.fileExists(atPath: $0) ? $0 : nil }
-        let project = ProjectMembership.project(forPullRequest: key, creator: session?.sessionId, in: ProjectStore.loadProjects())
+        let project = ProjectMembership.project(forPullRequest: ref.key, creator: session?.sessionId, in: ProjectStore.loadProjects())
         return ReviewContext(
-            target: .pullRequest(repo: repo, number: number), title: state.title ?? view.title,
+            target: .pullRequest(ref), title: state.title ?? view.title,
             body: state.body ?? view.body, branch: view.headRefName, baseRef: "origin/\(view.baseRefName)",
             repoPath: clone, workingDirectory: sessionDirectory ?? clone, sessionId: session?.sessionId,
             reviewedHead: state.reviewedHead, pullRequest: info, trial: nil, projectId: project?.id, projectName: project?.name)

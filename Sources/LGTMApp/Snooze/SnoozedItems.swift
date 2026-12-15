@@ -58,18 +58,17 @@ enum SnoozedItems {
 }
 
 extension ReviewTarget {
-    /// "owner/name#n" for a PR, as `RemotePR.id`; the trial id for a trial.
+    /// `PullRequestRef.key` for a PR, as `RemotePR.id`; the trial id for a trial.
     var snoozeKey: String {
         switch self {
         case .trial(let id): id
-        case .pullRequest(let repo, let number): "\(repo)#\(number)"
+        case .pullRequest(let ref): ref.key
         }
     }
 
     init?(snoozeKey key: String) {
-        let halves = key.split(separator: "#")
-        if halves.count == 2, halves[0].split(separator: "/").count == 2, let number = Int(halves[1]) {
-            self = .pullRequest(repo: String(halves[0]), number: number)
+        if let ref = PullRequestRef.parse(key) {
+            self = .pullRequest(ref)
         } else if !key.isEmpty, !key.contains("#") {
             self = .trial(key)
         } else {

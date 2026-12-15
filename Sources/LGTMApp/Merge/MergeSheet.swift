@@ -112,7 +112,7 @@ final class MergeModel {
             phase = .done("Auto-merge is on: GitHub merges #\(info.number) once what blocks it clears.")
             return
         }
-        store.noteMerged("\(info.repo)#\(info.number)")
+        store.noteMerged(PullRequestRef(repo: info.repo, number: info.number).key)
         didMerge = true
         var message = "Merged #\(info.number) into \(info.status.baseRef)."
         var cleanedUp = true

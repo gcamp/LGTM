@@ -69,9 +69,11 @@ enum Publishing {
                 failure = error.userMessage
             }
         }
-        if let key = url.flatMap(pullRequestKey) { ProjectStore.recordPublished(trial, pullRequest: key) }
-        // Before the trial is deleted, or snoozes waiting on it would read it as discarded and wake.
-        if let ref = url.flatMap(pullRequestRef) { try? SnoozeRecords.trialPublished(trial.id, as: PullRequestRef(repo: ref.repo, number: ref.number)) }
+        if let ref = url.flatMap({ PullRequestRef.parse($0.absoluteString) }) {
+            ProjectStore.recordPublished(trial, pullRequest: ref.key)
+            // Before the trial is deleted, or snoozes waiting on it would read it as discarded and wake.
+            try? SnoozeRecords.trialPublished(trial.id, as: ref)
+        }
         try TrialStore.delete(trial.id)
         ReviewDraft.delete(for: context.target)
         if let failure { throw PublishingError.reviewersNotRequested(reviewers, url: url, failure) }
@@ -93,18 +95,6 @@ enum Publishing {
         } catch {
             return error.userMessage
         }
-    }
-
-    /// "https://github.com/Owner/Name/pull/12" → "owner/name#12".
-    static func pullRequestKey(_ url: URL) -> String? {
-        pullRequestRef(url).map { Project.pullRequestKey(repo: $0.repo, number: $0.number) }
-    }
-
-    /// "https://github.com/Owner/Name/pull/12" → ("Owner/Name", 12).
-    static func pullRequestRef(_ url: URL) -> (repo: String, number: Int)? {
-        let parts = url.pathComponents.filter { $0 != "/" }
-        guard parts.count >= 4, parts[2] == "pull", let number = Int(parts[3]) else { return nil }
-        return ("\(parts[0])/\(parts[1])", number)
     }
 
     private static func discardTrial(_ trial: LocalTrial, options: DiscardOptions) async throws {

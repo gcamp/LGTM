@@ -62,9 +62,7 @@ enum DebugCommands {
     static func parseTarget(_ string: String) -> ReviewTarget? {
         if string.hasPrefix("trial:") { return .trial(String(string.dropFirst("trial:".count))) }
         guard string.hasPrefix("pr:") else { return nil }
-        let parts = string.dropFirst("pr:".count).split(separator: "#")
-        guard parts.count == 2, let number = Int(parts[1]) else { return nil }
-        return .pullRequest(repo: String(parts[0]), number: number)
+        return PullRequestRef.parse(String(string.dropFirst("pr:".count))).map(ReviewTarget.pullRequest)
     }
 
     /// The target after `prefix`, when `command` starts with it.

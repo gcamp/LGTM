@@ -21,7 +21,7 @@ enum ReviewThreadCounts {
 
     /// Threads to ask for: the last count with room for new ones, or GitHub's page maximum when unknown.
     static func page(for ref: PullRequestRef) -> Int {
-        page(forCount: entries.withLock { entries in loaded(&entries)[key(ref)]?.count })
+        page(forCount: entries.withLock { entries in loaded(&entries)[ref.key]?.count })
     }
 
     static func page(forCount count: Int?) -> Int {
@@ -32,7 +32,7 @@ enum ReviewThreadCounts {
         let changed: [String: Entry]? = entries.withLock { entries in
             var all = loaded(&entries)
             let before = all
-            for (ref, count) in counts { all[key(ref)] = Entry(count: count, noted: now) }
+            for (ref, count) in counts { all[ref.key] = Entry(count: count, noted: now) }
             all = all.filter { now.timeIntervalSince($0.value.noted) < lifetime }
             entries = all
             // Only a new count is worth a write; refreshed dates can wait for the next one.
@@ -46,9 +46,5 @@ enum ReviewThreadCounts {
         let cached = LaunchCache.load([String: Entry].self, from: LaunchCache.reviewThreadCounts) ?? [:]
         entries = cached
         return cached
-    }
-
-    private static func key(_ ref: PullRequestRef) -> String {
-        "\(ref.repo.lowercased())#\(ref.number)"
     }
 }

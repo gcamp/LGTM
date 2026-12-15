@@ -182,7 +182,7 @@ struct ConversationTests {
 
     @Test func opensTrialsOnChangesAndPullRequestsOnTheConversation() {
         let trial = ReviewTarget.trial("t")
-        let pr = ReviewTarget.pullRequest(repo: "o/r", number: 7)
+        let pr = ReviewTarget.pullRequest(PullRequestRef(repo: "o/r", number: 7))
         #expect(ReviewPane.defaultPane(for: trial) == .changes)
         #expect(ReviewPane.defaultPane(for: pr) == .conversation)
         #expect(ReviewPane.resolve(for: pr, hasConversation: true, chosen: nil) == .conversation)

@@ -169,9 +169,27 @@ struct SnoozeTests {
     }
 
     @Test func keysRoundTrip() {
-        let targets: [ReviewTarget] = [.pullRequest(repo: "Acme/infra", number: 3631), .trial("fix-login-2026")]
+        let targets: [ReviewTarget] = [.pullRequest(PullRequestRef(repo: "Acme/infra", number: 3631)), .trial("fix-login-2026")]
         for target in targets { #expect(ReviewTarget(snoozeKey: target.snoozeKey) == target) }
         #expect(ReviewTarget(snoozeKey: "") == nil)
+        #expect(targets[0].snoozeKey == "acme/infra#3631")
+    }
+
+    @Test func pullRequestsMatchWhateverTheRepoCasing() throws {
+        let listed = PullRequestRef(repo: "Acme/Infra", number: 7)
+        let typed = try #require(PullRequestRef.parse("acme/infra#7"))
+        #expect(listed == typed && Set([listed, typed]).count == 1 && listed.key == typed.key)
+        #expect(listed.description == "Acme/Infra#7" && listed != PullRequestRef(repo: "Acme/Infra", number: 8))
+        #expect(ReviewTarget.pullRequest(listed) == ReviewTarget(snoozeKey: "ACME/infra#7"))
+    }
+
+    @Test func reviewTargetsDecodeTheStoredForm() throws {
+        let stored = #"[{"pullRequest":{"repo":"O/R","number":1}},{"trial":{"_0":"t"}}]"#
+        let targets = try JSONDecoder().decode([ReviewTarget].self, from: Data(stored.utf8))
+        #expect(targets == [.pullRequest(PullRequestRef(repo: "O/R", number: 1)), .trial("t")])
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = .sortedKeys
+        #expect(String(decoding: try encoder.encode(targets), as: UTF8.self) == #"[{"pullRequest":{"number":1,"repo":"O\/R"}},{"trial":{"_0":"t"}}]"#)
     }
 
     // MARK: - Labels

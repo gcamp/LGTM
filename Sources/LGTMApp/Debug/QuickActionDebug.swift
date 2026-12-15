@@ -43,10 +43,10 @@ enum QuickActionDebug {
         case .trial(let id):
             guard let trial = TrialStore.record(id) else { throw ReviewError.missingTrial(id) }
             return .trial(trial)
-        case .pullRequest(let repo, let number):
+        case .pullRequest(let ref):
             let prs = try await GitHubClient.fetchOpenPRs()
-            guard let pr = prs.first(where: { $0.repo.lowercased() == repo.lowercased() && $0.number == number }) else {
-                throw GitHubError.graphQL("\(repo)#\(number) is not one of your open PRs")
+            guard let pr = prs.first(where: { $0.ref == ref }) else {
+                throw GitHubError.graphQL("\(ref) is not one of your open PRs")
             }
             return .pullRequest(pr)
         }

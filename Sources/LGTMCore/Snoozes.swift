@@ -1,8 +1,8 @@
 import Foundation
 
-/// A GitHub PR named by repo and number, e.g. the one a snooze waits on.
-public struct PullRequestRef: Codable, Hashable, Sendable {
-    public var repo: String    // "owner/name"
+/// A GitHub PR named by repo and number. GitHub names are case-insensitive, so equality and hashing go by `key`.
+public struct PullRequestRef: Codable, Hashable, Sendable, CustomStringConvertible {
+    public var repo: String    // "owner/name" in GitHub's casing, for display and API calls
     public var number: Int
 
     public init(repo: String, number: Int) {
@@ -10,10 +10,25 @@ public struct PullRequestRef: Codable, Hashable, Sendable {
         self.number = number
     }
 
+    /// "owner/name#n", lowercased: how the database and every lookup name a PR.
+    public var key: String { "\(repo.lowercased())#\(number)" }
+
+    /// "owner/name#n" in GitHub's casing.
+    public var description: String { "\(repo)#\(number)" }
+
     public var label: String { "\(repo.split(separator: "/").last.map(String.init) ?? repo)#\(number)" }
 
-    /// Accepts `owner/repo#n`, `repo#n` or `#n` resolved against `defaultRepo`'s owner and repo, or a GitHub PR URL.
-    public static func parse(_ text: String, defaultRepo: String?) -> PullRequestRef? {
+    public static func == (lhs: PullRequestRef, rhs: PullRequestRef) -> Bool {
+        lhs.number == rhs.number && lhs.repo.lowercased() == rhs.repo.lowercased()
+    }
+
+    public func hash(into hasher: inout Hasher) {
+        hasher.combine(key)
+    }
+
+    /// Accepts `owner/repo#n` (any casing, so also a `key`), a GitHub PR URL, or `repo#n` or `#n` resolved against
+    /// `defaultRepo`'s owner and repo.
+    public static func parse(_ text: String, defaultRepo: String? = nil) -> PullRequestRef? {
         let text = text.trimmingCharacters(in: .whitespacesAndNewlines)
         if let url = URL(string: text), let host = url.host(), host.lowercased().hasSuffix("github.com") {
             let parts = url.path().split(separator: "/").map(String.init)
@@ -85,7 +100,7 @@ public struct SnoozeRecord: Hashable, Sendable {
     }
 }
 
-/// The `snoozes` table, keyed by "owner/name#n" for a PR or the trial id. Writes touch only their own rows, so the app
+/// The `snoozes` table, keyed by `PullRequestRef.key` for a PR or the trial id. Writes touch only their own rows, so the app
 /// and the CLI never drop each other's snoozes.
 public enum SnoozeRecords {
     public static func all(in db: Database = .shared) throws -> [String: SnoozeRecord] {

@@ -16,7 +16,7 @@ extension AppStore {
     /// The repo a bare `repo#n` or `#n` blocker resolves against: the PR's own, or a trial's mirrored draft.
     func blockerDefaultRepo(for target: ReviewTarget?) -> String? {
         switch target {
-        case .pullRequest(let repo, _)?: repo
+        case .pullRequest(let ref)?: ref.repo
         case .trial(let id)?: localTrials.first { $0.id == id }?.draftPRRepo
         case nil: nil
         }
@@ -129,7 +129,7 @@ struct SnoozePicker: View {
 
     private func snoozeUntilMerged() {
         let parsed = PullRequestRef.parse(blockerText, defaultRepo: store.blockerDefaultRepo(for: targets.first))
-        guard let blocker = parsed, !targets.contains(where: { $0.snoozeKey.lowercased() == "\(blocker.repo)#\(blocker.number)".lowercased() })
+        guard let blocker = parsed, !targets.contains(.pullRequest(blocker))
         else {
             showsBlockerError = true
             return

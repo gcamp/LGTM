@@ -109,11 +109,8 @@ final class ReviewModel {
     /// The GitHub PR behind the review: the PR itself, or the draft a trial mirrors.
     var pullRequestRef: PullRequestRef? {
         switch target {
-        case .pullRequest(let repo, let number):
-            return PullRequestRef(repo: repo, number: number)
-        case .trial:
-            guard let trial = context?.trial, let repo = trial.draftPRRepo, let number = trial.draftPRNumber else { return nil }
-            return PullRequestRef(repo: repo, number: number)
+        case .pullRequest(let ref): ref
+        case .trial: context?.trial?.draftPullRequest
         }
     }
 

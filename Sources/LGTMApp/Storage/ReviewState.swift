@@ -157,7 +157,7 @@ extension ReviewTarget {
     var storageKey: String {
         switch self {
         case .trial(let id): "trial_\(id)"
-        case .pullRequest(let repo, let number): "\(repo.replacingOccurrences(of: "/", with: "_"))_\(number)"
+        case .pullRequest(let ref): "\(ref.repo.replacingOccurrences(of: "/", with: "_"))_\(ref.number)"
         }
     }
 }

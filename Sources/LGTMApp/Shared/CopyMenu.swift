@@ -21,10 +21,8 @@ extension ProjectItem {
     /// "owner/repo#123", GitHub's own short reference.
     var reference: String? {
         switch self {
-        case .trial(let trial):
-            guard let repo = trial.draftPRRepo, let number = trial.draftPRNumber else { return nil }
-            return "\(repo)#\(number)"
-        case .pullRequest(let pr): return "\(pr.repo)#\(pr.number)"
+        case .trial(let trial): trial.draftPullRequest?.description
+        case .pullRequest(let pr): pr.ref.description
         }
     }
 }

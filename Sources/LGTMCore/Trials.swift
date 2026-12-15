@@ -42,10 +42,10 @@ public struct LocalTrial: Codable, Identifiable, Hashable, Sendable {
         self.suggestedReviewers = suggestedReviewers
     }
 
-    /// "owner/name#n" (lowercased) of the mirrored draft, the same form as `RemotePR.draftKey`.
-    public var draftKey: String? {
+    /// The GitHub draft this trial mirrors, when recorded.
+    public var draftPullRequest: PullRequestRef? {
         guard let draftPRNumber, let draftPRRepo else { return nil }
-        return Project.pullRequestKey(repo: draftPRRepo, number: draftPRNumber)
+        return PullRequestRef(repo: draftPRRepo, number: draftPRNumber)
     }
 
     /// "<repo folder>-<branch>", with every character outside `A-Za-z0-9._-` turned into "-".

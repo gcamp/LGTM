@@ -14,7 +14,7 @@ struct HandledRecord: Hashable {
     }
 }
 
-/// Handled marks for "Changes requested" PRs, the `handled_reviews` table keyed by "owner/name#n".
+/// Handled marks for "Changes requested" PRs, the `handled_reviews` table keyed by `PullRequestRef.key`.
 enum HandledReviews {
     struct Reconciliation {
         var prs: [RemotePR] = []

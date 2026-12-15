@@ -126,8 +126,8 @@ struct SidebarFilterTests {
         var handled = pr(.changesRequested, number: 2)
         handled.handled = true
         store.remotePRs = [pr(.changesRequested), handled, pr(.ciFailing, number: 3)]
-        #expect(store.handleablePR(.pullRequest(repo: "o/r", number: 1))?.number == 1)
-        #expect(store.handleablePR(.pullRequest(repo: "o/r", number: 3)) == nil)
+        #expect(store.handleablePR(.pullRequest(PullRequestRef(repo: "o/r", number: 1)))?.number == 1)
+        #expect(store.handleablePR(.pullRequest(PullRequestRef(repo: "o/r", number: 3))) == nil)
         #expect(store.handleablePR(.trial("t")) == nil)
         #expect(HandledAction(prs: [store.remotePRs[0]]).title == "Mark as Handled")
         #expect(HandledAction(prs: [handled]).title == "Unmark as Handled")

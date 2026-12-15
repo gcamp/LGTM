@@ -26,7 +26,7 @@ enum ProjectMembership {
     ) -> SidebarGrouping {
         var itemsByProject: [ProjectID: [ProjectItem]] = [:]
         var loose: [ProjectItem] = []
-        let mirrored = Set(trials.compactMap(\.draftKey))
+        let mirrored = Set(trials.compactMap(\.draftPullRequest))
         for trial in trials {
             let item = ProjectItem.trial(trial)
             if let project = project(for: trial, in: projects) {
@@ -35,9 +35,9 @@ enum ProjectMembership {
                 loose.append(item)
             }
         }
-        for pr in pullRequests where !mirrored.contains(pr.draftKey) {
+        for pr in pullRequests where !mirrored.contains(pr.ref) {
             let item = ProjectItem.pullRequest(pr)
-            if let project = project(forPullRequest: pr.draftKey, creator: index.creator(of: pr), in: projects) {
+            if let project = project(forPullRequest: pr.id, creator: index.creator(of: pr), in: projects) {
                 itemsByProject[project.id, default: []].append(item)
             } else {
                 loose.append(item)

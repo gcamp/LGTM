@@ -15,9 +15,9 @@ extension RemotePR {
 extension RemotePR {
     /// The ready PR a publish just opened or marked ready, before search lists it.
     static func published(at url: URL, context: ReviewContext, listed: RemotePR?) -> RemotePR? {
-        guard let (repo, number) = Publishing.pullRequestRef(url) else { return nil }
+        guard let ref = PullRequestRef.parse(url.absoluteString) else { return nil }
         var pr = listed ?? RemotePR(
-            repo: repo, number: number, title: context.title, url: url, headRef: context.branch,
+            repo: ref.repo, number: ref.number, title: context.title, url: url, headRef: context.branch,
             isDraft: false, section: .awaitingReview, updatedAt: .now, baseRef: context.baseBranch)
         pr.isDraft = false
         if pr.section == .draft { pr.section = .awaitingReview }

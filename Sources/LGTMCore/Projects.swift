@@ -10,7 +10,7 @@ public struct Project: Codable, Identifiable, Hashable, Sendable {
     public var createdAt: Date
     public var sessionIds: [String] = []   // Claude Code sessions that worked on it
     public var trialIds: [TrialID] = []
-    public var pullRequests: [String] = [] // "owner/name#n", lowercased like RemotePR.draftKey
+    public var pullRequests: [String] = [] // `PullRequestRef.key`s
     public var archived: Bool = false
     /// Trial ids and PR keys moved out, so its sessions no longer pull them back in.
     public var detached: [String] = []
@@ -43,17 +43,6 @@ public struct Project: Codable, Identifiable, Hashable, Sendable {
         return candidate
     }
 
-    /// "owner/name#n", lowercased: how a project, a trial's draft and the sidebar name a PR.
-    public static func pullRequestKey(repo: String, number: Int) -> String {
-        "\(repo.lowercased())#\(number)"
-    }
-
-    /// "owner/name#n", lowercased, or nil when `text` isn't one.
-    public static func pullRequestKey(_ text: String) -> String? {
-        let halves = text.trimmingCharacters(in: .whitespaces).lowercased().split(separator: "#")
-        guard halves.count == 2, Int(halves[1]) != nil, halves[0].split(separator: "/").count == 2 else { return nil }
-        return "\(halves[0])#\(halves[1])"
-    }
 }
 
 public enum ProjectError: Error, CustomStringConvertible, Equatable {
@@ -142,7 +131,7 @@ public enum ProjectRecords {
         _ id: ProjectID, sessions: [String] = [], trials: [TrialID] = [], pullRequests: [String] = [], in db: Database = .shared
     ) throws -> Project {
         let keys = try pullRequests.map { text in
-            guard let key = Project.pullRequestKey(text) else { throw ProjectError.invalidPullRequest(text) }
+            guard let key = PullRequestRef.parse(text)?.key else { throw ProjectError.invalidPullRequest(text) }
             return key
         }
         let project = try db.transaction {
@@ -173,7 +162,7 @@ public enum ProjectRecords {
         if let session, !session.isEmpty, let project = projects.first(where: { $0.sessionIds.contains(session) }) {
             return project
         }
-        guard let key = pullRequest.flatMap(Project.pullRequestKey) else { return nil }
+        guard let pullRequest, let key = PullRequestRef.parse(pullRequest)?.key else { return nil }
         return projects.first { $0.pullRequests.contains(key) }
     }
 

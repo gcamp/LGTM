@@ -22,10 +22,11 @@ enum PRSection: String, Codable, CaseIterable {
 
 /// An open PR authored by the user, from GitHub.
 struct RemotePR: Codable, Identifiable, Hashable {
-    var id: String { "\(repo)#\(number)" }
-    var draftKey: String { Project.pullRequestKey(repo: repo, number: number) }
+    /// `PullRequestRef.key`, the key every store and lookup uses.
+    var id: String { ref.key }
+    var ref: PullRequestRef { PullRequestRef(repo: repo, number: number) }
     var shortRepo: String { GitHubRepo.shortName(repo) }
-    var target: ReviewTarget { .pullRequest(repo: repo, number: number) }
+    var target: ReviewTarget { .pullRequest(ref) }
     var repo: String            // "owner/name"
     var number: Int
     var title: String
@@ -49,10 +50,34 @@ struct RemotePR: Codable, Identifiable, Hashable {
 /// What a review window shows: a local trial, or a GitHub draft PR reviewed the same way.
 enum ReviewTarget: Codable, Hashable {
     case trial(TrialID)
-    case pullRequest(repo: String, number: Int)
+    case pullRequest(PullRequestRef)
+
+    private enum CodingKeys: String, CodingKey { case trial, pullRequest }
+    private enum TrialKeys: String, CodingKey { case _0 }
+
+    // Coded as when the PR case held `repo` and `number` itself, the form `quick_action_runs.target` holds.
+    init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        if container.contains(.pullRequest) {
+            self = .pullRequest(try container.decode(PullRequestRef.self, forKey: .pullRequest))
+        } else {
+            self = .trial(try container.nestedContainer(keyedBy: TrialKeys.self, forKey: .trial).decode(TrialID.self, forKey: ._0))
+        }
+    }
+
+    func encode(to encoder: Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        switch self {
+        case .trial(let id):
+            var trial = container.nestedContainer(keyedBy: TrialKeys.self, forKey: .trial)
+            try trial.encode(id, forKey: ._0)
+        case .pullRequest(let ref):
+            try container.encode(ref, forKey: .pullRequest)
+        }
+    }
 }
 
-/// Something a project groups: a local trial or a GitHub PR, by trial id or "owner/name#n" key.
+/// Something a project groups: a local trial or a GitHub PR, by trial id or `PullRequestRef.key`.
 enum ProjectMember: Hashable, Sendable {
     case trial(TrialID)
     case pullRequest(String)
@@ -82,7 +107,7 @@ enum ProjectItem: Hashable, Identifiable {
     var member: ProjectMember {
         switch self {
         case .trial(let trial): .trial(trial.id)
-        case .pullRequest(let pr): .pullRequest(pr.draftKey)
+        case .pullRequest(let pr): .pullRequest(pr.id)
         }
     }
 

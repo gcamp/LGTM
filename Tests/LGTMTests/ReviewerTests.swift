@@ -117,7 +117,7 @@ struct ReviewerRosterTests {
             repo: "o/r", number: 7, url: URL(string: "https://github.com/o/r/pull/7")!, headRefName: "b", headRefOid: "x",
             baseRefName: "main", isDraft: true)
         let context = ReviewContext(
-            target: .pullRequest(repo: "o/r", number: 7), title: "", body: "", branch: "b", baseRef: "origin/main", repoPath: nil,
+            target: .pullRequest(PullRequestRef(repo: "o/r", number: 7)), title: "", body: "", branch: "b", baseRef: "origin/main", repoPath: nil,
             workingDirectory: nil, sessionId: nil, reviewedHead: nil, pullRequest: info, trial: nil)
         let ref = PullRequestRef(repo: "o/r", number: 7)
         #expect(ReviewerDestination.resolve(context, isDraft: nil) == .draft(ref))

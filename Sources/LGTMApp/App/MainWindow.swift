@@ -38,7 +38,7 @@ struct MainWindow: View {
             window.inboxPage.onEvent = { [window, store] event in window.handleInbox(event, store: store) }
             window.reviewBrowser.onDone = inbox.doneOnPage
             window.inboxThreads.pullRequestConversation = { [hub] ref in
-                hub.model(for: .pullRequest(repo: ref.repo, number: ref.number)).conversation
+                hub.model(for: .pullRequest(ref)).conversation
             }
             hub.reviewsChanged()
         }
