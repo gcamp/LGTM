@@ -80,32 +80,31 @@ enum NotificationsClient {
         while start < items.count {
             let batch = Array(items[start..<min(start + enrichmentBatch, items.count)])
             start += enrichmentBatch
-            guard let query = enrichmentQuery(for: batch) else { continue }
-            let output: String
-            do {
-                output = try await Shell.run(["gh", "api", "graphql", "-f", "query=\(query)"])
-            } catch let failure as Shell.Failure {
-                // gh exits 1 when any alias errors (e.g. a repo the token can't see) but prints the partial data.
-                output = failure.stdout
-            } catch {
-                continue
-            }
-            result.merge(parseDetails(Data(output.utf8), batch: batch)) { _, new in new }
-            ReviewThreadCounts.note(parseReviewThreadCounts(Data(output.utf8), batch: batch))
+            guard let request = enrichmentQuery(for: batch),
+                  let data = try? await GraphQL.runKeepingPartialData(request.query, request.variables)
+            else { continue }
+            result.merge(parseDetails(data, batch: batch)) { _, new in new }
+            ReviewThreadCounts.note(parseReviewThreadCounts(data, batch: batch))
         }
         return result
     }
 
-    /// Alias `n<i>` is `batch[i]`; nil when nothing in the batch is a PR or issue.
-    static func enrichmentQuery(for batch: [InboxItem]) -> String? {
+    /// Alias `n<i>` is `batch[i]`, its repo in `$owner<i>` and `$name<i>`; nil when nothing in the batch is a PR or issue.
+    static func enrichmentQuery(for batch: [InboxItem]) -> (query: String, variables: GraphQL.Variables)? {
+        var declarations: [String] = []
         var fields: [String] = []
+        var variables: [(key: String, value: any Sendable)] = []
         for (index, item) in batch.enumerated() {
-            guard let number = item.number, let field = subjectField(item.kind, number: number) else { continue }
-            let parts = item.repo.split(separator: "/", maxSplits: 1).map(String.init)
-            guard parts.count == 2 else { continue }
-            fields.append("n\(index): repository(owner: \(quoted(parts[0])), name: \(quoted(parts[1]))) { \(field) }")
+            guard let number = item.number, let field = subjectField(item.kind, number: number),
+                  let (owner, name) = GitHubRepo.split(item.repo)
+            else { continue }
+            declarations.append("$owner\(index): String!, $name\(index): String!")
+            fields.append("n\(index): repository(owner: $owner\(index), name: $name\(index)) { \(field) }")
+            variables += [("owner\(index)", owner), ("name\(index)", name)]
         }
-        return fields.isEmpty ? nil : "query {\n  " + fields.joined(separator: "\n  ") + "\n}"
+        guard !fields.isEmpty else { return nil }
+        let query = "query(\(declarations.joined(separator: ", "))) {\n  " + fields.joined(separator: "\n  ") + "\n}"
+        return (query, GraphQL.Variables(variables))
     }
 
     private static func subjectField(_ kind: InboxSubjectKind, number: Int) -> String? {
@@ -120,13 +119,9 @@ enum NotificationsClient {
         }
     }
 
-    private static func quoted(_ string: String) -> String {
-        "\"" + string.replacingOccurrences(of: "\\", with: "\\\\").replacingOccurrences(of: "\"", with: "\\\"") + "\""
-    }
-
     /// Each PR's review thread count, which sizes its conversation query.
     static func parseReviewThreadCounts(_ data: Data, batch: [InboxItem]) -> [PullRequestRef: Int] {
-        guard let nodes = try? JSONDecoder().decode(EnrichmentResponse.self, from: data).data else { return [:] }
+        guard let nodes = try? GraphQL.partialData(Enrichment.Nodes.self, from: data) else { return [:] }
         var counts: [PullRequestRef: Int] = [:]
         for (index, item) in batch.enumerated() {
             guard let number = item.number, let count = (nodes["n\(index)"] ?? nil)?.pullRequest?.reviewThreads?.totalCount else {
@@ -138,9 +133,7 @@ enum NotificationsClient {
     }
 
     static func parseDetails(_ data: Data, batch: [InboxItem]) -> [InboxItem.ID: InboxDetails] {
-        guard let response = try? JSONDecoder().decode(EnrichmentResponse.self, from: data), let nodes = response.data else {
-            return [:]
-        }
+        guard let nodes = try? GraphQL.partialData(Enrichment.Nodes.self, from: data) else { return [:] }
         var result: [InboxItem.ID: InboxDetails] = [:]
         for (index, item) in batch.enumerated() {
             guard let node = nodes["n\(index)"] ?? nil else { continue }
@@ -154,7 +147,8 @@ enum NotificationsClient {
     }
 }
 
-private struct EnrichmentResponse: Decodable {
+private enum Enrichment {
+    typealias Nodes = [String: Repository?]
     struct Author: Decodable { var login: String }
     struct Count: Decodable { var totalCount: Int }
     struct PullRequest: Decodable {
@@ -193,5 +187,4 @@ private struct EnrichmentResponse: Decodable {
         var pullRequest: PullRequest?
         var issue: Issue?
     }
-    var data: [String: Repository?]?
 }

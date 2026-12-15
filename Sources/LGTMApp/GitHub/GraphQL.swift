@@ -44,9 +44,19 @@ enum GraphQL {
         try await run(query, repo: repo, ["number": number])
     }
 
+    /// Keeps what gh printed when it exits non-zero: one field failing (a repo the token can't see) fails the call.
+    @concurrent static func runKeepingPartialData(_ query: String, _ variables: Variables = [:]) async throws -> Data {
+        Data(try await Shell.runKeepingOutput(arguments(query, variables)).utf8)
+    }
+
     /// The payload, with ISO-8601 dates; GitHub's first error is thrown.
     static func decode<Payload: Decodable>(_ type: Payload.Type, from data: Data) throws -> Payload? {
         try GraphQLResponse<Payload>.decode(data).payload()
+    }
+
+    /// Whatever data came back, ignoring GitHub's errors; throws only when it doesn't decode.
+    static func partialData<Payload: Decodable>(_ type: Payload.Type, from data: Data) throws -> Payload? {
+        try GraphQLResponse<Payload>.decode(data).data
     }
 
     @concurrent static func query<Payload: Decodable>(

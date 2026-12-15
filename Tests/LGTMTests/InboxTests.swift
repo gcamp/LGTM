@@ -255,10 +255,12 @@ struct InboxTests {
         release.kind = .release
         release.number = nil
         let batch = [item("1", at: now), issue, release]
-        let query = try #require(NotificationsClient.enrichmentQuery(for: batch))
-        #expect(query.contains(#"n0: repository(owner: "o", name: "r") { pullRequest(number: 1)"#))
-        #expect(query.contains(#"n1: repository(owner: "o", name: "r") { issue(number: 1)"#))
+        let (query, variables) = try #require(NotificationsClient.enrichmentQuery(for: batch))
+        #expect(query.hasPrefix("query($owner0: String!, $name0: String!, $owner1: String!, $name1: String!)"))
+        #expect(query.contains("n0: repository(owner: $owner0, name: $name0) { pullRequest(number: 1)"))
+        #expect(query.contains("n1: repository(owner: $owner1, name: $name1) { issue(number: 1)"))
         #expect(!query.contains("n2:"))
+        #expect(GraphQL.arguments("q", variables).suffix(4) == ["-f", "owner1=o", "-f", "name1=r"])
         let json = """
             {"data": {
               "n0": {"pullRequest": {"state": "OPEN", "isDraft": false, "author": {"login": "a"},

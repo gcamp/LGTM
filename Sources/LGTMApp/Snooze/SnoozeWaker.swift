@@ -113,22 +113,17 @@ enum BlockerLookup {
     static func closed(_ blockers: Set<PullRequestRef>) async throws -> Set<PullRequestRef> {
         let ordered = blockers.sorted { ($0.repo, $0.number) < ($1.repo, $1.number) }
         guard !ordered.isEmpty else { return [] }
-        var args = ["gh", "api", "graphql", "-f", "query=\(query(count: ordered.count))"]
+        var variables: [(key: String, value: any Sendable)] = []
         for (index, blocker) in ordered.enumerated() {
             guard let (owner, name) = GitHubRepo.split(blocker.repo) else { continue }
-            args += ["-f", "o\(index)=\(owner)", "-f", "n\(index)=\(name)", "-F", "p\(index)=\(blocker.number)"]
+            variables += [("o\(index)", owner), ("n\(index)", name), ("p\(index)", blocker.number)]
         }
-        let output: String
-        do {
-            output = try await Shell.run(args)
-        } catch let failure as Shell.Failure where !failure.stdout.isEmpty {
-            // gh exits non-zero when one repository can't be resolved; the others are still in the response.
-            output = failure.stdout
-        }
-        let response = try JSONDecoder().decode(Response.self, from: Data(output.utf8))
+        // One repository that can't be resolved fails the call; the others are still in the response.
+        let data = try await GraphQL.runKeepingPartialData(query(count: ordered.count), GraphQL.Variables(variables))
+        let repositories = try GraphQL.partialData([String: Repository?].self, from: data)
         var result: Set<PullRequestRef> = []
         for (index, blocker) in ordered.enumerated() {
-            guard let state = response.data?["b\(index)"]??.pullRequest?.state else { continue }
+            guard let state = repositories?["b\(index)"]??.pullRequest?.state else { continue }
             if state == "MERGED" || state == "CLOSED" { result.insert(blocker) }
         }
         return result
@@ -140,12 +135,9 @@ enum BlockerLookup {
         return "query(\(variables)) { \(fields.joined(separator: " ")) }"
     }
 
-    private struct Response: Decodable {
-        struct Repository: Decodable {
-            struct PullRequest: Decodable { var state: String }
-            var pullRequest: PullRequest?
-        }
-        var data: [String: Repository?]?
+    private struct Repository: Decodable {
+        struct PullRequest: Decodable { var state: String }
+        var pullRequest: PullRequest?
     }
 }
 
