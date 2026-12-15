@@ -391,6 +391,7 @@ function insertQuote(commentId, text) {
   }
   discussion.menu = null;
   renderTimeline();
+  saveDraftsSoon();
   focusAndReveal(field);
   return true;
 }
