@@ -9,8 +9,6 @@ final class InboxPoller {
     private(set) var isRefreshing = false
     private(set) var lastError: String?
 
-    /// Whether the last poll got a new list rather than a 304.
-    @ObservationIgnored private(set) var lastPollChanged = false
     @ObservationIgnored private let store: AppStore
     @ObservationIgnored private var loop: Task<Void, Never>?
     @ObservationIgnored private var defaultsObserver: NSObjectProtocol?
@@ -116,10 +114,8 @@ final class InboxPoller {
             switch result {
             case .notModified(let interval):
                 pollInterval = interval
-                lastPollChanged = false
             case .modified(let items, let validators, let interval):
                 fetched = items
-                lastPollChanged = true
                 self.validators = validators
                 lastFullFetch = .now
                 pollInterval = interval

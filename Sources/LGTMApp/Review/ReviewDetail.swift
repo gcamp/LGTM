@@ -203,7 +203,7 @@ struct ReviewDetail: View {
                     .toggleStyle(.checkbox)
                     .help("Show only what changed since the review you last sent (⇧⌘L)")
             }
-            Text(model.pendingCount == 1 ? "1 pending" : "\(model.pendingCount) pending")
+            Text(model.pendingLabel)
         }
         .font(.callout)
         .foregroundStyle(.secondary)
@@ -295,7 +295,7 @@ struct ReviewDetail: View {
     }
 
     private var publishingLabel: String {
-        model.context?.trial != nil ? "Pushing and opening the PR…" : "Marking the PR ready for review…"
+        PublishingBanner.label(opensPR: model.context?.trial != nil)
     }
 
     private var publishExplanation: String {
@@ -332,10 +332,14 @@ struct ReviewDetail: View {
 private struct PublishingBanner: View {
     let opensPR: Bool
 
+    static func label(opensPR: Bool) -> String {
+        opensPR ? "Pushing and opening the PR…" : "Marking the PR ready for review…"
+    }
+
     var body: some View {
         HStack(spacing: 8) {
             ProgressView().controlSize(.small).frame(width: 22)
-            Text(opensPR ? "Pushing and opening the PR…" : "Marking the PR ready for review…")
+            Text(Self.label(opensPR: opensPR))
             Spacer()
         }
         .bannerStrip(.accentColor)

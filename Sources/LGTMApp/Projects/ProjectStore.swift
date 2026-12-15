@@ -94,12 +94,11 @@ final class ProjectStore {
     }
 
     func project(forPullRequest key: String) -> Project? {
-        let pr = store.remotePRs.first { $0.draftKey == key }
-        return ProjectMembership.project(forPullRequest: key, creator: pr.flatMap(store.sessionIndex.creator), in: store.projects)
+        store.project(forPullRequest: key)
     }
 
     func project(for trial: LocalTrial) -> Project? {
-        ProjectMembership.project(for: trial, in: store.projects)
+        store.project(for: trial)
     }
 
     func notesURL(for id: ProjectID) -> URL {

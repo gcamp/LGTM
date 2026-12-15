@@ -70,6 +70,7 @@ final class ReviewModel {
     /// Every comment: pending ones and the sent ones that are now threads.
     var comments: [ReviewComment] { draft.comments }
     var pendingCount: Int { draft.pendingCount }
+    var pendingLabel: String { pendingCount == 1 ? "1 pending" : "\(pendingCount) pending" }
     var replies: [ClaudeReply] { replyStore?.replies(for: target) ?? [] }
 
     var deliveryPhase: DeliveryPhase? {

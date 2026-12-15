@@ -125,13 +125,13 @@ final class ReviewHub {
         return model
     }
 
-    /// Routes a page event to the review it came from, which may no longer be the selected one.
     /// The review a page event names by its key.
     func model(key: String?) -> ReviewModel? {
         guard let key else { return nil }
         return models.values.first { $0.target.storageKey == key }
     }
 
+    /// Routes a page event to the review it came from, which may no longer be the selected one.
     func handle(_ event: DiffWebEvent) {
         guard let model = model(key: event.key) else { return }
         if event.type == "openProject" {

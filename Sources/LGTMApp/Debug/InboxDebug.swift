@@ -35,7 +35,7 @@ enum InboxDebug {
         print("CI: \(ci.sorted { $0.key < $1.key }.map { "\($0.key) \($0.value)" }.joined(separator: ", "))")
         let before = Date.now
         await inbox.refresh()
-        print("second poll: \(inbox.lastPollChanged ? "changed" : "not modified (304)"), \(store.inbox.count) items in \(DebugSnapshot.seconds(since: before))")
+        print("second poll: \(store.inbox.count) items in \(DebugSnapshot.seconds(since: before))")
         guard let first = store.inbox.first else { return }
         await inbox.markRead([first]).value
         print("after mark read: \(first.id) unread=\(inbox.item(first.id)?.unread.description ?? "gone")")

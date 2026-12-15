@@ -61,26 +61,31 @@ final class AppStore {
         return grouping
     }
 
-    /// The project holding a review, archived ones included.
     /// The open PR behind `target`, as last polled.
     func listedPR(_ target: ReviewTarget) -> RemotePR? {
         guard case .pullRequest(let repo, let number) = target else { return nil }
         return remotePRs.first { $0.repo == repo && $0.number == number }
     }
 
+    /// The project holding a review, archived ones included.
     func project(for target: ReviewTarget) -> Project? {
         switch target {
         case .trial(let id):
-            return localTrials.first { $0.id == id }.flatMap { ProjectMembership.project(for: $0, in: projects) }
+            return localTrials.first { $0.id == id }.flatMap(project(for:))
         case .pullRequest(let repo, let number):
-            let key = Project.pullRequestKey(repo: repo, number: number)
-            let pr = remotePRs.first { $0.draftKey == key }
-            return ProjectMembership.project(forPullRequest: key, creator: pr.flatMap(sessionIndex.creator), in: projects)
+            return project(forPullRequest: Project.pullRequestKey(repo: repo, number: number))
         }
     }
 
-    /// Everything under "To review", PRs that need the user (CI failing, changes requested, ready to merge)
-    /// and, when the setting is on, unread GitHub notifications, once per row. Snoozed items don't count.
+    func project(forPullRequest key: String) -> Project? {
+        let pr = remotePRs.first { $0.draftKey == key }
+        return ProjectMembership.project(forPullRequest: key, creator: pr.flatMap(sessionIndex.creator), in: projects)
+    }
+
+    func project(for trial: LocalTrial) -> Project? {
+        ProjectMembership.project(for: trial, in: projects)
+    }
+
     /// Reviews to do and PRs that need the user, unsnoozed: trials, then drafts, then PRs, each once.
     var attentionTargets: [ReviewTarget] {
         let candidates = localTrials.map { ReviewTarget.trial($0.id) } + draftsToReview.map(\.target)
@@ -89,6 +94,7 @@ final class AppStore {
         return candidates.filter { !isSnoozed($0) && seen.insert($0).inserted }
     }
 
+    /// The attention targets plus, when `countingInbox`, unread notifications, once per row. Snoozed items don't count.
     func attentionCount(countingInbox: Bool) -> Int {
         let reviews = Set(attentionTargets)
         guard countingInbox else { return reviews.count }

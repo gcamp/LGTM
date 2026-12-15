@@ -303,9 +303,8 @@ struct ItemRow: View {
                     RowNotificationLabel(target: item.target)
                     let model = hub.model(for: item.target)
                     if let phase = model.deliveryPhase { DeliveryLabel(phase: phase) }
-                    let pending = model.pendingCount
-                    if pending > 0 {
-                        Label(pending == 1 ? "1 pending" : "\(pending) pending", systemImage: "text.bubble")
+                    if model.pendingCount > 0 {
+                        Label(model.pendingLabel, systemImage: "text.bubble")
                             .foregroundStyle(.status(.orange))
                             .help("Comments and replies not sent to Claude yet")
                     }
