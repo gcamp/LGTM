@@ -290,7 +290,6 @@ struct InboxSidebarRow: View {
         // Faded white on the accent highlight looks washed out, so a selected row keeps full strength.
         .opacity(isClaudeActive || isSelected ? 1 : item.rowOpacity)
         .onHover { isHovered = $0 }
-        .sidebarRowContent()
         .simultaneousGesture(TapGesture().onEnded(openUnlessExtendingSelection))
     }
 
