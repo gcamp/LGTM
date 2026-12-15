@@ -2,7 +2,7 @@ import Foundation
 
 /// A one-click job that starts a new background Claude session on a PR or trial.
 enum QuickAction: String, Codable, CaseIterable, Identifiable, Sendable {
-    case fixCI, addressReviews, updateBase, continueProject, custom
+    case fixCI, addressReviews, updateBase, deploy, continueProject, custom
 
     var id: String { rawValue }
 
@@ -11,6 +11,7 @@ enum QuickAction: String, Codable, CaseIterable, Identifiable, Sendable {
         case .fixCI: "Fix CI"
         case .addressReviews: "Address Review Comments"
         case .updateBase: "Update with Base Branch"
+        case .deploy: "Deploy"
         case .continueProject: "Continue Project"
         case .custom: "Custom Prompt"
         }
@@ -24,6 +25,7 @@ enum QuickAction: String, Codable, CaseIterable, Identifiable, Sendable {
         case .fixCI: "wrench.and.screwdriver"
         case .addressReviews: "text.bubble"
         case .updateBase: "arrow.triangle.merge"
+        case .deploy: "paperplane"
         case .continueProject: "folder"
         case .custom: "text.cursor"
         }
@@ -34,6 +36,7 @@ enum QuickAction: String, Codable, CaseIterable, Identifiable, Sendable {
         case .fixCI: "Fixing CI…"
         case .addressReviews: "Addressing comments…"
         case .updateBase: "Merging the base branch…"
+        case .deploy: "Deploying…"
         case .continueProject: "Continuing the project…"
         case .custom: "Running a custom prompt…"
         }
@@ -47,6 +50,7 @@ enum QuickAction: String, Codable, CaseIterable, Identifiable, Sendable {
         case .fixCI: subject.pullRequest.map { $0.section == .ciFailing || $0.checksFailed } ?? false
         case .addressReviews: subject.pullRequest.map { $0.section == .changesRequested || $0.hasReviewFeedback } ?? false
         case .updateBase: subject.pullRequest.map { $0.hasConflicts || $0.isBehind } ?? false
+        case .deploy: subject.pullRequest.map { !$0.isDraft } ?? false
         case .continueProject: inProject
         case .custom: true
         }
@@ -255,6 +259,29 @@ struct QuickActionPrompt: Hashable, Sendable {
                 `git fetch origin && git merge origin/\(subject.base)`. Resolve conflicts keeping the intent of both \
                 sides, build and run the tests around the conflicted code, commit the merge, and push as described \
                 above. Never force-push.
+                """
+        case .deploy:
+            let repo = subject.pullRequest?.repo ?? ""
+            return """
+                Deploy this PR's changes, then check that the deployment worked. This overrides the commit-only rules \
+                above for the deploy step itself.
+
+                1. Find out how this repo ships a change: its CLAUDE.md and README, `.github/workflows`, Terraform \
+                directories, deploy scripts. It may be a `terraform apply` of this branch, a merge into \
+                `\(subject.base)` that triggers a deploy workflow, or something else. If you can't tell, stop and ask \
+                instead of guessing.
+                2. Check it is ready: required checks green and the PR approved where the repo requires it \
+                (`gh pr view \(subject.pullRequest?.number ?? 0) -R \(repo) --json reviewDecision,mergeStateStatus,statusCheckRollup`). \
+                If not, stop and say what is missing.
+                3. Apply it. For Terraform, run `plan` first and read it: if it destroys or replaces anything the PR \
+                doesn't mean to, stop and show the plan instead of applying. For a merge, merge the way the repo \
+                usually does (`gh pr merge`), never with admin override.
+                4. Follow the deployment to the end: the workflow runs it triggers (`gh run list`, `gh run watch`), the \
+                apply output, and the deployed service's logs and health where you can reach them. Look for errors, \
+                failed rollouts, crash loops and error-rate jumps right after the deploy.
+
+                End with what was deployed, where, and any error you found with its evidence. Don't roll back on your \
+                own: if something is broken, say so and propose the fix or rollback.
                 """
         case .continueProject:
             return "Continue this project's work, starting from its notes. The user's instructions:\n\n\(instructions)"

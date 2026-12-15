@@ -30,6 +30,20 @@ struct QuickActionTests {
 
         let trialActions = QuickAction.allCases.filter { $0.isAvailable(for: .trial(trial), inProject: false) }
         #expect(trialActions == [.custom])
+
+        var ready = pr
+        ready.isDraft = false
+        ready.section = .readyToMerge
+        ready.checksFailed = false
+        #expect(QuickAction.allCases.filter { $0.isAvailable(for: .pullRequest(ready), inProject: false) } == [.deploy, .custom])
+    }
+
+    @Test func deployPromptFindsTheDeployAndChecksIt() {
+        let text = QuickActionPrompt(action: .deploy, subject: .pullRequest(pr)).text()
+        #expect(text.hasPrefix("Quick action from LGTM: Deploy."))
+        #expect(text.contains("`terraform apply`"))
+        #expect(text.contains("gh pr view 16317 -R Acme/widgetLib"))
+        #expect(text.contains("Look for errors"))
     }
 
     @Test func fixCIPromptQuotesChecksRulesAndNotes() {
