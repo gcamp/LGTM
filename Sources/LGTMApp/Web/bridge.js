@@ -193,5 +193,6 @@ window.lgtm = {
   actionDone(result) { actionDone(result); },
   uploadDone(result) { uploadDone(result); },
   previewDone(result) { previewDone(result); },
+  mentionsDone(result) { mentionsDone(result); },
   sourceDone(result) { sourceDone(result); },
 };

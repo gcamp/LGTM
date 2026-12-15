@@ -186,6 +186,26 @@ enum ConversationClient {
         }
         """
 
+    static let mentionableQuery = """
+        query($owner: String!, $name: String!, $q: String!) {
+          repository(owner: $owner, name: $name) { mentionableUsers(query: $q, first: 8) { nodes { login name avatarUrl(size: 48) } } }
+        }
+        """
+
+    /// Who an `@` in a comment can name, matching `query` by login or name.
+    @concurrent static func mentionable(repo: String, query: String) async throws -> [MentionCandidate] {
+        guard let (owner, name) = GitHubRepo.split(repo) else { return [] }
+        let data = try await GraphQL.run(mentionableQuery, ["owner": owner, "name": name, "q": query])
+        return try parseMentionable(data)
+    }
+
+    static func parseMentionable(_ data: Data) throws -> [MentionCandidate] {
+        let payload = try GraphQLResponse<ConversationResponse.MentionablePayload>.decode(data).payload()
+        return (payload?.repository?.mentionableUsers.nodes ?? []).map {
+            MentionCandidate(login: $0.login, name: $0.name, avatarURL: $0.avatarUrl)
+        }
+    }
+
     /// Every label the repo has, by name.
     @concurrent static func labels(repo: String) async throws -> [PRLabel] {
         guard let (owner, name) = GitHubRepo.split(repo) else { return [] }
@@ -608,6 +628,16 @@ enum ConversationResponse {
         }
         struct Repository: Decodable { var assignableUsers: Connection<User> }
         var viewer: User?
+        var repository: Repository?
+    }
+
+    struct MentionablePayload: Decodable {
+        struct User: Decodable {
+            var login: String
+            var name: String?
+            var avatarUrl: String?
+        }
+        struct Repository: Decodable { var mentionableUsers: Connection<User> }
         var repository: Repository?
     }
 

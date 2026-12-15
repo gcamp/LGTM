@@ -497,6 +497,7 @@ function handleDiscussionAction(element) {
 
 // ⌘↩ sends what the focused box holds, Escape backs out of a reply or edit.
 function handleDiscussionKey(event) {
+  if (handleMentionKey(event)) return true;
   const id = event.target.id || "";
   const send = event.key === "Enter" && event.metaKey;
   if (id === "cmp-text") {
@@ -539,11 +540,16 @@ function handleDiscussionInput(event) {
   } else if (id.startsWith("rp-")) {
     discussion.replies[id.slice(3)] = event.target.value;
   }
+  // The composer may have re-rendered, so the box is looked up again.
+  const field = document.getElementById(id);
+  if (field) updateMentions(field);
 }
 
 // A new thread starts with nothing typed.
 function resetDiscussion() {
   Object.assign(attachments, { error: null, preview: null });
+  closeMentions();
+  mentions.remote.clear();
   Object.assign(discussion, { composer: "", mode: "comment", verdict: "COMMENT", preview: false, replies: {}, editing: null, menu: null });
   Object.assign(commentView, { filter: "all", resolved: true, outdated: true, bots: true, authors: new Set() });
   readiness.panel = null;
@@ -663,3 +669,161 @@ document.addEventListener("drop", (event) => {
   event.target.focus();
   attachFiles(event.target, event.dataTransfer.files);
 });
+
+// MARK: - @mentions
+
+// The open suggestion list: the box, where its "@" sits, what follows it, and the highlighted row.
+const mentions = { field: null, at: 0, query: "", users: [], active: 0, remote: new Map(), timer: null, next: 0 };
+const MENTION_LIMIT = 8;
+
+function acceptsMentions(element) {
+  return isCommentBox(element) || (element && element.id === "h-body-input");
+}
+
+// GitHub's trigger: an "@" at the start or after a non-word character, then a login's characters up to the caret.
+function mentionAtCaret(field) {
+  if (field.selectionStart !== field.selectionEnd) return null;
+  const before = field.value.slice(0, field.selectionStart);
+  const match = /(^|[^\w`@/])@([A-Za-z0-9-]{0,39})$/.exec(before);
+  return match ? { at: before.length - match[2].length - 1, query: match[2] } : null;
+}
+
+function updateMentions(field) {
+  const found = acceptsMentions(field) && document.activeElement === field ? mentionAtCaret(field) : null;
+  if (!found) { closeMentions(); return; }
+  const changed = mentions.field !== field.id || mentions.query !== found.query;
+  Object.assign(mentions, { field: field.id, at: found.at, query: found.query });
+  if (changed) mentions.active = 0;
+  requestMentions(found.query);
+  renderMentions();
+}
+
+// The people already in the conversation, then whoever GitHub says the repo can mention.
+function mentionCandidates(query) {
+  const needle = query.toLowerCase();
+  const matches = (user) => !needle || user.login.toLowerCase().includes(needle) || (user.name || "").toLowerCase().includes(needle);
+  const rank = (user) => (user.login.toLowerCase().startsWith(needle) ? 0 : 1);
+  const local = conversationParticipants().filter(matches).sort((a, b) => rank(a) - rank(b));
+  const seen = new Set(local.map((user) => user.login));
+  const remote = (mentions.remote.get(query) || []).filter((user) => !seen.has(user.login));
+  return local.concat(remote).slice(0, MENTION_LIMIT);
+}
+
+function conversationParticipants() {
+  const conv = conversationDoc();
+  if (!conv) return [];
+  const people = new Map();
+  const add = (actor) => { if (actor && actor.login && !actor.isBot && actor.login !== conv.viewer) people.set(actor.login, actor); };
+  add(conv.author);
+  for (const reviewer of conv.reviewers || []) add(reviewer.reviewer);
+  for (const assignee of conv.assignees || []) add(assignee);
+  for (const actor of commentAuthors(conv)) add(actor);
+  return [...people.values()];
+}
+
+// Each query asks GitHub once, a moment after typing pauses.
+function requestMentions(query) {
+  clearTimeout(mentions.timer);
+  if (mentions.remote.has(query)) return;
+  mentions.timer = setTimeout(() => post({ type: "mentions", id: "mn" + ++mentions.next, text: query }), 150);
+}
+
+function mentionsDone(result) {
+  mentions.remote.set(result.query, result.users || []);
+  if (mentions.field && mentions.query === result.query) renderMentions();
+}
+
+function renderMentions() {
+  const field = document.getElementById(mentions.field);
+  mentions.users = mentionCandidates(mentions.query);
+  let menu = document.getElementById("mention-menu");
+  if (!field || !mentions.users.length) { if (menu) menu.remove(); return; }
+  mentions.active = Math.min(mentions.active, mentions.users.length - 1);
+  if (!menu) {
+    menu = document.createElement("div");
+    menu.id = "mention-menu";
+    menu.className = "mention-menu";
+    document.body.appendChild(menu);
+  }
+  menu.innerHTML = mentions.users.map((user, index) =>
+    `<div class="mention-row${index === mentions.active ? " on" : ""}" data-index="${index}">${avatarHTML(user, true)}` +
+    `<b>${escapeHTML(user.login)}</b>${user.name ? `<span>${escapeHTML(user.name)}</span>` : ""}</div>`).join("");
+  const caret = caretPoint(field, mentions.at);
+  const below = caret.bottom + menu.offsetHeight + 4 <= window.innerHeight;
+  menu.style.left = `${Math.max(4, Math.min(caret.left, window.innerWidth - menu.offsetWidth - 4))}px`;
+  menu.style.top = `${below ? caret.bottom + 4 : caret.top - menu.offsetHeight - 4}px`;
+}
+
+function closeMentions() {
+  clearTimeout(mentions.timer);
+  mentions.field = null;
+  const menu = document.getElementById("mention-menu");
+  if (menu) menu.remove();
+}
+
+// Swaps "@que" for "@login " and lets the box's input handlers save the draft.
+function acceptMention(index) {
+  const field = document.getElementById(mentions.field);
+  const user = mentions.users[index];
+  if (!field || !user) return;
+  closeMentions();
+  field.focus();
+  field.setRangeText(`@${user.login} `, mentions.at, field.selectionStart, "end");
+  field.dispatchEvent(new Event("input", { bubbles: true }));
+}
+
+// Arrows, ⌃N/⌃P, Return and Tab work the list while it is open; Escape closes only the list.
+function handleMentionKey(event) {
+  if (!mentions.field || event.isComposing || event.target.id !== mentions.field || !mentions.users.length) return false;
+  const step = event.key === "ArrowDown" || (event.ctrlKey && event.key === "n") ? 1
+    : event.key === "ArrowUp" || (event.ctrlKey && event.key === "p") ? -1 : 0;
+  if (step) {
+    mentions.active = (mentions.active + step + mentions.users.length) % mentions.users.length;
+    renderMentions();
+  } else if ((event.key === "Enter" || event.key === "Tab") && !event.metaKey && !event.shiftKey) {
+    acceptMention(mentions.active);
+  } else if (event.key === "Escape") {
+    closeMentions();
+  } else {
+    return false;
+  }
+  event.preventDefault();
+  event.stopImmediatePropagation();
+  return true;
+}
+
+// Where the character at `index` sits on screen, measured on a hidden copy of the box.
+function caretPoint(field, index) {
+  const style = getComputedStyle(field);
+  const mirror = document.createElement("div");
+  for (const name of ["boxSizing", "width", "fontFamily", "fontSize", "fontWeight", "lineHeight", "letterSpacing", "tabSize",
+    "paddingTop", "paddingRight", "paddingBottom", "paddingLeft", "borderTopWidth", "borderRightWidth", "borderBottomWidth", "borderLeftWidth"]) {
+    mirror.style[name] = style[name];
+  }
+  Object.assign(mirror.style, { position: "absolute", visibility: "hidden", top: "0", left: "-9999px", whiteSpace: "pre-wrap", overflowWrap: "break-word", borderStyle: "solid" });
+  mirror.textContent = field.value.slice(0, index);
+  const marker = document.createElement("span");
+  marker.textContent = "@";
+  mirror.appendChild(marker);
+  document.body.appendChild(mirror);
+  const box = field.getBoundingClientRect();
+  const top = box.top + field.clientTop + marker.offsetTop - field.scrollTop;
+  const left = box.left + field.clientLeft + marker.offsetLeft - field.scrollLeft;
+  const height = marker.offsetHeight;
+  mirror.remove();
+  return { top, left, bottom: top + height };
+}
+
+document.addEventListener("mousedown", (event) => {
+  const row = event.target.closest(".mention-row");
+  if (row) { event.preventDefault(); acceptMention(Number(row.dataset.index)); return; }
+  if (mentions.field && event.target.id !== mentions.field) closeMentions();
+});
+
+document.addEventListener("keyup", (event) => {
+  if (["ArrowLeft", "ArrowRight", "Home", "End"].includes(event.key) && acceptsMentions(event.target)) updateMentions(event.target);
+});
+
+document.addEventListener("click", (event) => { if (acceptsMentions(event.target)) updateMentions(event.target); });
+document.addEventListener("focusout", (event) => { if (event.target.id === mentions.field) closeMentions(); });
+document.getElementById("main").addEventListener("scroll", () => { if (mentions.field) closeMentions(); }, { passive: true });

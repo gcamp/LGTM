@@ -442,3 +442,14 @@ button.link.attach { display: inline-flex; align-items: center; gap: 6px; color:
 button.link.attach:hover { color: var(--accent); }
 .attach-error { display: inline-flex; align-items: center; gap: 4px; color: var(--danger); font-size: 12px; }
 .edit-form .actions, .th-reply .actions { align-items: center; }
+
+/* MARK: @mention suggestions, at the caret */
+
+.mention-menu { position: fixed; z-index: 50; min-width: 220px; max-width: 360px; padding: 6px; border: 1px solid var(--border);
+  border-radius: 12px; background: var(--card); box-shadow: var(--overlay-shadow); }
+.mention-row { display: flex; align-items: center; gap: 2px; padding: 4px 8px; border-radius: 6px; cursor: pointer; font-size: 14px;
+  white-space: nowrap; overflow: hidden; }
+.mention-row b { font-weight: 600; }
+.mention-row span:not(.avatar) { margin-left: 6px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; }
+.mention-row.on, .mention-row:hover { background: var(--btn-hover); }
+.mention-row.on { box-shadow: inset 2px 0 0 var(--accent); }

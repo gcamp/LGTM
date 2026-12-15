@@ -55,6 +55,15 @@ struct ConversationTests {
         try ConversationClient.parse(Data(Self.fixture.utf8))
     }
 
+    @Test func readsMentionableUsers() throws {
+        let data = Data("""
+            {"data": {"repository": {"mentionableUsers": {"nodes": [
+              {"login": "felix", "name": "Félix", "avatarUrl": "https://a/1"}, {"login": "fern", "name": null}]}}}}
+            """.utf8)
+        let users = try ConversationClient.parseMentionable(data)
+        #expect(users == [MentionCandidate(login: "felix", name: "Félix", avatarURL: "https://a/1"), MentionCandidate(login: "fern")])
+    }
+
     @Test func ordersTheTimelineNewestFirst() throws {
         let items = try parse().items
         #expect(items.map(\.id) == ["threads-R9", "L1", "P3", "I1", "R1", "E1", "P1"])

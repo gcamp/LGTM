@@ -41,6 +41,13 @@ struct GitHubActor: Encodable, Hashable, Sendable {
     }
 }
 
+/// Someone an `@` in a comment box can suggest.
+struct MentionCandidate: Encodable, Hashable, Sendable {
+    var login: String
+    var name: String?
+    var avatarURL: String?
+}
+
 /// One emoji's reactions on a comment or description; only those with a count are kept.
 struct ReactionGroup: Encodable, Hashable, Sendable {
     /// GitHub's `ReactionContent` values, in the order its picker shows them.

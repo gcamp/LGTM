@@ -75,6 +75,8 @@ final class MainWindowState {
             perform(request, on: model.conversation, page: page)
         } else if event.type == "upload" || event.type == "preview" {
             attach(event, repo: hub.model(key: event.key)?.conversation.subject?.ref.repo, page: page)
+        } else if event.type == "mentions" {
+            suggestMentions(event, repo: hub.model(key: event.key)?.conversation.subject?.ref.repo, page: page)
         } else {
             hub.handle(event)
         }
@@ -93,6 +95,8 @@ final class MainWindowState {
             if let request = event.request { perform(request, on: model, page: inboxPage) }
         case "upload", "preview":
             attach(event, repo: model.subject?.ref.repo, page: inboxPage)
+        case "mentions":
+            suggestMentions(event, repo: model.subject?.ref.repo, page: inboxPage)
         case "saveHeader":
             guard let conversation = model.conversation, let title = event.title, let body = event.body else { return }
             let edit: ConversationMutation = conversation.isIssue
@@ -148,6 +152,23 @@ final class MainWindowState {
                 answer["error"] = (error as? Attachments.Failure)?.description ?? GitHubClient.describe(error)
             }
             page.call(event.type == "preview" ? "previewDone" : "uploadDone", answer)
+        }
+    }
+
+    /// Answers an `@` typed in a comment box with the repo's mentionable users; a failure answers with none.
+    private func suggestMentions(_ event: DiffWebEvent, repo: String?, page: DiffPage) {
+        guard let id = event.id else { return }
+        let query = event.text ?? ""
+        Task {
+            var users: [MentionCandidate] = []
+            if let repo { users = (try? await ConversationClient.mentionable(repo: repo, query: query)) ?? [] }
+            let list = users.map { user -> [String: Any] in
+                var entry: [String: Any] = ["login": user.login]
+                if let name = user.name { entry["name"] = name }
+                if let avatar = user.avatarURL { entry["avatarURL"] = avatar }
+                return entry
+            }
+            page.call("mentionsDone", ["id": id, "query": query, "users": list] as [String: Any])
         }
     }
 
