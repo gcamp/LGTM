@@ -26,7 +26,7 @@ button.link:hover { text-decoration: underline; background: none; }
 button.link.danger { color: var(--danger); }
 button:disabled { opacity: .5; cursor: default; }
 button.primary:disabled { opacity: .5; }
-.tl-list button:not(.link):not(.icon-btn):not(.rx):not(.tab):not(.btn-sm):not(.seg button):not(.menu button):not(.reply-stub) {
+.tl-list button:not(.link):not(.icon-btn):not(.rx):not(.tab):not(.seg button):not(.menu button):not(.reply-stub) {
   font-size: 14px; padding: 5px 16px; }
 .split > button.caret { padding: 5px 8px; }
 
@@ -374,7 +374,7 @@ button .octicon.reopen { color: var(--added); } button .octicon.not-planned { co
 .menu > button span span { color: var(--muted); font-size: 12px; }
 .menu.up { top: auto; bottom: calc(100% + 4px); min-width: 260px; }
 .menu.palette { flex-direction: row; gap: 2px; min-width: 0; left: 0; right: auto; padding: 4px; border-radius: 6px; }
-.desc-reactions .menu.palette, .tl-head .menu.palette, .tc-meta .menu.palette, .ti-body .menu.palette { left: auto; right: 0; }
+.desc-reactions .menu.palette, .tl-head .menu.palette, .ti-body .menu.palette { left: auto; right: 0; }
 .desc-reactions .menu.palette { left: 0; right: auto; }
 .menu.palette > button { margin: 0; padding: 4px 6px; font-size: 16px; line-height: 1.2; }
 .icon-btn { border: none; background: none; box-shadow: none; color: var(--muted); padding: 4px; border-radius: 6px; line-height: 1;

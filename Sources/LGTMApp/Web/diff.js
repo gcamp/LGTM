@@ -237,6 +237,11 @@ function escapeHTML(text) {
   return String(text).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
 }
 
+// "1 check", "2 checks".
+function plural(n, word) {
+  return `${n} ${word}${n === 1 ? "" : "s"}`;
+}
+
 // MARK: - Comments
 
 function commentLocation(comment) {
@@ -325,7 +330,7 @@ function fileHTML(file, index) {
   const collapsed = state.collapsed.has(file.path);
   const commentCount = state.comments.filter((c) => c.path === file.path).length;
   const renamed = file.status === "R" && file.oldPath ? `<span class="muted">${escapeHTML(file.oldPath)} →</span> ` : "";
-  const badge = commentCount ? `<span class="badge">${commentCount} comment${commentCount > 1 ? "s" : ""}</span>` : "";
+  const badge = commentCount ? `<span class="badge">${plural(commentCount, "comment")}</span>` : "";
   return `<section class="file${collapsed ? " collapsed" : ""}" id="file-${index}">
     <div class="file-header" data-action="toggle-file" data-f="${index}">
       <span class="chevron">${octicon("triangle-down")}</span><span class="status-${file.status}">${file.status}</span>

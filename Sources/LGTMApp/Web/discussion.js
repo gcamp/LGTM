@@ -92,7 +92,6 @@ function endedHTML(conv) {
 
 function readinessStatus(conv) {
   const checks = checkCounts(conv);
-  const plural = (n, word) => `${n} ${word}${n === 1 ? "" : "s"}`;
   // A reviewer sees their own part first, as on GitHub.
   if (!conv.viewerDidAuthor && !conv.isDraft) {
     const mine = (conv.reviewers || []).find((r) => r.reviewer.login === conv.viewer);
@@ -136,9 +135,12 @@ function commentsCellHTML(conv) {
   return cellHTML("comments", "rd-comments", "Comments", detail, [[resolved, "success"], [unresolved, "neutral"]], "chevron-right");
 }
 
+function verdictCount(conv, verdict) {
+  return (conv.reviewers || []).filter((r) => r.verdict === verdict).length;
+}
+
 function approvalsCellHTML(conv) {
-  const count = (verdict) => (conv.reviewers || []).filter((r) => r.verdict === verdict).length;
-  const [approved, changes, requested] = ["APPROVED", "CHANGES_REQUESTED", "REQUESTED"].map(count);
+  const [approved, changes, requested] = ["APPROVED", "CHANGES_REQUESTED", "REQUESTED"].map((verdict) => verdictCount(conv, verdict));
   const required = conv.reviewDecision === "REVIEW_REQUIRED";
   const stillRequired = required && !requested ? 1 : 0;
   const detail = changes ? `${changes} requested changes` : requested ? `${requested} pending` : stillRequired ? "1 still required" : "";
@@ -812,12 +814,21 @@ function updateSuggestions(field) {
   renderSuggestions();
 }
 
+function mentionMatches(user, needle) {
+  return !needle || user.login.toLowerCase().includes(needle) || (user.name || "").toLowerCase().includes(needle);
+}
+
+// Logins that start with the query come first.
+function mentionRank(user, needle) {
+  return user.login.toLowerCase().startsWith(needle) ? 0 : 1;
+}
+
 // The people already in the conversation, then whoever GitHub says the repo can mention.
 function mentionCandidates(query) {
   const needle = query.toLowerCase();
-  const matches = (user) => !needle || user.login.toLowerCase().includes(needle) || (user.name || "").toLowerCase().includes(needle);
-  const rank = (user) => (user.login.toLowerCase().startsWith(needle) ? 0 : 1);
-  const local = conversationParticipants().filter(matches).sort((a, b) => rank(a) - rank(b));
+  const local = conversationParticipants()
+    .filter((user) => mentionMatches(user, needle))
+    .sort((a, b) => mentionRank(a, needle) - mentionRank(b, needle));
   const seen = new Set(local.map((user) => user.login));
   const remote = (suggest.remote.get("mention:" + query) || []).filter((user) => !seen.has(user.login));
   return local.concat(remote);
@@ -845,12 +856,16 @@ function conversationParticipants() {
   const conv = conversationDoc();
   if (!conv) return [];
   const people = new Map();
-  const add = (actor) => { if (actor && actor.login && !actor.isBot && actor.login !== conv.viewer) people.set(actor.login, actor); };
-  add(conv.author);
-  for (const reviewer of conv.reviewers || []) add(reviewer.reviewer);
-  for (const assignee of conv.assignees || []) add(assignee);
-  for (const actor of commentAuthors(conv)) add(actor);
+  addParticipant(people, conv.author, conv.viewer);
+  for (const reviewer of conv.reviewers || []) addParticipant(people, reviewer.reviewer, conv.viewer);
+  for (const assignee of conv.assignees || []) addParticipant(people, assignee, conv.viewer);
+  for (const actor of commentAuthors(conv)) addParticipant(people, actor, conv.viewer);
   return [...people.values()];
+}
+
+// Humans other than the viewer, once each by login.
+function addParticipant(people, actor, viewer) {
+  if (actor && actor.login && !actor.isBot && actor.login !== viewer) people.set(actor.login, actor);
 }
 
 function mentionRow(user) {
