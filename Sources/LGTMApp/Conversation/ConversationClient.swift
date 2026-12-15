@@ -91,10 +91,9 @@ enum ConversationClient {
 
     /// Asks for as many review threads as the PR had, and again for more when a review added some since.
     @concurrent static func fetch(_ ref: PullRequestRef) async throws -> PRConversation {
-        guard let (owner, name) = GitHubRepo.split(ref.repo) else { throw GitHubError.graphQL("bad repo \(ref.repo)") }
         var page = ReviewThreadCounts.page(for: ref)
         while true {
-            let data = try await GraphQL.run(query, ["owner": owner, "name": name, "number": ref.number, "threads": page])
+            let data = try await GraphQL.run(query, repo: ref.repo, ["number": ref.number, "threads": page])
             let conversation = try parse(data)
             guard let total = reviewThreadCount(in: data) else { return conversation }
             ReviewThreadCounts.note([ref: total])
@@ -108,7 +107,7 @@ enum ConversationClient {
     }
 
     static func parse(_ data: Data) throws -> PRConversation {
-        let payload = try GraphQLResponse<ConversationResponse.Payload>.decode(data, with: StateCoding.decoder()).payload()
+        let payload = try GraphQL.decode(ConversationResponse.Payload.self, from: data)
         guard let pr = payload?.repository?.pullRequest else { throw GitHubError.graphQL("no such pull request") }
         var conversation = PRConversation(
             url: pr.url, updatedAt: pr.updatedAt, viewer: payload?.viewer?.login ?? "", state: pr.state,
@@ -133,7 +132,7 @@ enum ConversationClient {
     }
 
     static func parseIssue(_ data: Data) throws -> PRConversation {
-        let payload = try GraphQLResponse<ConversationResponse.IssuePayload>.decode(data, with: StateCoding.decoder()).payload()
+        let payload = try GraphQL.decode(ConversationResponse.IssuePayload.self, from: data)
         guard let issue = payload?.repository?.issue else { throw GitHubError.graphQL("no such issue") }
         var conversation = PRConversation(
             url: issue.url, updatedAt: issue.updatedAt, viewer: payload?.viewer?.login ?? "", state: issue.state, isDraft: false,
@@ -194,13 +193,11 @@ enum ConversationClient {
 
     /// Who an `@` in a comment can name, matching `query` by login or name.
     @concurrent static func mentionable(repo: String, query: String) async throws -> [MentionCandidate] {
-        guard let (owner, name) = GitHubRepo.split(repo) else { return [] }
-        let data = try await GraphQL.run(mentionableQuery, ["owner": owner, "name": name, "q": query])
-        return try parseMentionable(data)
+        try parseMentionable(await GraphQL.run(mentionableQuery, repo: repo, ["q": query]))
     }
 
     static func parseMentionable(_ data: Data) throws -> [MentionCandidate] {
-        let payload = try GraphQLResponse<ConversationResponse.MentionablePayload>.decode(data).payload()
+        let payload = try GraphQL.decode(ConversationResponse.MentionablePayload.self, from: data)
         return (payload?.repository?.mentionableUsers.nodes ?? []).map {
             MentionCandidate(login: $0.login, name: $0.name, avatarURL: $0.avatarUrl)
         }
@@ -219,12 +216,11 @@ enum ConversationClient {
     /// What a `#` in a comment can name: the repo's issues and pull requests matching `query`, or the recently updated
     /// ones; a number typed in full comes first.
     @concurrent static func referable(repo: String, query: String) async throws -> [IssueCandidate] {
-        guard let (owner, name) = GitHubRepo.split(repo) else { return [] }
         let search = query.isEmpty ? "repo:\(repo) sort:updated-desc" : "repo:\(repo) \(query)"
         async let found = GraphQL.run(issueSearchQuery, ["q": search])
         var exact: [IssueCandidate] = []
         if let number = Int(query), number > 0,
-           let data = try? await GraphQL.run(issueByNumberQuery, ["owner": owner, "name": name, "number": number]) {
+           let data = try? await GraphQL.run(issueByNumberQuery, repo: repo, ["number": number]) {
             exact = (try? parseIssueByNumber(data)) ?? []
         }
         let matches = try parseIssueSearch(try await found)
@@ -232,12 +228,12 @@ enum ConversationClient {
     }
 
     static func parseIssueSearch(_ data: Data) throws -> [IssueCandidate] {
-        let payload = try GraphQLResponse<ConversationResponse.IssueSearchPayload>.decode(data).payload()
+        let payload = try GraphQL.decode(ConversationResponse.IssueSearchPayload.self, from: data)
         return (payload?.search.nodes ?? []).compactMap(\.candidate)
     }
 
     static func parseIssueByNumber(_ data: Data) throws -> [IssueCandidate] {
-        let payload = try GraphQLResponse<ConversationResponse.IssueByNumberPayload>.decode(data).payload()
+        let payload = try GraphQL.decode(ConversationResponse.IssueByNumberPayload.self, from: data)
         return [payload?.repository?.issueOrPullRequest?.candidate].compactMap { $0 }
     }
 
@@ -295,13 +291,7 @@ enum ConversationClient {
 
     /// Every label the repo has, by name.
     @concurrent static func labels(repo: String) async throws -> [PRLabel] {
-        guard let (owner, name) = GitHubRepo.split(repo) else { return [] }
-        let data = try await GraphQL.run(labelsQuery, ["owner": owner, "name": name])
-        return try parseLabels(data)
-    }
-
-    static func parseLabels(_ data: Data) throws -> [PRLabel] {
-        let payload = try GraphQLResponse<ConversationResponse.LabelsPayload>.decode(data).payload()
+        let payload = try await GraphQL.query(ConversationResponse.LabelsPayload.self, labelsQuery, repo: repo)
         return (payload?.repository?.labels.nodes ?? []).map {
             PRLabel(name: $0.name, color: $0.color, id: $0.id, description: $0.description)
         }
@@ -309,9 +299,7 @@ enum ConversationClient {
 
     /// People who can be assigned matching `query`, the viewer first.
     @concurrent static func assignable(repo: String, query: String) async throws -> [GitHubActor] {
-        guard let (owner, name) = GitHubRepo.split(repo) else { return [] }
-        let data = try await GraphQL.run(assignableQuery, ["owner": owner, "name": name, "q": query])
-        let payload = try GraphQLResponse<ConversationResponse.AssignablePayload>.decode(data).payload()
+        let payload = try await GraphQL.query(ConversationResponse.AssignablePayload.self, assignableQuery, repo: repo, ["q": query])
         var users = (payload?.repository?.assignableUsers.nodes ?? []).map {
             GitHubActor(login: $0.login, isBot: false, avatarURL: $0.avatarUrl, id: $0.id)
         }

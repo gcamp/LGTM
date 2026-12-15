@@ -15,14 +15,9 @@ enum QuickActionGathering {
     }
 
     static func failingChecks(repo: String, number: Int) async throws -> [FailingCheck] {
-        let output: String
-        do {
-            output = try await Shell.run(
-                ["gh", "pr", "checks", "\(number)", "-R", repo, "--json", "name,state,link,workflow,bucket"])
-        } catch let failure as Shell.Failure where !failure.stdout.isEmpty {
-            // gh exits non-zero when checks fail or are pending, but still prints them.
-            output = failure.stdout
-        }
+        // gh exits non-zero when checks fail or are pending, but still prints them.
+        let output = try await Shell.runKeepingOutput(
+            ["gh", "pr", "checks", "\(number)", "-R", repo, "--json", "name,state,link,workflow,bucket"])
         let checks = try JSONDecoder().decode([CheckEntry].self, from: Data(output.utf8))
         var failing: [FailingCheck] = []
         for check in checks where check.bucket == "fail" || check.bucket == "cancel" {
@@ -70,7 +65,9 @@ enum QuickActionGathering {
     }
 
     static func parseFeedback(_ data: Data) throws -> ReviewFeedback {
-        guard let pr = try GraphQLResponse<FeedbackResponse.Payload>.decode(data).payload()?.repository?.pullRequest else { throw GitHubError.graphQL("no such pull request") }
+        guard let pr = try GraphQL.decode(FeedbackResponse.Payload.self, from: data)?.repository?.pullRequest else {
+            throw GitHubError.graphQL("no such pull request")
+        }
         var feedback = ReviewFeedback()
         feedback.threads = pr.reviewThreads.nodes.filter { !$0.isResolved }.map { thread in
             ReviewThread(

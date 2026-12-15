@@ -26,17 +26,12 @@ enum ReviewerCommands {
         GraphQL.arguments(rerequestMutation, ["pr": pullRequestId, "user": userId])
     }
 
-    static let idLookup = """
+    static let idLookupQuery = """
         query($owner: String!, $name: String!, $number: Int!, $login: String!) {
           repository(owner: $owner, name: $name) { pullRequest(number: $number) { id } }
           user(login: $login) { id }
         }
         """
-
-    static func idLookup(_ ref: PullRequestRef, login: String) -> [String]? {
-        guard let (owner, name) = GitHubRepo.split(ref.repo) else { return nil }
-        return GraphQL.arguments(idLookup, ["owner": owner, "name": name, "number": ref.number, "login": login])
-    }
 }
 
 /// Read-only lookups for the Add Reviewer picker: GitHub's suggestions, people and teams search, recent committers.
@@ -72,7 +67,7 @@ enum ReviewerClient {
     }
 
     static func parseSuggestions(_ data: Data) throws -> PullRequestSuggestions {
-        let payload = try GraphQLResponse<SuggestionsPayload>.decode(data).payload()
+        let payload = try GraphQL.decode(SuggestionsPayload.self, from: data)
         guard let pr = payload?.repository?.pullRequest else { throw GitHubError.graphQL("no such pull request") }
         let suggested = pr.suggestedReviewers.map { entry in
             ReviewerCandidate(
@@ -102,9 +97,8 @@ enum ReviewerClient {
         """
 
     @concurrent static func searchUsers(repo: String, query: String) async throws -> [ReviewerCandidate] {
-        guard let (owner, name) = GitHubRepo.split(repo) else { return [] }
-        let response = try GraphQLResponse<UsersPayload>.decode(await GraphQL.run(usersQuery, ["owner": owner, "name": name, "q": query]))
-        return (response.data?.repository?.assignableUsers.nodes ?? []).map {
+        let payload = try await GraphQL.query(UsersPayload.self, usersQuery, repo: repo, ["q": query])
+        return (payload?.repository?.assignableUsers.nodes ?? []).map {
             ReviewerCandidate(login: $0.login, name: $0.name, avatarURL: $0.avatarUrl, source: .search)
         }
     }
@@ -113,8 +107,8 @@ enum ReviewerClient {
     /// GitHub matches teams by name and slug only.
     @concurrent static func searchTeams(org: String, query: String) async throws -> [ReviewerCandidate] {
         let query = query.split(separator: "/", maxSplits: 1).last.map(String.init) ?? query
-        let response = try GraphQLResponse<TeamsPayload>.decode(await GraphQL.run(teamsQuery, ["owner": org, "q": query]))
-        guard let teams = try response.payload()?.organization?.teams.nodes else { throw GitHubError.graphQL("no organization \(org)") }
+        let payload = try await GraphQL.query(TeamsPayload.self, teamsQuery, ["owner": org, "q": query])
+        guard let teams = payload?.organization?.teams.nodes else { throw GitHubError.graphQL("no organization \(org)") }
         return teams.map {
             ReviewerCandidate(login: $0.combinedSlug, name: $0.name, avatarURL: $0.avatarUrl, isTeam: true, source: .search)
         }
@@ -203,11 +197,10 @@ enum ReviewerClient {
 
     /// The node ids `requestReviews` needs, read-only.
     @concurrent static func ids(_ ref: PullRequestRef, login: String) async throws -> (pullRequest: String, user: String) {
-        guard let args = ReviewerCommands.idLookup(ref, login: login) else { throw GitHubError.graphQL("bad repo \(ref.repo)") }
-        let output = try await Shell.run(args)
-        let response = try GraphQLResponse<IDLookupPayload>.decode(Data(output.utf8))
-        guard let pullRequest = response.data?.repository?.pullRequest?.id, let user = response.data?.user?.id else {
-            throw GitHubError.graphQL(response.errors?.first?.message ?? "no id for \(login)")
+        let payload = try await GraphQL.query(
+            IDLookupPayload.self, ReviewerCommands.idLookupQuery, repo: ref.repo, ["number": ref.number, "login": login])
+        guard let pullRequest = payload?.repository?.pullRequest?.id, let user = payload?.user?.id else {
+            throw GitHubError.graphQL("no id for \(login)")
         }
         return (pullRequest, user)
     }

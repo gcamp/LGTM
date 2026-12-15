@@ -27,14 +27,9 @@ enum GitHubClient {
         var prs: [RemotePR] = []
         var seen: Set<RemotePR.ID> = []
         var cursor: String?
-        let decoder = StateCoding.decoder()
         repeat {
-            let output = if let cursor {
-                try await GraphQL.run(graphQL, ["q": searchQuery, "cursor": cursor])
-            } else {
-                try await GraphQL.run(graphQL, ["q": searchQuery])
-            }
-            guard let search = try GraphQLResponse<OpenPRsResponse.Payload>.decode(output, with: decoder).payload()?.search else {
+            let variables: GraphQL.Variables = if let cursor { ["q": searchQuery, "cursor": cursor] } else { ["q": searchQuery] }
+            guard let search = try await GraphQL.query(OpenPRsResponse.Payload.self, graphQL, variables)?.search else {
                 throw GitHubError.graphQL("empty response")
             }
             // Search pages shift when a PR is opened mid-fetch, so one can come back on two pages.

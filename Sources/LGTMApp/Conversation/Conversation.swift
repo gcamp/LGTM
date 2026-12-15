@@ -449,7 +449,7 @@ final class ConversationModel {
             return
         }
         let output = try await Shell.run(mutation.arguments, stdin: mutation.input)
-        _ = try GraphQLResponse<MutationPayload>.decode(Data(output.utf8)).payload()
+        _ = try GraphQL.decode(MutationPayload.self, from: Data(output.utf8))
     }
 
     private struct MutationPayload: Decodable {}

@@ -40,8 +40,8 @@ enum RecentMerges {
     }
 
     nonisolated static func parse(_ data: Data) throws -> [MergedPR] {
-        let response = try GraphQLResponse<SearchResponse.Payload>.decode(data, with: StateCoding.decoder())
-        return (response.data?.search.nodes ?? []).compactMap(\.merged).sorted { $0.mergedAt > $1.mergedAt }
+        let payload = try GraphQL.decode(SearchResponse.Payload.self, from: data)
+        return (payload?.search.nodes ?? []).compactMap(\.merged).sorted { $0.mergedAt > $1.mergedAt }
     }
 }
 

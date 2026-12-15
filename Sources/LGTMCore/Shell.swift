@@ -83,6 +83,15 @@ public enum Shell {
         }
     }
 
+    /// For tools that exit non-zero but still print a usable answer, like `gh pr checks` with a failing check.
+    public static func runKeepingOutput(_ args: [String]) async throws -> String {
+        do {
+            return try await run(args)
+        } catch let failure as Failure where !failure.stdout.isEmpty {
+            return failure.stdout
+        }
+    }
+
     static func execute(
         _ args: [String], in directory: String? = nil, stdin: String? = nil, environment kind: Environment = .inherited
     ) async throws -> String {

@@ -219,8 +219,6 @@ struct ReviewerCommandTests {
         #expect(args.prefix(3) == ["gh", "api", "graphql"])
         #expect(args.contains("pr=PR_1") && args.contains("user=U_1"))
         #expect(ReviewerCommands.rerequestMutation.contains("union: true"))
-        #expect(ReviewerCommands.idLookup(PullRequestRef(repo: "o/r", number: 3), login: "bob")?.contains("number=3") == true)
-        #expect(ReviewerCommands.idLookup(PullRequestRef(repo: "bad", number: 3), login: "bob") == nil)
     }
 
     @Test func graphQLSendsStringsRawAndNumbersTyped() {

@@ -242,7 +242,7 @@ enum MergeClient {
     }
 
     static func parse(_ data: Data, repo: String, number: Int) throws -> MergeInfo {
-        guard let repository = try GraphQLResponse<MergeResponse.Payload>.decode(data).payload()?.repository,
+        guard let repository = try GraphQL.decode(MergeResponse.Payload.self, from: data)?.repository,
               let pr = repository.pullRequest
         else {
             throw GitHubError.graphQL("no such pull request")
