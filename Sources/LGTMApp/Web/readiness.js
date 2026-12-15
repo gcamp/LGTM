@@ -1,0 +1,144 @@
+"use strict";
+
+// MARK: - Readiness summary, at the top of the Overview
+
+const readiness = { panel: null };   // the expanded cell: "checks" or "approvals"
+
+// GitHub's compact merge box: what blocks the merge and the next action, over checks, comments and approvals.
+function readinessHTML() {
+  const conv = conversationDoc();
+  if (!conv || conv.isIssue) return "";
+  if (conv.state !== "OPEN") return endedHTML(conv);
+  const can = conv.can || {};
+  const [tone, icon, title, detail] = readinessStatus(conv);
+  const requested = (conv.reviewers || []).some((r) => r.verdict === "REQUESTED" && r.reviewer.login === conv.viewer);
+  let buttons = "";
+  if (conv.isDraft && can.update) buttons += `<button data-action="pr-ready">Ready for review</button>`;
+  if (requested && can.review) buttons += `<button data-action="rd-review">Start your review</button>`;
+  if (can.merge && !conv.isDraft) {
+    buttons += `<button class="${tone === "success" ? "primary" : ""}" data-action="pr-merge" title="Merge with the repo’s method (⇧⌘M)">Merge pull request…</button>`;
+  }
+  const panel = readiness.panel === "checks" ? checksPanelHTML(conv) : readiness.panel === "approvals" ? approvalsPanelHTML(conv) : "";
+  return `<div class="readiness"><div class="rd-top"><span class="rd-icon ${tone}"><span>${octicon(icon)}</span></span>` +
+    `<div class="rd-text"><b>${title}</b>${detail ? `<span>${detail}</span>` : ""}</div><div class="rd-actions">${buttons}</div></div>` +
+    `<div class="rd-cells">${checksCellHTML(conv)}${commentsCellHTML(conv)}${approvalsCellHTML(conv)}</div>${panel}</div>`;
+}
+
+function checkCounts(conv) {
+  const counts = { failed: 0, pending: 0, passed: 0, skipped: 0 };
+  for (const check of conv.checks || []) counts[check.state]++;
+  return counts;
+}
+
+// Failed optional checks don't block a mergeable PR, so the merge state is read before the checks.
+// What ended the PR: "Merged, gcamp merged in abc1234 5 days ago." or its closing.
+function endedHTML(conv) {
+  const merged = conv.state === "MERGED";
+  const event = conv.items.find((item) => item.kind === (merged ? "merged" : "closed"));
+  const actor = event && event.actor ? `<b>${escapeHTML(event.actor.login)}</b> ` : "";
+  const when = event ? ` ${timeLinkHTML(event.at, event.url)}.` : "";
+  const detail = merged
+    ? `${actor}merged${event && event.detail ? ` in <code>${escapeHTML(event.detail)}</code>` : ""}${when}`
+    : `${actor}closed this pull request${when}`;
+  return `<div class="readiness"><div class="rd-top"><span class="rd-icon ${merged ? "done" : "danger"}"><span>` +
+    `${octicon(merged ? "git-merge" : "git-pull-request-closed")}</span></span>` +
+    `<div class="rd-text"><b>${merged ? "Merged" : "Closed"}</b><span>${detail}</span></div></div></div>`;
+}
+
+function readinessStatus(conv) {
+  const checks = checkCounts(conv);
+  // A reviewer sees their own part first, as on GitHub.
+  if (!conv.viewerDidAuthor && !conv.isDraft) {
+    const mine = (conv.reviewers || []).find((r) => r.reviewer.login === conv.viewer);
+    if (mine && mine.verdict === "REQUESTED") return ["attention", "clock", "Review requested", "Your review has been requested."];
+    if (mine && mine.verdict !== "DISMISSED") return ["success", "check", "Review submitted", "You’re all set, thanks for your time!"];
+  }
+  if (conv.isDraft) return ["neutral", "git-pull-request-draft", "Draft", "This pull request is still a work in progress and can’t be merged."];
+  if (conv.mergeable === "CONFLICTING") return ["danger", "x", "Conflicts must be resolved", "This branch has conflicts with the base branch."];
+  if (conv.mergeStateStatus === "CLEAN" || conv.mergeStateStatus === "HAS_HOOKS") return ["success", "check", "Ready to merge", "No action needed."];
+  if (conv.mergeStateStatus === "UNSTABLE") return ["success", "check", "Ready to merge", "Some optional checks failed, but nothing blocks merging."];
+  if (conv.reviewDecision === "CHANGES_REQUESTED") return ["danger", "x", "Changes requested", "Address the requested changes before merging."];
+  if (checks.failed) return ["danger", "x", "Checks failing", `${plural(checks.failed, "check")} failed.`];
+  if (conv.mergeStateStatus === "BEHIND") return ["attention", "clock", "Required to update", "Update your branch with the base branch before merging."];
+  if (conv.reviewDecision === "REVIEW_REQUIRED") return ["attention", "clock", "Approval required", "Request an approving review before this can merge."];
+  if (checks.pending) return ["attention", "clock", "Checks in progress", `${plural(checks.pending, "check")} haven’t finished yet.`];
+  if (conv.mergeStateStatus === "BLOCKED") return ["danger", "x", "Merging is blocked", "Required checks or reviews are missing."];
+  return ["neutral", "clock", "Checking mergeability…", ""];
+}
+
+function cellHTML(key, action, title, detail, segments, trailing) {
+  const shown = segments.filter(([count]) => count > 0);
+  const bar = shown.length ? shown.map(([count, tone]) => `<span class="${tone}" style="flex: ${count}"></span>`).join("") : `<span style="flex: 1"></span>`;
+  return `<button class="rd-cell${readiness.panel === key ? " on" : ""}" data-action="${action}" data-panel="${key}">` +
+    `<span class="rd-label"><b>${title}</b>${detail ? `<span>${detail}</span>` : ""}<span class="spacer"></span>${octicon(trailing, 14)}</span>` +
+    `<span class="rd-bar">${bar}</span></button>`;
+}
+
+function checksCellHTML(conv) {
+  const c = checkCounts(conv);
+  const detail = c.failed ? `${c.failed} failing` : c.pending ? `${c.pending} in progress` : (conv.checks || []).length ? "" : "None";
+  return cellHTML("checks", "rd-toggle", "Checks", detail,
+    [[c.passed, "success"], [c.failed, "danger"], [c.pending, "attention"], [c.skipped, "neutral"]],
+    readiness.panel === "checks" ? "chevron-down" : "chevron-right");
+}
+
+function commentsCellHTML(conv) {
+  const threads = new Set(conv.items.flatMap((item) => item.threads.map((thread) => thread.threadId)));
+  const unresolved = conv.unresolvedThreads || 0;
+  const resolved = Math.max(threads.size - unresolved, 0);
+  const detail = unresolved ? `${unresolved} unresolved` : "";
+  return cellHTML("comments", "rd-comments", "Comments", detail, [[resolved, "success"], [unresolved, "neutral"]], "chevron-right");
+}
+
+function verdictCount(conv, verdict) {
+  return (conv.reviewers || []).filter((r) => r.verdict === verdict).length;
+}
+
+function approvalsCellHTML(conv) {
+  const [approved, changes, requested] = ["APPROVED", "CHANGES_REQUESTED", "REQUESTED"].map((verdict) => verdictCount(conv, verdict));
+  const required = conv.reviewDecision === "REVIEW_REQUIRED";
+  const stillRequired = required && !requested ? 1 : 0;
+  const detail = changes ? `${changes} requested changes` : requested ? `${requested} pending` : stillRequired ? "1 still required" : "";
+  return cellHTML("approvals", "rd-toggle", "Approvals", detail,
+    [[approved, "success"], [changes, "danger"], [requested, "neutral"], [stillRequired, "attention"]],
+    readiness.panel === "approvals" ? "chevron-down" : "chevron-right");
+}
+
+const CHECK_ICONS = { failed: ["x-circle-fill", "danger"], pending: ["dot-fill", "attention"], passed: ["check-circle-fill", "success"], skipped: ["skip", "neutral"] };
+
+function checksPanelHTML(conv) {
+  const rows = (conv.checks || []).map((check) => {
+    const [icon, tone] = CHECK_ICONS[check.state] || CHECK_ICONS.pending;
+    const link = check.url && safeURL(check.url) ? `<a class="gh" href="${escapeHTML(check.url)}">Details</a>` : "";
+    return `<div class="rd-row"><span class="rd-glyph ${tone}">${octicon(icon)}</span><span class="name" title="${escapeHTML(check.name)}">` +
+      `${escapeHTML(check.name)}</span>${link}</div>`;
+  }).join("");
+  return `<div class="rd-panel">${rows || `<div class="rd-empty">No checks ran on this pull request.</div>`}</div>`;
+}
+
+const VERDICT_ROWS = {
+  REQUESTED: ["dot-fill", "attention", "Awaiting review"], APPROVED: ["check", "success", "Approved"],
+  CHANGES_REQUESTED: ["file-diff", "danger", "Requested changes"], COMMENTED: ["comment", "neutral", "Commented"],
+  DISMISSED: ["x", "neutral", "Dismissed"],
+};
+
+function approvalsPanelHTML(conv) {
+  const rows = (conv.reviewers || []).map(({ reviewer, verdict }) => {
+    const [icon, tone, text] = VERDICT_ROWS[verdict] || VERDICT_ROWS.COMMENTED;
+    return `<div class="rd-row">${avatarHTML(reviewer, true)}<span class="name">${actorHTML(reviewer)}</span>` +
+      `<span class="rd-verdict ${tone}">${octicon(icon)}${text}</span></div>`;
+  }).join("");
+  return `<div class="rd-panel">${rows || `<div class="rd-empty">No reviewers yet.</div>`}</div>`;
+}
+
+// The Comments cell jumps to the unresolved conversations.
+function showUnresolved() {
+  commentView.filter = "unresolved";
+  renderTimeline();
+  scrollToComments();
+}
+
+function scrollToComments() {
+  const head = document.querySelector(".cm-head");
+  if (head) document.getElementById("main").scrollTop += head.getBoundingClientRect().top - 12;
+}
