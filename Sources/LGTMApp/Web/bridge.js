@@ -62,6 +62,7 @@ function viewState() {
     draftText: state.draftText,
     replyDrafts: state.replyDrafts,
     replyOpen: [...state.replyOpen],
+    github: discussionDrafts(),
   };
 }
 
@@ -115,7 +116,7 @@ window.lgtm = {
       state.expanded = new Set();
       state.timeline = null;
       state.timelineOpen = new Set();
-      resetDiscussion();
+      resetDiscussion(saved && saved.github);
       renderHeader();
       renderTimeline();
     }

@@ -212,7 +212,11 @@ function toggleCurrentFile() {
 }
 
 function handleAction(element) {
-  if (handleDiscussionAction(element)) return;
+  // Sending, cancelling or switching mode changes the GitHub drafts too.
+  if (handleDiscussionAction(element)) {
+    saveDraftsSoon();
+    return;
+  }
   const id = element.dataset.id;
   const fileIndex = Number(element.dataset.f);
   switch (element.dataset.action) {
@@ -279,7 +283,10 @@ document.addEventListener("mousedown", (event) => {
 });
 
 document.addEventListener("keydown", (event) => {
-  if (handleDiscussionKey(event)) return;
+  if (handleDiscussionKey(event)) {
+    saveDraftsSoon();
+    return;
+  }
   if (event.key === "Escape" && closeMenus()) return;
   if (handleQuoteKey(event)) return;
   const id = event.target.id;

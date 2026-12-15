@@ -50,7 +50,7 @@ struct InboxNativeView: View {
                 page: window.inboxPage,
                 document: DiffDocument(
                     key: key, version: 0, patch: nil, comments: [], threads: DiffThreads(key: key, comments: [], threads: [:], overall: []),
-                    diffless: true),
+                    viewState: SavedDrafts.load(key), diffless: true),
                 header: InboxThreadHeader.make(item, conversation: conversation, key: key),
                 timeline: threads.timeline(for: subject), pane: .conversation)
             .findable(window.inboxPage.webView, finder: window.finder)

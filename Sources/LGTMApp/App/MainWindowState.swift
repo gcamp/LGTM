@@ -91,6 +91,8 @@ final class MainWindowState {
         switch event.type {
         case "copy":
             if let text = event.text { Pasteboard.copy(text) }
+        case "viewState":
+            SavedDrafts.save(event.state, for: key)
         case "conversation":
             if let request = event.request { perform(request, on: model, page: inboxPage) }
         case "upload", "preview":

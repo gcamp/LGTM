@@ -16,11 +16,21 @@ enum SavedDrafts {
 
     static func hasDrafts(_ pageState: String) -> Bool {
         struct Drafts: Decodable {
+            struct GitHub: Decodable {
+                struct Edit: Decodable { var text: String? }
+                var composer: String?
+                var replies: [String: String]?
+                var editing: Edit?
+            }
             var draftText: String?
             var replyDrafts: [String: String]?
+            var github: GitHub?
         }
         guard let drafts = try? JSONDecoder().decode(Drafts.self, from: Data(pageState.utf8)) else { return false }
-        let texts = [drafts.draftText ?? ""] + (drafts.replyDrafts ?? [:]).values
+        // An edit in progress counts even when emptied: the user may mean to clear a review's body.
+        if drafts.github?.editing != nil { return true }
+        let texts = [drafts.draftText ?? "", drafts.github?.composer ?? ""] + (drafts.replyDrafts ?? [:]).values
+            + (drafts.github?.replies ?? [:]).values
         return texts.contains { !$0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
     }
 }

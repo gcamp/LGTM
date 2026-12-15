@@ -11,7 +11,7 @@ const discussion = {
   replies: {},                // thread part id → reply text, present while the reply box is open
   editing: null,              // { id, kind, text } of the comment being edited
   menu: null,                 // the open dropdown: "close", "c:<id>" or "rx:<id>"
-  sending: {},                // token → what to restore if GitHub refuses
+  sending: {},                // token → what to restore if GitHub refuses, and the key it was sent from
   nextToken: 0,
 };
 
@@ -25,19 +25,20 @@ function conversationDoc() {
 
 function sendRequest(request, restore) {
   const token = "t" + ++discussion.nextToken;
-  discussion.sending[token] = restore || null;
+  discussion.sending[token] = restore ? Object.assign({ key: state.key }, restore) : null;
   post({ type: "conversation", request: Object.assign({ token }, request) });
 }
 
-// Swift's answer: a refusal puts the text back where the user wrote it.
+// Swift's answer: a refusal puts the text back where the user wrote it, if that thread is still shown.
 function actionDone(result) {
   const restore = discussion.sending[result.token];
   delete discussion.sending[result.token];
-  if (result.ok || !restore) return;
+  if (result.ok || !restore || restore.key !== state.key) return;
   if (restore.composer != null) discussion.composer = restore.composer;
   if (restore.reply) discussion.replies[restore.reply.id] = restore.reply.text;
   if (restore.editing) discussion.editing = restore.editing;
   renderTimeline();
+  saveDraftsSoon();
 }
 
 // MARK: - Readiness summary, at the top of the Overview
@@ -630,18 +631,29 @@ function handleDiscussionInput(event) {
     discussion.editing.text = event.target.value;
   } else if (id.startsWith("rp-")) {
     discussion.replies[id.slice(3)] = event.target.value;
+  } else {
+    return;
   }
+  saveDraftsSoon();
   // The composer may have re-rendered, so the box is looked up again.
   const field = document.getElementById(id);
   if (field) updateMentions(field);
 }
 
-// A new thread starts with nothing typed.
-function resetDiscussion() {
+// What the user was writing on GitHub, saved per key with the view state.
+function discussionDrafts() {
+  const { composer, mode, verdict, replies, editing } = discussion;
+  return { composer, mode, verdict, replies, editing };
+}
+
+// A new thread starts with what was typed there before, if anything.
+function resetDiscussion(drafts) {
+  const saved = drafts || {};
   Object.assign(attachments, { error: null, preview: null });
   closeMentions();
   mentions.remote.clear();
-  Object.assign(discussion, { composer: "", mode: "comment", verdict: "COMMENT", preview: false, replies: {}, editing: null, menu: null });
+  Object.assign(discussion, { composer: saved.composer || "", mode: saved.mode || "comment", verdict: saved.verdict || "COMMENT",
+    preview: false, replies: saved.replies || {}, editing: saved.editing || null, menu: null });
   Object.assign(commentView, { filter: "all", resolved: true, outdated: true, bots: true, authors: new Set() });
   readiness.panel = null;
 }
@@ -698,6 +710,7 @@ function uploadDone(result) {
   if (url) localImages.set(url[1], upload.local); else URL.revokeObjectURL(upload.local);
   if (result.error) attachments.error = { field: upload.field, message: result.error };
   replaceInField(upload.field, upload.placeholder, markdown);
+  saveDraftsSoon();
 }
 
 // The draft behind a box is the truth; the box itself may have been re-rendered since the upload started.
