@@ -205,12 +205,12 @@ struct DiscardSheet: View {
     let onDiscard: (Publishing.DiscardOptions) -> Void
     @State private var options: Publishing.DiscardOptions
 
-    /// A trial's own worktree and branch go with it by default; deleting a branch in the main checkout switches it to the base.
+    /// A trial's worktree and branch go with it by default; deleting a branch in the main checkout switches it to the base.
     init(context: ReviewContext, onDiscard: @escaping (Publishing.DiscardOptions) -> Void) {
         self.context = context
         self.onDiscard = onDiscard
         let ownWorktree = context.trial.map(Publishing.hasSeparateWorktree) ?? false
-        _options = State(initialValue: Publishing.DiscardOptions(removeWorktree: ownWorktree, deleteBranch: ownWorktree))
+        _options = State(initialValue: Publishing.DiscardOptions(removeWorktree: ownWorktree, deleteBranch: context.trial != nil))
     }
 
     var body: some View {
