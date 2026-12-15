@@ -3,7 +3,7 @@ import Foundation
 /// The database schema, versioned by `PRAGMA user_version`: migration N moves version N to N + 1.
 /// Forward-only, so never edit one that shipped; add the next.
 enum Schema {
-    static let migrations: [String] = [version1, version2, version3, version4]
+    static let migrations: [String] = [version1, version2, version3, version4, version5]
 
     static func migrate(_ db: Database) throws {
         // Read the version inside the write transaction, so the app and the CLI opening a new file can't both migrate it.
@@ -160,5 +160,21 @@ enum Schema {
     /// The app that runs a quick action's session: NULL for Claude Code, which ran every run before, or "t3".
     private static let version4 = """
         ALTER TABLE quick_action_runs ADD COLUMN agent_app TEXT;
+        """
+
+    /// PR keys become `PullRequestRef.key`, lowercased; when two casings of one PR collide, the most recent row stays.
+    private static let version5 = """
+        -- Trial ids, the other snooze keys, never hold "#".
+        DELETE FROM snoozes WHERE item_key LIKE '%#%' AND EXISTS (
+            SELECT 1 FROM snoozes AS other
+            WHERE lower(other.item_key) = lower(snoozes.item_key) AND other.rowid <> snoozes.rowid
+                AND (other.snoozed_at > snoozes.snoozed_at OR (other.snoozed_at = snoozes.snoozed_at AND other.rowid > snoozes.rowid)));
+        UPDATE snoozes SET item_key = lower(item_key) WHERE item_key LIKE '%#%';
+        DELETE FROM handled_reviews WHERE EXISTS (
+            SELECT 1 FROM handled_reviews AS other
+            WHERE lower(other.pull_request) = lower(handled_reviews.pull_request) AND other.rowid <> handled_reviews.rowid
+                AND (other.handled_at > handled_reviews.handled_at
+                    OR (other.handled_at = handled_reviews.handled_at AND other.rowid > handled_reviews.rowid)));
+        UPDATE handled_reviews SET pull_request = lower(pull_request);
         """
 }

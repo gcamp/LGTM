@@ -44,6 +44,24 @@ struct SchemaTests {
         #expect(try TestDatabase.repoPaths(in: reopened) == ["o/r"])
     }
 
+    @Test func lowercasesPullRequestKeysKeepingTheNewestRow() throws {
+        let db = try TestDatabase.make()
+        try db.executeScript("PRAGMA user_version = 4")
+        for (key, snoozedAt) in [("O/R#1", 1.0), ("o/r#1", 2.0), ("Other/Repo#2", 1.0), ("Repo-Fix-Login", 1.0)] {
+            try db.execute("INSERT INTO snoozes (item_key, snoozed_at, note) VALUES (?, ?, ?)", key, snoozedAt, key)
+        }
+        for (key, handledAt) in [("O/R#1", 3.0), ("o/r#1", 2.0), ("A/B#4", 1.0)] {
+            try db.execute("INSERT INTO handled_reviews (pull_request, handled_at, head_oid) VALUES (?, ?, ?)", key, handledAt, key)
+        }
+        let migrated = try Database(path: db.path)
+        let snoozes = try migrated.query("SELECT item_key, note FROM snoozes ORDER BY item_key")
+        #expect(snoozes.map { [$0.string("item_key"), $0.string("note")] } == [
+            ["Repo-Fix-Login", "Repo-Fix-Login"], ["o/r#1", "o/r#1"], ["other/repo#2", "Other/Repo#2"],
+        ])
+        let handled = try migrated.query("SELECT pull_request, head_oid FROM handled_reviews ORDER BY pull_request")
+        #expect(handled.map { [$0.string("pull_request"), $0.string("head_oid")] } == [["a/b#4", "A/B#4"], ["o/r#1", "O/R#1"]])
+    }
+
     @Test func refusesADatabaseFromANewerBuild() throws {
         let db = try TestDatabase.make()
         try db.executeScript("PRAGMA user_version = \(Schema.migrations.count + 1)")
