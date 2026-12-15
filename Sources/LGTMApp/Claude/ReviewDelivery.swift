@@ -24,13 +24,22 @@ enum ClipboardDelivery {
     }
 }
 
-/// Delivers to the live session if there is one, else resumes the branch's session in the background,
-/// else starts a new background session; copies the review to the clipboard only when all of that fails.
-/// A session that is a T3 thread gets it through T3; a new one starts in the app the setting picks.
+/// To a T3 thread through T3, else the live session, else resumes the branch's session or starts one in the app the
+/// setting picks; copies the review to the clipboard only when all of that fails.
 struct LiveSessionDelivery: ReviewDelivery {
     func deliver(_ message: String, to context: ReviewContext) async throws -> DeliveryResult {
         let live = LiveSessionRegistry.session(for: context)
-        if let threadId = Self.thread(of: context, live: live) {
+        let thread: String?
+        do {
+            thread = try Self.thread(of: context, live: live)
+        } catch {
+            // Not knowing whether T3 runs the session, resuming it could fork a thread.
+            return await fallBack(message, reason: "reading T3 Code's threads: \(error.userMessage)")
+        }
+        if thread == nil, Self.isRunByT3(context, live: live) {
+            return await fallBack(message, reason: LiveSessionError.runByT3.userMessage)
+        }
+        if let threadId = thread {
             do {
                 return .background(try await sendToThread(threadId, message: message, context: context))
             } catch {
@@ -98,16 +107,22 @@ struct LiveSessionDelivery: ReviewDelivery {
     }
 
     /// The T3 thread behind the context's session, or behind the live session found for it, which T3 runs.
-    static func thread(of context: ReviewContext, live: LiveSession?) -> String? {
+    static func thread(of context: ReviewContext, live: LiveSession?) throws -> String? {
         if let threadId = context.threadId { return threadId }
-        if let sessionId = context.sessionId, let threadId = T3SessionMap.threadId(ofSession: sessionId) { return threadId }
+        if let sessionId = context.sessionId, let threadId = try T3SessionMap.threadId(ofSession: sessionId) { return threadId }
         guard let live, live.entrypoint == LiveSession.t3Entrypoint else { return nil }
-        return T3SessionMap.threadId(ofSession: live.sessionId)
+        return try T3SessionMap.threadId(ofSession: live.sessionId)
+    }
+
+    /// T3 started the session, by its registry entry or its transcript, even if its thread is gone from T3.
+    static func isRunByT3(_ context: ReviewContext, live: LiveSession?) -> Bool {
+        live?.entrypoint == LiveSession.t3Entrypoint
+            || context.sessionId.flatMap(SessionLocator.entrypoint(of:)) == LiveSession.t3Entrypoint
     }
 
     private func sendToThread(_ threadId: String, message: String, context: ReviewContext) async throws -> BackgroundRun {
-        _ = try await T3Threads.send(message, to: threadId)
-        let sessionId = T3SessionMap.sessionId(ofThread: threadId) ?? context.sessionId
+        _ = try await T3Threads.sendReview(message, to: threadId)
+        let sessionId = (try? T3SessionMap.sessionId(ofThread: threadId)) ?? context.sessionId
         return BackgroundRun(
             jobId: threadId, sessionId: sessionId, directory: context.workingDirectory ?? "", resumed: true, app: .t3)
     }

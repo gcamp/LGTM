@@ -1,8 +1,7 @@
 import Foundation
 
-/// `quick-action:<action>:<target>` prints the plan and prompt without starting anything. `quick-action-e2e:<repo>:<branch>`
-/// really starts a custom action on a throwaway lgtm-* repo, with runs kept in /tmp/lgtm-e2e, and waits for it to finish;
-/// LGTM_DEBUG_AGENT_APP picks Claude or T3 Code for it.
+/// `quick-action:<action>:<target>` prints the plan and prompt; `quick-action-e2e:<repo>:<branch>` really runs a custom
+/// action on a throwaway lgtm-* repo (in LGTM_DEBUG_AGENT_APP), runs kept in /tmp/lgtm-e2e, and waits for it to finish.
 @MainActor
 enum QuickActionDebug {
     static let e2eRoot = URL(fileURLWithPath: "/tmp/lgtm-e2e")

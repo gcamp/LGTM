@@ -55,6 +55,15 @@ enum SessionLocator {
         return lineFields(around: match, in: data)?["cwd"] as? String
     }
 
+    /// What started the session, e.g. "cli" or "t3-code", from its transcript.
+    static func entrypoint(of sessionId: String) -> String? {
+        guard let transcript = transcript(of: sessionId),
+              let data = try? Data(contentsOf: transcript, options: .alwaysMapped),
+              let match = data.range(of: Data("\"entrypoint\":".utf8))
+        else { return nil }
+        return lineFields(around: match, in: data)?["entrypoint"] as? String
+    }
+
     private static func transcriptsNewestFirst() -> [(URL, Date)] {
         let manager = FileManager.default
         let projects = (try? manager.contentsOfDirectory(at: projectsDirectory, includingPropertiesForKeys: nil)) ?? []

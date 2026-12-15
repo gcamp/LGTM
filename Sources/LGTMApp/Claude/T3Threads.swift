@@ -24,6 +24,7 @@ enum T3Error: LocalizedError, Equatable {
     case serverNotRunning
     /// The token was refused: expired, revoked, or unknown to this server.
     case unauthorized
+    case waitingOnQuestion
     /// The one line a failing `t3` command printed.
     case command(String)
     /// An MCP tool's refusal, with T3's code for it.
@@ -34,6 +35,7 @@ enum T3Error: LocalizedError, Equatable {
         switch self {
         case .serverNotRunning: "T3 Code isn't running. Start T3 Code, then retry."
         case .unauthorized: "T3 Code refused LGTM's token."
+        case .waitingOnQuestion: "The T3 thread is waiting on a question; answer it in T3, then send again"
         case .command(let line): line
         case .tool(_, let message): message
         case .unexpected(let detail): "T3 Code answered unexpectedly (\(detail))"
@@ -73,6 +75,7 @@ struct T3ThreadShow: Decodable, Hashable, Sendable {
         var worktreePath: String?
         var branch: String?
         var runtimeMode: String?
+        var pendingQuestionRequestIds: [String]?
     }
 
     var thread: Thread
@@ -87,6 +90,39 @@ struct T3ThreadShow: Decodable, Hashable, Sendable {
 struct T3SendResult: Decodable, Hashable, Sendable {
     var threadId: String
     var delivery: String
+}
+
+/// One poll of a T3 thread: its state, or why T3 couldn't be asked.
+enum T3ThreadPoll: Equatable, Sendable {
+    case state(BackgroundState)
+    case unreachable(String)
+}
+
+/// Consecutive polls T3 couldn't answer, per thread: after a minute of them the run counts as gone, and polls back off.
+struct T3Outages {
+    static let giveUpAfter: TimeInterval = 60
+    static let maxBackoff: TimeInterval = 60
+    private var failures: [String: (first: Date, count: Int, next: Date)] = [:]
+
+    /// Whether to ask T3 about `threadId` now, or wait out its backoff.
+    func shouldPoll(_ threadId: String, now: Date = .now) -> Bool {
+        failures[threadId].map { now >= $0.next } ?? true
+    }
+
+    /// Records a failure; true once the thread has failed for long enough to give up on it.
+    mutating func fail(_ threadId: String, interval: TimeInterval, now: Date = .now) -> Bool {
+        var entry = failures[threadId] ?? (first: now, count: 0, next: now)
+        entry.count += 1
+        entry.next = now.addingTimeInterval(min(interval * pow(2, Double(entry.count - 1)), Self.maxBackoff))
+        failures[threadId] = entry
+        guard entry.count >= 3, now.timeIntervalSince(entry.first) >= Self.giveUpAfter else { return false }
+        failures[threadId] = nil
+        return true
+    }
+
+    mutating func succeed(_ threadId: String) {
+        failures[threadId] = nil
+    }
 }
 
 /// Starts, follows, messages and opens T3 Code threads that run Claude.
@@ -142,15 +178,22 @@ enum T3Threads {
             jobId: threadId, sessionId: await lookUpSessionId(ofThread: threadId), directory: worktree, resumed: false, app: .t3)
     }
 
-    /// Nil when T3 can't say, e.g. while its server is down; a thread T3 no longer has is gone.
-    static func state(of threadId: String) async -> BackgroundState? {
+    /// A thread T3 no longer has is gone; any other failure, like T3 not running, is unreachable with T3's reason.
+    static func state(of threadId: String) async -> T3ThreadPoll {
         do {
-            return try await show(threadId).backgroundState
+            return .state(try await show(threadId).backgroundState)
         } catch T3Error.command(let line) where line.contains("no longer available") || line.contains("not found") {
-            return .gone
+            return .state(.gone)
         } catch {
-            return nil
+            return .unreachable(error.userMessage)
         }
+    }
+
+    /// Refuses to send to a thread waiting on a question: `t3 thread send` would make the review its answer.
+    static func sendReview(_ message: String, to threadId: String) async throws -> T3SendResult {
+        let thread = try await show(threadId).thread
+        guard thread.pendingQuestionRequestIds?.isEmpty ?? true else { throw T3Error.waitingOnQuestion }
+        return try await send(message, to: threadId)
     }
 
     static func show(_ threadId: String) async throws -> T3ThreadShow {
@@ -256,7 +299,7 @@ enum T3Threads {
     /// T3 records the thread's Claude session a moment after the launch returns.
     private static func lookUpSessionId(ofThread threadId: String) async -> String? {
         for _ in 0..<20 {
-            if let sessionId = T3SessionMap.sessionId(ofThread: threadId) { return sessionId }
+            if let sessionId = try? T3SessionMap.sessionId(ofThread: threadId) { return sessionId }
             try? await Task.sleep(for: .milliseconds(500))
         }
         return nil
@@ -305,13 +348,17 @@ struct T3MCPSession: Sendable {
                 "clientInfo": ["name": AppName.display, "version": "1"],
             ],
         ]
-        let (_, response) = try await post(initialize, to: endpoint, token: token, sessionId: nil)
-        let session = T3MCPSession(
-            endpoint: endpoint, origin: origin, token: token, sessionId: response.value(forHTTPHeaderField: "Mcp-Session-Id"),
-            ownsToken: stored == nil)
-        _ = try await post(
-            ["jsonrpc": "2.0", "method": "notifications/initialized"], to: endpoint, token: token, sessionId: session.sessionId)
-        return session
+        do {
+            let (_, response) = try await post(initialize, to: endpoint, token: token, sessionId: nil)
+            let sessionId = response.value(forHTTPHeaderField: "Mcp-Session-Id")
+            _ = try await post(
+                ["jsonrpc": "2.0", "method": "notifications/initialized"], to: endpoint, token: token, sessionId: sessionId)
+            return T3MCPSession(endpoint: endpoint, origin: origin, token: token, sessionId: sessionId, ownsToken: stored == nil)
+        } catch {
+            // Only a token issued for this session goes; the stored connection survives a transient failure.
+            if stored == nil { try? await T3OAuthFlow.revoke(token, origin: origin) }
+            throw error
+        }
     }
 
     /// The tool's structured result decoded as `type`; a tool error throws `T3Error.tool`.
@@ -396,23 +443,29 @@ enum T3SessionMap {
         SELECT t.thread_id AS thread_id, \(sessionColumn) AS session_id
         FROM orchestration_v2_projection_threads t
         JOIN orchestration_v2_projection_provider_threads p ON p.provider_thread_id = t.active_provider_thread_id
-        WHERE t.deleted_at IS NULL
+        WHERE t.deleted_at IS NULL AND json_valid(p.payload_json)
         """
 
-    static func sessionId(ofThread threadId: String, in database: URL = T3Home.stateDatabase) -> String? {
-        rows("\(threadsQuery) AND t.thread_id = ?", threadId, in: database).first?.string("session_id")
+    static func sessionId(ofThread threadId: String, in database: URL = T3Home.stateDatabase) throws -> String? {
+        try rows("\(threadsQuery) AND t.thread_id = ?", [threadId], in: database).first?.string("session_id")
     }
 
-    /// The thread running `sessionId`, nil for a plain Claude Code session.
-    static func threadId(ofSession sessionId: String, in database: URL = T3Home.stateDatabase) -> String? {
-        rows("\(threadsQuery) AND \(sessionColumn) = ?", sessionId, in: database).first?.string("thread_id")
+    /// The thread running `sessionId`, nil for a plain Claude Code session; throws when T3's database can't be read.
+    static func threadId(ofSession sessionId: String, in database: URL = T3Home.stateDatabase) throws -> String? {
+        try rows("\(threadsQuery) AND \(sessionColumn) = ?", [sessionId], in: database).first?.string("thread_id")
     }
 
-    private static func rows(_ sql: String, _ value: String, in database: URL) -> [Row] {
-        guard FileManager.default.fileExists(atPath: database.path),
-              let db = try? Database(path: database.path, busyTimeout: .seconds(1), readOnly: true)
-        else { return [] }
-        return (try? db.query(sql, value)) ?? []
+    /// Which of `sessionIds` T3 runs, in one read, for lists of sessions.
+    @concurrent static func t3Sessions(among sessionIds: [String], in database: URL = T3Home.stateDatabase) async -> Set<String> {
+        let all = (try? rows(threadsQuery, [], in: database)) ?? []
+        return Set(all.compactMap { $0.string("session_id") }).intersection(sessionIds)
+    }
+
+    /// No T3 database means no T3 threads; one that can't be read is an error, not an empty answer.
+    private static func rows(_ sql: String, _ values: [String], in database: URL) throws -> [Row] {
+        guard FileManager.default.fileExists(atPath: database.path) else { return [] }
+        let db = try Database(path: database.path, busyTimeout: .seconds(1), readOnly: true)
+        return try db.query(sql, values: values)
     }
 }
 

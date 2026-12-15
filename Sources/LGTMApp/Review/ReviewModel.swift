@@ -90,6 +90,15 @@ final class ReviewModel {
 
     var backgroundState: BackgroundState? { deliveryJobId.flatMap { runTracker?.states[$0] } }
 
+    /// The T3 thread the next review goes to, if its session is one; reads T3's database.
+    var deliveryThreadId: String? {
+        if let threadId = draft.delivery?.run?.threadId { return threadId }
+        return (deliverySessionId ?? context?.sessionId).flatMap { try? T3SessionMap.threadId(ofSession: $0) }
+    }
+
+    /// Why T3 can't say what the delivery's thread is doing.
+    var backgroundProblem: String? { deliveryJobId.flatMap { runTracker?.problems[$0] } }
+
     /// The app running the session the last delivery reached.
     var deliveryApp: AgentApp { draft.delivery?.run?.owner ?? .claude }
 

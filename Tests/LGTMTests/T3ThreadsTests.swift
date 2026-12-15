@@ -30,6 +30,9 @@ struct T3ThreadsTests {
         #expect(show.thread.runtimeMode == "auto")
         #expect(show.error == nil)
         #expect(show.backgroundState == .blocked)
+        #expect(show.thread.pendingQuestionRequestIds == nil)
+        let asking = json.replacingOccurrences(of: #""runCount":2"#, with: #""runCount":2,"pendingQuestionRequestIds":["q1"]"#)
+        #expect(try JSONDecoder().decode(T3ThreadShow.self, from: Data(asking.utf8)).thread.pendingQuestionRequestIds == ["q1"])
     }
 
     @Test func parsesThreadSend() throws {
@@ -87,28 +90,41 @@ struct T3SessionMapTests {
         try db.executeScript("""
             CREATE TABLE orchestration_v2_projection_threads (thread_id TEXT, active_provider_thread_id TEXT, deleted_at TEXT);
             CREATE TABLE orchestration_v2_projection_provider_threads (provider_thread_id TEXT PRIMARY KEY, payload_json TEXT);
-            INSERT INTO orchestration_v2_projection_threads VALUES ('mcp:a', 'p2', NULL), ('mcp:gone', 'p3', '2026-12-01');
+            INSERT INTO orchestration_v2_projection_threads VALUES
+                ('mcp:a', 'p2', NULL), ('mcp:gone', 'p3', '2026-12-01'), ('mcp:broken', 'p4', NULL);
             INSERT INTO orchestration_v2_projection_provider_threads VALUES
                 ('p1', '{"nativeThreadRef":{"nativeId":"old-session"}}'),
                 ('p2', '{"nativeThreadRef":{"nativeId":"session-a"}}'),
-                ('p3', '{"nativeThreadRef":{"nativeId":"session-gone"}}');
+                ('p3', '{"nativeThreadRef":{"nativeId":"session-gone"}}'),
+                ('p4', 'not json');
             """)
         return url
     }
 
     @Test func mapsThreadsToTheirActiveClaudeSession() throws {
         let url = try fixture()
-        #expect(T3SessionMap.sessionId(ofThread: "mcp:a", in: url) == "session-a")
-        #expect(T3SessionMap.threadId(ofSession: "session-a", in: url) == "mcp:a")
-        #expect(T3SessionMap.threadId(ofSession: "old-session", in: url) == nil)
-        #expect(T3SessionMap.threadId(ofSession: "session-gone", in: url) == nil)
-        #expect(T3SessionMap.threadId(ofSession: "plain-claude", in: url) == nil)
+        #expect(try T3SessionMap.sessionId(ofThread: "mcp:a", in: url) == "session-a")
+        #expect(try T3SessionMap.threadId(ofSession: "session-a", in: url) == "mcp:a")
+        #expect(try T3SessionMap.threadId(ofSession: "old-session", in: url) == nil)
+        #expect(try T3SessionMap.threadId(ofSession: "session-gone", in: url) == nil)
+        #expect(try T3SessionMap.threadId(ofSession: "plain-claude", in: url) == nil)
     }
 
-    @Test func findsNothingWithoutT3() {
+    @Test func listsWhichSessionsT3Runs() async throws {
+        let url = try fixture()
+        #expect(await T3SessionMap.t3Sessions(among: ["session-a", "plain-claude", "session-gone"], in: url) == ["session-a"])
+    }
+
+    @Test func findsNothingWithoutT3() throws {
         let missing = FileManager.default.temporaryDirectory.appendingPathComponent("no-t3-\(UUID().uuidString).sqlite")
-        #expect(T3SessionMap.threadId(ofSession: "s", in: missing) == nil)
+        #expect(try T3SessionMap.threadId(ofSession: "s", in: missing) == nil)
         #expect(!FileManager.default.fileExists(atPath: missing.path))
+    }
+
+    @Test func anUnreadableDatabaseIsAnErrorNotAPlainClaudeSession() throws {
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent("t3-bad-\(UUID().uuidString).sqlite")
+        try Data(repeating: 7, count: 4096).write(to: url)
+        #expect(throws: DatabaseError.self) { try T3SessionMap.threadId(ofSession: "s", in: url) }
     }
 
     @Test func opensReadOnly() throws {
@@ -161,13 +177,19 @@ struct T3RoutingTests {
             sessionId: sessionId, reviewedHead: nil, pullRequest: nil, trial: nil, threadId: threadId)
     }
 
-    @Test func followsTheThreadTheLastReviewWentTo() {
-        #expect(LiveSessionDelivery.thread(of: context(sessionId: "s", threadId: "mcp:a"), live: nil) == "mcp:a")
+    @Test func followsTheThreadTheLastReviewWentTo() throws {
+        #expect(try LiveSessionDelivery.thread(of: context(sessionId: "s", threadId: "mcp:a"), live: nil) == "mcp:a")
     }
 
-    @Test func aPlainClaudeSessionIsNoThread() {
+    @Test func aPlainClaudeSessionIsNoThread() throws {
         let live = LiveSession(pid: 1, sessionId: UUID().uuidString, cwd: "/r/w", entrypoint: "cli")
-        #expect(LiveSessionDelivery.thread(of: context(sessionId: UUID().uuidString), live: live) == nil)
+        #expect(try LiveSessionDelivery.thread(of: context(sessionId: UUID().uuidString), live: live) == nil)
+        #expect(!LiveSessionDelivery.isRunByT3(context(sessionId: UUID().uuidString), live: live))
+    }
+
+    @Test func aSessionT3StartedIsNeverResumedOutsideIt() {
+        let live = LiveSession(pid: 1, sessionId: UUID().uuidString, cwd: "/r/w", entrypoint: LiveSession.t3Entrypoint)
+        #expect(LiveSessionDelivery.isRunByT3(context(sessionId: nil), live: live))
     }
 
     @Test func neverMessagesAT3SessionOverItsSocket() {
@@ -175,5 +197,39 @@ struct T3RoutingTests {
         #expect(throws: LiveSessionError.self) { try LiveSessionRegistry.checkDeliverable(live) }
         let claude = LiveSession(pid: 1, sessionId: "s", cwd: "/r/w", entrypoint: "cli", peerProtocol: 1)
         #expect(throws: Never.self) { try LiveSessionRegistry.checkDeliverable(claude) }
+    }
+}
+
+struct T3OutageTests {
+    private let start = Date(timeIntervalSince1970: 1_800_000_000)
+
+    /// Records a failure `seconds` after the start; true when the outage gave up.
+    private func fail(_ outages: inout T3Outages, at seconds: TimeInterval) -> Bool {
+        outages.fail("t", interval: 4, now: start.addingTimeInterval(seconds))
+    }
+
+    @Test func givesUpAfterAMinuteOfFailuresAndBacksOff() {
+        var outages = T3Outages()
+        let first = fail(&outages, at: 0)
+        #expect(!first)
+        #expect(!outages.shouldPoll("t", now: start.addingTimeInterval(3)))
+        #expect(outages.shouldPoll("t", now: start.addingTimeInterval(4)))
+        let second = fail(&outages, at: 4)
+        #expect(!second)
+        #expect(!outages.shouldPoll("t", now: start.addingTimeInterval(11)))
+        let third = fail(&outages, at: 12)
+        #expect(!third)
+        let late = fail(&outages, at: 61)
+        #expect(late)
+        #expect(outages.shouldPoll("t", now: start.addingTimeInterval(61)))
+    }
+
+    @Test func anAnswerResetsTheCount() {
+        var outages = T3Outages()
+        _ = fail(&outages, at: 0)
+        _ = fail(&outages, at: 30)
+        outages.succeed("t")
+        let afterReset = fail(&outages, at: 61)
+        #expect(!afterReset)
     }
 }

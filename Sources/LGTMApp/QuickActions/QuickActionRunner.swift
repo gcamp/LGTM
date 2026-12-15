@@ -221,6 +221,9 @@ final class QuickActionRunner {
 
     private(set) var runs: [QuickActionRun]
     private(set) var launches: [ReviewTarget: QuickActionLaunch] = [:]
+    /// Why T3 couldn't be asked about a run's thread, by job id; kept after the run is given up as ended.
+    private(set) var problems: [String: String] = [:]
+    @ObservationIgnored private var outages = T3Outages()
     @ObservationIgnored private let projects: any ProjectLookup
     @ObservationIgnored private let db: Database
     /// Model override for debug runs, e.g. "haiku".
@@ -302,6 +305,12 @@ final class QuickActionRunner {
     func dismiss(_ run: QuickActionRun) {
         guard let index = runs.firstIndex(where: { $0.id == run.id }) else { return }
         runs[index].dismissed = true
+        // A run T3 can't answer for is still active; dismissing it gives up on it so the target is free again.
+        if runs[index].isActive {
+            runs[index].phase = .ended
+            runs[index].finishedAt = .now
+        }
+        problems[run.jobId] = nil
         save()
     }
 
@@ -439,7 +448,9 @@ final class QuickActionRunner {
         for run in active {
             switch run.owner {
             case .claude: states[run.jobId] = entries.first { $0.id == run.jobId }?.backgroundState ?? .gone
-            case .t3: states[run.jobId] = await T3Threads.state(of: run.jobId)
+            case .t3:
+                guard outages.shouldPoll(run.jobId) else { continue }
+                states[run.jobId] = settle(run.jobId, poll: await T3Threads.state(of: run.jobId))
             }
         }
         var changed = fillThreadSessions()
@@ -460,11 +471,24 @@ final class QuickActionRunner {
         return true
     }
 
+    /// A T3 run's state, or nil while T3 is unreachable; after a minute of that the run counts as ended.
+    private func settle(_ jobId: String, poll: T3ThreadPoll) -> BackgroundState? {
+        switch poll {
+        case .state(let state):
+            outages.succeed(jobId)
+            problems[jobId] = nil
+            return state
+        case .unreachable(let reason):
+            problems[jobId] = reason
+            return outages.fail(jobId, interval: Double(Self.pollInterval.components.seconds)) ? .gone : nil
+        }
+    }
+
     /// T3 may record a thread's Claude session only after the launch returned; the log and the project need it.
     private func fillThreadSessions() -> Bool {
         var changed = false
         for index in runs.indices where runs[index].isActive && runs[index].owner == .t3 && runs[index].sessionId == nil {
-            guard let sessionId = T3SessionMap.sessionId(ofThread: runs[index].jobId) else { continue }
+            guard let sessionId = try? T3SessionMap.sessionId(ofThread: runs[index].jobId) else { continue }
             runs[index].sessionId = sessionId
             if let projectId = runs[index].projectId { projects.addSession(sessionId, to: projectId) }
             changed = true

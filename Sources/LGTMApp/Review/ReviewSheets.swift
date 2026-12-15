@@ -9,6 +9,7 @@ struct SendReviewSheet: View {
     @State private var overall = ""
     @State private var showingPreview = false
     @State private var liveSession: LiveSession?
+    @State private var t3Thread: String?
     @State private var verdict = ConversationMutation.ReviewEvent.comment
     @State private var confirmingChanges = false
 
@@ -73,6 +74,7 @@ struct SendReviewSheet: View {
         .onAppear {
             overall = model.draft.overallComment
             liveSession = model.context.flatMap { try? LiveSessionRegistry.deliverableSession(for: $0) }
+            t3Thread = model.deliveryThreadId
             verdict = DebugUI.reviewVerdict.flatMap(ConversationMutation.ReviewEvent.init(rawValue:)) ?? initialVerdict
         }
         .confirmationDialog("Request changes?", isPresented: $confirmingChanges) {
@@ -165,11 +167,12 @@ struct SendReviewSheet: View {
     }
 
     private var claudeDestination: String {
+        if let t3Thread { return "goes to T3 thread \(t3Thread)" }
         if let liveSession { return "goes to live session \(liveSession.displayName)" }
         if let sessionId = model.deliverySessionId ?? model.context?.sessionId {
             return "resumes session \(sessionId.prefix(8)) in the background"
         }
-        return "starts a new background Claude session"
+        return AgentApp.preferred == .t3 ? "starts a new T3 thread" : "starts a new background Claude session"
     }
 }
 

@@ -259,7 +259,7 @@ struct QuickActionBanner: View {
             icon.bannerIcon()
             VStack(alignment: .leading, spacing: 1) {
                 Text(run.statusTitle).font(.callout.weight(.semibold))
-                Text(openError ?? detail).font(.caption).foregroundStyle(.secondary).lineLimit(3)
+                Text(openError ?? quickActions.problems[run.jobId] ?? detail).font(.caption).foregroundStyle(.secondary).lineLimit(3)
             }
             Spacer(minLength: 8)
             HStack(spacing: 8) {
@@ -272,7 +272,7 @@ struct QuickActionBanner: View {
                     Button("Show Log", action: showLog)
                         .help("What Claude has been doing in the session")
                 }
-                if !run.isActive {
+                if !run.isActive || quickActions.problems[run.jobId] != nil {
                     Button("Dismiss", systemImage: "xmark") { quickActions.dismiss(run) }
                         .labelStyle(.iconOnly)
                         .buttonStyle(.borderless)

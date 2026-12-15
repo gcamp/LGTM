@@ -66,6 +66,7 @@ struct DeliveryBanner: View {
             return "\(reason). The review is on the clipboard: paste it into a Claude session, then Mark as Sent."
         case .background(let state):
             let origin = origin(resumed: model.draft.delivery?.run?.resumed == true)
+            if let problem = model.backgroundProblem { return "\(origin). \(problem)" }
             if state == .blocked {
                 return "\(origin). \(model.deliveryApp.answerHint(jobId: model.deliveryJobId ?? ""))\(autoModeHint)"
             }

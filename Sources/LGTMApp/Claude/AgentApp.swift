@@ -46,16 +46,12 @@ enum AgentApp: String, Codable, CaseIterable, Hashable, Sendable {
 enum SessionOpener {
     /// `threadId` is set for a T3 run; otherwise a session that is a T3 thread still opens in T3.
     static func open(sessionId: String?, threadId: String? = nil) async throws {
-        let threadId = threadId ?? sessionId.flatMap { T3SessionMap.threadId(ofSession: $0) }
-        if let threadId {
-            try await T3Threads.open(threadId)
+        var thread = threadId
+        if thread == nil, let sessionId { thread = try T3SessionMap.threadId(ofSession: sessionId) }
+        if let thread {
+            try await T3Threads.open(thread)
         } else if let sessionId {
             try await ClaudeAppLauncher.open(sessionId: sessionId)
         }
-    }
-
-    /// The app that owns `sessionId`: T3 Code when it is one of its threads.
-    static func app(ofSession sessionId: String) -> AgentApp {
-        T3SessionMap.threadId(ofSession: sessionId) == nil ? .claude : .t3
     }
 }

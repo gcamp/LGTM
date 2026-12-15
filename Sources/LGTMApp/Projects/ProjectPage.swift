@@ -10,6 +10,8 @@ struct ProjectPage: View {
     @State private var draft = ""
     @State private var isEditing = false
     @State private var sessionError: String?
+    /// The listed sessions T3 runs, read once off the main actor.
+    @State private var t3Sessions: Set<String> = []
     @State private var recentMerges: [MergedPR] = []
 
     var body: some View {
@@ -118,6 +120,7 @@ struct ProjectPage: View {
                 sessionRow(sessionId)
             }
         }
+        .task(id: sessions) { t3Sessions = await T3SessionMap.t3Sessions(among: sessions) }
     }
 
     /// The project's sessions, then those that made its items.
@@ -133,7 +136,7 @@ struct ProjectPage: View {
 
     private func sessionRow(_ sessionId: String) -> some View {
         let live = hub.liveSessions.first { $0.sessionId == sessionId }
-        let app = SessionOpener.app(ofSession: sessionId)
+        let app: AgentApp = t3Sessions.contains(sessionId) ? .t3 : .claude
         return HStack(spacing: 8) {
             Image(systemName: live == nil ? "bubble.left" : "bubble.left.fill")
                 .foregroundStyle(live == nil ? Color.secondary : .green)

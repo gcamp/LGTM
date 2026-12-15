@@ -174,6 +174,10 @@ public final class Database: @unchecked Sendable {
         try run(sql, values, collectRows: true)
     }
 
+    public func query(_ sql: String, values: [any SQLValueConvertible]) throws -> [Row] {
+        try run(sql, values, collectRows: true)
+    }
+
     /// Several statements without parameters, e.g. a migration.
     public func executeScript(_ sql: String) throws {
         try lock.withLock {
