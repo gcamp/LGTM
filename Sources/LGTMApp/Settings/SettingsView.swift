@@ -1,11 +1,88 @@
 import SwiftUI
 
+/// The Settings window: a toolbar of panes, the window sized to the one showing.
 struct SettingsView: View {
-    @Environment(ClaudeHealthMonitor.self) private var health
-    @AppStorage(Preferences.notificationsEnabledKey) private var notificationsEnabled = false
-    @AppStorage(Preferences.pollIntervalKey) private var pollInterval = Preferences.defaultPollInterval
-    @AppStorage(Preferences.inboxInBadgeKey) private var countsInboxInBadge = true
-    @AppStorage(Preferences.showsInboxKey) private var showsInbox = true
+    var body: some View {
+        TabView {
+            ForEach(SettingsPane.allCases, id: \.self) { pane in
+                Tab(pane.title, systemImage: pane.symbol) {
+                    SettingsPaneView(pane: pane)
+                }
+            }
+        }
+    }
+}
+
+enum SettingsPane: String, CaseIterable {
+    case general, github, notifications, agents
+
+    var title: String {
+        switch self {
+        case .general: "General"
+        case .github: "GitHub"
+        case .notifications: "Notifications"
+        case .agents: "Agents"
+        }
+    }
+
+    var symbol: String {
+        switch self {
+        case .general: "gearshape"
+        case .github: "arrow.triangle.branch"
+        case .notifications: "bell.badge"
+        case .agents: "sparkles"
+        }
+    }
+}
+
+struct SettingsPaneView: View {
+    let pane: SettingsPane
+
+    var body: some View {
+        switch pane {
+        case .general: GeneralSettingsPane()
+        case .github: GitHubSettingsPane()
+        case .notifications: NotificationSettingsPane()
+        case .agents: AgentSettingsPane()
+        }
+    }
+}
+
+/// A pane's grouped form, as tall as its content so the window fits it.
+struct SettingsForm<Content: View>: View {
+    @ViewBuilder let content: Content
+
+    var body: some View {
+        Form { content }
+            .formStyle(.grouped)
+            .scrollDisabled(true)
+            .frame(width: 480)
+            .fixedSize(horizontal: false, vertical: true)
+    }
+}
+
+/// A section footer's explanation, in the secondary caption style.
+struct SettingsFooter: View {
+    let text: String
+    var color: Color = .secondary
+
+    init(_ text: String, color: Color = .secondary) {
+        self.text = text
+        self.color = color
+    }
+
+    var body: some View {
+        Text(text)
+            .font(.caption)
+            .foregroundStyle(color)
+            .multilineTextAlignment(.leading)
+            .fixedSize(horizontal: false, vertical: true)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.horizontal, 10)
+    }
+}
+
+private struct GeneralSettingsPane: View {
     @AppStorage(Preferences.showsMenuBarKey) private var showsMenuBar = false
     @AppStorage(Preferences.dockModeKey) private var dockMode = DockMode.always
     @AppStorage(Preferences.badgesDockKey) private var badgesDock = true
@@ -13,73 +90,40 @@ struct SettingsView: View {
     @State private var launchAtLogin = LaunchAtLogin.isEnabled
     @State private var launchError: String?
 
-    private static let intervals: [Double] = [60, 120, 300, 600, 900]
-
     var body: some View {
-        Form {
-            Section("GitHub") {
-                Picker("Check for updates every", selection: $pollInterval) {
-                    ForEach(Self.intervals, id: \.self) { seconds in
-                        Text("\(Int(seconds) / 60) min").tag(seconds)
-                    }
-                }
-                Toggle("Show GitHub inbox", isOn: $showsInbox)
-                Toggle("Count GitHub notifications in the menu bar badge", isOn: $countsInboxInBadge)
-                    .disabled(!showsInbox)
-            }
-            Section("Notifications") {
-                Toggle("Show notifications", isOn: $notificationsEnabled)
-                if !Notifier.isAvailable {
-                    Text("Unavailable when not running as \(AppName.display).app.")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                }
-                ForEach(Notifier.Kind.allCases, id: \.self) { kind in
-                    NotificationKindToggle(kind: kind)
-                        .disabled(kind == .githubNotification && !showsInbox)
-                }
-                .disabled(!notificationsEnabled)
-            }
-            AgentAppSettingsSection()
-            ClaudeCodeSettingsSection(health: health)
-            Section("General") {
+        SettingsForm {
+            Section {
                 Toggle("Show in menu bar", isOn: $showsMenuBar)
                 Picker("Show in Dock", selection: $dockMode) {
                     Text("Always").tag(DockMode.always)
                     Text("Only while a window is open").tag(DockMode.whileWindowOpen)
                 }
                 .disabled(!showsMenuBar)
+            } footer: {
                 if !showsMenuBar {
-                    Text("Always, while the menu bar item is off, so \(AppName.display) stays reachable.")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
+                    SettingsFooter("Always, while the menu bar item is off, so \(AppName.display) stays reachable.")
                 }
+            }
+            Section {
                 Toggle("Badge the Dock icon", isOn: $badgesDock)
                     .onChange(of: badgesDock) { refreshBadgePermission() }
+            } footer: {
                 if badgesDock && badgeBlocked {
                     HStack {
-                        Text("macOS is hiding the badge. Turn on Badges for \(AppName.display) in Notifications settings.")
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
+                        SettingsFooter("macOS is hiding the badge. Turn on Badges for \(AppName.display) in Notifications settings.")
+                        Spacer()
                         Button("Open Settings", action: openNotificationSettings)
                             .controlSize(.small)
                     }
                 }
+            }
+            Section {
                 Toggle("Launch at login", isOn: $launchAtLogin)
-                if let launchError {
-                    Text(launchError)
-                        .font(.caption)
-                        .foregroundStyle(.red)
-                }
+            } footer: {
+                if let launchError { SettingsFooter(launchError, color: .red) }
             }
         }
-        .formStyle(.grouped)
         .onAppear(perform: refreshBadgePermission)
-        .frame(width: 420)
-        .fixedSize(horizontal: false, vertical: true)
-        .onChange(of: notificationsEnabled) { _, enabled in
-            if enabled { Task { await Notifier.requestAuthorization() } }
-        }
         .onChange(of: showsMenuBar) { _, shown in
             if !shown { dockMode = .always }
         }
@@ -112,6 +156,58 @@ struct SettingsView: View {
     }
 }
 
+private struct GitHubSettingsPane: View {
+    @AppStorage(Preferences.pollIntervalKey) private var pollInterval = Preferences.defaultPollInterval
+    @AppStorage(Preferences.inboxInBadgeKey) private var countsInboxInBadge = true
+    @AppStorage(Preferences.showsInboxKey) private var showsInbox = true
+
+    private static let intervals: [Double] = [60, 120, 300, 600, 900]
+
+    var body: some View {
+        SettingsForm {
+            Section {
+                Picker("Check for updates every", selection: $pollInterval) {
+                    ForEach(Self.intervals, id: \.self) { seconds in
+                        Text("\(Int(seconds) / 60) min").tag(seconds)
+                    }
+                }
+            }
+            Section("Inbox") {
+                Toggle("Show GitHub inbox", isOn: $showsInbox)
+                Toggle("Count GitHub notifications in the menu bar badge", isOn: $countsInboxInBadge)
+                    .disabled(!showsInbox)
+            }
+        }
+    }
+}
+
+private struct NotificationSettingsPane: View {
+    @AppStorage(Preferences.notificationsEnabledKey) private var notificationsEnabled = false
+    @AppStorage(Preferences.showsInboxKey) private var showsInbox = true
+
+    var body: some View {
+        SettingsForm {
+            Section {
+                Toggle("Show notifications", isOn: $notificationsEnabled)
+            } footer: {
+                if !Notifier.isAvailable {
+                    SettingsFooter("Unavailable when not running as \(AppName.display).app.")
+                }
+            }
+            Section("Notify about") {
+                ForEach(Notifier.Kind.allCases, id: \.self) { kind in
+                    NotificationKindToggle(kind: kind)
+                        .disabled(kind == .githubNotification && !showsInbox)
+                }
+            }
+            .disabled(!notificationsEnabled)
+        }
+        .onChange(of: notificationsEnabled) { _, enabled in
+            if enabled { Task { await Notifier.requestAuthorization() } }
+        }
+    }
+}
+
 private struct NotificationKindToggle: View {
     let kind: Notifier.Kind
     @AppStorage private var isOn: Bool
@@ -123,6 +219,19 @@ private struct NotificationKindToggle: View {
 
     var body: some View {
         Toggle(kind.label, isOn: $isOn)
-            .padding(.leading, 16)
+    }
+}
+
+/// Which app runs new agent work, and the health of the apps it relies on.
+struct AgentSettingsPane: View {
+    @Environment(ClaudeHealthMonitor.self) private var health
+    var t3Report: T3HealthReport?
+    var t3Connection: T3ConnectionModel?
+
+    var body: some View {
+        SettingsForm {
+            AgentAppSettingsSection(report: t3Report, connection: t3Connection)
+            ClaudeCodeSettingsSection(health: health)
+        }
     }
 }

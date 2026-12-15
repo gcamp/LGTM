@@ -14,6 +14,7 @@ import Foundation
 /// - `merge:<pr>`, `snapshot:merge:<pr>`: the merge settings and blockers, the sheet before and after a dry-run merge
 /// - `reviewers:<target>`, `snapshot:reviewers:<target>`: the reviewer suggestions, and the Add Reviewer picker
 /// - `quick-action:<action>:<target>`: a quick action's plan and prompt; `quick-action-e2e:<repo>:<branch>` really runs one
+/// - `snapshot:settings`: each pane of the Settings window, and the Agents pane with T3 Code picked
 /// - `dock-menu`: the Dock icon's menu
 /// - `t3-connect`, `t3-connection`, `t3-disconnect`: LGTM's connection to T3 Code for auto mode
 /// - `claude-health`: the Claude Code and T3 Code checks and the Claude Code Settings section
@@ -46,6 +47,7 @@ enum DebugCommands {
         if await LaunchDebug.run(command, app: app) { return true }
         if await SelectionDebug.run(command, app: app) { return true }
         if await T3Debug.run(command) { return true }
+        if await SettingsDebug.run(command) { return true }
         if command == "dock-menu" {
             await app.loadProjectState()
             let menu = DockMenu.make(store: app.store, hub: app.hub, poller: app.poller, inbox: app.inbox)

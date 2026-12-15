@@ -5,29 +5,36 @@ struct AgentAppSettingsSection: View {
     @AppStorage(Preferences.agentAppKey) private var agentApp = AgentApp.claude
     @State private var report: T3HealthReport?
     @State private var isChecking = false
-    private let connection = T3ConnectionModel.shared
+    private let debugConnection: T3ConnectionModel?
 
-    init(report: T3HealthReport? = nil) {
+    /// `connection` stands in for the shared one in snapshots.
+    init(report: T3HealthReport? = nil, connection: T3ConnectionModel? = nil) {
         _report = State(initialValue: report)
+        debugConnection = connection
     }
 
+    private var connection: T3ConnectionModel { debugConnection ?? .shared }
+
     var body: some View {
-        Section("Agent Work") {
+        Section {
             Picker("Run new agent work in", selection: $agentApp) {
                 ForEach(AgentApp.allCases, id: \.self) { app in
                     Text(app.displayName).tag(app)
                 }
             }
-            Text("Quick actions, and reviews with no session to go to, start there. A session stays with the app running it.")
-                .font(.caption)
-                .foregroundStyle(.secondary)
-            if agentApp == .t3 {
-                t3Rows
-                connectionRow
-            }
+        } header: {
+            Text("Agent Work")
+        } footer: {
+            SettingsFooter("Quick actions, and reviews with no session to go to, start there. A session stays with the app running it.")
         }
         .task(id: agentApp) {
             if agentApp == .t3 && report == nil { await check() }
+        }
+        if agentApp == .t3 {
+            Section("T3 Code") {
+                t3Rows
+                connectionRow
+            }
         }
     }
 
