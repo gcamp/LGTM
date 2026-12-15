@@ -538,37 +538,9 @@ enum ConversationResponse {
         var state: String
     }
 
-    struct Context: Decodable {
-        struct Suite: Decodable {
-            struct Run: Decodable {
-                struct Workflow: Decodable { var name: String }
-                var workflow: Workflow?
-            }
-            var workflowRun: Run?
-        }
-        var __typename: String
-        var name: String?
-        var status: String?
-        var conclusion: String?
-        var detailsUrl: String?
-        var checkSuite: Suite?
-        var context: String?
-        var state: String?
-        var targetUrl: String?
-
-        var entry: CheckEntry? {
-            if __typename == "CheckRun", let name {
-                let workflow = checkSuite?.workflowRun?.workflow?.name
-                let state = status == "COMPLETED" ? CheckState(conclusion ?? "") : .pending
-                return CheckEntry(name: workflow.map { "\($0) / \(name)" } ?? name, state: state, url: detailsUrl)
-            }
-            guard let context, let state else { return nil }
-            return CheckEntry(name: context, state: CheckState(state), url: targetUrl)
-        }
-    }
     struct Rollup: Decodable {
         var state: String
-        var contexts: Connection<Context>
+        var contexts: Connection<StatusCheckContext>
     }
     struct CommitNode: Decodable {
         struct Commit: Decodable { var statusCheckRollup: Rollup? }

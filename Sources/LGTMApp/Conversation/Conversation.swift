@@ -242,7 +242,7 @@ struct PRConversation: Encodable, Hashable, Sendable {
     var unresolvedThreads = 0
 
     var hasChangesRequested: Bool { reviewDecision == "CHANGES_REQUESTED" }
-    var checksFailing: Bool { checksState == "FAILURE" || checksState == "ERROR" }
+    var checksFailing: Bool { GitHubClient.checksFailed(checksState) }
 }
 
 /// What the page's timeline shows for one review; dates go to the page as milliseconds.

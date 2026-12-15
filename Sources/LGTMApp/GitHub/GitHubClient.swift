@@ -42,10 +42,15 @@ enum GitHubClient {
 
     static func classify(isDraft: Bool, reviewDecision: String?, checks: String?) -> PRSection {
         if isDraft { return .draft }
-        if checks == "FAILURE" || checks == "ERROR" { return .ciFailing }
+        if checksFailed(checks) { return .ciFailing }
         if reviewDecision == "CHANGES_REQUESTED" { return .changesRequested }
         if reviewDecision == "APPROVED" && (checks == nil || checks == "SUCCESS") { return .readyToMerge }
         return .awaitingReview
+    }
+
+    /// Whether a commit's rollup state means a check failed.
+    static func checksFailed(_ rollup: String?) -> Bool {
+        rollup == "FAILURE" || rollup == "ERROR"
     }
 }
 
@@ -116,15 +121,14 @@ private struct Node: Decodable {
 
     var remotePR: RemotePR? {
         guard let number, let title, let url, let headRefName, let repository, let updatedAt else { return nil }
-        let isDraft = isDraft ?? false
-        let checks = commits?.nodes.first?.commit.statusCheckRollup?.state
-        return RemotePR(
+        var pr = RemotePR(
             repo: repository.nameWithOwner, number: number, title: title, url: url, headRef: headRefName,
-            isDraft: isDraft,
-            section: GitHubClient.classify(isDraft: isDraft, reviewDecision: reviewDecision, checks: checks),
-            updatedAt: updatedAt, hasConflicts: mergeable == "CONFLICTING", headOid: headRefOid,
-            changesRequestedAt: changesRequestedAt, baseRef: baseRefName, checksFailed: checks == "FAILURE" || checks == "ERROR",
-            isBehind: mergeStateStatus == "BEHIND",
+            isDraft: false, section: .awaitingReview, updatedAt: updatedAt, headOid: headRefOid,
+            changesRequestedAt: changesRequestedAt, baseRef: baseRefName,
             hasReviewFeedback: (reviews?.totalCount ?? 0) + (reviewThreads?.totalCount ?? 0) > 0)
+        pr.applyStatus(
+            isDraft: isDraft ?? false, reviewDecision: reviewDecision, checks: commits?.nodes.first?.commit.statusCheckRollup?.state,
+            mergeable: mergeable, mergeStateStatus: mergeStateStatus)
+        return pr
     }
 }

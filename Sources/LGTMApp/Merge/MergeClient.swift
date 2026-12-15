@@ -259,7 +259,7 @@ enum MergeClient {
         let status = MergeStatus(
             state: pr.state, isDraft: pr.isDraft, mergeable: pr.mergeable, mergeStateStatus: pr.mergeStateStatus,
             reviewDecision: pr.reviewDecision, approvals: pr.latestReviews.nodes.count { $0.state == "APPROVED" },
-            checks: (commit?.statusCheckRollup?.contexts.nodes ?? []).compactMap(\.check),
+            checks: (commit?.statusCheckRollup?.contexts.nodes ?? []).compactMap(\.mergeCheck),
             unresolvedThreads: pr.reviewThreads.nodes.count { !$0.isResolved }, baseRef: pr.baseRefName)
         return MergeInfo(
             repo: repo, number: number, title: pr.title, body: pr.body, url: URL(string: pr.url), headRef: pr.headRefName,
@@ -285,25 +285,7 @@ private enum MergeResponse {
     struct Review: Decodable { var state: String }
     struct Thread: Decodable { var isResolved: Bool }
     struct AutoMerge: Decodable { var enabledAt: String? }
-    struct Context: Decodable {
-        var __typename: String
-        var name: String?
-        var status: String?
-        var conclusion: String?
-        var context: String?
-        var state: String?
-        var isRequired: Bool?
-
-        var check: MergeCheck? {
-            if __typename == "CheckRun", let name {
-                let state = status == "COMPLETED" ? CheckState(conclusion ?? "") : .pending
-                return MergeCheck(name: name, state: state, isRequired: isRequired)
-            }
-            guard let context, let state else { return nil }
-            return MergeCheck(name: context, state: CheckState(state), isRequired: isRequired)
-        }
-    }
-    struct Rollup: Decodable { var contexts: Connection<Context> }
+    struct Rollup: Decodable { var contexts: Connection<StatusCheckContext> }
     struct Commits: Decodable {
         struct Node: Decodable { var commit: Commit }
         struct Commit: Decodable {

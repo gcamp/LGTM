@@ -4,13 +4,10 @@ extension RemotePR {
     /// The PR as a freshly fetched conversation shows it.
     mutating func update(from conversation: PRConversation) {
         if !conversation.title.isEmpty { title = conversation.title }
-        isDraft = conversation.isDraft
-        section = GitHubClient.classify(
-            isDraft: conversation.isDraft, reviewDecision: conversation.reviewDecision, checks: conversation.checksState)
+        applyStatus(
+            isDraft: conversation.isDraft, reviewDecision: conversation.reviewDecision, checks: conversation.checksState,
+            mergeable: conversation.mergeable, mergeStateStatus: conversation.mergeStateStatus)
         handled = handled && section == .changesRequested
-        hasConflicts = conversation.mergeable == "CONFLICTING"
-        checksFailed = conversation.checksFailing
-        isBehind = conversation.mergeStateStatus == "BEHIND"
         updatedAt = max(updatedAt, conversation.updatedAt)
     }
 }
