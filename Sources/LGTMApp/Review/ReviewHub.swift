@@ -13,6 +13,11 @@ enum SidebarSelection: Hashable, Codable {
     case review(ReviewTarget)
     case project(ProjectID)
     case inbox(InboxItem.ID)
+
+    var reviewTarget: ReviewTarget? {
+        if case .review(let target) = self { return target }
+        return nil
+    }
 }
 
 /// An inbox thread to show as a page in the main window; `serial` tells opening it again apart.
@@ -32,6 +37,8 @@ final class ReviewHub {
     /// `reviewedHead` of listed GitHub PRs whose model hasn't loaded, read from `pull_requests`.
     private(set) var draftReviewedHeads: [ReviewTarget: String] = [:]
     private(set) var inboxOpening: InboxOpening?
+    /// Reviews a batch publish has queued or is publishing, so a second request can't publish them twice.
+    private(set) var publishing: Set<ReviewTarget> = []
     /// The main window's "Mark all as done?" dialog, asked from the sidebar or the Inbox menu.
     var confirmingAllInboxDone = false
     /// What the sidebar's search field holds; this launch only.
@@ -265,8 +272,20 @@ final class ReviewHub {
         return pr
     }
 
-    /// Publishes each in turn; returns why any failed or only partly worked.
+    /// Several selected reviews, in sidebar order, when every selected row is a trial or draft not already publishing.
+    var publishableSelection: [ReviewTarget] {
+        let targets = selectedItems.compactMap(\.reviewTarget)
+        guard targets.count > 1, targets.count == selectedItems.count, targets.allSatisfy(store.isPublishable),
+              publishing.isDisjoint(with: targets)
+        else { return [] }
+        return inSidebarOrder(targets)
+    }
+
+    /// Publishes each in sidebar order; returns why any failed or only partly worked.
     func publish(_ targets: [ReviewTarget]) async -> [String] {
+        let targets = inSidebarOrder(targets.filter { !publishing.contains($0) })
+        publishing.formUnion(targets)
+        defer { publishing.subtract(targets) }
         var problems: [String] = []
         for target in targets {
             let model = model(for: target)
@@ -279,6 +298,11 @@ final class ReviewHub {
             if let warning { problems.append(warning) }
         }
         return problems
+    }
+
+    private func inSidebarOrder(_ targets: [ReviewTarget]) -> [ReviewTarget] {
+        let order = sidebarOrder
+        return targets.sorted { (order.firstIndex(of: $0) ?? .max) < (order.firstIndex(of: $1) ?? .max) }
     }
 
     /// GitHub requests CODEOWNERS and auto-assigned teams a moment after a PR opens, after the first fetch saw none.

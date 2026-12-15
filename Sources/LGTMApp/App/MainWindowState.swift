@@ -36,6 +36,15 @@ final class MainWindowState {
         ReviewPane.resolve(for: model.target, hasConversation: model.pullRequestRef != nil, chosen: chosenPanes[model.target])
     }
 
+    /// Publishes several reviews one after another; what failed or only partly worked shows once all are done.
+    func publish(_ targets: [ReviewTarget], hub: ReviewHub, poller: PRPoller) {
+        Task {
+            let problems = await hub.publish(targets)
+            if !problems.isEmpty { publishWarning = problems.joined(separator: "\n\n") }
+            await poller.refresh()
+        }
+    }
+
     func show(_ pane: ReviewPane, for model: ReviewModel) {
         chosenPanes[model.target] = pane
         if webPageTarget == model.target { webPageTarget = nil }

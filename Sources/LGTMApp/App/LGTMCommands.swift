@@ -138,9 +138,12 @@ struct LGTMCommands: Commands {
         }
         .keyboardShortcut("a", modifiers: [.command, .shift])
         .disabled(!hasContext || !canApprove)
-        Button("Publish") { window?.publishRequested = true }
-            .keyboardShortcut("p", modifiers: [.command, .shift])
-            .disabled(!hasContext || model?.canPublish != true || model?.isBusy == true || !ownsReview)
+        let batch = window?.isPresenting == false && store.mergePrompt == nil ? hub.publishableSelection : []
+        Button(batch.isEmpty ? "Publish" : "Publish \(batch.count) Items") {
+            if batch.isEmpty { window?.publishRequested = true } else { window?.publish(batch, hub: hub, poller: poller) }
+        }
+        .keyboardShortcut("p", modifiers: [.command, .shift])
+        .disabled(batch.isEmpty && (!hasContext || model?.canPublish != true || model?.isBusy == true || !ownsReview))
         Button("Discard…") {
             if !deletedTextInFocusedField() { window?.sheet = .discard }
         }

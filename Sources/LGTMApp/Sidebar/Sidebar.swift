@@ -201,8 +201,9 @@ struct Sidebar: View {
         }
         if !reviews.isEmpty, reviews.count == items.count, reviews.allSatisfy(store.isPublishable) {
             Button(reviews.count == 1 ? "Publish" : "Publish \(reviews.count) Items", systemImage: "checkmark.seal") {
-                publish(reviews)
+                window.publish(reviews, hub: hub, poller: poller)
             }
+            .disabled(!hub.publishing.isDisjoint(with: reviews))
             Divider()
         }
         if !reviews.isEmpty, reviews.count == items.count {
@@ -283,15 +284,6 @@ struct Sidebar: View {
         }
         Divider()
         Button("Delete…", role: .destructive) { deleting = project }
-    }
-
-    /// Opens or readies a PR for each trial and draft, one after another; what failed shows once all are done.
-    private func publish(_ targets: [ReviewTarget]) {
-        Task {
-            let problems = await hub.publish(targets)
-            if !problems.isEmpty { window.publishWarning = problems.joined(separator: "\n\n") }
-            await poller.refresh()
-        }
     }
 
     private func newProject(from targets: [ReviewTarget]) {
