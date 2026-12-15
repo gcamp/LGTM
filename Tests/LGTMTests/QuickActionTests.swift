@@ -240,15 +240,15 @@ struct QuickActionTests {
         try "dirty".write(toFile: "\(foreign)/tracked", atomically: true, encoding: .utf8)
         try await git(["add", "tracked"], in: foreign)
 
-        let directory = try await QuickActionRunner.resolveDirectory(branch: "gcamp/fix", clone: clone, pushesToOrigin: true)
+        let directory = try await Worktrees.resolveDirectory(branch: "gcamp/fix", clone: clone, pushesToOrigin: true)
         let own = "\(clone)/.claude/worktrees/lgtm-gcamp-fix"
         #expect(directory == .create(path: own, branch: "lgtm/gcamp/fix", upstream: "gcamp/fix"))
-        #expect(try await QuickActionRunner.materialize(directory, clone: clone) == own)
+        #expect(try await Worktrees.materialize(directory, clone: clone) == own)
         let upstream = try await Shell.run(["git", "rev-parse", "--abbrev-ref", "@{upstream}"], in: own)
         #expect(upstream.trimmingCharacters(in: .whitespacesAndNewlines) == "origin/gcamp/fix")
         #expect(try await Shell.run(["git", "status", "--porcelain"], in: foreign).contains("A  tracked"))
 
-        let again = try await QuickActionRunner.resolveDirectory(branch: "gcamp/fix", clone: clone, pushesToOrigin: true)
+        let again = try await Worktrees.resolveDirectory(branch: "gcamp/fix", clone: clone, pushesToOrigin: true)
         #expect(again == .existing(path: own, branch: "lgtm/gcamp/fix"))
     }
 

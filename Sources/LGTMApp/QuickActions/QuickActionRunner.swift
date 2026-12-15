@@ -185,9 +185,9 @@ final class QuickActionRunner {
             clone = FilePaths.canonical(trial.repoPath)
         }
         let pushesToOrigin = subject.pullRequest != nil
-        let directory = try await resolveDirectory(branch: subject.branch, clone: clone, pushesToOrigin: pushesToOrigin)
+        let directory = try await Worktrees.resolveDirectory(branch: subject.branch, clone: clone, pushesToOrigin: pushesToOrigin)
         var problem: String?
-        if !pushesToOrigin, case .existing(let path, _) = directory, await hasUncommittedChanges(path) {
+        if !pushesToOrigin, case .existing(let path, _) = directory, !(await Worktrees.isClean(path, untracked: false)) {
             problem = "\(path) has uncommitted changes; commit or stash them first."
         }
         let details = try await QuickActionGathering.details(for: action, subject: subject)
@@ -201,7 +201,7 @@ final class QuickActionRunner {
         if let problem = plan.problem { throw QuickActionError.blocked(problem) }
         let target = plan.subject.reviewTarget
         if let running = activeRun(for: target) { throw QuickActionError.alreadyRunning(running.action.runningLabel) }
-        let directory = try await Self.materialize(plan.directory, clone: plan.clone)
+        let directory = try await Worktrees.materialize(plan.directory, clone: plan.clone)
         let name = "\(plan.action.title): \(plan.subject.title)"
         let started = try await (agentApp ?? AgentApp.preferred).start(
             message: prompt, worktree: directory, branch: plan.directory.branch, clone: plan.clone, name: name, model: model)
@@ -224,55 +224,6 @@ final class QuickActionRunner {
         let url = projects.notesURL(for: project.id)
         let notes = (try? String(contentsOf: url, encoding: .utf8)) ?? ""
         return ProjectBrief(id: project.id, name: project.name, notesPath: url.path, notes: notes)
-    }
-
-    // MARK: - Working directory
-
-    static func resolveDirectory(branch: String, clone: String, pushesToOrigin: Bool) async throws -> WorkingDirectory {
-        let state = try await cloneState(branch: branch, clone: clone)
-        return WorktreePlanner.plan(branch: branch, clone: clone, state: state, pushesToOrigin: pushesToOrigin)
-    }
-
-    /// Reads only: the worktrees, which of those the planner may pick are dirty, and the local branches.
-    private static func cloneState(branch: String, clone: String) async throws -> CloneState {
-        var state = CloneState()
-        let porcelain = try await Shell.run(["git", "worktree", "list", "--porcelain"], in: clone)
-        state.worktrees = WorktreePlanner.parse(porcelain: porcelain).map {
-            WorktreeEntry(path: FilePaths.canonical($0.path), branch: $0.branch, locked: $0.locked)
-        }
-        state.branches = WorktreePlanner.parse(refs: try await Shell.run(WorktreePlanner.refsFormat, in: clone))
-        for entry in state.worktrees where isCandidate(entry, branch: branch, clone: clone, branches: state.branches) {
-            if await hasUncommittedChanges(entry.path) { state.dirty.insert(entry.path) }
-        }
-        let parent = URL(fileURLWithPath: clone).appendingPathComponent(".claude/worktrees")
-        let existing = (try? FileManager.default.contentsOfDirectory(atPath: parent.path)) ?? []
-        state.occupied = Set(existing.map { parent.appendingPathComponent($0).path })
-        return state
-    }
-
-    /// Worktrees whose dirtiness matters: linked ones on the branch or on a branch tracking it.
-    private static func isCandidate(_ entry: WorktreeEntry, branch: String, clone: String, branches: [String: String]) -> Bool {
-        guard entry.path != clone, !entry.locked, let local = entry.branch else { return false }
-        return local == branch || branches[local] == "origin/\(branch)"
-    }
-
-    /// Untracked files don't count: they are often build output a session can work around.
-    private static func hasUncommittedChanges(_ path: String) async -> Bool {
-        let status = try? await Shell.run(["git", "status", "--porcelain", "--untracked-files=no"], in: path)
-        return status.map { !$0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty } ?? true
-    }
-
-    static func materialize(_ directory: WorkingDirectory, clone: String) async throws -> String {
-        guard case .create(let path, let branch, let upstream) = directory else { return directory.path }
-        try FileManager.default.createDirectory(
-            at: URL(fileURLWithPath: path).deletingLastPathComponent(), withIntermediateDirectories: true)
-        if let upstream {
-            try await Shell.run(["git", "fetch", "origin", upstream], in: clone)
-            try await Shell.run(["git", "worktree", "add", "--track", "-b", branch, path, "origin/\(upstream)"], in: clone)
-        } else {
-            try await Shell.run(["git", "worktree", "add", path, branch], in: clone)
-        }
-        return path
     }
 
     // MARK: - Tracking

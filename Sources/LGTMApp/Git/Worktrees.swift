@@ -80,7 +80,7 @@ enum WorktreePlanner {
     /// "lgtm/<branch>" or "lgtm/<branch>-<n>" tracking origin/<branch>: what LGTM creates when `branch` is checked out
     /// where it can't work.
     static func isOwnBranch(_ local: String, for branch: String, upstream: String?) -> Bool {
-        guard upstream == "origin/\(branch)", local.hasPrefix(ownBranchPrefix + branch) else { return false }
+        guard tracks(upstream, branch), local.hasPrefix(ownBranchPrefix + branch) else { return false }
         let suffix = local.dropFirst(ownBranchPrefix.count + branch.count)
         return suffix.isEmpty || (suffix.hasPrefix("-") && (Int(suffix.dropFirst()) ?? 0) >= 2)
     }
@@ -127,7 +127,18 @@ enum WorktreePlanner {
         guard URL(fileURLWithPath: entry.path).lastPathComponent.hasPrefix(ownWorktreePrefix), let local = entry.branch else {
             return false
         }
-        return local == branch || (local.hasPrefix(ownBranchPrefix) && state.branches[local] == "origin/\(branch)")
+        return local == branch || (local.hasPrefix(ownBranchPrefix) && tracks(state.branches[local], branch))
+    }
+
+    /// Worktrees whose dirtiness matters: linked ones on the branch or on a branch tracking it.
+    static func isCandidate(_ entry: WorktreeEntry, branch: String, clone: String, branches: [String: String]) -> Bool {
+        guard entry.path != clone, !entry.locked, let local = entry.branch else { return false }
+        return local == branch || tracks(branches[local], branch)
+    }
+
+    /// Whether `upstream` is origin's copy of `branch`.
+    static func tracks(_ upstream: String?, _ branch: String) -> Bool {
+        upstream == "origin/\(branch)"
     }
 
     private static func freePath(_ base: String, suffix: Int, taken: Set<String>) -> String {
@@ -139,5 +150,65 @@ enum WorktreePlanner {
     /// "base" for 1, "base-2" for 2.
     private static func suffixed(_ base: String, _ suffix: Int) -> String {
         suffix == 1 ? base : "\(base)-\(suffix)"
+    }
+}
+
+/// Reads, creates and removes a clone's worktrees.
+enum Worktrees {
+    /// The clone's worktrees, paths canonical, and its local branches → upstream ("" when none).
+    static func read(clone: String) async throws -> (worktrees: [WorktreeEntry], branches: [String: String]) {
+        let porcelain = try await Shell.run(["git", "worktree", "list", "--porcelain"], in: clone)
+        let worktrees = WorktreePlanner.parse(porcelain: porcelain).map {
+            WorktreeEntry(path: FilePaths.canonical($0.path), branch: $0.branch, locked: $0.locked)
+        }
+        return (worktrees, WorktreePlanner.parse(refs: try await Shell.run(WorktreePlanner.refsFormat, in: clone)))
+    }
+
+    /// No uncommitted changes, counting untracked files only if `untracked`; false when git can't tell.
+    static func isClean(_ path: String, untracked: Bool) async -> Bool {
+        let flags = untracked ? [] : ["--untracked-files=no"]
+        guard let status = try? await Shell.run(["git", "status", "--porcelain"] + flags, in: path) else { return false }
+        return status.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+    }
+
+    /// `git worktree remove` then `git branch -D`, each only when given.
+    static func removeCommands(worktree: String?, branch: String?) -> [[String]] {
+        (worktree.map { [["git", "worktree", "remove", $0]] } ?? []) + (branch.map { [["git", "branch", "-D", $0]] } ?? [])
+    }
+
+    static func remove(worktree: String?, branch: String?, in clone: String) async throws {
+        for command in removeCommands(worktree: worktree, branch: branch) { try await Shell.run(command, in: clone) }
+    }
+
+    static func resolveDirectory(branch: String, clone: String, pushesToOrigin: Bool) async throws -> WorkingDirectory {
+        let state = try await cloneState(branch: branch, clone: clone)
+        return WorktreePlanner.plan(branch: branch, clone: clone, state: state, pushesToOrigin: pushesToOrigin)
+    }
+
+    /// Reads only: the worktrees, which of those the planner may pick are dirty, and the local branches.
+    private static func cloneState(branch: String, clone: String) async throws -> CloneState {
+        var state = CloneState()
+        (state.worktrees, state.branches) = try await read(clone: clone)
+        for entry in state.worktrees where WorktreePlanner.isCandidate(entry, branch: branch, clone: clone, branches: state.branches) {
+            // Untracked files don't count: they are often build output a session can work around.
+            if !(await isClean(entry.path, untracked: false)) { state.dirty.insert(entry.path) }
+        }
+        let parent = URL(fileURLWithPath: clone).appendingPathComponent(".claude/worktrees")
+        let existing = (try? FileManager.default.contentsOfDirectory(atPath: parent.path)) ?? []
+        state.occupied = Set(existing.map { parent.appendingPathComponent($0).path })
+        return state
+    }
+
+    static func materialize(_ directory: WorkingDirectory, clone: String) async throws -> String {
+        guard case .create(let path, let branch, let upstream) = directory else { return directory.path }
+        try FileManager.default.createDirectory(
+            at: URL(fileURLWithPath: path).deletingLastPathComponent(), withIntermediateDirectories: true)
+        if let upstream {
+            try await Shell.run(["git", "fetch", "origin", upstream], in: clone)
+            try await Shell.run(["git", "worktree", "add", "--track", "-b", branch, path, "origin/\(upstream)"], in: clone)
+        } else {
+            try await Shell.run(["git", "worktree", "add", path, branch], in: clone)
+        }
+        return path
     }
 }

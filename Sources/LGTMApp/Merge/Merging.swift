@@ -37,7 +37,7 @@ struct LocalCleanup: Hashable, Sendable {
     var worktreeName: String { URL(fileURLWithPath: worktree).lastPathComponent }
 
     var commands: [[String]] {
-        [["git", "worktree", "remove", worktree], ["git", "branch", "-D", branch]]
+        Worktrees.removeCommands(worktree: worktree, branch: branch)
     }
 
     /// Only LGTM's own `<clone>/.claude/worktrees/lgtm-*` worktrees for the PR: on its branch, or on the
@@ -58,13 +58,9 @@ struct LocalCleanup: Hashable, Sendable {
     @concurrent static func find(repo: String, branch: String, headOid: String) async -> [LocalCleanup] {
         guard let found = RepoLocator.clone(of: repo) else { return [] }
         let clone = FilePaths.canonical(found)
-        guard let porcelain = try? await Shell.run(["git", "worktree", "list", "--porcelain"], in: clone),
-              let refs = try? await Shell.run(WorktreePlanner.refsFormat, in: clone) else { return [] }
-        let worktrees = WorktreePlanner.parse(porcelain: porcelain).map {
-            WorktreeEntry(path: FilePaths.canonical($0.path), branch: $0.branch)
-        }
+        guard let (worktrees, upstreams) = try? await Worktrees.read(clone: clone) else { return [] }
         var safe: [LocalCleanup] = []
-        for cleanup in candidates(branch: branch, clone: clone, worktrees: worktrees, upstreams: WorktreePlanner.parse(refs: refs))
+        for cleanup in candidates(branch: branch, clone: clone, worktrees: worktrees, upstreams: upstreams)
         where await cleanup.isSafe(headOid: headOid) {
             safe.append(cleanup)
         }
@@ -73,8 +69,7 @@ struct LocalCleanup: Hashable, Sendable {
 
     /// Clean, untracked files included, and at the PR's head (so fully pushed), so removing it loses nothing.
     func isSafe(headOid: String) async -> Bool {
-        guard let status = try? await Shell.run(["git", "status", "--porcelain"], in: worktree),
-              status.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+        guard await Worktrees.isClean(worktree, untracked: true),
               let head = try? await Shell.run(["git", "rev-parse", "HEAD"], in: worktree) else { return false }
         return head.trimmingCharacters(in: .whitespacesAndNewlines) == headOid
     }
@@ -82,7 +77,7 @@ struct LocalCleanup: Hashable, Sendable {
     /// Checks again right before, since a session may have written there since the sheet opened.
     func remove(headOid: String) async throws {
         guard await isSafe(headOid: headOid) else { throw MergeError.worktreeChanged(worktree) }
-        for command in commands { try await Shell.run(command, in: clone) }
+        try await Worktrees.remove(worktree: worktree, branch: branch, in: clone)
     }
 }
 

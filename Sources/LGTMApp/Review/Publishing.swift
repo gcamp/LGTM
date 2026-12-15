@@ -108,12 +108,8 @@ enum Publishing {
     }
 
     private static func discardTrial(_ trial: LocalTrial, options: DiscardOptions) async throws {
-        if options.removeWorktree, hasSeparateWorktree(trial) {
-            try await Shell.run(["git", "worktree", "remove", trial.worktreePath], in: trial.repoPath)
-        }
-        if options.deleteBranch {
-            try await Shell.run(["git", "branch", "-D", trial.branch], in: trial.repoPath)
-        }
+        let worktree = options.removeWorktree && hasSeparateWorktree(trial) ? trial.worktreePath : nil
+        try await Worktrees.remove(worktree: worktree, branch: options.deleteBranch ? trial.branch : nil, in: trial.repoPath)
         try TrialStore.delete(trial.id)
     }
 
