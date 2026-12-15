@@ -30,9 +30,39 @@ public enum Shell {
         case withoutClaudeSession
     }
 
-    public static let path = [
-        "\(NSHomeDirectory())/.local/bin", "/opt/homebrew/bin", "/usr/local/bin", "/usr/bin", "/bin",
-    ].joined(separator: ":")
+    /// The login shell's PATH, so git hooks find tools set up in rc files (nodenv's pnpm), then the usual tool dirs.
+    public static let path = resolvePath()
+
+    static let fallbackPath = ["\(NSHomeDirectory())/.local/bin", "/opt/homebrew/bin", "/usr/local/bin", "/usr/bin", "/bin"]
+
+    private static func resolvePath() -> String {
+        var seen = Set<String>()
+        return ((loginShellPath() ?? []) + fallbackPath).filter { !$0.isEmpty && seen.insert($0).inserted }
+            .joined(separator: ":")
+    }
+
+    /// Runs an interactive login shell once to read its PATH; nil if it fails or takes over 5 seconds.
+    static func loginShellPath() -> [String]? {
+        let marker = "__LGTM_PATH__"
+        let process = Process()
+        process.executableURL = URL(fileURLWithPath: ProcessInfo.processInfo.environment["SHELL"] ?? "/bin/zsh")
+        process.arguments = ["-ilc", "printf '\(marker)%s\(marker)' \"$PATH\""]
+        process.standardInput = FileHandle.nullDevice
+        process.standardError = FileHandle.nullDevice
+        let out = Pipe()
+        process.standardOutput = out
+        let exited = DispatchSemaphore(value: 0)
+        process.terminationHandler = { _ in exited.signal() }
+        guard (try? process.run()) != nil else { return nil }
+        guard exited.wait(timeout: .now() + 5) == .success else {
+            process.terminate()
+            return nil
+        }
+        let output = String(decoding: out.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self)
+        let parts = output.components(separatedBy: marker)
+        guard parts.count >= 3 else { return nil }
+        return parts[1].split(separator: ":").map(String.init)
+    }
 
     /// A `gh` call fails with `GitHubRateLimit.Paused`, without running, while GitHub rate-limits its budget.
     @discardableResult
