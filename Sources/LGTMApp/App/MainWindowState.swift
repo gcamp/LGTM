@@ -69,6 +69,8 @@ final class MainWindowState {
         } else if event.type == "openFile", let path = event.text,
                   let directory = hub.model(key: event.key)?.context?.workingDirectory {
             Editor.open(URL(fileURLWithPath: directory).appending(path: path).path, line: event.index)
+        } else if event.type == "source", let model = hub.model(key: event.key) {
+            loadSource(event, of: model)
         } else if event.type == "conversation", let request = event.request, let model = hub.model(key: event.key) {
             perform(request, on: model.conversation, page: page)
         } else if event.type == "upload" || event.type == "preview" {
@@ -109,6 +111,21 @@ final class MainWindowState {
         Task {
             let ok = await model.perform(request)
             if let token = request.token { page.call("actionDone", ["token": token, "ok": ok] as [String: Any]) }
+        }
+    }
+
+    /// Hands the page a file at the diff's tip; no text tells it the file couldn't be read.
+    private func loadSource(_ event: DiffWebEvent, of model: ReviewModel) {
+        guard let path = event.text else { return }
+        let context = model.context, tip = model.diff?.tip
+        Task {
+            var answer: [String: Any] = ["key": event.key ?? "", "path": path, "id": event.id ?? ""]
+            if let context, let tip, let text = try? await GitHubWork.$surface.withValue(.diff, operation: {
+                try await DiffLoader.source(of: path, at: tip, in: context)
+            }) {
+                answer["text"] = text
+            }
+            page.call("sourceDone", answer)
         }
     }
 

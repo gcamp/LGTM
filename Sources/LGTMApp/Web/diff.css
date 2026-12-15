@@ -58,7 +58,12 @@ tr.del td.code { background: var(--del-bg); } tr.del td.num { background: var(--
 tr.line:hover td.num { color: var(--fg); }
 tr.selected td { background: var(--selected) !important; }
 tr.hunk td { background: var(--hunk-bg); color: var(--muted); padding-top: 4px; padding-bottom: 4px; }
-tr.hunk td.num { background: var(--hunk-num); }
+tr.hunk td.expander { background: var(--hunk-num); padding: 0; vertical-align: middle; }
+tr.hunk td.code { vertical-align: middle; }
+.expand { display: flex; align-items: center; justify-content: center; width: 100%; height: 22px; padding: 0; border: 0;
+  background: none; color: var(--muted); cursor: pointer; }
+.expand:only-child { height: 28px; }
+.expand:hover { background: var(--accent); color: #fff; }
 tr.note td.code { color: var(--muted); font-style: italic; }
 .empty-file { padding: 8px 16px; color: var(--muted); }
 tr.comment-row > td { padding: 8px 16px 8px 110px; background: var(--side);

@@ -12,17 +12,22 @@ function parsePatch(text) {
     if (raw.startsWith("diff --git ")) {
       const names = /^diff --git a\/(.*) b\/(.*)$/.exec(raw);
       file = { path: names ? names[2] : raw.slice(11), oldPath: names ? names[1] : null, status: "M", binary: false,
-               lines: [], adds: 0, dels: 0, keyIndex: new Map(), inHunk: false, lang: null };
+               lines: [], adds: 0, dels: 0, keyIndex: new Map(), inHunk: false, lang: null,
+               nextOld: 1, nextNew: 1, source: null, waiting: null };
       files.push(file);
       continue;
     }
     if (!file) continue;
-    const hunk = /^@@ -(\d+)(?:,\d+)? \+(\d+)(?:,\d+)? @@/.exec(raw);
+    const hunk = /^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@/.exec(raw);
     if (hunk) {
       file.inHunk = true;
-      oldLine = Number(hunk[1]);
-      newLine = Number(hunk[2]);
-      file.lines.push({ kind: "hunk", text: raw });
+      const oldCount = Number(hunk[2] ?? 1), newCount = Number(hunk[4] ?? 1);
+      // An empty side's start names the line before the hunk.
+      oldLine = Number(hunk[1]) + (oldCount ? 0 : 1);
+      newLine = Number(hunk[3]) + (newCount ? 0 : 1);
+      file.lines.push({ kind: "hunk", text: raw, gapStart: file.nextNew, gapEnd: newLine - 1, offset: oldLine - newLine });
+      file.nextOld = oldLine + oldCount;
+      file.nextNew = newLine + newCount;
     } else if (!file.inHunk) {
       parseFileHeader(file, raw);
     } else if (raw[0] === "+") {
@@ -37,8 +42,19 @@ function parsePatch(text) {
       file.lines.push({ kind: "note", text: raw });
     }
   }
-  for (const f of files) f.lang = languageFor(f.path);
+  for (const f of files) {
+    f.lang = languageFor(f.path);
+    if (mayContinue(f)) f.lines.push({ kind: "hunk", tail: true, text: "", gapStart: f.nextNew, gapEnd: null, offset: f.nextOld - f.nextNew });
+  }
   return files;
+}
+
+// Git shows 3 lines of context, so fewer after the last change means the file ends there.
+function mayContinue(file) {
+  if (!file.inHunk || file.binary || file.status === "A" || file.status === "D") return false;
+  let trailing = 0;
+  for (let i = file.lines.length - 1; i >= 0 && file.lines[i].kind === "ctx"; i--) trailing++;
+  return trailing >= 3;
 }
 
 function parseFileHeader(file, raw) {
@@ -58,6 +74,100 @@ function stripPrefix(path) {
 function addLine(file, line) {
   file.keyIndex.set(line.key, file.lines.length);
   file.lines.push(line);
+}
+
+// MARK: - Expanding context
+
+// A hunk row hides new-side lines gapStart…gapEnd (null past the last hunk until the file loads); old = new + offset.
+const EXPAND_STEP = 20;
+
+function hiddenCount(gap) {
+  return gap.gapEnd == null ? Infinity : gap.gapEnd - gap.gapStart + 1;
+}
+
+function expandGap(fileIndex, lineIndex, direction) {
+  const file = state.files[fileIndex];
+  const gap = file.lines[lineIndex];
+  withSource(file, () => {
+    const { gapStart, gapEnd } = gap;
+    if (direction === "down") revealLines(file, gap, gapStart, Math.min(gapEnd, gapStart + EXPAND_STEP - 1));
+    else if (direction === "up") revealLines(file, gap, Math.max(gapStart, gapEnd - EXPAND_STEP + 1), gapEnd);
+    else revealLines(file, gap, gapStart, gapEnd);
+  });
+}
+
+// The file at the diff's tip comes from Swift once; `change` runs when it is here.
+function withSource(file, change) {
+  if (file.source) return changeLines(file, [change]);
+  if (file.waiting) return file.waiting.push(change);
+  file.waiting = [change];
+  post({ type: "source", text: file.path, id: String(state.version) });
+}
+
+function sourceDone(result) {
+  if (result.key !== state.key || result.id !== String(state.version)) return;
+  const file = state.files.find((f) => f.path === result.path);
+  if (!file || !file.waiting) return;
+  const waiting = file.waiting;
+  file.waiting = null;
+  if (result.text == null) return;
+  file.source = result.text.split("\n");
+  if (file.source[file.source.length - 1] === "") file.source.pop();
+  const tail = file.lines.find((line) => line.tail);
+  if (tail) tail.gapEnd = file.source.length;
+  if (tail && hiddenCount(tail) <= 0) file.lines.splice(file.lines.indexOf(tail), 1);
+  changeLines(file, waiting);
+}
+
+// Runs changes to a file's rows, keeping the comment selection on the same lines.
+function changeLines(file, changes) {
+  const index = state.files.indexOf(file);
+  const selection = state.selection && state.selection.file === index ? selectionKeys() : null;
+  for (const change of changes) change();
+  file.keyIndex = new Map(file.lines.flatMap((line, i) => (line.key ? [[line.key, i]] : [])));
+  if (selection) state.selection = resolveSelection(selection);
+  rerenderFileKeepingFocus(index);
+  publishOutline();
+}
+
+function gapContaining(file, line) {
+  return file.lines.find((row) => row.kind === "hunk" && row.gapStart <= line && (row.gapEnd == null || line <= row.gapEnd));
+}
+
+// Shows lines from…to of the gap, leaving a hunk row above and below for what stays hidden.
+function revealLines(file, gap, from, to) {
+  const at = file.lines.indexOf(gap);
+  from = Math.max(from, gap.gapStart);
+  to = Math.min(to, gap.gapEnd);
+  if (at < 0 || from > to) return;
+  const revealed = [];
+  for (let n = from; n <= to; n++) {
+    revealed.push({ kind: "ctx", text: file.source[n - 1] ?? "", old: n + gap.offset, new: n, key: "n" + n });
+  }
+  const keepAbove = from > gap.gapStart, keepBelow = to < gap.gapEnd;
+  const rows = [];
+  if (keepAbove && keepBelow) rows.push({ kind: "hunk", text: "", gapStart: gap.gapStart, gapEnd: from - 1, offset: gap.offset });
+  else if (keepAbove) rows.push(Object.assign(gap, { gapEnd: from - 1 }));
+  rows.push(...revealed);
+  if (keepBelow) rows.push(Object.assign(gap, { gapStart: to + 1 }));
+  file.lines.splice(at, 1, ...rows);
+}
+
+// Comments left on expanded lines expand them again in a new render.
+function revealCommentedLines() {
+  for (const comment of state.comments) {
+    const end = /^n(\d+)$/.exec(comment.endKey || "");
+    const file = end && state.files.find((f) => f.path === comment.path && !f.keyIndex.has(comment.endKey));
+    const endLine = end && Number(end[1]);
+    if (!file || !gapContaining(file, endLine)) continue;
+    const start = /^n(\d+)$/.exec(comment.startKey || "");
+    withSource(file, () => revealCommentLines(file, start ? Number(start[1]) : endLine, endLine));
+  }
+}
+
+function revealCommentLines(file, start, end) {
+  const gap = gapContaining(file, end);
+  if (gap) revealLines(file, gap, start, end);
 }
 
 function collapseLargeFiles() {
@@ -253,7 +363,12 @@ function fileBodyHTML(file, fileIndex) {
   const selection = state.selection && state.selection.file === fileIndex ? state.selection : null;
   const rows = [];
   file.lines.forEach((line, lineIndex) => {
-    if (line.kind === "hunk" || line.kind === "note") {
+    if (line.kind === "hunk") {
+      rows.push(`<tr class="hunk"><td class="expander" colspan="2">${expandersHTML(line, fileIndex, lineIndex)}</td>` +
+        `<td class="code">${escapeHTML(line.text)}</td></tr>`);
+      return;
+    }
+    if (line.kind === "note") {
       rows.push(`<tr class="${line.kind}"><td class="num"></td><td class="num"></td><td class="code">${escapeHTML(line.text)}</td></tr>`);
       return;
     }
@@ -270,6 +385,24 @@ function fileBodyHTML(file, fileIndex) {
   });
   return `<table class="diff"><colgroup><col class="c-num"><col class="c-num"><col></colgroup>` +
     `<tbody>${rows.join("")}</tbody></table>`;
+}
+
+// GitHub's buttons: all of a short gap at once, else 20 lines below the hunk above or above the hunk below.
+function expandersHTML(gap, fileIndex, lineIndex) {
+  const hidden = hiddenCount(gap);
+  if (hidden <= 0) return "";
+  if (gap.tail) return expanderHTML("down", fileIndex, lineIndex);
+  if (hidden <= EXPAND_STEP) return expanderHTML("all", fileIndex, lineIndex);
+  const down = gap.gapStart > 1 ? expanderHTML("down", fileIndex, lineIndex) : "";
+  return down + expanderHTML("up", fileIndex, lineIndex);
+}
+
+const EXPANDERS = { down: ["fold-down", "Expand down"], up: ["fold-up", "Expand up"], all: ["unfold", "Expand all"] };
+
+function expanderHTML(direction, fileIndex, lineIndex) {
+  const [icon, title] = EXPANDERS[direction];
+  return `<button class="expand" data-action="expand" data-dir="${direction}" data-f="${fileIndex}" data-l="${lineIndex}" ` +
+    `title="${title}">${octicon(icon)}</button>`;
 }
 
 function commentHTML(comment) {

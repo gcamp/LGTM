@@ -66,6 +66,18 @@ enum DiffLoader {
             source: "gh pr diff (no local clone of \(pullRequest.repo) in ~/Dev)")
     }
 
+    /// A file as of `tip`, for the page to show the lines between hunks.
+    static func source(of path: String, at tip: String, in context: ReviewContext) async throws -> String {
+        if let directory = context.pullRequest == nil ? context.workingDirectory : context.repoPath {
+            return try await Shell.run(["git", "show", "\(tip):\(path)"], in: directory)
+        }
+        guard let pullRequest = context.pullRequest else { throw ReviewError.missingTrial(context.branch) }
+        let encoded = path.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? path
+        return try await Shell.run([
+            "gh", "api", "-H", "Accept: application/vnd.github.raw", "repos/\(pullRequest.repo)/contents/\(encoded)?ref=\(tip)",
+        ])
+    }
+
     /// Where the branch is now: the local branch for a trial, GitHub's head for a PR (Claude pushes PR fixes).
     static func currentTip(of context: ReviewContext) async -> String? {
         guard let pullRequest = context.pullRequest else {

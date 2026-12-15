@@ -138,6 +138,7 @@ window.lgtm = {
     renderConversation();
     main.scrollTop = scroll;
     publishOutline();
+    revealCommentedLines();
     trackCurrentFile();
   },
   clear() {
@@ -156,6 +157,7 @@ window.lgtm = {
     applyThreads(payload);
     const after = fileSignatures();
     after.forEach((signature, index) => { if (signature !== before[index]) rerenderFileKeepingFocus(index); });
+    revealCommentedLines();
     renderConversation();
     publishOutline();
   },
@@ -191,4 +193,5 @@ window.lgtm = {
   actionDone(result) { actionDone(result); },
   uploadDone(result) { uploadDone(result); },
   previewDone(result) { previewDone(result); },
+  sourceDone(result) { sourceDone(result); },
 };
