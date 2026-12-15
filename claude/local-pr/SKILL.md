@@ -30,6 +30,12 @@ MD
 ```
 
    It joins this session's project (or the followed PR's) by itself; `projectId` in its output says which.
+
+   If it must wait for another trial or PR to merge first, snooze it, besides saying so in the body; it wakes when that one merges or closes (a trial once it's published from LGTM):
+
+```bash
+lgtm trial snooze <id> --until-trial <other trial id> --note 'pins its shared workflow'   # or --until-pr owner/name#12
+```
 5. If `projectId` is null, check for this session's other trials in no project: `lgtm trial list --session "$CLAUDE_CODE_SESSION_ID" --loose`. If there are others, or this session already opened other PRs, follow **Starting a project**.
 6. Tell the user in one line that the branch is ready for review in LGTM (and in which project, if any).
 
