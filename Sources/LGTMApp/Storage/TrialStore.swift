@@ -54,9 +54,7 @@ final class TrialStore {
         var refs = RefFiles()
         return loadRecords().map { record in
             var trial = record
-            if trial.draftPRNumber != nil, trial.draftPRRepo == nil {
-                trial.draftPRRepo = RepoLocator.originSlug(ofCheckout: trial.repoPath)
-            }
+            if trial.draftPRNumber != nil { trial.draftPRRepo = trial.draftRepo }
             return (trial, refs.contains(trial.branch, in: trial.repoPath))
         }
     }

@@ -213,9 +213,7 @@ struct Tool {
         guard wakes.count == 1 else { throw UsageError("Pass one of --until-pr, --until-trial or --until") }
         let wake: SnoozeWake
         if let text = arguments.value("until-pr") {
-            var defaultRepo = trial.draftPRRepo
-            if defaultRepo == nil { defaultRepo = await Checkout.originRepo(trial.repoPath) }
-            guard let blocker = PullRequestRef.parse(text, defaultRepo: defaultRepo) else {
+            guard let blocker = PullRequestRef.parse(text, defaultRepo: trial.draftRepo) else {
                 throw UsageError("--until-pr takes owner/repo#n, repo#n or a PR link, not \(text)")
             }
             wake = .merged(blocker)
@@ -223,9 +221,7 @@ struct Tool {
             guard blockerId != id else { throw UsageError("A trial can't wait on itself") }
             guard let blocker = try TrialRecords.record(blockerId, in: db) else { throw TrialError.notFound(blockerId) }
             // A trial that mirrors a GitHub draft already has its PR.
-            var repo = blocker.draftPRRepo
-            if blocker.draftPRNumber != nil, repo == nil { repo = await Checkout.originRepo(blocker.repoPath) }
-            if let number = blocker.draftPRNumber, let repo {
+            if let number = blocker.draftPRNumber, let repo = blocker.draftRepo {
                 wake = .merged(PullRequestRef(repo: repo, number: number))
             } else {
                 wake = .trialMerged(blockerId)
@@ -445,21 +441,6 @@ struct Checkout {
     /// origin's default branch, e.g. "origin/main", or "origin/main" when origin/HEAD isn't set.
     func defaultBase() async -> String {
         (try? await Self.git(["symbolic-ref", "--short", "refs/remotes/origin/HEAD"], in: worktreePath)) ?? "origin/main"
-    }
-
-    /// "owner/name" of the checkout's GitHub origin, for bare `repo#n` and `#n` references.
-    static func originRepo(_ path: String) async -> String? {
-        guard let url = try? await git(["remote", "get-url", "origin"], in: path) else { return nil }
-        return repo(fromRemote: url)
-    }
-
-    /// git@github.com:Owner/Name.git or https://github.com/Owner/Name → "Owner/Name".
-    static func repo(fromRemote url: String) -> String? {
-        guard let range = url.range(of: "github.com") else { return nil }
-        var path = url[range.upperBound...].drop { $0 == ":" || $0 == "/" }
-        if path.hasSuffix(".git") { path = path.dropLast(4) }
-        let parts = path.split(separator: "/")
-        return parts.count == 2 ? parts.joined(separator: "/") : nil
     }
 
     private static func git(_ args: [String], in directory: String) async throws -> String {

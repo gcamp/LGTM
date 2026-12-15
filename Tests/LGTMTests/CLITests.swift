@@ -194,9 +194,9 @@ struct ToolTests {
     }
 
     @Test func readsGitHubRemotes() {
-        #expect(Checkout.repo(fromRemote: "git@github.com:Acme/actions.git") == "Acme/actions")
-        #expect(Checkout.repo(fromRemote: "https://github.com/Acme/actions") == "Acme/actions")
-        #expect(Checkout.repo(fromRemote: "https://gitlab.com/a/b.git") == nil)
+        #expect(GitHubRemote.repo(fromURL: "git@github.com:Acme/actions.git") == "Acme/actions")
+        #expect(GitHubRemote.repo(fromURL: "https://github.com/Acme/actions") == "Acme/actions")
+        #expect(GitHubRemote.repo(fromURL: "https://gitlab.com/a/b.git") == nil)
     }
 
     @Test func printsHelp() async {

@@ -176,8 +176,7 @@ enum ReviewerDestination: Hashable {
     /// The repo whose people can be asked, for search; nil for a trial with no GitHub origin.
     static func repo(of context: ReviewContext) -> String? {
         if let pullRequest = context.pullRequest { return pullRequest.repo }
-        guard let trial = context.trial else { return nil }
-        return trial.draftPRRepo ?? RepoLocator.originSlug(ofCheckout: trial.repoPath)
+        return context.trial?.draftRepo
     }
 }
 

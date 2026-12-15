@@ -45,7 +45,7 @@ enum Publishing {
     }
 
     private static func publishTrial(_ trial: LocalTrial, context: ReviewContext) async throws -> URL? {
-        let repo = trial.draftPRRepo ?? RepoLocator.originSlug(ofCheckout: trial.repoPath)
+        let repo = trial.draftRepo
         // Picked in the inspector after the context was resolved, so read from the record.
         let reviewers = TrialStore.record(trial.id)?.reviewers ?? trial.reviewers ?? []
         try await Shell.run(["git", "push", "-u", "origin", trial.branch], in: trial.repoPath)
