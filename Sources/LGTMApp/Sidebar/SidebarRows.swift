@@ -326,6 +326,7 @@ struct ItemRow: View {
         // Faded white on the accent highlight looks washed out, so a selected row keeps full strength.
         .opacity(isSelected ? 1 : isHandled ? 0.6 : snooze != nil ? 0.7 : 1)
         .onHover { isHovered = $0 }
+        .sidebarRowContent()
     }
 
     private var snooze: SnoozeRecord? { store.snooze(for: item.target) }
@@ -437,5 +438,13 @@ struct InboxZeroRow: View {
             try? await Task.sleep(for: .milliseconds(250))
             bounces += 1
         }
+    }
+}
+
+extension View {
+    /// The List recycles a removed row's cell for the row sliding into its place; its slide must not cross-fade
+    /// the old content into the new, which can freeze halfway and leave both drawn on top of each other.
+    func sidebarRowContent() -> some View {
+        transaction { $0.animation = nil }
     }
 }
