@@ -156,7 +156,7 @@ struct QuickActionPlan: Hashable, Sendable {
 }
 
 /// A quick action's background session, a row of `quick_action_runs`.
-struct QuickActionRun: Codable, Hashable, Identifiable, Sendable {
+struct QuickActionRun: AgentOwned, Codable, Hashable, Identifiable, Sendable {
     enum Phase: String, Codable, Sendable { case working, blocked, finished, ended }
 
     var id: String { jobId }
@@ -177,7 +177,6 @@ struct QuickActionRun: Codable, Hashable, Identifiable, Sendable {
     /// The app running the session, whose thread id `jobId` is for T3; nil for runs recorded before T3, all Claude.
     var app: AgentApp? = nil
 
-    var owner: AgentApp { app ?? .claude }
     var isActive: Bool { phase == .working || phase == .blocked }
 
     var statusTitle: String {
@@ -346,14 +345,8 @@ final class QuickActionRunner {
         if let running = activeRun(for: target) { throw QuickActionError.alreadyRunning(running.action.runningLabel) }
         let directory = try await Self.materialize(plan.directory, clone: plan.clone)
         let name = "\(plan.action.title): \(plan.subject.title)"
-        let started: BackgroundRun
-        switch agentApp ?? AgentApp.preferred {
-        case .claude:
-            started = try await BackgroundSessions.start(
-                message: prompt, worktree: directory, branch: plan.directory.branch, clone: plan.clone, name: name, model: model)
-        case .t3:
-            started = try await T3Threads.start(message: prompt, worktree: directory, clone: plan.clone, title: name, model: model)
-        }
+        let started = try await (agentApp ?? AgentApp.preferred).start(
+            message: prompt, worktree: directory, branch: plan.directory.branch, clone: plan.clone, name: name, model: model)
         let project = project(for: plan.subject)
         if let project, let sessionId = started.sessionId {
             projects.addSession(sessionId, to: project.id)

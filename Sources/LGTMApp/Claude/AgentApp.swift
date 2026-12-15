@@ -36,10 +36,32 @@ enum AgentApp: String, Codable, CaseIterable, Hashable, Sendable {
         }
     }
 
+    /// Starts a session in this app whose first turn is `message`, working in `worktree` of `clone`.
+    func start(
+        message: String, worktree: String, branch: String, clone: String, name: String, model: String?
+    ) async throws -> BackgroundRun {
+        switch self {
+        case .claude:
+            try await BackgroundSessions.start(
+                message: message, worktree: worktree, branch: branch, clone: clone, name: name, model: model)
+        case .t3:
+            try await T3Threads.start(message: message, worktree: worktree, clone: clone, title: name, model: model)
+        }
+    }
+
     /// The app new runs start in.
     static var preferred: AgentApp {
         UserDefaults.standard.string(forKey: Preferences.agentAppKey).flatMap(AgentApp.init(rawValue:)) ?? .claude
     }
+}
+
+/// A record of agent work whose `app` is nil when it was saved before T3, all Claude.
+protocol AgentOwned {
+    var app: AgentApp? { get }
+}
+
+extension AgentOwned {
+    var owner: AgentApp { app ?? .claude }
 }
 
 /// Opens a session in the app that owns it.

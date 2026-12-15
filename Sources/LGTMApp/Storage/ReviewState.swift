@@ -46,14 +46,13 @@ struct FollowUp: Codable, Hashable, Identifiable, Sendable {
 }
 
 /// A `claude --bg` session or T3 thread LGTM started or resumed for a review.
-struct BackgroundRun: Codable, Hashable, Sendable {
+struct BackgroundRun: AgentOwned, Codable, Hashable, Sendable {
     var jobId: String           // the short id `claude attach/logs/stop` take, or the T3 thread id
     var sessionId: String?
     var directory: String
     var resumed: Bool
     var app: AgentApp? = nil    // nil for runs recorded before T3, all Claude
 
-    var owner: AgentApp { app ?? .claude }
     /// The T3 thread the run is, if it is one.
     var threadId: String? { owner == .t3 ? jobId : nil }
 }

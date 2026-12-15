@@ -97,13 +97,8 @@ struct LiveSessionDelivery: ReviewDelivery {
         let text = message + "\n\n" + ReviewFormatter.newSessionNote(for: context)
         let name = "\(AppName.display) review of \(context.branch)"
         let clone = context.repoPath ?? directory
-        switch AgentApp.preferred {
-        case .claude:
-            return try await BackgroundSessions.start(
-                message: text, worktree: directory, branch: context.branch, clone: clone, name: name)
-        case .t3:
-            return try await T3Threads.start(message: text, worktree: directory, clone: clone, title: name, model: nil)
-        }
+        return try await AgentApp.preferred.start(
+            message: text, worktree: directory, branch: context.branch, clone: clone, name: name, model: nil)
     }
 
     /// The T3 thread behind the context's session, or behind the live session found for it, which T3 runs.
