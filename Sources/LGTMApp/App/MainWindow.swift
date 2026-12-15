@@ -18,7 +18,7 @@ struct MainWindow: View {
     var body: some View {
         @Bindable var hub = hub
         NavigationSplitView {
-            Sidebar(selection: $hub.selectedItems)
+            Sidebar(selection: $hub.selectedItems, window: window)
                 .navigationSplitViewColumnWidth(min: 230, ideal: 290, max: 420)
         } detail: {
             detail

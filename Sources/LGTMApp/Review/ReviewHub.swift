@@ -255,6 +255,32 @@ final class ReviewHub {
         tips[target] = nil
     }
 
+    /// Lists the PR a trial or draft became in its place, though search lags; nil when it can't be built.
+    func published(_ target: ReviewTarget, context: ReviewContext, at url: URL) -> RemotePR? {
+        finished(target)
+        let listed = Publishing.pullRequestRef(url).flatMap { store.listedPR(.pullRequest(repo: $0.repo, number: $0.number)) }
+        guard let pr = RemotePR.published(at: url, context: context, listed: listed) else { return nil }
+        store.notePublished(pr)
+        Task { await refetchAfterPublish(pr.target) }
+        return pr
+    }
+
+    /// Publishes each in turn; returns why any failed or only partly worked.
+    func publish(_ targets: [ReviewTarget]) async -> [String] {
+        var problems: [String] = []
+        for target in targets {
+            let model = model(for: target)
+            guard let (url, warning) = await model.publish(), let context = model.context else {
+                let title = store.sidebarItem(target)?.title ?? target.storageKey
+                problems.append("\(title): \(model.errorMessage ?? "not published")")
+                continue
+            }
+            _ = published(target, context: context, at: url)
+            if let warning { problems.append(warning) }
+        }
+        return problems
+    }
+
     /// GitHub requests CODEOWNERS and auto-assigned teams a moment after a PR opens, after the first fetch saw none.
     func refetchAfterPublish(_ target: ReviewTarget) async {
         for delay in [3, 10] {

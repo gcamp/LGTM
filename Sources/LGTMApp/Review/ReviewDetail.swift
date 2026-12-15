@@ -310,13 +310,9 @@ struct ReviewDetail: View {
     /// Opens the published PR in place of the trial or draft, listed at once though search lags.
     private func publish() async {
         let target = model.target
-        guard let context = model.context, let (url, warning) = await model.publish() else { return }
-        hub.finished(target)
-        let listed = Publishing.pullRequestRef(url).flatMap { store.listedPR(.pullRequest(repo: $0.repo, number: $0.number)) }
-        if let pr = RemotePR.published(at: url, context: context, listed: listed) {
-            store.notePublished(pr)
+        guard let (url, warning) = await model.publish(), let context = model.context else { return }
+        if let pr = hub.published(target, context: context, at: url) {
             hub.selection = pr.target
-            Task { await hub.refetchAfterPublish(pr.target) }
         } else {
             openURL(url)
         }

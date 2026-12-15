@@ -559,12 +559,14 @@ final class ReviewModel {
     }
 
     /// The PR's URL once published, and a warning when it was published but something after failed.
+    /// Resolves the context first when the review was never opened, as when publishing from the sidebar.
     func publish() async -> (url: URL, warning: String?)? {
-        guard let context else { return nil }
         isBusy = true
         isPublishing = true
         defer { isBusy = false; isPublishing = false }
         do {
+            if context == nil { context = try await ReviewContext.resolve(target) }
+            guard let context else { return nil }
             return try await Publishing.publish(context).map { ($0, nil) }
         } catch PublishingError.reviewersNotRequested(let logins, let url?, let message) {
             return (url, PublishingError.reviewersNotRequested(logins, url: url, message).description)
