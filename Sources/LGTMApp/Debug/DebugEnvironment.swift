@@ -14,6 +14,8 @@ enum DebugEnvironment {
 
     /// LGTM_DEBUG_WIDTH=<pt>: the main window's width, e.g. 1000 for its minimum.
     static var width: Double { number("LGTM_DEBUG_WIDTH") ?? 1500 }
+    /// LGTM_DEBUG_HEIGHT=<pt>: the main window's height, e.g. 2400 to see a project's long notes whole.
+    static var height: Double { number("LGTM_DEBUG_HEIGHT") ?? 920 }
     /// LGTM_DEBUG_COMMENT=<text>: the comment typed on a trial's diff.
     static var comment: String { values["LGTM_DEBUG_COMMENT"] ?? "Simulated comment" }
     /// LGTM_DEBUG_FIND=<text>: a review snapshot also finds <text>, steps to the next comment and folds a file with Space.

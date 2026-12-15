@@ -120,7 +120,7 @@ enum ReviewDebug {
         }
         hub.selection = target
         let state = MainWindowState()
-        let window = DebugSnapshot.window(app.mainWindow(state), size: NSSize(width: DebugEnvironment.width, height: 920))
+        let window = DebugSnapshot.window(app.mainWindow(state), size: NSSize(width: DebugEnvironment.width, height: DebugEnvironment.height))
         let model = hub.model(for: target)
         try await DebugSnapshot.wait(seconds: 60) { (model.diff != nil && !model.files.isEmpty) || model.errorMessage != nil }
         guard model.diff != nil else { throw DebugError.failed(model.errorMessage ?? "no diff") }

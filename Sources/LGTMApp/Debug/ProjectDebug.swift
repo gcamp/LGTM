@@ -99,7 +99,7 @@ enum ProjectDebug {
             app.hub.selectedProject = projectId
             if let search = DebugEnvironment.search { app.hub.sidebarQuery = search }
             let root = app.mainWindow(MainWindowState())
-            let window = DebugSnapshot.window(root)
+            let window = DebugSnapshot.window(root, size: NSSize(width: DebugEnvironment.width, height: DebugEnvironment.height))
             await app.hub.refresh()
             try await Task.sleep(for: .seconds(2))
             try await DebugSnapshot.capture(window, name: "project")

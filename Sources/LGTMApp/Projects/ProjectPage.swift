@@ -100,9 +100,11 @@ struct ProjectPage: View {
                     .foregroundStyle(.secondary)
             } else {
                 MarkdownView(markdown: notes)
-                    .padding(14)
+                    .padding(.horizontal, 22)
+                    .padding(.vertical, 20)
                     .frame(maxWidth: .infinity, alignment: .leading)
-                    .background(.background.secondary, in: .rect(cornerRadius: 8))
+                    .background(.background.secondary, in: .rect(cornerRadius: 10))
+                    .overlay { RoundedRectangle(cornerRadius: 10).strokeBorder(.separator.opacity(0.6)) }
             }
         }
     }
@@ -226,132 +228,5 @@ private struct MergedRow: View {
                     .foregroundStyle(.secondary)
             }
         }
-    }
-}
-
-/// Renders the block structure NOTES.md uses (headings, lists, code, quotes, paragraphs) with inline markdown inside.
-struct MarkdownView: View {
-    let markdown: String
-
-    var body: some View {
-        LazyVStack(alignment: .leading, spacing: 8) {
-            ForEach(Array(MarkdownCache.blocks(markdown).enumerated()), id: \.offset) { _, block in
-                view(for: block)
-            }
-        }
-        .textSelection(.enabled)
-    }
-
-    @ViewBuilder private func view(for block: MarkdownBlock) -> some View {
-        switch block {
-        case .heading(let level, let text):
-            Text(MarkdownCache.inline(text))
-                .font(level == 1 ? .title2.weight(.semibold) : level == 2 ? .title3.weight(.semibold) : .headline)
-                .padding(.top, level <= 2 ? 6 : 2)
-        case .paragraph(let text):
-            Text(MarkdownCache.inline(text))
-        case .bullet(let indent, let marker, let text):
-            HStack(alignment: .firstTextBaseline, spacing: 6) {
-                Text(marker).foregroundStyle(.secondary)
-                Text(MarkdownCache.inline(text))
-            }
-            .padding(.leading, CGFloat(indent) * 16)
-        case .quote(let text):
-            Text(MarkdownCache.inline(text))
-                .foregroundStyle(.secondary)
-                .padding(.leading, 10)
-                .overlay(alignment: .leading) { Rectangle().fill(.quaternary).frame(width: 3) }
-        case .code(let text):
-            Text(text)
-                .font(.callout.monospaced())
-                .padding(8)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .background(.quaternary.opacity(0.5), in: .rect(cornerRadius: 6))
-        case .rule:
-            Divider()
-        }
-    }
-}
-
-/// Parsed notes and inline markdown by their text, so a page opened again doesn't parse them again.
-@MainActor
-enum MarkdownCache {
-    private static var documents: [String: [MarkdownBlock]] = [:]
-    private static var inlines: [String: AttributedString] = [:]
-    private static let limit = 4000
-
-    static func blocks(_ markdown: String) -> [MarkdownBlock] {
-        if let blocks = documents[markdown] { return blocks }
-        if documents.count >= limit / 100 { documents = [:] }
-        let blocks = MarkdownBlock.parse(markdown)
-        documents[markdown] = blocks
-        return blocks
-    }
-
-    static func inline(_ text: String) -> AttributedString {
-        if let string = inlines[text] { return string }
-        if inlines.count >= limit { inlines = [:] }
-        let string = AttributedString(inlineMarkdown: text)
-        inlines[text] = string
-        return string
-    }
-}
-
-enum MarkdownBlock: Hashable {
-    case heading(Int, String)
-    case paragraph(String)
-    case bullet(indent: Int, marker: String, String)
-    case quote(String)
-    case code(String)
-    case rule
-
-    static func parse(_ markdown: String) -> [MarkdownBlock] {
-        var blocks: [MarkdownBlock] = []
-        var paragraph: [String] = []
-        var code: [String]?
-        for rawLine in markdown.components(separatedBy: "\n") {
-            let line = rawLine.trimmingCharacters(in: .whitespaces)
-            if line.hasPrefix("```") {
-                if let open = code {
-                    blocks.append(.code(open.joined(separator: "\n")))
-                    code = nil
-                } else {
-                    flush(&paragraph, into: &blocks)
-                    code = []
-                }
-                continue
-            }
-            if code != nil {
-                code?.append(rawLine)
-                continue
-            }
-            if let block = singleLineBlock(rawLine, trimmed: line) {
-                flush(&paragraph, into: &blocks)
-                if let block { blocks.append(block) }
-            } else {
-                paragraph.append(line)
-            }
-        }
-        if let code { blocks.append(.code(code.joined(separator: "\n"))) }
-        flush(&paragraph, into: &blocks)
-        return blocks
-    }
-
-    /// A line that stands as its own block; `.some(nil)` for a blank line, which only ends a paragraph.
-    private static func singleLineBlock(_ raw: String, trimmed line: String) -> MarkdownBlock?? {
-        if line.isEmpty { return .some(nil) }
-        if let match = line.firstMatch(of: /^(#{1,6})\s+(.*)$/) { return .heading(match.1.count, String(match.2)) }
-        if line == "---" || line == "***" { return .rule }
-        if line.hasPrefix(">") { return .quote(String(line.dropFirst()).trimmingCharacters(in: .whitespaces)) }
-        let indent = raw.prefix { $0 == " " }.count / 2
-        if let match = line.firstMatch(of: /^[-*+]\s+(.*)$/) { return .bullet(indent: indent, marker: "•", String(match.1)) }
-        if let match = line.firstMatch(of: /^(\d+[.)])\s+(.*)$/) { return .bullet(indent: indent, marker: String(match.1), String(match.2)) }
-        return nil
-    }
-
-    private static func flush(_ paragraph: inout [String], into blocks: inout [MarkdownBlock]) {
-        guard !paragraph.isEmpty else { return }
-        blocks.append(.paragraph(paragraph.joined(separator: " ")))
-        paragraph = []
     }
 }
