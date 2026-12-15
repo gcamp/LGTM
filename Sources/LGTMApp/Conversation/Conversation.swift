@@ -322,9 +322,6 @@ struct UnconfirmedChanges {
 @MainActor
 @Observable
 final class ConversationModel {
-    /// Debug runs print the `gh` commands that would change GitHub instead of running them.
-    static var dryRun = false
-
     private(set) var conversation: PRConversation? {
         didSet { if let conversation, conversation != oldValue { onUpdate?(conversation) } }
     }
@@ -433,7 +430,7 @@ final class ConversationModel {
         let change = unconfirmed.begin(mutations, on: subject)
         for mutation in mutations {
             do {
-                try await Self.run(mutation, dryRun: Self.dryRun)
+                try await Self.run(mutation, dryRun: GitHubWrites.dryRun)
             } catch {
                 unconfirmed.drop(change)
                 actionError = "Couldn't \(mutation.verb): \(error.userMessage)"
@@ -442,13 +439,13 @@ final class ConversationModel {
             }
         }
         unconfirmed.landed(change, fetchesStarted: fetchesStarted)
-        if !Self.dryRun { await reload() }
+        if !GitHubWrites.dryRun { await reload() }
         return true
     }
 
     @concurrent static func run(_ mutation: ConversationMutation, dryRun: Bool) async throws {
         if dryRun {
-            print("dry run: \(Shell.displayLine(mutation.arguments))\(mutation.input.map { " <<< \($0)" } ?? "")")
+            GitHubWrites.printSkipped(mutation.arguments, stdin: mutation.input)
             return
         }
         let output = try await Shell.run(mutation.arguments, stdin: mutation.input)

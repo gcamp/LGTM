@@ -9,8 +9,6 @@ final class InboxPoller {
     private(set) var isRefreshing = false
     private(set) var lastError: String?
 
-    /// Prints the `gh` commands for read and done instead of running them, for debug runs on the real account.
-    @ObservationIgnored var dryRun = false
     /// Whether the last poll got a new list rather than a 304.
     @ObservationIgnored private(set) var lastPollChanged = false
     @ObservationIgnored private let store: AppStore
@@ -253,7 +251,7 @@ final class InboxPoller {
     }
 
     private func saveDone() {
-        guard !dryRun else { return }
+        guard !GitHubWrites.dryRun else { return }
         InboxDoneMarks.save(overrides.done)
     }
 
@@ -281,8 +279,8 @@ final class InboxPoller {
     }
 
     private func send(_ command: [String]) async -> Bool {
-        if dryRun {
-            print("dry run: \(command.joined(separator: " "))")
+        if GitHubWrites.dryRun {
+            GitHubWrites.printSkipped(command)
             return true
         }
         do {

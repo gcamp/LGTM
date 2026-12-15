@@ -39,9 +39,6 @@ final class MergeModel {
         case loading, ready, merging(auto: Bool), done(String), failed(String)
     }
 
-    /// Debug runs print the commands instead of running them.
-    static var dryRun = false
-
     let prompt: MergePrompt
     private(set) var info: MergeInfo?
     private(set) var cleanups: [LocalCleanup] = []
@@ -102,8 +99,8 @@ final class MergeModel {
         guard let info, let request = request(auto: auto) else { return }
         phase = .merging(auto: auto)
         do {
-            if Self.dryRun {
-                print("would run: \(request.display)")
+            if GitHubWrites.dryRun {
+                GitHubWrites.printSkipped(request.arguments)
             } else {
                 try await Shell.run(request.arguments)
             }
@@ -127,14 +124,14 @@ final class MergeModel {
             }
         }
         closesItself = cleanedUp
-        phase = .done(Self.dryRun ? message + " (dry run)" : message)
-        if !Self.dryRun { await poller.refresh() }
+        phase = .done(GitHubWrites.dryRun ? message + " (dry run)" : message)
+        if !GitHubWrites.dryRun { await poller.refresh() }
     }
 
     /// What to tell the user, and whether the worktree is gone.
     private func remove(_ cleanup: LocalCleanup, headOid: String) async -> (String, Bool) {
-        if Self.dryRun {
-            for command in cleanup.commands { print("would run in \(cleanup.clone): \(command.joined(separator: " "))") }
+        if GitHubWrites.dryRun {
+            for command in cleanup.commands { GitHubWrites.printSkipped(command, in: cleanup.clone) }
             return ("Removed \(cleanup.worktreeName).", true)
         }
         do {
@@ -185,7 +182,7 @@ struct MergeSheet: View {
         .waitTelemetry(.merge, subject: model.prompt.id, ready: model.phase != .loading, failed: model.hasFailed)
         .task(id: model.didMerge) {
             guard model.didMerge else { return }
-            if !MergeModel.dryRun { NSSound(named: "Glass")?.play() }
+            if !GitHubWrites.dryRun { NSSound(named: "Glass")?.play() }
             try? await Task.sleep(for: .milliseconds(150))
             celebrations += 1
         }

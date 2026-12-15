@@ -184,9 +184,6 @@ enum ReviewerDestination: Hashable {
 @MainActor
 @Observable
 final class ReviewersModel {
-    /// Debug runs print the `gh` commands that would change reviewers instead of running them.
-    static var dryRun = false
-
     private(set) var held: [String] = []
     private(set) var changes: [ReviewerChange] = []
     private(set) var claude: [ReviewerCandidate] = []
@@ -320,14 +317,14 @@ final class ReviewersModel {
         let batch = change.isAdd ? changes.filter { $0.isAdd && !sent.contains($0) } : [change]
         sent.formUnion(batch)
         do {
-            try await Self.perform(batch, on: ref, dryRun: Self.dryRun, run: runCommand)
+            try await Self.perform(batch, on: ref, dryRun: GitHubWrites.dryRun, run: runCommand)
         } catch {
             settle(batch)
             let logins = batch.map(\.login).formatted(.list(type: .and))
             errorMessage = "Couldn't \(change.verb) \(logins): \(error.userMessage)"
             return
         }
-        guard !Self.dryRun else { return }
+        guard !GitHubWrites.dryRun else { return }
         await refresh()
         settle(batch)
     }
@@ -353,7 +350,7 @@ final class ReviewersModel {
             return
         }
         if dryRun {
-            print("dry run: \(Shell.displayLine(args))")
+            GitHubWrites.printSkipped(args)
         } else {
             try await run(args)
         }

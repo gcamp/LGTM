@@ -6,7 +6,7 @@ import SwiftUI
 @MainActor
 enum MergeDebug {
     static func run(_ command: String, app: DebugApp) async -> Bool {
-        MergeModel.dryRun = true
+        GitHubWrites.dryRun = true
         if command == "recent-merges" {
             await app.loadProjectState()
             for item in await RecentMerges.load() {

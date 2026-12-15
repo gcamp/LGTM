@@ -14,7 +14,7 @@ enum LiveActionsDebug {
             print("live-actions writes to \(repo); set LGTM_DEBUG_LIVE=1 to run it")
             return true
         }
-        ConversationModel.dryRun = false
+        GitHubWrites.dryRun = false
         var run = LiveRun()
         do {
             try await run.setUp()

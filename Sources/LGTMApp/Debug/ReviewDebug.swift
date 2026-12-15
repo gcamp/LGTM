@@ -110,8 +110,7 @@ enum ReviewDebug {
     private static func snapshot(_ target: ReviewTarget, app: DebugApp) async throws {
         let store = app.store
         let hub = app.hub
-        ConversationModel.dryRun = true
-        ReviewersModel.dryRun = true
+        GitHubWrites.dryRun = true
         ReviewModel.keepsPicksInMemory = true
         store.replyStore.start()
         await app.loadProjectState()

@@ -6,7 +6,7 @@ import SwiftUI
 @MainActor
 enum ReviewerDebug {
     static func run(_ command: String, app: DebugApp) async -> Bool {
-        ReviewersModel.dryRun = true
+        GitHubWrites.dryRun = true
         if let target = DebugCommands.target(in: command, after: "reviewers:") {
             await printReviewers(target)
         } else if let target = DebugCommands.target(in: command, after: "snapshot:reviewers:") {

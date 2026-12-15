@@ -20,7 +20,7 @@ enum InboxDebug {
     private static func printInbox(_ app: DebugApp) async {
         let inbox = app.inbox
         let store = app.store
-        inbox.dryRun = true
+        GitHubWrites.dryRun = true
         let start = Date.now
         await inbox.refresh()
         if let error = inbox.lastError { return print("error: \(error)") }
@@ -49,10 +49,7 @@ enum InboxDebug {
     private static func snapshot(_ app: DebugApp) async {
         let store = app.store
         let inbox = app.inbox
-        inbox.dryRun = true
-        ConversationModel.dryRun = true
-        ReviewersModel.dryRun = true
-        MergeModel.dryRun = true
+        GitHubWrites.dryRun = true
         do {
             await app.loadProjectState()
             print(
@@ -150,10 +147,7 @@ enum InboxDebug {
 
     /// Only the actions part of `snapshot:inbox`, for iterating on it.
     private static func snapshotActionsOnly(_ app: DebugApp) async {
-        app.inbox.dryRun = true
-        ConversationModel.dryRun = true
-        ReviewersModel.dryRun = true
-        MergeModel.dryRun = true
+        GitHubWrites.dryRun = true
         await app.inbox.refresh()
         do {
             try await snapshotActions(app)
@@ -364,7 +358,7 @@ enum InboxDebug {
     /// request to GitHub blocked. Run it from a copy of LGTM.app so the web view is signed in.
     private static func dumpShelf(_ app: DebugApp) async {
         let inbox = app.inbox
-        inbox.dryRun = true
+        GitHubWrites.dryRun = true
         await inbox.refresh()
         guard let item = app.store.inbox.first(where: { !$0.unread && $0.kind == .pullRequest }) else { return print("no read PR thread") }
         let browser = GitHubBrowser()
