@@ -87,26 +87,12 @@ struct LGTMCommands: Commands {
             navigation
         }
         CommandMenu("Inbox") {
-            let items = selectedInbox
-            Button("Open") { if let item = items.first { hub.openInbox(item.id) } }
-                .disabled(items.count != 1)
-            Button("Open in Browser") { items.forEach { inbox.openInBrowser($0) } }
-                .keyboardShortcut(items.isEmpty ? nil : Self.openInBrowserShortcut)
-                .disabled(items.isEmpty)
-            Button("Mark as Read") { inbox.markRead(items) }
-                .keyboardShortcut("u", modifiers: [.command, .shift])
-                .disabled(!items.contains(where: \.unread))
-            Button("Mark as Done") { inbox.markDone(items) }
-                .keyboardShortcut("d", modifiers: [.command, .shift])
-                .disabled(items.isEmpty)
+            InboxActions(items: selectedInbox, open: hub.openInbox, placement: .mainMenu).environment(inbox)
             Divider()
             Button("Mark All as Done…") { hub.confirmingAllInboxDone = true }
                 .disabled(window == nil || window?.isPresenting == true || store.inboxList.isEmpty)
         }
     }
-
-    /// Shared with the Review menu, which only takes it while no notification is selected.
-    private static let openInBrowserShortcut = KeyboardShortcut("o", modifiers: [.command, .shift])
 
     /// The menu takes ⌘⌫ before a focused text field does: typed there, it deletes to the line's start as usual instead.
     private func deletedTextInFocusedField() -> Bool {
@@ -173,7 +159,7 @@ struct LGTMCommands: Commands {
             .keyboardShortcut("m", modifiers: [.command, .shift])
             .disabled(mergeable == nil)
         Button("Open in Browser") { if let model { window?.openInBrowser(model) } }
-            .keyboardShortcut(selectedInbox.isEmpty ? Self.openInBrowserShortcut : nil)
+            .keyboardShortcut(selectedInbox.isEmpty ? InboxActions.openInBrowserShortcut : nil)
             .disabled(model?.context?.pullRequest == nil)
         CopyMenu(
             items: window?.isPresenting == false ? (model.flatMap { store.sidebarItem($0.target) }).map { [$0] } ?? [] : [],

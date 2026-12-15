@@ -138,22 +138,46 @@ struct InboxRowText: View {
     }
 }
 
-/// Open / Open in Browser / Mark as Read / Mark as Done, for context menus. `open` shows a thread in the main window.
+/// Open / Open in Browser / Mark as Read / Mark as Done, for context menus, the inbox detail and the Inbox menu.
+/// `open` shows a thread in the main window.
 struct InboxActions: View {
+    enum Placement { case contextMenu, detail, mainMenu }
+
+    /// Shared with the Review menu, which only takes it while no notification is selected.
+    static let openInBrowserShortcut = KeyboardShortcut("o", modifiers: [.command, .shift])
+
     @Environment(InboxPoller.self) private var inbox
     let items: [InboxItem]
     let open: (InboxItem.ID) -> Void
+    var placement = Placement.contextMenu
 
     var body: some View {
-        if items.count == 1, let item = items.first {
-            Button("Open", systemImage: "macwindow") { open(item.id) }
+        if placement == .mainMenu || items.count == 1 {
+            Button { if let item = items.first { open(item.id) } } label: { title("Open", icon: "macwindow") }
+                .keyboardShortcut(placement == .detail ? .defaultAction : nil)
+                .disabled(items.count != 1)
         }
-        Button(items.count == 1 ? "Open in Browser" : "Open All in Browser", systemImage: "safari") {
-            items.forEach { inbox.openInBrowser($0) }
+        Button { items.forEach { inbox.openInBrowser($0) } } label: {
+            title(items.count > 1 ? "Open All in Browser" : "Open in Browser", icon: "safari")
         }
-        Button("Mark as Read", systemImage: "envelope.open") { inbox.markRead(items) }
+        .keyboardShortcut(placement == .mainMenu && !items.isEmpty ? Self.openInBrowserShortcut : nil)
+        .disabled(items.isEmpty)
+        Button { inbox.markRead(items) } label: { title("Mark as Read", icon: "envelope.open") }
+            .keyboardShortcut(placement == .mainMenu ? KeyboardShortcut("u", modifiers: [.command, .shift]) : nil)
             .disabled(!items.contains(where: \.unread))
-        Button("Mark as Done", systemImage: "checkmark") { inbox.markDone(items) }
+        Button { inbox.markDone(items) } label: { title("Mark as Done", icon: "checkmark") }
+            .keyboardShortcut(placement == .mainMenu ? KeyboardShortcut("d", modifiers: [.command, .shift]) : nil)
+            .disabled(items.isEmpty)
+    }
+
+    /// Only context menus show icons.
+    @ViewBuilder
+    private func title(_ text: String, icon: String) -> some View {
+        if placement == .contextMenu {
+            Label(text, systemImage: icon)
+        } else {
+            Text(text)
+        }
     }
 }
 
@@ -301,7 +325,6 @@ struct InboxSidebarRow: View {
 
 /// The main window's detail when notifications are selected but none is open.
 struct InboxDetail: View {
-    @Environment(InboxPoller.self) private var inbox
     @Environment(ReviewHub.self) private var hub
     let items: [InboxItem]
 
@@ -327,14 +350,7 @@ struct InboxDetail: View {
 
     private var actions: some View {
         HStack {
-            if items.count == 1, let item = items.first {
-                Button("Open") { hub.openInbox(item.id) }
-                    .keyboardShortcut(.defaultAction)
-            }
-            Button(items.count == 1 ? "Open in Browser" : "Open All in Browser") { items.forEach { inbox.openInBrowser($0) } }
-            Button("Mark as Read") { inbox.markRead(items) }
-                .disabled(!items.contains(where: \.unread))
-            Button("Mark as Done") { inbox.markDone(items) }
+            InboxActions(items: items, open: hub.openInbox, placement: .detail)
         }
     }
 
