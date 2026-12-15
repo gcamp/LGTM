@@ -15,14 +15,7 @@ struct MenuContentView: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            if let error = store.lastError {
-                Label(error, systemImage: "exclamationmark.triangle.fill")
-                    .font(.callout)
-                    .foregroundStyle(.orange)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(10)
-                Divider()
-            }
+            StatusErrors()
             ScrollView {
                 VStack(alignment: .leading, spacing: 8) {
                     if showsInbox { InboxMenuSection(open: openNotification) }

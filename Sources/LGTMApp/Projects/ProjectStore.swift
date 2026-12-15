@@ -13,6 +13,8 @@ final class ProjectStore {
     private(set) var projectsWithNotes: Set<ProjectID> = []
     private(set) var dismissed: Set<String> = []
     private(set) var isIndexing = false
+    /// The last edit that couldn't be written, until the user dismisses it.
+    var lastError: String?
     /// First prompts of sessions with no usable title, for naming their suggestion.
     private var firstPrompts: [String: String] = [:]
 
@@ -126,7 +128,7 @@ final class ProjectStore {
         do {
             id = try ProjectRecords.create(name: name, sessionIds: sessionIds, in: db).id
         } catch {
-            store.lastError = "Couldn't create the project: \(error.userMessage)"
+            lastError = "Couldn't create the project: \(error.userMessage)"
             return nil
         }
         reload()
@@ -149,7 +151,7 @@ final class ProjectStore {
         do {
             try ProjectRecords.delete(id, in: db)
         } catch {
-            store.lastError = "Couldn't delete the project: \(error.userMessage)"
+            lastError = "Couldn't delete the project: \(error.userMessage)"
         }
         try? FileManager.default.removeItem(at: notesURL(for: id).deletingLastPathComponent())
         reload()
@@ -162,7 +164,7 @@ final class ProjectStore {
             projects = ProjectMembership.move(member, session: session(of: member), to: target, in: projects)
             guard case .trial(let id) = member, var trial = try? TrialRecords.record(id, in: db), trial.projectId != target else { continue }
             trial.projectId = target
-            try? TrialRecords.save(trial, in: db)
+            saveTrial(trial)
         }
         saveChanged(projects)
     }
@@ -179,7 +181,7 @@ final class ProjectStore {
         }
         for var trial in (try? TrialRecords.all(in: db)) ?? [] where trial.projectId == source {
             trial.projectId = target
-            try? TrialRecords.save(trial, in: db)
+            saveTrial(trial)
         }
         delete(source)
     }
@@ -190,13 +192,21 @@ final class ProjectStore {
 
     func dismiss(_ suggestion: ProjectSuggestion) {
         dismissed.insert(suggestion.sessionId)
-        try? db.execute("INSERT OR IGNORE INTO dismissed_suggestions (session_id) VALUES (?)", suggestion.sessionId)
+        do {
+            try db.execute("INSERT OR IGNORE INTO dismissed_suggestions (session_id) VALUES (?)", suggestion.sessionId)
+        } catch {
+            lastError = "Couldn't dismiss the suggestion: \(error.userMessage)"
+        }
     }
 
     /// Forgets dismissals and rescans, for "Suggest Projects Again".
     func resuggest() async {
         dismissed = []
-        try? db.execute("DELETE FROM dismissed_suggestions")
+        do {
+            try db.execute("DELETE FROM dismissed_suggestions")
+        } catch {
+            lastError = "Couldn't forget the dismissed suggestions: \(error.userMessage)"
+        }
         await refreshIndex()
     }
 
@@ -204,7 +214,7 @@ final class ProjectStore {
         do {
             try Data(text.utf8).write(to: notesURL(for: id), options: .atomic)
         } catch {
-            store.lastError = "Couldn't save the notes: \(error.userMessage)"
+            lastError = "Couldn't save the notes: \(error.userMessage)"
         }
         notesChanged()
     }
@@ -213,6 +223,14 @@ final class ProjectStore {
         switch member {
         case .trial(let id): return store.localTrials.first { $0.id == id }?.sessionId ?? TrialStore.record(id)?.sessionId
         case .pullRequest(let key): return store.remotePRs.first { $0.draftKey == key }.flatMap(store.sessionIndex.creator)
+        }
+    }
+
+    private func saveTrial(_ trial: LocalTrial) {
+        do {
+            try TrialRecords.save(trial, in: db)
+        } catch {
+            lastError = "Couldn't move \(trial.title): \(error.userMessage)"
         }
     }
 
@@ -228,7 +246,7 @@ final class ProjectStore {
             do {
                 try ProjectRecords.save(project, in: db)
             } catch {
-                store.lastError = "Couldn't save project \(project.name): \(error.userMessage)"
+                lastError = "Couldn't save project \(project.name): \(error.userMessage)"
             }
         }
         reload()

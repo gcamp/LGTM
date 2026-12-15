@@ -7,6 +7,8 @@ import Observation
 final class PRPoller {
     private(set) var lastRefreshed: Date?
     private(set) var isRefreshing = false
+    /// Why the last poll failed; the next successful one clears it.
+    private(set) var lastError: String?
 
     /// Called after each successful poll, e.g. to look up the sessions behind new PRs.
     @ObservationIgnored var onRefreshed: (@MainActor () -> Void)?
@@ -42,11 +44,11 @@ final class PRPoller {
             notifyTransitions(in: handled.prs, reopened: handled.reopened)
             let open = handled.prs.filter { !store.mergedPRs.contains($0.id) }
             store.remotePRs = store.overlayingFreshConversations(store.overlayingPublished(open))
-            store.lastError = nil
+            lastError = nil
             lastRefreshed = .now
             onRefreshed?()
         } catch {
-            store.lastError = error.userMessage
+            lastError = error.userMessage
         }
     }
 

@@ -18,7 +18,6 @@ final class AppStore {
     var projects: [Project] = [] { didSet { groupingCache = nil } }
     var sessionIndex = SessionIndex() { didSet { groupingCache = nil } }
     var showsArchivedProjects = false { didSet { groupingCache = nil } }
-    var lastError: String?
     /// Snoozed PRs and trials by `ReviewTarget.snoozeKey`, and the snooze sheet the window shows.
     var snoozes: [String: SnoozeRecord]
     var snoozePrompt: SnoozePrompt?

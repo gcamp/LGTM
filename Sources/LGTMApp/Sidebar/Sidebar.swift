@@ -131,7 +131,10 @@ struct Sidebar: View {
         }
         .bottomBar {
             let unreadInbox = showsInbox ? searchedInbox.count(where: \.unread) : 0
-            SidebarFilterBar(filter: $filter, counts: SidebarStatusCounts(statuses.values, unreadInbox: unreadInbox))
+            VStack(spacing: 0) {
+                StatusErrors()
+                SidebarFilterBar(filter: $filter, counts: SidebarStatusCounts(statuses.values, unreadInbox: unreadInbox))
+            }
         }
         .onChange(of: layout.reviewOrder(selection: selection), initial: true) { _, order in hub.sidebarOrder = order }
         .sheet(item: snoozePromptBinding) { prompt in SnoozeSheet(prompt: prompt) }
