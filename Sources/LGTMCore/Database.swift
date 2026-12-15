@@ -134,9 +134,13 @@ public final class Database: @unchecked Sendable {
         return try Database(path: url.path, changeNotification: changeNotification)
     }
 
-    public init(path: String, changeNotification: String? = nil, busyTimeout: Duration = .seconds(5)) throws {
+    /// `readOnly` opens another app's database as it is: no pragmas, no migration, no writes.
+    public init(
+        path: String, changeNotification: String? = nil, busyTimeout: Duration = .seconds(5), readOnly: Bool = false
+    ) throws {
         var opened: OpaquePointer?
-        let status = sqlite3_open_v2(path, &opened, SQLITE_OPEN_READWRITE | SQLITE_OPEN_CREATE | SQLITE_OPEN_FULLMUTEX, nil)
+        let mode = readOnly ? SQLITE_OPEN_READONLY : SQLITE_OPEN_READWRITE | SQLITE_OPEN_CREATE
+        let status = sqlite3_open_v2(path, &opened, mode | SQLITE_OPEN_FULLMUTEX, nil)
         guard status == SQLITE_OK, let opened else {
             let message = opened.map { String(cString: sqlite3_errmsg($0)) } ?? "out of memory"
             sqlite3_close_v2(opened)
@@ -147,6 +151,7 @@ public final class Database: @unchecked Sendable {
         handle = opened
         self.changeNotification = changeNotification
         sqlite3_busy_timeout(handle, Int32(busyTimeout.components.seconds * 1000))
+        guard !readOnly else { return }
         try executeScript("PRAGMA journal_mode = WAL; PRAGMA synchronous = NORMAL; PRAGMA foreign_keys = ON;")
         try Schema.migrate(self)
     }

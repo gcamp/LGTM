@@ -62,8 +62,8 @@ final class ReviewModel {
         self.chosenDestination = ReviewDestination.chosen(for: target)
         self.chosenAccess = ClaudeAccess.chosen(for: target)
         self.pageState = SavedDrafts.load(target.storageKey)
-        if let jobId = draft.delivery?.run?.jobId, let at = draft.delivery?.at, Date.now.timeIntervalSince(at) < 12 * 3600 {
-            runTracker?.watch(jobId)
+        if let run = draft.delivery?.run, let at = draft.delivery?.at, Date.now.timeIntervalSince(at) < 12 * 3600 {
+            runTracker?.watch(run.jobId, app: run.owner)
         }
     }
 
@@ -89,6 +89,9 @@ final class ReviewModel {
     var deliverySessionId: String? { draft.delivery?.run?.sessionId ?? draft.delivery?.sessionId }
 
     var backgroundState: BackgroundState? { deliveryJobId.flatMap { runTracker?.states[$0] } }
+
+    /// The app running the session the last delivery reached.
+    var deliveryApp: AgentApp { draft.delivery?.run?.owner ?? .claude }
 
     /// A trial or a draft; an open, ready PR has nothing left to publish.
     var canPublish: Bool { context.map { $0.pullRequest?.isDraft != false } ?? false }
@@ -440,7 +443,7 @@ final class ReviewModel {
         draft.lastSentMessage = message
         draft.lastSentAt = .now
         persistDraft()
-        if let jobId = deliveryJobId { runTracker?.track(jobId) }
+        if let run = draft.delivery?.run { runTracker?.track(run.jobId, app: run.owner) }
         do {
             if let tip = diff?.tip { try recordReviewedHead(tip, context: context) }
         } catch {
@@ -454,6 +457,7 @@ final class ReviewModel {
     private func deliveryContext(_ context: ReviewContext) -> ReviewContext {
         var context = context
         if let sessionId = deliverySessionId { context.sessionId = sessionId }
+        context.threadId = draft.delivery?.run?.threadId
         return context
     }
 
@@ -496,10 +500,11 @@ final class ReviewModel {
         persistDraft()
     }
 
-    func showInClaudeApp() async {
-        guard let sessionId = deliverySessionId else { return }
+    /// Opens the session in the app that runs it: the Claude desktop app, or T3 Code.
+    func showInAgentApp() async {
+        guard deliverySessionId != nil || draft.delivery?.run?.threadId != nil else { return }
         do {
-            try await ClaudeAppLauncher.open(sessionId: sessionId)
+            try await SessionOpener.open(sessionId: deliverySessionId, threadId: draft.delivery?.run?.threadId)
         } catch {
             errorMessage = String(describing: error)
         }

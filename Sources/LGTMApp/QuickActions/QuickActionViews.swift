@@ -263,11 +263,12 @@ struct QuickActionBanner: View {
             }
             Spacer(minLength: 8)
             HStack(spacing: 8) {
-                if let sessionId = run.sessionId {
-                    if !run.isActive {
-                        Button("Show in Claude App") { Task { await showInClaudeApp(sessionId) } }
-                            .help("Opens the session in the Claude desktop app")
-                    }
+                // The desktop app can't open a session while its background job runs; T3 opens a thread any time.
+                if run.owner == .t3 || (run.sessionId != nil && !run.isActive) {
+                    Button(run.owner.openTitle) { Task { await showInAgentApp() } }
+                        .help(run.owner.openHelp)
+                }
+                if run.sessionId != nil {
                     Button("Show Log", action: showLog)
                         .help("What Claude has been doing in the session")
                 }
@@ -293,7 +294,7 @@ struct QuickActionBanner: View {
 
     private var detail: String {
         let started = "Started \(run.startedAt.formatted(.relative(presentation: .named))) in \(run.directory)"
-        return run.phase == .blocked ? "\(started). Run `claude attach \(run.jobId)` in a terminal to answer." : started
+        return run.phase == .blocked ? "\(started). \(run.owner.answerHint(jobId: run.jobId))" : started
     }
 
     private var tint: Color {
@@ -305,9 +306,9 @@ struct QuickActionBanner: View {
         }
     }
 
-    private func showInClaudeApp(_ sessionId: String) async {
+    private func showInAgentApp() async {
         do {
-            try await ClaudeAppLauncher.open(sessionId: sessionId)
+            try await SessionOpener.open(sessionId: run.sessionId, threadId: run.owner == .t3 ? run.jobId : nil)
             openError = nil
         } catch {
             openError = error.userMessage

@@ -174,7 +174,10 @@ struct QuickActionRun: Codable, Hashable, Identifiable, Sendable {
     var phase: Phase
     var finishedAt: Date?
     var dismissed: Bool?
+    /// The app running the session, whose thread id `jobId` is for T3; nil for runs recorded before T3, all Claude.
+    var app: AgentApp? = nil
 
+    var owner: AgentApp { app ?? .claude }
     var isActive: Bool { phase == .working || phase == .blocked }
 
     var statusTitle: String {
@@ -207,7 +210,7 @@ enum QuickActionError: LocalizedError {
     }
 }
 
-/// Starts quick actions and follows their sessions through `claude agents --json --all`.
+/// Starts quick actions and follows their sessions through `claude agents --json --all`, or `t3 thread show`.
 @MainActor
 @Observable
 final class QuickActionRunner {
@@ -222,6 +225,8 @@ final class QuickActionRunner {
     @ObservationIgnored private let db: Database
     /// Model override for debug runs, e.g. "haiku".
     @ObservationIgnored var model: String?
+    /// App override for debug runs; the setting otherwise.
+    @ObservationIgnored var agentApp: AgentApp?
     @ObservationIgnored private var pollTask: Task<Void, Never>?
 
     init(projects: any ProjectLookup, db: Database = .shared) {
@@ -336,8 +341,14 @@ final class QuickActionRunner {
         if let running = activeRun(for: target) { throw QuickActionError.alreadyRunning(running.action.runningLabel) }
         let directory = try await Self.materialize(plan.directory, clone: plan.clone)
         let name = "\(plan.action.title): \(plan.subject.title)"
-        let started = try await BackgroundSessions.start(
-            message: prompt, worktree: directory, branch: plan.directory.branch, clone: plan.clone, name: name, model: model)
+        let started: BackgroundRun
+        switch agentApp ?? AgentApp.preferred {
+        case .claude:
+            started = try await BackgroundSessions.start(
+                message: prompt, worktree: directory, branch: plan.directory.branch, clone: plan.clone, name: name, model: model)
+        case .t3:
+            started = try await T3Threads.start(message: prompt, worktree: directory, clone: plan.clone, title: name, model: model)
+        }
         let project = project(for: plan.subject)
         if let project, let sessionId = started.sessionId {
             projects.addSession(sessionId, to: project.id)
@@ -345,7 +356,7 @@ final class QuickActionRunner {
         let run = QuickActionRun(
             jobId: started.jobId, sessionId: started.sessionId, action: plan.action, target: target, title: plan.subject.title,
             url: plan.subject.url, directory: directory, sessionDirectory: started.directory, projectId: project?.id,
-            startedAt: .now, phase: .working)
+            startedAt: .now, phase: .working, app: started.app)
         runs = Array((runs + [run]).suffix(Self.keptRuns))
         launches[target] = nil
         save()
@@ -422,10 +433,18 @@ final class QuickActionRunner {
 
     /// Updates every active run; returns false, ending the loop, once none is left.
     private func poll() async -> Bool {
-        let entries = await BackgroundSessions.agents()
-        var changed = false
+        let active = runs.filter(\.isActive)
+        let entries = active.contains { $0.owner == .claude } ? await BackgroundSessions.agents() : []
+        var states: [String: BackgroundState] = [:]
+        for run in active {
+            switch run.owner {
+            case .claude: states[run.jobId] = entries.first { $0.id == run.jobId }?.backgroundState ?? .gone
+            case .t3: states[run.jobId] = await T3Threads.state(of: run.jobId)
+            }
+        }
+        var changed = fillThreadSessions()
         for index in runs.indices where runs[index].isActive {
-            let state = entries.first { $0.id == runs[index].jobId }?.backgroundState ?? .gone
+            guard let state = states[runs[index].jobId] else { continue }
             let phase = Self.phase(for: state, startedAt: runs[index].startedAt)
             guard phase != runs[index].phase else { continue }
             runs[index].phase = phase
@@ -439,6 +458,18 @@ final class QuickActionRunner {
             return false
         }
         return true
+    }
+
+    /// T3 may record a thread's Claude session only after the launch returned; the log and the project need it.
+    private func fillThreadSessions() -> Bool {
+        var changed = false
+        for index in runs.indices where runs[index].isActive && runs[index].owner == .t3 && runs[index].sessionId == nil {
+            guard let sessionId = T3SessionMap.sessionId(ofThread: runs[index].jobId) else { continue }
+            runs[index].sessionId = sessionId
+            if let projectId = runs[index].projectId { projects.addSession(sessionId, to: projectId) }
+            changed = true
+        }
+        return changed
     }
 
     nonisolated static func phase(for state: BackgroundState, startedAt: Date, now: Date = .now) -> QuickActionRun.Phase {
@@ -486,12 +517,12 @@ enum QuickActionRuns {
                     try db.execute(
                         """
                         INSERT OR REPLACE INTO quick_action_runs (job_id, session_id, action, target, title, url, directory,
-                            session_directory, project_id, started_at, phase, finished_at, dismissed)
-                        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                            session_directory, project_id, started_at, phase, finished_at, dismissed, agent_app)
+                        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                         """,
                         run.jobId, run.sessionId, run.action.rawValue, try StateCoding.json(run.target), run.title,
                         run.url?.absoluteString, run.directory, run.sessionDirectory, run.projectId, run.startedAt,
-                        run.phase.rawValue, run.finishedAt, run.dismissed)
+                        run.phase.rawValue, run.finishedAt, run.dismissed, run.app?.rawValue)
                 }
             }
         } catch {
@@ -508,6 +539,6 @@ enum QuickActionRuns {
             url: row.string("url").flatMap(URL.init(string:)), directory: row.string("directory") ?? "",
             sessionDirectory: row.string("session_directory"), projectId: row.string("project_id"),
             startedAt: row.date("started_at") ?? .distantPast, phase: phase, finishedAt: row.date("finished_at"),
-            dismissed: row.bool("dismissed"))
+            dismissed: row.bool("dismissed"), app: row.string("agent_app").flatMap(AgentApp.init(rawValue:)))
     }
 }

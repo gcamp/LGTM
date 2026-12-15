@@ -34,7 +34,7 @@ struct ClaudeCodeSettingsSection: View {
     }
 }
 
-private struct HealthRow: View {
+struct HealthRow: View {
     let title: String
     let healthy: Bool
     let detail: String

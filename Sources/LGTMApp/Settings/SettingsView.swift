@@ -40,6 +40,7 @@ struct SettingsView: View {
                 }
                 .disabled(!notificationsEnabled)
             }
+            AgentAppSettingsSection()
             ClaudeCodeSettingsSection(health: health)
             Section("General") {
                 Toggle("Show in menu bar", isOn: $showsMenuBar)

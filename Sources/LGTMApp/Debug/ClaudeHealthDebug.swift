@@ -11,6 +11,8 @@ enum ClaudeHealthDebug {
         print("live delivery: \(report.live.summary)")
         print("background sessions: \(report.background.summary)")
         print("warning: \(report.warning ?? "none")")
+        let t3 = await T3HealthCheck.run()
+        print("t3: \(t3.version ?? "not found (\(t3.versionError ?? "-"))"), server: \(t3.server?.absoluteString ?? "not running")")
         let broken = ClaudeHealthReport(
             version: report.version ?? "9.9.9", live: .protocolChanged(found: 2, expected: 1),
             background: .failed("claude agents --json --all no longer prints a JSON list"))

@@ -17,6 +17,9 @@ struct LiveSession: Decodable, Hashable, Sendable {
     var jobId: String?              // set for `claude --bg` sessions
 
     var displayName: String { name ?? String(sessionId.prefix(8)) }
+
+    /// The entrypoint of the Claude processes T3 Code runs; they take messages through T3, not this socket.
+    static let t3Entrypoint = "t3-code"
 }
 
 enum LiveSessionError: LocalizedError {
@@ -24,9 +27,11 @@ enum LiveSessionError: LocalizedError {
     case unsupportedProtocol(Int?)
     case noToken
     case socket(String)
+    case runByT3
 
     var errorDescription: String? {
         switch self {
+        case .runByT3: "T3 Code runs the session, and LGTM couldn't find its thread"
         case .noLiveSession: "no live session"
         case .unsupportedProtocol(let version): "the session speaks peer protocol \(version.map(String.init) ?? "none")"
         case .noToken: "no messaging key for the session"
@@ -72,8 +77,14 @@ enum LiveSessionRegistry {
     /// Like `session(for:)`, but fails with the reason live delivery isn't possible.
     static func deliverableSession(for context: ReviewContext) throws -> LiveSession {
         guard let session = session(for: context) else { throw LiveSessionError.noLiveSession }
-        guard session.peerProtocol == supportedProtocol else { throw LiveSessionError.unsupportedProtocol(session.peerProtocol) }
+        try checkDeliverable(session)
         return session
+    }
+
+    /// A T3 session takes messages only through T3, so its socket is off limits.
+    static func checkDeliverable(_ session: LiveSession) throws {
+        guard session.entrypoint != LiveSession.t3Entrypoint else { throw LiveSessionError.runByT3 }
+        guard session.peerProtocol == supportedProtocol else { throw LiveSessionError.unsupportedProtocol(session.peerProtocol) }
     }
 
     /// The token from `<pid>.<sha256-hex(socket path)>.key`, the file Claude Code writes beside the registry entry.

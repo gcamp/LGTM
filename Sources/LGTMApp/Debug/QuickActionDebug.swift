@@ -1,7 +1,8 @@
 import Foundation
 
 /// `quick-action:<action>:<target>` prints the plan and prompt without starting anything. `quick-action-e2e:<repo>:<branch>`
-/// really starts a custom action on a throwaway lgtm-* repo, with runs kept in /tmp/lgtm-e2e, and waits for it to finish.
+/// really starts a custom action on a throwaway lgtm-* repo, with runs kept in /tmp/lgtm-e2e, and waits for it to finish;
+/// LGTM_DEBUG_AGENT_APP picks Claude or T3 Code for it.
 @MainActor
 enum QuickActionDebug {
     static let e2eRoot = URL(fileURLWithPath: "/tmp/lgtm-e2e")
@@ -68,12 +69,13 @@ enum QuickActionDebug {
         }
         let runner = QuickActionRunner(projects: projects, db: db)
         runner.model = DebugEnvironment.model ?? "haiku"
+        runner.agentApp = DebugEnvironment.agentApp
         do {
             let plan = try await runner.prepare(.custom, on: .trial(trial))
             print("directory: \(plan.directory) project: \(plan.prompt.project?.id ?? "-") problem: \(plan.problem ?? "-")")
             let prompt = plan.prompt.text(instructions: DebugEnvironment.prompt ?? "Reply with one word.")
             let run = try await runner.start(plan, prompt: prompt)
-            print("started job \(run.jobId) session \(run.sessionId ?? "-") at \(run.sessionDirectory ?? "-") for \(run.directory)")
+            print("started \(run.owner.rawValue) job \(run.jobId) session \(run.sessionId ?? "-") at \(run.sessionDirectory ?? "-") for \(run.directory)")
             fflush(stdout)
             var phase = run.phase
             let deadline = Date.now.addingTimeInterval(DebugEnvironment.wait ?? 300)

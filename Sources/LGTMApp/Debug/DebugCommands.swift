@@ -15,11 +15,13 @@ import Foundation
 /// - `reviewers:<target>`, `snapshot:reviewers:<target>`: the reviewer suggestions, and the Add Reviewer picker
 /// - `quick-action:<action>:<target>`: a quick action's plan and prompt; `quick-action-e2e:<repo>:<branch>` really runs one
 /// - `dock-menu`: the Dock icon's menu
-/// - `claude-health`: the Claude Code check and its Settings section
+/// - `claude-health`: the Claude Code and T3 Code checks and the Claude Code Settings section
 /// - `live-actions`: with LGTM_DEBUG_LIVE=1, really runs every conversation action on a throwaway PR and issue in
 ///   Acme/actions-playground, the only repo it writes to, then closes them and deletes its branches
 /// - `inbox-shelf`: GitHub's notification bar forms on a thread page, and Done pressed with GitHub blocked
 /// - `send:<cwd>:<text>`: delivers <text> live to the only Claude session in <cwd>
+/// - `deliver:<session id>:<cwd>:<text>`: delivers <text> as a review to that session goes (T3 thread, live, resumed or
+///   new), then follows the run until it settles
 /// - `launch`: when each source arrives at launch and how the sidebar's rows fill, in ms since the process started
 /// - `bench:selection`: how long the main window takes to show a new sidebar selection (main-thread CPU and wall time)
 @MainActor

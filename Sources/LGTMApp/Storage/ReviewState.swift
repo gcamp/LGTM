@@ -45,12 +45,17 @@ struct FollowUp: Codable, Hashable, Identifiable, Sendable {
     var sentAt: Date?
 }
 
-/// A `claude --bg` session LGTM started or resumed for a review.
+/// A `claude --bg` session or T3 thread LGTM started or resumed for a review.
 struct BackgroundRun: Codable, Hashable, Sendable {
-    var jobId: String           // the short id `claude attach/logs/stop` take
+    var jobId: String           // the short id `claude attach/logs/stop` take, or the T3 thread id
     var sessionId: String?
     var directory: String
     var resumed: Bool
+    var app: AgentApp? = nil    // nil for runs recorded before T3, all Claude
+
+    var owner: AgentApp { app ?? .claude }
+    /// The T3 thread the run is, if it is one.
+    var threadId: String? { owner == .t3 ? jobId : nil }
 }
 
 /// How the last review reached Claude, kept so the banner survives switching reviews and relaunching.

@@ -26,6 +26,8 @@ struct ReviewContext: Hashable, Sendable {
     var trial: LocalTrial?
     var projectId: ProjectID? = nil
     var projectName: String? = nil
+    /// The T3 thread the last review went to, which later ones follow even before its Claude session is known.
+    var threadId: String? = nil
 
     var baseBranch: String {
         baseRef.hasPrefix("origin/") ? String(baseRef.dropFirst("origin/".count)) : baseRef

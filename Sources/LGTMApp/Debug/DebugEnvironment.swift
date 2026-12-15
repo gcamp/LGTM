@@ -62,6 +62,8 @@ enum DebugEnvironment {
     static var prompt: String? { values["LGTM_DEBUG_PROMPT"] }
     /// LGTM_DEBUG_MODEL=<model>: the model a quick-action end-to-end run uses (default haiku).
     static var model: String? { values["LGTM_DEBUG_MODEL"] }
+    /// LGTM_DEBUG_AGENT_APP=claude or t3: the app a quick-action end-to-end run starts in (default: the setting).
+    static var agentApp: AgentApp? { values["LGTM_DEBUG_AGENT_APP"].flatMap(AgentApp.init(rawValue:)) }
 
     private static func flag(_ name: String) -> Bool {
         values[name] == "1"

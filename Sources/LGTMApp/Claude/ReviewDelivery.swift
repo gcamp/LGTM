@@ -26,9 +26,19 @@ enum ClipboardDelivery {
 
 /// Delivers to the live session if there is one, else resumes the branch's session in the background,
 /// else starts a new background session; copies the review to the clipboard only when all of that fails.
+/// A session that is a T3 thread gets it through T3; a new one starts in the app the setting picks.
 struct LiveSessionDelivery: ReviewDelivery {
     func deliver(_ message: String, to context: ReviewContext) async throws -> DeliveryResult {
-        if let session = LiveSessionRegistry.session(for: context) {
+        let live = LiveSessionRegistry.session(for: context)
+        if let threadId = Self.thread(of: context, live: live) {
+            do {
+                return .background(try await sendToThread(threadId, message: message, context: context))
+            } catch {
+                // Resuming the thread's Claude session outside T3 would fork it, so stop here.
+                return await fallBack(message, reason: "sending to T3 thread \(threadId): \(error.userMessage)")
+            }
+        }
+        if let session = live {
             do {
                 try await send(message, to: session)
                 return .live(name: session.displayName, sessionId: session.sessionId, jobId: session.jobId)
@@ -62,9 +72,7 @@ struct LiveSessionDelivery: ReviewDelivery {
     }
 
     private func send(_ message: String, to session: LiveSession) async throws {
-        guard session.peerProtocol == LiveSessionRegistry.supportedProtocol else {
-            throw LiveSessionError.unsupportedProtocol(session.peerProtocol)
-        }
+        try LiveSessionRegistry.checkDeliverable(session)
         try await PeerMessenger.send(message, to: session)
     }
 
@@ -78,9 +86,30 @@ struct LiveSessionDelivery: ReviewDelivery {
     private func startNew(_ message: String, context: ReviewContext) async throws -> BackgroundRun {
         guard let directory = context.workingDirectory else { throw BackgroundSessionError.noDirectory }
         let text = message + "\n\n" + ReviewFormatter.newSessionNote(for: context)
-        return try await BackgroundSessions.start(
-            message: text, worktree: directory, branch: context.branch, clone: context.repoPath ?? directory,
-            name: "\(AppName.display) review of \(context.branch)")
+        let name = "\(AppName.display) review of \(context.branch)"
+        let clone = context.repoPath ?? directory
+        switch AgentApp.preferred {
+        case .claude:
+            return try await BackgroundSessions.start(
+                message: text, worktree: directory, branch: context.branch, clone: clone, name: name)
+        case .t3:
+            return try await T3Threads.start(message: text, worktree: directory, clone: clone, title: name, model: nil)
+        }
+    }
+
+    /// The T3 thread behind the context's session, or behind the live session found for it, which T3 runs.
+    static func thread(of context: ReviewContext, live: LiveSession?) -> String? {
+        if let threadId = context.threadId { return threadId }
+        if let sessionId = context.sessionId, let threadId = T3SessionMap.threadId(ofSession: sessionId) { return threadId }
+        guard let live, live.entrypoint == LiveSession.t3Entrypoint else { return nil }
+        return T3SessionMap.threadId(ofSession: live.sessionId)
+    }
+
+    private func sendToThread(_ threadId: String, message: String, context: ReviewContext) async throws -> BackgroundRun {
+        _ = try await T3Threads.send(message, to: threadId)
+        let sessionId = T3SessionMap.sessionId(ofThread: threadId) ?? context.sessionId
+        return BackgroundRun(
+            jobId: threadId, sessionId: sessionId, directory: context.workingDirectory ?? "", resumed: true, app: .t3)
     }
 
     private func fallBack(_ message: String, reason: String) async -> DeliveryResult {

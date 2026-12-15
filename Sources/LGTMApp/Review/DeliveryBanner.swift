@@ -65,11 +65,8 @@ struct DeliveryBanner: View {
         case .failed(let reason):
             return "\(reason). The review is on the clipboard: paste it into a Claude session, then Mark as Sent."
         case .background(let state):
-            let origin = model.draft.delivery?.run?.resumed == true
-                ? "Resumed session \(model.deliverySessionId?.prefix(8) ?? "")" : "Started a new session"
-            if state == .blocked {
-                return "\(origin). Run `claude attach \(model.deliveryJobId ?? "")` in a terminal to answer."
-            }
+            let origin = origin(resumed: model.draft.delivery?.run?.resumed == true)
+            if state == .blocked { return "\(origin). \(model.deliveryApp.answerHint(jobId: model.deliveryJobId ?? ""))" }
             if state == .idle || state == .gone { return "\(origin). No reply on the comments yet." }
             return "\(origin). Replies appear on the comments."
         case .live:
@@ -86,13 +83,16 @@ struct DeliveryBanner: View {
             if case .failed = phase {
                 Button("Try Again") { Task { await model.sendReview() } }
                 Button("Mark as Sent") { model.markFailedReviewSent() }
-            } else if !phase.isSending, model.deliverySessionId != nil {
-                if model.backgroundState?.isActive != true {
-                    Button("Show in Claude App") { Task { await model.showInClaudeApp() } }
-                        .help("Opens the session in the Claude desktop app")
+            } else if !phase.isSending, model.deliverySessionId != nil || model.deliveryApp == .t3 {
+                // The desktop app can't open a session while its background job runs; T3 opens a thread any time.
+                if model.backgroundState?.isActive != true || model.deliveryApp == .t3 {
+                    Button(model.deliveryApp.openTitle) { Task { await model.showInAgentApp() } }
+                        .help(model.deliveryApp.openHelp)
                 }
-                Button("Show Log", action: showLog)
-                    .help("What Claude has been doing in the session")
+                if model.deliverySessionId != nil {
+                    Button("Show Log", action: showLog)
+                        .help("What Claude has been doing in the session")
+                }
             }
             if !phase.isSending {
                 Button("Dismiss", systemImage: "xmark") { model.dismissDelivery() }
@@ -101,6 +101,16 @@ struct DeliveryBanner: View {
             }
         }
         .controlSize(.small)
+    }
+
+    /// Where the delivery went, for a background one.
+    private func origin(resumed: Bool) -> String {
+        switch (model.deliveryApp, resumed) {
+        case (.t3, true): "Sent to T3 thread"
+        case (.t3, false): "Started a new T3 thread"
+        case (.claude, true): "Resumed session \(model.deliverySessionId?.prefix(8) ?? "")"
+        case (.claude, false): "Started a new session"
+        }
     }
 
     private var tint: Color {

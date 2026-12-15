@@ -25,6 +25,8 @@ that share notes across sessions.
   messaging socket.
 - **Background sessions**: with no live session, LGTM resumes the branch's session, or starts one, with `claude --bg`.
   Quick actions run the same way. If none of that works, the review is copied to the clipboard.
+- **T3 Code**: with Settings › Agent Work set to T3 Code, new quick actions and review sessions start as T3 threads in
+  LGTM's worktree. A session T3 runs gets reviews through `t3 thread send` and opens in T3, whatever the setting.
 
 ## State
 

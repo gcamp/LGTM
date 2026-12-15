@@ -133,6 +133,7 @@ struct ProjectPage: View {
 
     private func sessionRow(_ sessionId: String) -> some View {
         let live = hub.liveSessions.first { $0.sessionId == sessionId }
+        let app = SessionOpener.app(ofSession: sessionId)
         return HStack(spacing: 8) {
             Image(systemName: live == nil ? "bubble.left" : "bubble.left.fill")
                 .foregroundStyle(live == nil ? Color.secondary : .green)
@@ -143,17 +144,18 @@ struct ProjectPage: View {
                     .foregroundStyle(.secondary)
             }
             Spacer()
-            if live?.status != "busy" {
-                Button("Show in Claude App") { Task { await showInClaudeApp(sessionId) } }
+            if live?.status != "busy" || app == .t3 {
+                Button(app.openTitle) { Task { await showInAgentApp(sessionId) } }
+                    .help(app.openHelp)
                     .controlSize(.small)
             }
         }
         .padding(.vertical, 2)
     }
 
-    private func showInClaudeApp(_ sessionId: String) async {
+    private func showInAgentApp(_ sessionId: String) async {
         do {
-            try await ClaudeAppLauncher.open(sessionId: sessionId)
+            try await SessionOpener.open(sessionId: sessionId)
         } catch {
             sessionError = String(describing: error)
         }

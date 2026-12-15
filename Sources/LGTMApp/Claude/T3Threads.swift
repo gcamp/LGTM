@@ -1,0 +1,412 @@
+import Darwin
+import Foundation
+import LGTMCore
+
+/// Where T3 Code keeps its state: `$T3CODE_HOME` or ~/.t3, the server's own files under userdata.
+enum T3Home {
+    static var base: URL {
+        ProcessInfo.processInfo.environment["T3CODE_HOME"].map { URL(fileURLWithPath: $0) }
+            ?? URL(fileURLWithPath: NSHomeDirectory()).appendingPathComponent(".t3")
+    }
+
+    static var userdata: URL { base.appendingPathComponent("userdata") }
+    static var stateDatabase: URL { userdata.appendingPathComponent("statev2.sqlite") }
+    static var serverRuntime: URL { userdata.appendingPathComponent("server-runtime.json") }
+
+    /// The id T3's thread links name this machine's environment by.
+    static func environmentId() -> String? {
+        let text = try? String(contentsOf: userdata.appendingPathComponent("environment-id"), encoding: .utf8)
+        return text.map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }.flatMap { $0.isEmpty ? nil : $0 }
+    }
+}
+
+enum T3Error: LocalizedError, Equatable {
+    case serverNotRunning
+    /// The one line a failing `t3` command printed.
+    case command(String)
+    /// An MCP tool's refusal, with T3's code for it.
+    case tool(code: String?, message: String)
+    case unexpected(String)
+
+    var errorDescription: String? {
+        switch self {
+        case .serverNotRunning: "T3 Code isn't running. Start T3 Code, then retry."
+        case .command(let line): line
+        case .tool(_, let message): message
+        case .unexpected(let detail): "T3 Code answered unexpectedly (\(detail))"
+        }
+    }
+
+    /// The error a failed `t3` call stands for; T3 prints one line on stderr.
+    static func from(_ error: Error) -> Error {
+        guard let failure = error as? Shell.Failure else { return error }
+        let line = failure.message.split(whereSeparator: \.isNewline).first.map(String.init) ?? failure.description
+        return line.contains("No running T3 Code server") ? T3Error.serverNotRunning : T3Error.command(line)
+    }
+}
+
+/// The running T3 server, found the way the `t3` CLI finds it: its runtime record, while its process lives.
+enum T3Server {
+    private struct Runtime: Decodable {
+        var pid: Int32
+        var origin: String
+    }
+
+    /// A killed server leaves its record behind, and another process may own its port by now.
+    static func origin(record: URL = T3Home.serverRuntime) throws -> URL {
+        guard let data = try? Data(contentsOf: record), let runtime = try? JSONDecoder().decode(Runtime.self, from: data),
+              LiveSessionRegistry.isRunning(runtime.pid), let origin = URL(string: runtime.origin)
+        else { throw T3Error.serverNotRunning }
+        return origin
+    }
+}
+
+/// What `t3 thread show --json` prints.
+struct T3ThreadShow: Decodable, Hashable, Sendable {
+    struct Thread: Decodable, Hashable, Sendable {
+        var threadId: String
+        var status: String
+        var pendingRequestCount: Int?
+        var worktreePath: String?
+        var branch: String?
+        var runtimeMode: String?
+    }
+
+    var thread: Thread
+    var error: String?
+
+    var backgroundState: BackgroundState {
+        T3Threads.state(status: thread.status, pendingRequests: thread.pendingRequestCount ?? 0)
+    }
+}
+
+/// What `t3 thread send --json` prints: "started", "queued" or "steered", or "answered" when it answered a question.
+struct T3SendResult: Decodable, Hashable, Sendable {
+    var threadId: String
+    var delivery: String
+}
+
+/// Starts, follows, messages and opens T3 Code threads that run Claude.
+enum T3Threads {
+    static let provider = "claudeAgent"
+    static let defaultModel = "claude-opus-5-5"
+    /// LGTM's model names to T3's Claude slugs; a full slug passes through.
+    static let modelSlugs = [
+        "opus": "claude-opus-5-5", "sonnet": "claude-sonnet-5-5", "fable": "claude-fable-5-2", "haiku": "claude-haiku-5-5",
+    ]
+
+    static func modelSlug(for model: String?) -> String {
+        guard let model = model?.lowercased(), !model.isEmpty else { return defaultModel }
+        return model.hasPrefix("claude-") ? model : modelSlugs[model] ?? defaultModel
+    }
+
+    static func state(status: String, pendingRequests: Int) -> BackgroundState {
+        switch status {
+        case "preparing", "queued", "starting", "running": pendingRequests > 0 ? .blocked : .working
+        case "waiting": .blocked
+        case "completed", "idle": .idle
+        default: .gone
+        }
+    }
+
+    /// `t3code://threads/<environment>/<thread>`; thread ids hold a colon, so they are percent-encoded.
+    static func threadURL(environmentId: String, threadId: String) -> URL? {
+        let allowed = CharacterSet.alphanumerics.union(CharacterSet(charactersIn: "-._~"))
+        guard let thread = threadId.addingPercentEncoding(withAllowedCharacters: allowed),
+              let environment = environmentId.addingPercentEncoding(withAllowedCharacters: allowed)
+        else { return nil }
+        return URL(string: "t3code://threads/\(environment)/\(thread)")
+    }
+
+    /// The id in "Added project <uuid> (<title>) at <path>.", what `t3 project add` prints.
+    static func projectId(inAddOutput output: String) -> String? {
+        output.firstMatch(of: #/Added project ([0-9A-Za-z-]+) /#).map { String($0.1) }
+    }
+
+    // MARK: - Commands
+
+    /// Starts a thread in LGTM's `worktree` of `clone`, whose first turn is `message`.
+    static func start(message: String, worktree: String, clone: String, title: String, model: String?) async throws -> BackgroundRun {
+        let session = try await T3MCPSession.connect()
+        let threadId: String
+        do {
+            let projectId = try await projectId(for: clone, in: session)
+            threadId = try await launch(message, title: title, projectId: projectId, worktree: worktree, model: model, in: session)
+        } catch {
+            await session.close()
+            throw error
+        }
+        await session.close()
+        return BackgroundRun(
+            jobId: threadId, sessionId: await lookUpSessionId(ofThread: threadId), directory: worktree, resumed: false, app: .t3)
+    }
+
+    /// Nil when T3 can't say, e.g. while its server is down; a thread T3 no longer has is gone.
+    static func state(of threadId: String) async -> BackgroundState? {
+        do {
+            return try await show(threadId).backgroundState
+        } catch T3Error.command(let line) where line.contains("no longer available") || line.contains("not found") {
+            return .gone
+        } catch {
+            return nil
+        }
+    }
+
+    static func show(_ threadId: String) async throws -> T3ThreadShow {
+        let output = try await t3(["thread", "show", threadId, "--messages", "0", "--json"])
+        do {
+            return try JSONDecoder().decode(T3ThreadShow.self, from: Data(output.utf8))
+        } catch {
+            throw T3Error.unexpected("thread show: \(output.prefix(200))")
+        }
+    }
+
+    /// Queued as the next turn of a busy thread; a thread waiting on a question gets it as the answer.
+    static func send(_ message: String, to threadId: String) async throws -> T3SendResult {
+        let output = try await t3(["thread", "send", threadId, "-", "--json"], stdin: message)
+        do {
+            return try JSONDecoder().decode(T3SendResult.self, from: Data(output.utf8))
+        } catch {
+            throw T3Error.unexpected("thread send: \(output.prefix(200))")
+        }
+    }
+
+    static func open(_ threadId: String) async throws {
+        guard let environmentId = T3Home.environmentId(), let url = threadURL(environmentId: environmentId, threadId: threadId) else {
+            throw T3Error.unexpected("no environment id in \(T3Home.userdata.path)")
+        }
+        try await Shell.run(["open", url.absoluteString])
+    }
+
+    @discardableResult
+    static func t3(_ args: [String], stdin: String? = nil) async throws -> String {
+        do {
+            return try await Shell.run(["t3"] + args, stdin: stdin, environment: .withoutClaudeSession)
+        } catch {
+            throw T3Error.from(error)
+        }
+    }
+
+    // MARK: - Launching
+
+    /// The T3 project whose folder is `clone`, added when there is none.
+    private static func projectId(for clone: String, in session: T3MCPSession) async throws -> String {
+        let root = FilePaths.canonical(clone)
+        var cursor: Int? = 0
+        while let page = cursor {
+            let list = try await session.call("t3_project_list", ["cursor": page, "limit": 100], as: ProjectList.self)
+            if let project = list.projects.first(where: { FilePaths.canonical($0.workspaceRoot) == root }) { return project.id }
+            cursor = list.nextCursor
+        }
+        let output = try await t3(["project", "add", root])
+        guard let id = projectId(inAddOutput: output) else { throw T3Error.unexpected("project add: \(output.prefix(200))") }
+        return id
+    }
+
+    private static func launch(
+        _ message: String, title: String, projectId: String, worktree: String, model: String?, in session: T3MCPSession
+    ) async throws -> String {
+        var arguments: [String: Any] = [
+            "projectId": projectId, "title": title, "message": message,
+            "workspaceStrategy": ["type": "existing_worktree", "worktreePath": worktree],
+            "modelSelection": ["instanceId": provider, "model": modelSlug(for: model)],
+            "runtimeMode": "auto",
+        ]
+        do {
+            return try await session.call("t3_thread_launch", arguments, as: Launched.self).threadId
+        } catch T3Error.tool(code: "runtime_mode_escalation_denied", _) {
+            // A token from `t3 auth session issue` is capped at approval-required; T3 has no CLI way to raise it.
+            arguments["runtimeMode"] = nil
+            return try await session.call("t3_thread_launch", arguments, as: Launched.self).threadId
+        }
+    }
+
+    /// T3 records the thread's Claude session a moment after the launch returns.
+    private static func lookUpSessionId(ofThread threadId: String) async -> String? {
+        for _ in 0..<20 {
+            if let sessionId = T3SessionMap.sessionId(ofThread: threadId) { return sessionId }
+            try? await Task.sleep(for: .milliseconds(500))
+        }
+        return nil
+    }
+
+    private struct ProjectList: Decodable {
+        struct Project: Decodable {
+            var id: String
+            var workspaceRoot: String
+        }
+        var projects: [Project]
+        var nextCursor: Int?
+    }
+
+    private struct Launched: Decodable {
+        var threadId: String
+    }
+}
+
+/// One MCP session with the running T3 server, signed in with a token issued for it alone and revoked after.
+struct T3MCPSession: Sendable {
+    let endpoint: URL
+    private let origin: URL
+    private let token: String
+    private let sessionId: String?
+
+    /// Both scopes T3 asks of an MCP client that starts threads; the subject is the one `/mcp` accepts.
+    static let tokenArguments = [
+        "auth", "session", "issue", "--ttl", "5m", "--label", "lgtm", "--token-only", "--subject", "mcp-client",
+        "--scope", "orchestration:read", "--scope", "orchestration:operate",
+    ]
+
+    static func connect() async throws -> T3MCPSession {
+        let origin = try T3Server.origin()
+        let token = try await T3Threads.t3(tokenArguments).trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !token.isEmpty else { throw T3Error.unexpected("auth session issue printed no token") }
+        let endpoint = origin.appendingPathComponent("mcp")
+        let initialize: [String: Any] = [
+            "jsonrpc": "2.0", "id": 1, "method": "initialize",
+            "params": [
+                "protocolVersion": "2025-06-18", "capabilities": [String: Any](),
+                "clientInfo": ["name": AppName.display, "version": "1"],
+            ],
+        ]
+        let (_, response) = try await post(initialize, to: endpoint, token: token, sessionId: nil)
+        let session = T3MCPSession(
+            endpoint: endpoint, origin: origin, token: token, sessionId: response.value(forHTTPHeaderField: "Mcp-Session-Id"))
+        _ = try await post(
+            ["jsonrpc": "2.0", "method": "notifications/initialized"], to: endpoint, token: token, sessionId: session.sessionId)
+        return session
+    }
+
+    /// The tool's structured result decoded as `type`; a tool error throws `T3Error.tool`.
+    func call<T: Decodable>(_ tool: String, _ arguments: [String: Any], as type: T.Type) async throws -> T {
+        let request: [String: Any] = [
+            "jsonrpc": "2.0", "id": 2, "method": "tools/call", "params": ["name": tool, "arguments": arguments],
+        ]
+        let (data, _) = try await Self.post(request, to: endpoint, token: token, sessionId: sessionId)
+        let result = try Self.toolResult(Self.jsonBody(data), tool: tool)
+        do {
+            return try JSONDecoder().decode(T.self, from: JSONSerialization.data(withJSONObject: result))
+        } catch {
+            throw T3Error.unexpected("\(tool) returned \(String(describing: result).prefix(200))")
+        }
+    }
+
+    /// Ends the token's session now rather than when it expires.
+    func close() async {
+        var request = URLRequest(url: origin.appendingPathComponent("oauth/mcp/revoke"))
+        request.httpMethod = "POST"
+        request.setValue("application/x-www-form-urlencoded", forHTTPHeaderField: "Content-Type")
+        var form = URLComponents()
+        form.queryItems = [URLQueryItem(name: "token", value: token)]
+        request.httpBody = Data((form.percentEncodedQuery ?? "").replacingOccurrences(of: "+", with: "%2B").utf8)
+        _ = try? await URLSession.shared.data(for: request)
+    }
+
+    /// The structured content of a `tools/call` response, or the error it carries.
+    static func toolResult(_ body: [String: Any], tool: String) throws -> Any {
+        if let error = body["error"] as? [String: Any] {
+            throw T3Error.tool(code: nil, message: error["message"] as? String ?? "\(tool) failed")
+        }
+        guard let result = body["result"] as? [String: Any] else { throw T3Error.unexpected("\(tool): no result") }
+        let text = (result["content"] as? [[String: Any]])?.compactMap { $0["text"] as? String }.joined(separator: "\n")
+        if result["isError"] as? Bool == true {
+            let failure = text.flatMap { try? JSONSerialization.jsonObject(with: Data($0.utf8)) } as? [String: Any]
+            throw T3Error.tool(code: failure?["code"] as? String, message: failure?["message"] as? String ?? text ?? "\(tool) failed")
+        }
+        if let structured = result["structuredContent"] { return structured }
+        guard let text, let parsed = try? JSONSerialization.jsonObject(with: Data(text.utf8)) else {
+            throw T3Error.unexpected("\(tool): no structured result")
+        }
+        return parsed
+    }
+
+    /// A JSON response, or the last `data:` line of a server-sent event stream.
+    static func jsonBody(_ data: Data) throws -> [String: Any] {
+        let text = String(decoding: data, as: UTF8.self)
+        let json = text.hasPrefix("{") ? text
+            : text.split(whereSeparator: \.isNewline).last { $0.hasPrefix("data:") }.map { String($0.dropFirst(5)) } ?? text
+        guard let object = try? JSONSerialization.jsonObject(with: Data(json.utf8)) as? [String: Any] else {
+            throw T3Error.unexpected("not JSON: \(text.prefix(200))")
+        }
+        return object
+    }
+
+    private static func post(
+        _ body: [String: Any], to endpoint: URL, token: String, sessionId: String?
+    ) async throws -> (Data, HTTPURLResponse) {
+        var request = URLRequest(url: endpoint)
+        request.httpMethod = "POST"
+        request.httpBody = try JSONSerialization.data(withJSONObject: body)
+        request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
+        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        request.setValue("application/json, text/event-stream", forHTTPHeaderField: "Accept")
+        if let sessionId { request.setValue(sessionId, forHTTPHeaderField: "Mcp-Session-Id") }
+        let data: Data
+        let response: URLResponse
+        do {
+            (data, response) = try await URLSession.shared.data(for: request)
+        } catch {
+            throw T3Error.serverNotRunning
+        }
+        guard let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode) else {
+            let status = (response as? HTTPURLResponse)?.statusCode ?? 0
+            throw T3Error.unexpected("HTTP \(status) from \(endpoint.path): \(String(decoding: data, as: UTF8.self).prefix(200))")
+        }
+        return (data, http)
+    }
+}
+
+/// Which Claude session each T3 thread runs, from T3's own database opened read-only.
+enum T3SessionMap {
+    private static let sessionColumn = "json_extract(p.payload_json, '$.nativeThreadRef.nativeId')"
+    static let threadsQuery = """
+        SELECT t.thread_id AS thread_id, \(sessionColumn) AS session_id
+        FROM orchestration_v2_projection_threads t
+        JOIN orchestration_v2_projection_provider_threads p ON p.provider_thread_id = t.active_provider_thread_id
+        WHERE t.deleted_at IS NULL
+        """
+
+    static func sessionId(ofThread threadId: String, in database: URL = T3Home.stateDatabase) -> String? {
+        rows("\(threadsQuery) AND t.thread_id = ?", threadId, in: database).first?.string("session_id")
+    }
+
+    /// The thread running `sessionId`, nil for a plain Claude Code session.
+    static func threadId(ofSession sessionId: String, in database: URL = T3Home.stateDatabase) -> String? {
+        rows("\(threadsQuery) AND \(sessionColumn) = ?", sessionId, in: database).first?.string("thread_id")
+    }
+
+    private static func rows(_ sql: String, _ value: String, in database: URL) -> [Row] {
+        guard FileManager.default.fileExists(atPath: database.path),
+              let db = try? Database(path: database.path, busyTimeout: .seconds(1), readOnly: true)
+        else { return [] }
+        return (try? db.query(sql, value)) ?? []
+    }
+}
+
+/// Whether T3 Code can run agent work: its CLI, and its server, which every thread command needs.
+struct T3HealthReport: Equatable, Sendable {
+    var version: String?
+    var versionError: String?
+    var server: URL?
+    var checkedAt = Date.now
+
+    var isHealthy: Bool { version != nil && server != nil }
+}
+
+enum T3HealthCheck {
+    /// "0.1.16" from "t3 v0.1.16".
+    static func version(from output: String) -> String? {
+        output.firstMatch(of: /v?(\d+\.\d+[\w.-]*)/).map { String($0.1) }
+    }
+
+    @concurrent static func run() async -> T3HealthReport {
+        var report = T3HealthReport(server: try? T3Server.origin())
+        do {
+            report.version = version(from: try await T3Threads.t3(["--version"]))
+            if report.version == nil { report.versionError = "unexpected output" }
+        } catch {
+            report.versionError = error.userMessage
+        }
+        return report
+    }
+}

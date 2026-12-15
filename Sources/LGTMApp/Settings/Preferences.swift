@@ -17,6 +17,8 @@ enum Preferences {
     static let reviewDestinationsKey = "reviewDestinations"
     /// Whether Claude may make changes for a review, by review key: "readOnly" or "edit".
     static let claudeAccessKey = "reviewClaudeAccess"
+    /// The app new agent runs start in: "claude" (default) or "t3".
+    static let agentAppKey = "agentApp"
 
     static var notificationsEnabled: Bool { UserDefaults.standard.bool(forKey: notificationsEnabledKey) }
 

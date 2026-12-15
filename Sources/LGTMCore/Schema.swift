@@ -3,7 +3,7 @@ import Foundation
 /// The database schema, versioned by `PRAGMA user_version`: migration N moves version N to N + 1.
 /// Forward-only, so never edit one that shipped; add the next.
 enum Schema {
-    static let migrations: [String] = [version1, version2, version3]
+    static let migrations: [String] = [version1, version2, version3, version4]
 
     static func migrate(_ db: Database) throws {
         // Read the version inside the write transaction, so the app and the CLI opening a new file can't both migrate it.
@@ -155,5 +155,10 @@ enum Schema {
             count INTEGER NOT NULL,
             PRIMARY KEY (hour, surface, purpose)
         );
+        """
+
+    /// The app that runs a quick action's session: NULL for Claude Code, which ran every run before, or "t3".
+    private static let version4 = """
+        ALTER TABLE quick_action_runs ADD COLUMN agent_app TEXT;
         """
 }

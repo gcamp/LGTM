@@ -132,7 +132,7 @@ enum BackgroundSessions {
     }
 }
 
-/// Polls `claude agents --json` for the background runs reviews are waiting on.
+/// Polls `claude agents --json`, and `t3 thread show` for T3 threads, for the background runs reviews are waiting on.
 @MainActor
 @Observable
 final class BackgroundRunTracker {
@@ -140,22 +140,27 @@ final class BackgroundRunTracker {
     /// A job can read idle for a moment before it picks up the message it was just given.
     static let startupGrace: TimeInterval = 10
 
-    /// Latest state per job id.
+    private struct Tracked {
+        var since: Date
+        var app: AgentApp
+    }
+
+    /// Latest state per job id (a T3 thread's id).
     private(set) var states: [String: BackgroundState] = [:]
-    @ObservationIgnored private var tracked: [String: Date] = [:]
+    @ObservationIgnored private var tracked: [String: Tracked] = [:]
     @ObservationIgnored private var pollTask: Task<Void, Never>?
 
     /// Starts following a job that was just given a message.
-    func track(_ jobId: String) {
-        tracked[jobId] = .now
+    func track(_ jobId: String, app: AgentApp = .claude) {
+        tracked[jobId] = Tracked(since: .now, app: app)
         states[jobId] = .working
         startPolling()
     }
 
     /// Follows a job from an earlier send, e.g. after relaunching, without assuming it is busy.
-    func watch(_ jobId: String) {
+    func watch(_ jobId: String, app: AgentApp = .claude) {
         guard tracked[jobId] == nil, states[jobId] == nil else { return }
-        tracked[jobId] = .distantPast
+        tracked[jobId] = Tracked(since: .distantPast, app: app)
         startPolling()
     }
 
@@ -171,10 +176,17 @@ final class BackgroundRunTracker {
 
     /// Updates every tracked job; stops tracking those that settled, and the loop when none is left.
     private func poll() async -> Bool {
-        let entries = await BackgroundSessions.agents()
-        for (jobId, since) in tracked {
-            var state = entries.first { $0.id == jobId }?.backgroundState ?? .gone
-            if state == .idle && Date.now.timeIntervalSince(since) < Self.startupGrace { state = .working }
+        let entries = tracked.values.contains { $0.app == .claude } ? await BackgroundSessions.agents() : []
+        for (jobId, job) in tracked {
+            var state: BackgroundState
+            switch job.app {
+            case .claude: state = entries.first { $0.id == jobId }?.backgroundState ?? .gone
+            case .t3:
+                // A send during the call may have tracked the thread again; that newer start wins.
+                guard let known = await T3Threads.state(of: jobId), tracked[jobId]?.since == job.since else { continue }
+                state = known
+            }
+            if state == .idle && Date.now.timeIntervalSince(job.since) < Self.startupGrace { state = .working }
             if states[jobId] != state { states[jobId] = state }
             if state == .idle || state == .gone { tracked[jobId] = nil }
         }

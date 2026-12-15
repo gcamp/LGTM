@@ -1,7 +1,7 @@
 import AppKit
 import Foundation
 
-/// `review:<target>`, `snapshot:<target>` and `send:<cwd>:<text>`.
+/// `review:<target>`, `snapshot:<target>`, `send:<cwd>:<text>` and `deliver:<session id>:<cwd>:<text>`.
 @MainActor
 enum ReviewDebug {
     static func run(_ command: String, app: DebugApp) async -> Bool {
@@ -15,6 +15,8 @@ enum ReviewDebug {
             }
         } else if command.hasPrefix("send:") {
             await sendLive(String(command.dropFirst("send:".count)))
+        } else if command.hasPrefix("deliver:") {
+            await deliver(String(command.dropFirst("deliver:".count)))
         } else {
             return false
         }
@@ -52,6 +54,37 @@ enum ReviewDebug {
             print("sent to \(session.displayName) (pid \(session.pid), session \(session.sessionId))")
         } catch {
             print("error: \(error.userMessage)")
+        }
+    }
+
+    /// The full review delivery to session <session id> working in <cwd>, then its run's state until it settles.
+    private static func deliver(_ argument: String) async {
+        let parts = argument.split(separator: ":", maxSplits: 2).map(String.init)
+        guard parts.count == 3 else { return print("usage: LGTM_DEBUG=deliver:<session id>:<cwd>:<text>") }
+        let context = ReviewContext(
+            target: .trial("debug"), title: "debug", body: "", branch: "", baseRef: "", repoPath: nil,
+            workingDirectory: parts[1], sessionId: parts[0], reviewedHead: nil, pullRequest: nil, trial: nil)
+        let result: DeliveryResult
+        do {
+            result = try await LiveSessionDelivery().deliver(parts[2], to: context)
+        } catch {
+            return print("error: \(error.userMessage)")
+        }
+        print("delivered: \(result)")
+        guard case .background(let run) = result else { return }
+        let tracker = BackgroundRunTracker()
+        tracker.track(run.jobId, app: run.owner)
+        var last: BackgroundState?
+        let deadline = Date.now.addingTimeInterval(DebugEnvironment.wait ?? 180)
+        while Date.now < deadline {
+            let state = tracker.states[run.jobId]
+            if state != last {
+                print("state: \(state.map { "\($0)" } ?? "-")")
+                fflush(stdout)
+                last = state
+            }
+            if state == .idle || state == .gone { break }
+            try? await Task.sleep(for: .seconds(1))
         }
     }
 
