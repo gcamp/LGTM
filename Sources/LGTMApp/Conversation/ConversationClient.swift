@@ -94,19 +94,20 @@ enum ConversationClient {
         var page = ReviewThreadCounts.page(for: ref)
         while true {
             let data = try await GraphQL.run(query, repo: ref.repo, ["number": ref.number, "threads": page])
-            let conversation = try parse(data)
-            guard let total = reviewThreadCount(in: data) else { return conversation }
+            let (conversation, threadCount) = try parseCountingThreads(data)
+            guard let total = threadCount else { return conversation }
             ReviewThreadCounts.note([ref: total])
             guard total > page, page < ReviewThreadCounts.maxPage else { return conversation }
             page = ReviewThreadCounts.page(for: ref)
         }
     }
 
-    static func reviewThreadCount(in data: Data) -> Int? {
-        try? GraphQLResponse<ConversationResponse.ThreadCountPayload>.decode(data).data?.repository?.pullRequest?.reviewThreads.totalCount
+    static func parse(_ data: Data) throws -> PRConversation {
+        try parseCountingThreads(data).conversation
     }
 
-    static func parse(_ data: Data) throws -> PRConversation {
+    /// The conversation, and how many review threads the PR has in all.
+    static func parseCountingThreads(_ data: Data) throws -> (conversation: PRConversation, threadCount: Int?) {
         let payload = try GraphQL.decode(ConversationResponse.Payload.self, from: data)
         guard let pr = payload?.repository?.pullRequest else { throw GitHubError.graphQL("no such pull request") }
         var conversation = PRConversation(
@@ -120,15 +121,15 @@ enum ConversationClient {
         conversation.baseRef = pr.baseRefName
         conversation.author = pr.author?.actor
         conversation.createdAt = pr.createdAt
-        applySubject(from: data, to: &conversation)
+        apply(pr.subject, viewer: payload?.viewer, permission: payload?.repository?.viewerPermission, to: &conversation)
         conversation.can.review = !conversation.viewerDidAuthor && conversation.can.comment && pr.state == "OPEN"
-        conversation.reviewers = reviewers(pr)
+        conversation.reviewers = reviewers(pr.fields)
         let rollup = pr.commits.nodes.first?.commit.statusCheckRollup
         conversation.checksState = rollup?.state
         conversation.checks = (rollup?.contexts.nodes ?? []).compactMap(\.entry).sorted { $0.state < $1.state }
         conversation.unresolvedThreads = pr.reviewThreads.nodes.count { !$0.isResolved }
         conversation.items = TimelineBuilder(url: pr.url, nodes: pr.timelineItems.nodes, threads: pr.reviewThreads.nodes).items()
-        return conversation
+        return (conversation, pr.reviewThreads.totalCount)
     }
 
     static func parseIssue(_ data: Data) throws -> PRConversation {
@@ -140,19 +141,19 @@ enum ConversationClient {
         conversation.author = issue.author?.actor
         conversation.bodyHTML = issue.bodyHTML
         conversation.createdAt = issue.createdAt
-        applySubject(from: data, to: &conversation)
+        apply(issue.subject, viewer: payload?.viewer, permission: payload?.repository?.viewerPermission, to: &conversation)
         conversation.items = TimelineBuilder(url: issue.url, nodes: issue.timelineItems.nodes, threads: []).items()
         return conversation
     }
 
     /// The fields a PR and an issue share: ids, the viewer's abilities, reactions, labels and assignees.
-    private static func applySubject(from data: Data, to conversation: inout PRConversation) {
-        guard let payload = try? GraphQLResponse<ConversationResponse.SubjectPayload>.decode(data).data,
-              let subject = payload.repository?.pullRequest ?? payload.repository?.issue
-        else { return }
-        let writer = ViewerAbilities.canWrite(payload.repository?.viewerPermission)
+    private static func apply(
+        _ subject: ConversationResponse.Subject, viewer: ConversationResponse.Viewer?, permission: String?,
+        to conversation: inout PRConversation
+    ) {
+        let writer = ViewerAbilities.canWrite(permission)
         conversation.id = subject.id ?? ""
-        conversation.viewerAvatarURL = payload.viewer?.avatarUrl
+        conversation.viewerAvatarURL = viewer?.avatarUrl
         conversation.viewerDidAuthor = subject.viewerDidAuthor ?? false
         conversation.can = ViewerAbilities(
             update: subject.viewerCanUpdate ?? false, react: subject.viewerCanReact ?? false,
@@ -494,12 +495,12 @@ enum ConversationResponse {
     }
     struct Repository: Decodable {
         var viewerPermission: String?
-        var pullRequest: PullRequest?
+        var pullRequest: WithSubject<PullRequest>?
     }
     struct IssuePayload: Decodable {
         struct Repository: Decodable {
             var viewerPermission: String?
-            var issue: Issue?
+            var issue: WithSubject<Issue>?
         }
         var viewer: Viewer?
         var repository: Repository?
@@ -747,23 +748,23 @@ enum ConversationResponse {
         var repository: Repository?
     }
 
-    /// The query's payload again, read for the review thread count only.
-    struct ThreadCountPayload: Decodable {
-        struct Repository: Decodable { var pullRequest: PullRequest? }
-        struct PullRequest: Decodable { var reviewThreads: Count }
-        struct Count: Decodable { var totalCount: Int }
-        var repository: Repository?
+    /// A PR or issue with the fields they share, both read from the same object.
+    @dynamicMemberLookup
+    struct WithSubject<Fields: Decodable>: Decodable {
+        var fields: Fields
+        var subject: Subject
+
+        init(from decoder: any Decoder) throws {
+            fields = try Fields(from: decoder)
+            subject = try Subject(from: decoder)
+        }
+
+        subscript<Value>(dynamicMember keyPath: KeyPath<Fields, Value>) -> Value { fields[keyPath: keyPath] }
     }
 
-    /// The query's payload again, read for the shared fields only.
-    struct SubjectPayload: Decodable {
-        struct Repository: Decodable {
-            var viewerPermission: String?
-            var pullRequest: Subject?
-            var issue: Subject?
-        }
-        var viewer: Viewer?
-        var repository: Repository?
+    struct ThreadConnection: Decodable {
+        var totalCount: Int?
+        var nodes: [Thread]
     }
 
     struct PullRequest: Decodable {
@@ -784,7 +785,7 @@ enum ConversationResponse {
         var reviewRequests: Connection<Request>
         var latestReviews: Connection<LatestReview>
         var commits: Connection<CommitNode>
-        var reviewThreads: Connection<Thread>
+        var reviewThreads: ThreadConnection
         var timelineItems: Connection<Node>
     }
 

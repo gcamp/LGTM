@@ -55,6 +55,12 @@ struct ConversationTests {
         try ConversationClient.parse(Data(Self.fixture.utf8))
     }
 
+    @Test func readsTheReviewThreadCount() throws {
+        let counted = Self.fixture.replacingOccurrences(of: #""reviewThreads": {"nodes""#, with: #""reviewThreads": {"totalCount": 7, "nodes""#)
+        #expect(try ConversationClient.parseCountingThreads(Data(counted.utf8)).threadCount == 7)
+        #expect(try ConversationClient.parseCountingThreads(Data(Self.fixture.utf8)).threadCount == nil)
+    }
+
     @Test func readsMentionableUsers() throws {
         let data = Data("""
             {"data": {"repository": {"mentionableUsers": {"nodes": [

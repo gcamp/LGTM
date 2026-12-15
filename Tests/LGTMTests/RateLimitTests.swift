@@ -71,12 +71,6 @@ struct ReviewThreadCountTests {
         #expect(ReviewThreadCounts.page(forCount: nil) == 100)
     }
 
-    @Test func readsTheConversationsThreadCount() {
-        let data = Data(#"{"data":{"repository":{"pullRequest":{"reviewThreads":{"totalCount":7,"nodes":[]}}}}}"#.utf8)
-        #expect(ConversationClient.reviewThreadCount(in: data) == 7)
-        #expect(ConversationClient.reviewThreadCount(in: Data(#"{"data":{"repository":null}}"#.utf8)) == nil)
-    }
-
     @Test func readsThreadCountsFromInboxEnrichment() {
         let item = { (id: String, number: Int) in
             InboxItem(
