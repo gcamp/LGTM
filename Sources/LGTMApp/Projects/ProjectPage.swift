@@ -99,12 +99,7 @@ struct ProjectPage: View {
                 Text("No notes yet. Sessions working on this project keep decisions, measurements and open questions here.")
                     .foregroundStyle(.secondary)
             } else {
-                MarkdownView(markdown: notes)
-                    .padding(.horizontal, 22)
-                    .padding(.vertical, 20)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .background(.background.secondary, in: .rect(cornerRadius: 10))
-                    .overlay { RoundedRectangle(cornerRadius: 10).strokeBorder(.separator.opacity(0.6)) }
+                MarkdownView(markdown: notes, id: projectId)
             }
         }
     }

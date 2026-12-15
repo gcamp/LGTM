@@ -92,8 +92,7 @@ struct ProjectNotesPreview: View {
         let notes = projects.cachedNotes(project.id)
         Group {
             if ProjectStore.hasNotes(notes, name: project.name) {
-                MarkdownView(markdown: notes)
-                    .font(.callout)
+                MarkdownView(markdown: notes, id: project.id, style: .compact)
             } else {
                 Text("No notes yet.")
                     .font(.caption)

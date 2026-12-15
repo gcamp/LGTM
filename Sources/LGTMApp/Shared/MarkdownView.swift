@@ -1,189 +1,256 @@
 import AppKit
 import SwiftUI
+import WebKit
 
-/// Renders the block structure NOTES.md uses (headings, lists, tables, code, quotes, paragraphs) with inline markdown.
+/// How notes are laid out: a GitHub README box on a project page, or bare text at the inspector's size.
+enum MarkdownStyle: String {
+    case document, compact
+}
+
+/// NOTES.md rendered as GitHub renders Markdown, in a web view as tall as its content so the enclosing scroll view
+/// scrolls it. `id` names what it shows, e.g. a project; a page kept for it is reused when it comes back.
 struct MarkdownView: View {
     let markdown: String
+    let id: String
+    var style = MarkdownStyle.document
+    /// Claims a page while this view lives, so two views of the same notes don't share one web view.
+    @State private var owner = MarkdownPages.Owner()
 
     var body: some View {
-        let blocks = MarkdownCache.blocks(markdown)
-        LazyVStack(alignment: .leading, spacing: 0) {
-            ForEach(blocks.indices, id: \.self) { index in
-                MarkdownBlockView(block: blocks[index])
-                    .padding(.top, index == 0 ? 0 : Self.spacing(after: blocks[index - 1], before: blocks[index]))
-            }
-        }
-        .textSelection(.enabled)
+        let page = MarkdownPages.page(id: id, style: style, owner: owner)
+        MarkdownWebHost(page: page, markdown: markdown)
+            .frame(height: page.height ?? 1)
+            .opacity(page.height == nil ? 0 : 1)
+    }
+}
+
+private struct MarkdownWebHost: NSViewRepresentable {
+    let page: MarkdownPage
+    let markdown: String
+
+    func makeNSView(context: Context) -> NSView {
+        let container = NSView()
+        updateNSView(container, context: context)
+        return container
     }
 
-    /// Room above `block`: wide before a heading, tight between list items, a paragraph's worth elsewhere.
-    static func spacing(after previous: MarkdownBlock, before block: MarkdownBlock) -> CGFloat {
-        switch (previous, block) {
-        case (_, .heading(let level, _)): level <= 2 ? 26 : 18
-        case (.heading, _): 8
-        case (.listItem, .listItem): 6
-        case (.listItem, _) where block.indent > 0: 8
-        default: 12
+    /// Takes the page's web view, which may come from a place it showed in before.
+    func updateNSView(_ container: NSView, context: Context) {
+        let webView = page.webView
+        if webView.superview !== container {
+            for subview in container.subviews { subview.removeFromSuperview() }
+            webView.removeFromSuperview()
+            webView.frame = container.bounds
+            webView.autoresizingMask = [.width, .height]
+            container.addSubview(webView)
+        }
+        page.show(markdown)
+    }
+
+    static func dismantleNSView(_ container: NSView, coordinator: ()) {
+        for subview in container.subviews { subview.removeFromSuperview() }
+    }
+}
+
+/// One web view showing notes, kept with the height its content last measured.
+@MainActor @Observable
+final class MarkdownPage {
+    let style: MarkdownStyle
+    /// The content's height at the web view's current width; nil until the first content has measured.
+    private(set) var height: CGFloat?
+    @ObservationIgnored private(set) var markdown: String?
+    @ObservationIgnored private(set) var isLoaded = false
+    @ObservationIgnored private(set) lazy var webView = makeWebView()
+    @ObservationIgnored private var bridge: Bridge?
+
+    init(style: MarkdownStyle) {
+        self.style = style
+    }
+
+    /// Loads `markdown` unless it already shows; the old content and height stay until the new one measures.
+    func show(_ markdown: String) {
+        guard markdown != self.markdown else { return }
+        self.markdown = markdown
+        isLoaded = false
+        webView.loadHTMLString(Self.document(MarkdownHTML.render(markdown), style: style), baseURL: nil)
+    }
+
+    /// The page as loaded: Web/notes.html with its stylesheets inlined and the rendered notes in its body.
+    static func document(_ body: String, style: MarkdownStyle) -> String {
+        template.replacingOccurrences(of: "{{style}}", with: style.rawValue).replacingOccurrences(of: "{{body}}", with: body)
+    }
+
+    private static let template = WebResources.page("notes.html") ?? "<body class=\"{{style}}\">{{body}}</body>"
+
+    /// Measures in the page's own script world, which neither the page nor its CSP can reach.
+    private static let measureScript = """
+        (() => {
+          const post = () => window.webkit.messageHandlers.markdown.postMessage(
+            { width: window.innerWidth, height: Math.ceil(document.documentElement.getBoundingClientRect().height) });
+          new ResizeObserver(post).observe(document.documentElement);
+          addEventListener("load", post);
+          post();
+        })();
+        """
+
+    private func makeWebView() -> MarkdownWebView {
+        let bridge = Bridge(page: self)
+        self.bridge = bridge
+        let configuration = WKWebViewConfiguration()
+        configuration.defaultWebpagePreferences.allowsContentJavaScript = false
+        let controller = configuration.userContentController
+        controller.addUserScript(WKUserScript(
+            source: Self.measureScript, injectionTime: .atDocumentEnd, forMainFrameOnly: true, in: .defaultClient))
+        controller.add(bridge, contentWorld: .defaultClient, name: "markdown")
+        let webView = MarkdownWebView(frame: .zero, configuration: configuration)
+        webView.navigationDelegate = bridge
+        webView.uiDelegate = bridge
+        webView.setValue(false, forKey: "drawsBackground")
+        webView.onWidthChange = { [weak self] in self?.measure() }
+        return webView
+    }
+
+    fileprivate func report(width: CGFloat, height: CGFloat) {
+        // A measure taken before the page saw the latest width would size it for the old one.
+        guard isLoaded, abs(width - webView.bounds.width) < 1, height > 0, height != self.height else { return }
+        self.height = height
+    }
+
+    fileprivate func didLoad() {
+        isLoaded = true
+        measure()
+    }
+
+    /// Asks for the height again: a page in a window offscreen may not deliver its resize observations.
+    fileprivate func measure(attempt: Int = 0) {
+        guard isLoaded else { return }
+        webView.evaluateJavaScript(
+            "[window.innerWidth, Math.ceil(document.documentElement.getBoundingClientRect().height)]",
+            in: nil, in: .defaultClient
+        ) { [weak self] result in
+            guard let self, case .success(let value) = result, let pair = value as? [Double], pair.count == 2 else { return }
+            if abs(pair[0] - webView.bounds.width) >= 1, attempt < 10 {
+                Task { @MainActor in
+                    try? await Task.sleep(for: .milliseconds(50))
+                    self.measure(attempt: attempt + 1)
+                }
+                return
+            }
+            report(width: pair[0], height: pair[1])
+        }
+    }
+
+    fileprivate func reload() {
+        let markdown = markdown
+        self.markdown = nil
+        if let markdown { show(markdown) }
+    }
+
+    /// The web view's delegates; it holds the page weakly since the content controller retains its handlers.
+    @MainActor
+    private final class Bridge: NSObject, WKScriptMessageHandler, WKNavigationDelegate, WKUIDelegate {
+        weak var page: MarkdownPage?
+
+        init(page: MarkdownPage) {
+            self.page = page
+        }
+
+        func userContentController(_ controller: WKUserContentController, didReceive message: WKScriptMessage) {
+            guard let body = message.body as? [String: Any],
+                  let width = (body["width"] as? NSNumber)?.doubleValue,
+                  let height = (body["height"] as? NSNumber)?.doubleValue
+            else { return }
+            page?.report(width: width, height: height)
+        }
+
+        /// Only the notes themselves load here; a followed link opens in the browser.
+        func webView(_ webView: WKWebView, decidePolicyFor action: WKNavigationAction) async -> WKNavigationActionPolicy {
+            guard let url = action.request.url else { return .cancel }
+            if action.navigationType == .linkActivated {
+                Self.open(url)
+                return .cancel
+            }
+            return url.scheme == "about" ? .allow : .cancel
+        }
+
+        func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
+            page?.didLoad()
+        }
+
+        func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {
+            page?.reload()
+        }
+
+        /// "Open Link in New Window" and ⌘-clicks.
+        func webView(
+            _ webView: WKWebView, createWebViewWith configuration: WKWebViewConfiguration, for action: WKNavigationAction,
+            windowFeatures: WKWindowFeatures
+        ) -> WKWebView? {
+            if let url = action.request.url { Self.open(url) }
+            return nil
+        }
+
+        private static func open(_ url: URL) {
+            guard ["http", "https", "mailto"].contains(url.scheme?.lowercased() ?? "") else { return }
+            NSWorkspace.shared.open(url)
         }
     }
 }
 
-private struct MarkdownBlockView: View {
-    let block: MarkdownBlock
+/// Leaves vertical scrolling to the scroll view the notes sit in; a wide table still scrolls sideways.
+final class MarkdownWebView: WKWebView {
+    var onWidthChange: (() -> Void)?
 
-    /// The widest a run of text gets, so lines stay easy to follow; tables and code may go wider.
-    static let measure: CGFloat = 660
-    /// How far each list level indents, which is also where an item's text starts after its marker.
-    static let listStep: CGFloat = 22
-
-    var body: some View {
-        switch block {
-        case .heading(let level, let text):
-            Text(MarkdownCache.inline(text))
-                .font(Self.headingFont(level))
-                .foregroundStyle(level >= 4 ? .secondary : .primary)
-                .frame(maxWidth: Self.measure, alignment: .leading)
-        case .paragraph(let indent, let text):
-            prose(text).padding(.leading, Self.inset(indent))
-        case .listItem(let indent, let marker, let text):
-            HStack(alignment: .firstTextBaseline, spacing: 0) {
-                markerView(marker, level: indent).frame(width: Self.listStep, alignment: .leading)
-                prose(text)
-            }
-            .padding(.leading, Self.inset(indent))
-        case .quote(let text):
-            prose(text)
-                .foregroundStyle(.secondary)
-                .padding(.leading, 12)
-                .overlay(alignment: .leading) { Capsule().fill(.quaternary).frame(width: 3) }
-        case .code(let indent, let text):
-            Text(text)
-                .font(.callout.monospaced())
-                .lineSpacing(2)
-                .padding(.horizontal, 12)
-                .padding(.vertical, 9)
-                .frame(maxWidth: Self.measure, alignment: .leading)
-                .background(Color.primary.opacity(0.045), in: .rect(cornerRadius: 6))
-                .padding(.leading, Self.inset(indent))
-        case .table(let indent, let table):
-            MarkdownTableView(table: table).padding(.leading, Self.inset(indent))
-        case .rule:
-            Divider().frame(maxWidth: Self.measure).padding(.vertical, 4)
+    override func scrollWheel(with event: NSEvent) {
+        if abs(event.scrollingDeltaX) > abs(event.scrollingDeltaY) {
+            super.scrollWheel(with: event)
+        } else {
+            nextResponder?.scrollWheel(with: event)
         }
     }
 
-    private func prose(_ text: String) -> some View {
-        Text(MarkdownCache.inline(text))
-            .lineSpacing(3)
-            .fixedSize(horizontal: false, vertical: true)
-            .frame(maxWidth: Self.measure, alignment: .leading)
-    }
-
-    @ViewBuilder private func markerView(_ marker: MarkdownBlock.ListMarker, level: Int) -> some View {
-        switch marker {
-        case .bullet:
-            Text(["•", "◦", "▪"][level % 3])
-                .foregroundStyle(.secondary)
-                .scaleEffect(1.3)
-                .padding(.leading, 6)
-        case .number(let number):
-            Text(number).monospacedDigit().foregroundStyle(.secondary)
-        case .task(let done):
-            Image(systemName: done ? "checkmark.square.fill" : "square")
-                .foregroundStyle(done ? AnyShapeStyle(.tint) : AnyShapeStyle(.secondary))
-                .imageScale(.small)
-                .padding(.leading, 1)
-        }
-    }
-
-    private static func inset(_ indent: Int) -> CGFloat {
-        CGFloat(indent) * listStep
-    }
-
-    private static func headingFont(_ level: Int) -> Font {
-        switch level {
-        case 1: .title.weight(.semibold)
-        case 2: .title2.weight(.semibold)
-        case 3: .title3.weight(.semibold)
-        default: .headline
-        }
+    override func setFrameSize(_ newSize: NSSize) {
+        let changed = newSize.width != frame.width
+        super.setFrameSize(newSize)
+        if changed { onWidthChange?() }
     }
 }
 
-/// A pipe table at its content's width, with a bold header row and hairlines between rows.
-private struct MarkdownTableView: View {
-    let table: MarkdownTable
-
-    var body: some View {
-        Grid(alignment: .leading, horizontalSpacing: 0, verticalSpacing: 0) {
-            if !table.header.isEmpty {
-                row(table.header).fontWeight(.semibold)
-            }
-            ForEach(table.rows.indices, id: \.self) { index in
-                if index > 0 || !table.header.isEmpty { Divider().gridCellUnsizedAxes(.horizontal) }
-                row(table.rows[index])
-            }
-        }
-        .fixedSize(horizontal: false, vertical: true)
-        .overlay { RoundedRectangle(cornerRadius: 6).strokeBorder(.separator) }
-    }
-
-    private func row(_ cells: [String]) -> some View {
-        GridRow {
-            ForEach(cells.indices, id: \.self) { column in
-                Text(MarkdownCache.inline(cells[column]))
-                    .monospacedDigit()
-                    .multilineTextAlignment(Self.textAlignment(table.alignments[column]))
-                    .padding(.horizontal, 10)
-                    .padding(.vertical, 5)
-                    .gridColumnAlignment(Self.alignment(table.alignments[column]))
-            }
-        }
-    }
-
-    private static func alignment(_ alignment: MarkdownTable.Alignment) -> HorizontalAlignment {
-        switch alignment {
-        case .leading: .leading
-        case .center: .center
-        case .trailing: .trailing
-        }
-    }
-
-    private static func textAlignment(_ alignment: MarkdownTable.Alignment) -> TextAlignment {
-        switch alignment {
-        case .leading: .leading
-        case .center: .center
-        case .trailing: .trailing
-        }
-    }
-}
-
-/// Parsed notes and inline markdown by their text, so a page opened again doesn't parse them again.
+/// The pages shown lately, so notes opened again show at once without loading or measuring.
 @MainActor
-enum MarkdownCache {
-    private static var documents: [String: [MarkdownBlock]] = [:]
-    private static var inlines: [String: AttributedString] = [:]
-    private static let limit = 4000
-    /// Tints code spans the way a code block is, in light and dark.
-    private static let codeBackground = Color(nsColor: .quaternaryLabelColor).opacity(0.6)
+enum MarkdownPages {
+    final class Owner {}
 
-    static func blocks(_ markdown: String) -> [MarkdownBlock] {
-        if let blocks = documents[markdown] { return blocks }
-        if documents.count >= limit / 100 { documents = [:] }
-        let blocks = MarkdownBlock.parse(markdown)
-        documents[markdown] = blocks
-        return blocks
+    private struct Entry {
+        let key: String
+        let page: MarkdownPage
+        weak var owner: Owner?
     }
 
-    static func inline(_ text: String) -> AttributedString {
-        if let string = inlines[text] { return string }
-        if inlines.count >= limit { inlines = [:] }
-        var string = AttributedString(inlineMarkdown: text)
-        let codeRanges = string.runs.filter { $0.inlinePresentationIntent?.contains(.code) == true }.map(\.range)
-        for range in codeRanges {
-            string[range].backgroundColor = codeBackground
+    /// Least recently used first.
+    private static var entries: [Entry] = []
+    /// Each page is a web content process, so only a few stay around unshown.
+    private static let limit = 4
+
+    static func page(id: String, style: MarkdownStyle, owner: Owner) -> MarkdownPage {
+        let key = "\(style.rawValue):\(id)"
+        let index = entries.firstIndex { $0.key == key && $0.owner === owner }
+            ?? entries.firstIndex { $0.key == key && $0.owner == nil }
+        var entry = index.map { entries.remove(at: $0) } ?? Entry(key: key, page: MarkdownPage(style: style))
+        entry.owner = owner
+        entries.append(entry)
+        while entries.count > limit, let unowned = entries.firstIndex(where: { $0.owner == nil }) {
+            entries.remove(at: unowned)
         }
-        inlines[text] = string
-        return string
+        return entry.page
+    }
+
+    static var shownWebViews: [WKWebView] {
+        entries.map(\.page.webView).filter { $0.window != nil }
+    }
+
+    /// Every page in a window has loaded its notes and measured them.
+    static var shownPagesAreReady: Bool {
+        entries.allSatisfy { $0.page.webView.window == nil || ($0.page.isLoaded && $0.page.height != nil) }
     }
 }

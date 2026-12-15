@@ -117,16 +117,28 @@ enum DebugSnapshot {
               let bitmap = frameView.bitmapImageRepForCachingDisplay(in: frameView.bounds)
         else { return nil }
         frameView.cacheDisplay(in: frameView.bounds, to: bitmap)
-        // A project page has no diff, so the web view isn't in the window.
-        guard let webView, webView.window != nil else { return bitmap }
-        let page = try await webView.takeSnapshot(configuration: nil)
-        var rect = webView.convert(webView.bounds, to: frameView)
-        if frameView.isFlipped { rect.origin.y = frameView.bounds.height - rect.maxY }
-        NSGraphicsContext.saveGraphicsState()
-        NSGraphicsContext.current = NSGraphicsContext(bitmapImageRep: bitmap)
-        page.draw(in: rect)
-        NSGraphicsContext.restoreGraphicsState()
+        var webViews = webViews(in: frameView)
+        if let webView, webView.window === window, !webViews.contains(webView) { webViews.append(webView) }
+        for webView in webViews where !webView.isHiddenOrHasHiddenAncestor {
+            // Only the part the enclosing scroll view shows, e.g. of a project's notes.
+            let visible = webView.visibleRect
+            guard !visible.isEmpty else { continue }
+            let configuration = WKSnapshotConfiguration()
+            configuration.rect = visible
+            let page = try await webView.takeSnapshot(configuration: configuration)
+            var rect = webView.convert(visible, to: frameView)
+            if frameView.isFlipped { rect.origin.y = frameView.bounds.height - rect.maxY }
+            NSGraphicsContext.saveGraphicsState()
+            NSGraphicsContext.current = NSGraphicsContext(bitmapImageRep: bitmap)
+            page.draw(in: rect, from: .zero, operation: .sourceOver, fraction: CGFloat(webView.alphaValue))
+            NSGraphicsContext.restoreGraphicsState()
+        }
         return bitmap
+    }
+
+    private static func webViews(in view: NSView) -> [WKWebView] {
+        if let webView = view as? WKWebView { return [webView] }
+        return view.subviews.flatMap(webViews)
     }
 
     /// Polls `condition` every 200 ms until it holds or `seconds` pass.

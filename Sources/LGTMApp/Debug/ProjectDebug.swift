@@ -1,5 +1,6 @@
 import AppKit
 import SwiftUI
+import WebKit
 
 /// `projects`, `prs`, `storage` and `snapshot:project[:<id>]`.
 @MainActor
@@ -76,7 +77,7 @@ enum ProjectDebug {
         }
     }
 
-    /// The project page (the first project without an id), its waiting tails expanded, then the filter popover.
+    /// The project page (the first project without an id), its notes whole, its waiting tails expanded, then the filter popover.
     private static func snapshot(projectId requested: String?, app: DebugApp) async {
         let defaults = UserDefaults.standard
         let tailsKey = "expandedWaitingTails"
@@ -102,7 +103,10 @@ enum ProjectDebug {
             let window = DebugSnapshot.window(root, size: NSSize(width: DebugEnvironment.width, height: DebugEnvironment.height))
             await app.hub.refresh()
             try await Task.sleep(for: .seconds(2))
+            try await DebugSnapshot.wait(seconds: 10) { MarkdownPages.shownPagesAreReady }
+            if !MarkdownPages.shownPagesAreReady { print("notes didn't load and measure in 10 s") }
             try await DebugSnapshot.capture(window, name: "project")
+            try await snapshotNotes(in: window)
             let allTails = (store.sidebar.groups.map(\.id) + [SidebarLayout.looseKey]).joined(separator: "\n")
             defaults.set(allTails, forKey: tailsKey)
             try await DebugSnapshot.capture(window, name: "project-tails")
@@ -114,6 +118,19 @@ enum ProjectDebug {
         } catch {
             print("error: \(error)")
         }
+    }
+
+    /// The notes whole, however far they run past the window, in each appearance.
+    private static func snapshotNotes(in window: NSWindow) async throws {
+        guard let webView = MarkdownPages.shownWebViews.first(where: { $0.window === window }) else { return }
+        for (name, appearance) in [("light", NSAppearance.Name.aqua), ("dark", .darkAqua)] {
+            window.appearance = NSAppearance(named: appearance)
+            try await Task.sleep(for: .milliseconds(800))
+            let image = try await webView.takeSnapshot(configuration: nil)
+            try DebugSnapshot.write(image.cgImage(forProposedRect: nil, context: nil, hints: nil).map(NSBitmapImageRep.init),
+                to: DebugSnapshot.path("project-notes-\(name)"))
+        }
+        print("wrote \(DebugSnapshot.path("project-notes-{light,dark}"))")
     }
 
     /// The main window again with the filter popover open, and the popover's own window.

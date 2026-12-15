@@ -1,0 +1,69 @@
+/* GitHub's markdown-body, shared by the review page's comments and project notes */
+
+.md { font-size: 14px; line-height: 1.5; overflow-wrap: break-word; }
+.md > :first-child { margin-top: 0 !important; } .md > :last-child { margin-bottom: 0 !important; }
+.md p, .md ul, .md ol, .md pre, .md table, .md blockquote { margin: 0 0 16px; }
+.md h1, .md h2, .md h3, .md h4, .md h5, .md h6 { margin: 24px 0 16px; line-height: 1.25; font-weight: 600; }
+.md h1 { font-size: 2em; } .md h2 { font-size: 1.5em; } .md h3 { font-size: 1.25em; }
+.md h4 { font-size: 1em; } .md h5 { font-size: .875em; } .md h6 { font-size: .85em; color: var(--muted); }
+.md h1, .md h2 { padding-bottom: .3em; border-bottom: 1px solid var(--border-muted); }
+.md a { color: var(--accent); text-decoration: none; } .md a:hover { text-decoration: underline; }
+.md strong { font-weight: 600; }
+.md ul, .md ol { padding-left: 2em; } .md li + li { margin-top: .25em; } .md li > p { margin-top: 16px; }
+.md li > ul, .md li > ol { margin-top: 0; margin-bottom: 0; }
+.md ol ol, .md ul ol { list-style-type: lower-roman; }
+.md ul ul ol, .md ul ol ol, .md ol ul ol, .md ol ol ol { list-style-type: lower-alpha; }
+.md li.task { list-style: none; margin-left: -1.4em; }
+.md code { font: 85% ui-monospace, SFMono-Regular, Menlo, monospace; background: var(--chip-bg); border-radius: 6px;
+  padding: .2em .4em; white-space: break-spaces; }
+.md pre { background: var(--side); border-radius: 6px; padding: 16px; overflow: auto; font-size: 85%; line-height: 1.45; }
+.md pre code { font-size: 100%; padding: 0; background: none; white-space: pre; }
+.md blockquote { border-left: .25em solid var(--border); color: var(--muted); padding: 0 1em; }
+.md blockquote > :first-child { margin-top: 0; } .md blockquote > :last-child { margin-bottom: 0; }
+.md table { border-collapse: collapse; display: block; overflow: auto; width: max-content; max-width: 100%; }
+.md th, .md td { border: 1px solid var(--border); padding: 6px 13px; }
+.md th { font-weight: 600; }
+.md tbody tr:nth-child(2n) td { background: var(--zebra); }
+.md hr { height: .25em; margin: 24px 0; border: 0; background: var(--border); }
+.md img { max-width: 100%; box-sizing: content-box; }
+.md video { max-width: 100%; max-height: 640px; border-radius: 6px; }
+
+/* GitHub's rendered markup (bodyHTML): code, task lists, alerts, mentions, details, kbd, footnotes. */
+.md .highlight { margin-bottom: 16px; } .md .highlight pre { margin: 0; word-break: normal; }
+.md tt { font: 85% ui-monospace, SFMono-Regular, Menlo, monospace; background: var(--chip-bg); border-radius: 6px; padding: .2em .4em; }
+.md markdown-accessiblity-table { display: block; }
+.md .contains-task-list { padding-left: 2em; }
+.md .task-list-item { list-style: none; }
+.md .task-list-item-checkbox { margin: 0 .2em .25em -1.4em; vertical-align: middle; }
+.md .markdown-alert { padding: .5rem 1rem; margin-bottom: 16px; color: inherit; border-left: .25em solid var(--border); }
+.md .markdown-alert > :last-child { margin-bottom: 0; }
+.md .markdown-alert-title { display: flex; align-items: center; font-weight: 500; line-height: 1; margin-bottom: 8px; }
+.md .markdown-alert-title .octicon { margin-right: 8px; fill: currentColor; }
+.md .markdown-alert-note { border-left-color: var(--alert-note); } .md .markdown-alert-note .markdown-alert-title { color: var(--alert-note); }
+.md .markdown-alert-tip { border-left-color: var(--alert-tip); } .md .markdown-alert-tip .markdown-alert-title { color: var(--alert-tip); }
+.md .markdown-alert-important { border-left-color: var(--alert-important); }
+.md .markdown-alert-important .markdown-alert-title { color: var(--alert-important); }
+.md .markdown-alert-warning { border-left-color: var(--alert-warning); }
+.md .markdown-alert-warning .markdown-alert-title { color: var(--alert-warning); }
+.md .markdown-alert-caution { border-left-color: var(--alert-caution); }
+.md .markdown-alert-caution .markdown-alert-title { color: var(--alert-caution); }
+.md .user-mention, .md .team-mention { font-weight: 600; color: var(--fg); white-space: nowrap; }
+.md details { margin-bottom: 16px; } .md summary { cursor: pointer; display: list-item; }
+.md details > :last-child { margin-bottom: 0; }
+.md kbd { display: inline-block; padding: 3px 5px; font: 11px ui-monospace, SFMono-Regular, Menlo, monospace; line-height: 10px;
+  vertical-align: middle; background: var(--side); border: 1px solid var(--border-muted); border-bottom-color: var(--border);
+  border-radius: 6px; box-shadow: inset 0 -1px 0 var(--border); }
+.md .footnotes { font-size: 12px; color: var(--muted); border-top: 1px solid var(--border); padding-top: 8px; }
+.md .footnotes ol { padding-left: 16px; } .md .footnotes li { position: relative; }
+.md .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; }
+.md .pl-c { color: var(--pl-c); }
+.md .pl-c1, .md .pl-s .pl-v, .md .pl-mh, .md .pl-mh .pl-en { color: var(--pl-c1); }
+.md .pl-e, .md .pl-en { color: var(--pl-e); }
+.md .pl-smi, .md .pl-s .pl-s1, .md .pl-s1 { color: var(--fg); }
+.md .pl-ent { color: var(--pl-ent); }
+.md .pl-k { color: var(--pl-k); }
+.md .pl-s, .md .pl-pds, .md .pl-s .pl-pse .pl-s1, .md .pl-sr, .md .pl-sr .pl-cce, .md .pl-sr .pl-sre, .md .pl-sr .pl-sra { color: var(--pl-s); }
+.md .pl-v, .md .pl-smw { color: var(--pl-v); }
+.md .pl-bu, .md .pl-ii { color: var(--pl-del); }
+.md .pl-mi { font-style: italic; } .md .pl-mb { font-weight: bold; } .md .pl-mh { font-weight: bold; }
+.md .pl-md { color: var(--pl-del); background: var(--pl-del-bg); } .md .pl-mi1 { color: var(--pl-ins); background: var(--pl-ins-bg); }

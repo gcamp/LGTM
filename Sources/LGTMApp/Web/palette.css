@@ -1,0 +1,33 @@
+:root { /* GitHub's Primer colors, light and dark */
+  --bg: #ffffff; --fg: #1f2328; --muted: #59636e; --border: #d1d9e0; --border-muted: #d1d9e0b3; --side: #f6f8fa;
+  --add-bg: #dafbe1; --add-num: #aceebb; --del-bg: #ffebe9; --del-num: #ffcecb; --hunk-bg: #ddf4ff; --hunk-num: #b6e3ff;
+  --selected: #fff8c5; --kw: #cf222e; --str: #0a3069; --com: #59636e; --num: #0550ae; --type: #8250df;
+  --accent: #0969da; --accent-muted: #ddf4ff; --accent-border: #54aeff66; --card: #ffffff; --danger: #d1242f; --added: #1a7f37;
+  --done: #8250df; --attention: #9a6700; --chip-bg: #818b981f; --zebra: #f6f8fa;
+  --success-em: #1f883d; --danger-em: #cf222e; --done-em: #8250df; --neutral-em: #59636e; --attention-em: #9a6700;
+  --btn-bg: #f6f8fa; --btn-hover: #eff2f5; --btn-border: #d1d9e0; --btn-shadow: 0 1px 0 #1f23280a;
+  --primary: #1f883d; --primary-hover: #1c8139; --primary-border: #1f232826; --badge-bg: #eaeef2; --overlay-shadow: 0 8px 24px #42474e33;
+  --focus: #0969da; --inset: #f6f8fa; --neutral-muted: #818b981f; --avatar-ring: #1f232826;
+  --success-muted: #dafbe1; --done-muted: #fbefff;
+  --pl-c: #59636e; --pl-c1: #0550ae; --pl-e: #6639ba; --pl-k: #cf222e; --pl-v: #953800; --pl-s: #0a3069; --pl-ent: #0550ae;
+  --pl-del: #82071e; --pl-del-bg: #ffebe9; --pl-ins: #116329; --pl-ins-bg: #dafbe1;
+  --alert-note: #0969da; --alert-tip: #1a7f37; --alert-important: #8250df; --alert-warning: #9a6700; --alert-caution: #d1242f; --danger-muted: #ffebe9; --attention-muted: #fff8c5;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #0d1117; --fg: #f0f6fc; --muted: #9198a1; --border: #3d444d; --border-muted: #3d444db3; --side: #151b23;
+    --add-bg: #2ea04326; --add-num: #3fb9504d; --del-bg: #f8514926; --del-num: #f851494d; --hunk-bg: #388bfd1a; --hunk-num: #388bfd66;
+    --selected: #bb800926; --kw: #ff7b72; --str: #a5d6ff; --com: #9198a1; --num: #79c0ff; --type: #d2a8ff;
+    --accent: #4493f8; --accent-muted: #388bfd1a; --accent-border: #388bfd66; --card: #0d1117; --danger: #f85149; --added: #3fb950;
+    --done: #ab7df8; --attention: #d29922; --chip-bg: #656c7633; --zebra: #151b23;
+    --success-em: #238636; --danger-em: #da3633; --done-em: #8957e5; --neutral-em: #656c76; --attention-em: #9e6a03;
+    --btn-bg: #212830; --btn-hover: #262c36; --btn-border: #3d444d; --btn-shadow: none;
+    --primary: #238636; --primary-hover: #29903b; --primary-border: #f0f6fc1a; --badge-bg: #212830; --overlay-shadow: 0 8px 24px #010409;
+    --focus: #1f6feb; --inset: #010409; --neutral-muted: #656c7633; --avatar-ring: #ffffff26;
+    --success-muted: #2ea04326; --done-muted: #ab7df826;
+    --pl-c: #9198a1; --pl-c1: #79c0ff; --pl-e: #d2a8ff; --pl-k: #ff7b72; --pl-v: #ffa657; --pl-s: #a5d6ff; --pl-ent: #7ee787;
+    --pl-del: #ffdcd7; --pl-del-bg: #67060c; --pl-ins: #aff5b4; --pl-ins-bg: #033a16;
+    --alert-note: #4493f8; --alert-tip: #3fb950; --alert-important: #ab7df8; --alert-warning: #d29922; --alert-caution: #f85149; --danger-muted: #f851491a; --attention-muted: #bb800926;
+  }
+}
+@supports (color: -apple-system-control-accent) { :root { --focus: -apple-system-control-accent; } }

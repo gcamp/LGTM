@@ -30,6 +30,7 @@ enum InspectorDebug {
         let width: CGFloat = model.pullRequestRef == nil ? 290 : 581
         let window = DebugSnapshot.window(app.inspectors(model, page: state.page), size: NSSize(width: width, height: 1100))
         try await Task.sleep(for: .seconds(2))
+        try await DebugSnapshot.wait(seconds: 10) { MarkdownPages.shownPagesAreReady }
         try await DebugSnapshot.capture(window, name: "inspector")
     }
 }

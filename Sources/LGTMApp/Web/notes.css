@@ -1,0 +1,9 @@
+/* A project's NOTES.md, as github.com shows a README: as tall as its content, which the app's scroll view scrolls. */
+* { box-sizing: border-box; }
+html, body { margin: 0; overflow: hidden; background: transparent; color: var(--fg);
+  font: 16px/1.5 -apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans", Helvetica, Arial, sans-serif; }
+.document .md { font-size: 16px; padding: 32px; background: var(--bg); border: 1px solid var(--border); border-radius: 6px; }
+.compact .md { font-size: 12px; }
+/* On the inspector's own background, GitHub's tinted fills become neutral ones. */
+.compact { --zebra: #818b980f; --side: var(--neutral-muted); }
+@media (prefers-color-scheme: dark) { .compact { --zebra: #656c761a; } }

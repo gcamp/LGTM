@@ -24,21 +24,31 @@ enum MarkdownBlock: Hashable {
     }
 
     static func parse(_ markdown: String) -> [MarkdownBlock] {
+        MarkdownDocument.parse(markdown).blocks
+    }
+}
+
+/// Parsed NOTES.md: its blocks, and which of them a blank line precedes, which makes a list loose.
+struct MarkdownDocument: Hashable {
+    var blocks: [MarkdownBlock]
+    var afterBlank: Set<Int>
+
+    static func parse(_ markdown: String) -> MarkdownDocument {
         var parser = MarkdownParser()
-        for line in markdown.components(separatedBy: "\n") {
+        for line in markdown.replacingOccurrences(of: "\r\n", with: "\n").components(separatedBy: "\n") {
             parser.read(line)
         }
         return parser.finish()
     }
 }
 
-/// A pipe table. `header` is empty when the table has no separator row.
+/// A pipe table. `header` is empty when the table has no separator row; a nil alignment is the default, as on GitHub.
 struct MarkdownTable: Hashable {
     enum Alignment: Hashable { case leading, center, trailing }
 
     var header: [String]
     var rows: [[String]]
-    var alignments: [Alignment]
+    var alignments: [Alignment?]
 
     init(lines: [String]) {
         var rows = lines.map(Self.cells)
@@ -54,10 +64,7 @@ struct MarkdownTable: Hashable {
         let body = rows.map { Self.padded($0, to: columns) }
         header = header.isEmpty ? [] : Self.padded(header, to: columns)
         self.rows = body
-        alignments = (0..<columns).map { column in
-            if column < explicit.count, let alignment = explicit[column] { return alignment }
-            return Self.isNumeric(column, in: body) ? .trailing : .leading
-        }
+        alignments = (0..<columns).map { $0 < explicit.count ? explicit[$0] : nil }
     }
 
     /// The cells between a row's pipes, with `\|` kept as a literal pipe.
@@ -100,12 +107,6 @@ struct MarkdownTable: Hashable {
         return alignments
     }
 
-    /// Every filled cell in the column starts with a number, like "1.43 cores" or "~$217".
-    private static func isNumeric(_ column: Int, in rows: [[String]]) -> Bool {
-        let cells = rows.map { $0[column].replacingOccurrences(of: "*", with: "") }.filter { !$0.isEmpty }
-        return !cells.isEmpty && cells.allSatisfy { $0.firstMatch(of: /^[~≈<>+\-−$]*\d/) != nil }
-    }
-
     private static func padded(_ row: [String], to count: Int) -> [String] {
         row + Array(repeating: "", count: max(0, count - row.count))
     }
@@ -114,6 +115,11 @@ struct MarkdownTable: Hashable {
 /// Reads NOTES.md a line at a time, holding the open paragraph, quote, table or code fence until a line ends it.
 struct MarkdownParser {
     private var blocks: [MarkdownBlock] = []
+    private var afterBlank: Set<Int> = []
+    /// A blank line was read since the last block started.
+    private var blankPending = false
+    /// The open paragraph, quote, table or code fence started after a blank line.
+    private var openAfterBlank = false
     private var paragraph: [String] = []
     private var paragraphIndent = 0
     private var quote = ""
@@ -140,6 +146,7 @@ struct MarkdownParser {
                 flushParagraph()
                 flushQuote()
                 tableIndent = level(spaces)
+                openAfterBlank = takeBlank()
             }
             table.append(line)
             continuesItem = false
@@ -148,6 +155,7 @@ struct MarkdownParser {
         flushTable()
         if line.hasPrefix(">") {
             flushParagraph()
+            if quote.isEmpty { openAfterBlank = takeBlank() }
             appendQuote(String(line.dropFirst()).trimmingCharacters(in: .whitespaces))
             listLevel = nil
             continuesItem = false
@@ -156,28 +164,31 @@ struct MarkdownParser {
         flushQuote()
         if line.isEmpty {
             flushParagraph()
+            blankPending = true
             continuesItem = false
         } else if line.hasPrefix("```") {
             flushParagraph()
+            openAfterBlank = takeBlank()
             code = []
             codeColumn = spaces
             codeIndent = level(spaces)
             continuesItem = false
         } else if let block = Self.standalone(line) {
             flushParagraph()
-            blocks.append(block)
+            append(block, afterBlank: takeBlank())
             listLevel = nil
             continuesItem = false
         } else if let (marker, text) = Self.listItem(line) {
             flushParagraph()
             let indent = min(spaces / 2, (listLevel ?? -1) + 1)
-            blocks.append(.listItem(indent: indent, marker: marker, text))
+            append(.listItem(indent: indent, marker: marker, text), afterBlank: takeBlank())
             listLevel = indent
             continuesItem = true
         } else if continuesItem, case .listItem(let indent, let marker, let text) = blocks.last {
             blocks[blocks.count - 1] = .listItem(indent: indent, marker: marker, text + " " + line)
         } else {
             if paragraph.isEmpty {
+                openAfterBlank = takeBlank()
                 paragraphIndent = level(spaces)
                 if paragraphIndent == 0 { listLevel = nil }
             }
@@ -185,18 +196,28 @@ struct MarkdownParser {
         }
     }
 
-    mutating func finish() -> [MarkdownBlock] {
-        if let code { blocks.append(.code(indent: codeIndent, code.joined(separator: "\n"))) }
+    mutating func finish() -> MarkdownDocument {
+        if let code { append(.code(indent: codeIndent, code.joined(separator: "\n")), afterBlank: openAfterBlank) }
         code = nil
         flushTable()
         flushQuote()
         flushParagraph()
-        return blocks
+        return MarkdownDocument(blocks: blocks, afterBlank: afterBlank)
+    }
+
+    private mutating func append(_ block: MarkdownBlock, afterBlank blank: Bool) {
+        if blank { afterBlank.insert(blocks.count) }
+        blocks.append(block)
+    }
+
+    private mutating func takeBlank() -> Bool {
+        defer { blankPending = false }
+        return blankPending
     }
 
     private mutating func readCode(_ raw: String, trimmed line: String, spaces: Int) {
         if line.hasPrefix("```") {
-            blocks.append(.code(indent: codeIndent, (code ?? []).joined(separator: "\n")))
+            append(.code(indent: codeIndent, (code ?? []).joined(separator: "\n")), afterBlank: openAfterBlank)
             code = nil
         } else {
             code?.append(String(raw.dropFirst(min(spaces, codeColumn))))
@@ -238,19 +259,19 @@ struct MarkdownParser {
 
     private mutating func flushParagraph() {
         guard !paragraph.isEmpty else { return }
-        blocks.append(.paragraph(indent: paragraphIndent, paragraph.joined(separator: " ")))
+        append(.paragraph(indent: paragraphIndent, paragraph.joined(separator: " ")), afterBlank: openAfterBlank)
         paragraph = []
     }
 
     private mutating func flushQuote() {
         guard !quote.isEmpty else { return }
-        blocks.append(.quote(quote.trimmingCharacters(in: .newlines)))
+        append(.quote(quote.trimmingCharacters(in: .newlines)), afterBlank: openAfterBlank)
         quote = ""
     }
 
     private mutating func flushTable() {
         guard !table.isEmpty else { return }
-        blocks.append(.table(indent: tableIndent, MarkdownTable(lines: table)))
+        append(.table(indent: tableIndent, MarkdownTable(lines: table)), afterBlank: openAfterBlank)
         table = []
     }
 }

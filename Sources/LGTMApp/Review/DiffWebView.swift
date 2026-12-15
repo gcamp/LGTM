@@ -125,6 +125,22 @@ struct DiffWebEvent: Decodable {
     var data: String?
 }
 
+/// The bundled Web/ pages and the files they link.
+enum WebResources {
+    /// `name` with its stylesheets and scripts inlined, since `loadHTMLString` has no base URL to load them from.
+    static func page(_ name: String) -> String? {
+        guard let page = text(name) else { return nil }
+        return page
+            .replacing(/<link rel="stylesheet" href="(?<name>[\w.-]+)">/) { "<style>\n\(text(String($0.name)) ?? "")</style>" }
+            .replacing(/<script src="(?<name>[\w.-]+)"><\/script>/) { "<script>\n\(text(String($0.name)) ?? "")</script>" }
+    }
+
+    static func text(_ name: String) -> String? {
+        guard let url = Bundle.module.url(forResource: name, withExtension: nil, subdirectory: "Web") else { return nil }
+        return try? String(contentsOf: url, encoding: .utf8)
+    }
+}
+
 /// Owns the single web view that shows whichever review is selected, and bridges it to Swift.
 @MainActor
 final class DiffPage: NSObject, WKScriptMessageHandler, WKNavigationDelegate, WKUIDelegate {
@@ -172,17 +188,8 @@ final class DiffPage: NSObject, WKScriptMessageHandler, WKNavigationDelegate, WK
         return webView
     }
 
-    /// diff.html with its stylesheet and scripts inlined, since `loadHTMLString` has no base URL to load them from.
     static func pageHTML() -> String? {
-        guard let page = webResource("diff.html") else { return nil }
-        return page
-            .replacing(/<link rel="stylesheet" href="(?<name>[\w.-]+)">/) { "<style>\n\(webResource(String($0.name)) ?? "")</style>" }
-            .replacing(/<script src="(?<name>[\w.-]+)"><\/script>/) { "<script>\n\(webResource(String($0.name)) ?? "")</script>" }
-    }
-
-    private static func webResource(_ name: String) -> String? {
-        guard let url = Bundle.module.url(forResource: name, withExtension: nil, subdirectory: "Web") else { return nil }
-        return try? String(contentsOf: url, encoding: .utf8)
+        WebResources.page("diff.html")
     }
 
     private func renderIfPossible() {

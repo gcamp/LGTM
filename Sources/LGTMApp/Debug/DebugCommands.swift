@@ -6,7 +6,7 @@ import Foundation
 /// - `review:<target>`: the diffs and the formatted review
 /// - `snapshot:<target>`: the main window on it (a PR's Conversation, then Changes; a comment typed on a trial)
 /// - `snapshot:inspector:<target>`: the review's inspectors alone, Conversation and Changes
-/// - `snapshot:project[:<id>]`: a project page, its waiting tails and the filter popover
+/// - `snapshot:project[:<id>]`: a project page, its notes whole, its waiting tails and the filter popover
 /// - `snapshot:inbox`: the inbox, its rows with and without hover, a PR's conversation and changes, an issue and a
 ///   summary; then a PR's and an issue's actions (composer, reply, resolve, reactions, close menu), dry run.
 ///   `snapshot:inbox-actions` renders only those

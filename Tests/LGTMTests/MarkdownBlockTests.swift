@@ -2,7 +2,7 @@ import Testing
 @testable import LGTMApp
 
 struct MarkdownBlockTests {
-    @Test func readsTablesWithTheirHeaderAndNumericColumns() {
+    @Test func readsTablesWithTheirHeaderAndAlignments() {
         let blocks = MarkdownBlock.parse("""
         | Measure | Before | Notes |
         |---|---|:---:|
@@ -15,7 +15,7 @@ struct MarkdownBlockTests {
         }
         #expect(table.header == ["Measure", "Before", "Notes"])
         #expect(table.rows == [["Total CPU", "3.84 cores", "ok"], ["Working set", "**1,209 MiB**", "a | b"]])
-        #expect(table.alignments == [.leading, .trailing, .center])
+        #expect(table.alignments == [nil, nil, .center])
     }
 
     @Test func keepsATableAndTheTextBelowItInsideTheirListItem() {
