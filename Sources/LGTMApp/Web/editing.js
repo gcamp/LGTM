@@ -5,7 +5,7 @@
 
 const URL_PATTERN = /^https?:\/\/[^\s<>]+$/;
 // Indentation, then a bullet or number with its delimiter, then an optional task box.
-const LIST_ITEM = /^(\s*)(?:([-*+])|(\d+)([.)]))(\s+)(\[[ xX]\](?:\s+|$))?/;
+const COMPOSER_LIST_ITEM = /^(\s*)(?:([-*+])|(\d+)([.)]))(\s+)(\[[ xX]\](?:\s+|$))?/;
 const QUOTE_ITEM = /^(\s*(?:>\s?)+)/;
 const LINE_FORMATS = {
   quote: { test: /^\s*>\s?/, marker: () => "> " },
@@ -108,7 +108,7 @@ function toggleLinePrefix(field, kind) {
   const changed = lines.map((line) => {
     if (removing) return line.replace(format.test, (match) => /^\s*/.exec(match)[0]);
     if (!line.trim() && lines.length > 1) return line;
-    const stripped = kind === "quote" ? line : line.replace(LIST_ITEM, "$1");
+    const stripped = kind === "quote" ? line : line.replace(COMPOSER_LIST_ITEM, "$1");
     const indent = /^\s*/.exec(stripped)[0];
     return indent + format.marker(count++) + stripped.slice(indent.length);
   });
@@ -125,7 +125,7 @@ function toggleLinePrefix(field, kind) {
 
 // The marker the next line gets after `line`, or null when `line` isn't a list item or quote.
 function listMarker(line) {
-  const item = LIST_ITEM.exec(line);
+  const item = COMPOSER_LIST_ITEM.exec(line);
   if (item) {
     const [marker, indent, bullet, number, delimiter, space, task] = item;
     const next = bullet || `${Number(number) + 1}${delimiter}`;
@@ -156,7 +156,7 @@ function indentList(field, outdent) {
   const { selectionStart: start, selectionEnd: end, value } = field;
   const { from, to } = selectedLines(field);
   const lines = value.slice(from, to).split("\n");
-  if (!lines.every((line) => LIST_ITEM.test(line))) return false;
+  if (!lines.every((line) => COMPOSER_LIST_ITEM.test(line))) return false;
   const changed = lines.map((line) => outdent ? line.replace(/^ {1,2}/, "") : "  " + line);
   if (changed.every((line, index) => line === lines[index])) return true;
   const text = changed.join("\n");
