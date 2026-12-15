@@ -48,6 +48,13 @@ enum GitHubClient {
         return .awaitingReview
     }
 
+    /// GitHub leaves `reviewDecision` null when the branch requires no review; then the latest opinionated reviews decide.
+    static func reviewDecision(_ decision: String?, latestOpinions: [String]) -> String? {
+        if let decision { return decision }
+        if latestOpinions.contains("CHANGES_REQUESTED") { return "CHANGES_REQUESTED" }
+        return latestOpinions.contains("APPROVED") ? "APPROVED" : nil
+    }
+
     /// Whether a commit's rollup state means a check failed.
     static func checksFailed(_ rollup: String?) -> Bool {
         rollup == "FAILURE" || rollup == "ERROR"
@@ -127,7 +134,9 @@ private struct Node: Decodable {
             changesRequestedAt: changesRequestedAt, baseRef: baseRefName,
             hasReviewFeedback: (reviews?.totalCount ?? 0) + (reviewThreads?.totalCount ?? 0) > 0)
         pr.applyStatus(
-            isDraft: isDraft ?? false, reviewDecision: reviewDecision, checks: commits?.nodes.first?.commit.statusCheckRollup?.state,
+            isDraft: isDraft ?? false,
+            reviewDecision: GitHubClient.reviewDecision(reviewDecision, latestOpinions: latestOpinionatedReviews?.nodes.map(\.state) ?? []),
+            checks: commits?.nodes.first?.commit.statusCheckRollup?.state,
             mergeable: mergeable, mergeStateStatus: mergeStateStatus)
         return pr
     }

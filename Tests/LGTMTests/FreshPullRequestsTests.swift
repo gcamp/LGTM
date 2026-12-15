@@ -14,6 +14,16 @@ struct FreshPullRequestsTests {
         PRConversation(url: "u", updatedAt: updatedAt, viewer: "me", state: "OPEN", isDraft: false, mergeable: "MERGEABLE")
     }
 
+    @Test func unprotectedBranchTakesItsDecisionFromTheLatestReviews() {
+        #expect(GitHubClient.reviewDecision(nil, latestOpinions: ["APPROVED"]) == "APPROVED")
+        #expect(GitHubClient.reviewDecision(nil, latestOpinions: ["APPROVED", "CHANGES_REQUESTED"]) == "CHANGES_REQUESTED")
+        #expect(GitHubClient.reviewDecision(nil, latestOpinions: []) == nil)
+        #expect(GitHubClient.reviewDecision("REVIEW_REQUIRED", latestOpinions: ["APPROVED"]) == "REVIEW_REQUIRED")
+        #expect(GitHubClient.classify(
+            isDraft: false, reviewDecision: GitHubClient.reviewDecision(nil, latestOpinions: ["APPROVED"]), checks: "SUCCESS")
+            == .readyToMerge)
+    }
+
     @MainActor @Test func markingReadyShowsInTheListUntilSearchCatchesUp() throws {
         let store = AppStore(db: try TestDatabase.make())
         store.remotePRs = [draft(updatedAt: polled)]

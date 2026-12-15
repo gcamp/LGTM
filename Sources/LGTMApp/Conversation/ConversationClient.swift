@@ -27,6 +27,7 @@ enum ConversationClient {
               title body bodyHTML headRefName baseRefName \(subjectFields)
               reviewRequests(first: 20) { nodes { requestedReviewer { \(reviewerFields) } } }
               latestReviews(first: 30) { nodes { author { \(actorFields) } state } }
+              latestOpinionatedReviews(first: 30) { nodes { state } }
               commits(last: 1) { nodes { commit { statusCheckRollup { state contexts(first: 50) { nodes {
                 __typename
                 ... on CheckRun { name status conclusion detailsUrl checkSuite { workflowRun { workflow { name } } } }
@@ -113,7 +114,8 @@ enum ConversationClient {
         var conversation = PRConversation(
             url: pr.url, updatedAt: pr.updatedAt, viewer: payload?.viewer?.login ?? "", state: pr.state,
             isDraft: pr.isDraft, mergeable: pr.mergeable, mergeStateStatus: pr.mergeStateStatus,
-            reviewDecision: pr.reviewDecision)
+            reviewDecision: GitHubClient.reviewDecision(
+                pr.reviewDecision, latestOpinions: pr.latestOpinionatedReviews?.nodes.map(\.state) ?? []))
         conversation.title = pr.title ?? ""
         conversation.body = pr.body ?? ""
         conversation.bodyHTML = pr.bodyHTML
@@ -234,6 +236,7 @@ enum ConversationResponse {
     }
 
     struct Request: Decodable { var requestedReviewer: Reviewer? }
+    struct ReviewState: Decodable { var state: String }
     struct LatestReview: Decodable {
         var author: Actor?
         var state: String
@@ -399,6 +402,7 @@ enum ConversationResponse {
         var baseRefName: String?
         var reviewRequests: Connection<Request>
         var latestReviews: Connection<LatestReview>
+        var latestOpinionatedReviews: Connection<ReviewState>?
         var commits: Connection<CommitNode>
         var reviewThreads: ThreadConnection
         var timelineItems: Connection<Node>
