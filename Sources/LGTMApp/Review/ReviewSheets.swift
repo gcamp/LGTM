@@ -205,7 +205,7 @@ struct DiscardSheet: View {
     let onDiscard: (Publishing.DiscardOptions) -> Void
     @State private var options: Publishing.DiscardOptions
 
-    /// A trial's own worktree and branch go with it by default; a branch checked out in the main checkout can't be deleted.
+    /// A trial's own worktree and branch go with it by default; deleting a branch in the main checkout switches it to the base.
     init(context: ReviewContext, onDiscard: @escaping (Publishing.DiscardOptions) -> Void) {
         self.context = context
         self.onDiscard = onDiscard
@@ -223,6 +223,10 @@ struct DiscardSheet: View {
                 }
                 Toggle("Delete the branch \(trial.branch)", isOn: $options.deleteBranch)
                     .disabled(Publishing.hasSeparateWorktree(trial) && !options.removeWorktree)
+                if options.deleteBranch && !Publishing.hasSeparateWorktree(trial) {
+                    Text("Switches \(trial.worktreePath) to \(context.baseBranch) first if it's on \(trial.branch).")
+                        .font(.caption).foregroundStyle(.secondary)
+                }
             } else if let pullRequest = context.pullRequest {
                 Text("Forgets your unsent comments for #\(pullRequest.number).").foregroundStyle(.secondary)
                 Toggle("Close PR #\(pullRequest.number) on GitHub", isOn: $options.closePullRequest)

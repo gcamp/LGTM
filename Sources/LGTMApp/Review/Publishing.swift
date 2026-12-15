@@ -99,8 +99,24 @@ enum Publishing {
 
     private static func discardTrial(_ trial: LocalTrial, options: DiscardOptions) async throws {
         let worktree = options.removeWorktree && hasSeparateWorktree(trial) ? trial.worktreePath : nil
+        if options.deleteBranch && !hasSeparateWorktree(trial) { try await leaveBranch(trial) }
         try await Worktrees.remove(worktree: worktree, branch: options.deleteBranch ? trial.branch : nil, in: trial.repoPath)
         try TrialStore.delete(trial.id)
+    }
+
+    /// git won't delete a checked-out branch, so a checkout still on the trial's branch switches to its base first.
+    private static func leaveBranch(_ trial: LocalTrial) async throws {
+        let path = trial.worktreePath
+        guard FileManager.default.fileExists(atPath: path),
+              let head = try? await Shell.run(["git", "rev-parse", "--abbrev-ref", "HEAD"], in: path),
+              head.trimmingCharacters(in: .whitespacesAndNewlines) == trial.branch else { return }
+        guard await Worktrees.isClean(path, untracked: false) else { throw PublishingError.checkoutDirty(path, trial.branch) }
+        try await Shell.run(["git", "switch", baseBranch(trial.baseRef)], in: path)
+    }
+
+    /// "main" for "origin/main".
+    static func baseBranch(_ baseRef: String) -> String {
+        baseRef.hasPrefix("origin/") ? String(baseRef.dropFirst("origin/".count)) : baseRef
     }
 
     private static func edit(number: Int, repo: String?, title: String, body: String, in directory: String?) async throws {
@@ -112,11 +128,14 @@ enum Publishing {
 /// Shown through `String(describing:)`, like the other publish errors.
 enum PublishingError: Error, CustomStringConvertible {
     case reviewersNotRequested([String], url: URL?, String)
+    case checkoutDirty(String, String)
 
     var description: String {
         switch self {
         case .reviewersNotRequested(let logins, let url, let message):
             "Published \(url?.absoluteString ?? "the PR"), but couldn't request \(logins.joined(separator: ", ")): \(message)"
+        case .checkoutDirty(let path, let branch):
+            "Can't delete \(branch): it's checked out at \(path) with uncommitted changes."
         }
     }
 }

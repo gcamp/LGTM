@@ -31,9 +31,7 @@ struct ReviewContext: Hashable, Sendable {
     /// The T3 thread the last review went to, which later ones follow even before its Claude session is known.
     var threadId: String? = nil
 
-    var baseBranch: String {
-        baseRef.hasPrefix("origin/") ? String(baseRef.dropFirst("origin/".count)) : baseRef
-    }
+    var baseBranch: String { Publishing.baseBranch(baseRef) }
 
     static func resolve(_ target: ReviewTarget) async throws -> ReviewContext {
         switch target {
