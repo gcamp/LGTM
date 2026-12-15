@@ -48,6 +48,21 @@ struct MentionCandidate: Encodable, Hashable, Sendable {
     var avatarURL: String?
 }
 
+/// An issue or pull request a `#` in a comment box can suggest; `state` is open, draft, merged, closed, completed or not-planned.
+struct IssueCandidate: Encodable, Hashable, Sendable {
+    var number: Int
+    var title: String
+    var state: String
+    var isIssue: Bool
+}
+
+/// A GitHub emoji shortcode: a unicode `glyph`, or for GitHub's own custom emoji only its image.
+struct EmojiCandidate: Encodable, Hashable, Sendable {
+    var name: String
+    var glyph: String?
+    var imageURL: String?
+}
+
 /// One emoji's reactions on a comment or description; only those with a count are kept.
 struct ReactionGroup: Encodable, Hashable, Sendable {
     /// GitHub's `ReactionContent` values, in the order its picker shows them.

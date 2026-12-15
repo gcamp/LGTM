@@ -443,13 +443,21 @@ button.link.attach:hover { color: var(--accent); }
 .attach-error { display: inline-flex; align-items: center; gap: 4px; color: var(--danger); font-size: 12px; }
 .edit-form .actions, .th-reply .actions { align-items: center; }
 
-/* MARK: @mention suggestions, at the caret */
+/* MARK: @mention, #issue and :emoji: suggestions, at the caret */
 
-.mention-menu { position: fixed; z-index: 50; min-width: 220px; max-width: 360px; padding: 6px; border: 1px solid var(--border);
+.suggest-menu { position: fixed; z-index: 50; min-width: 220px; max-width: 360px; padding: 6px; border: 1px solid var(--border);
   border-radius: 12px; background: var(--card); box-shadow: var(--overlay-shadow); }
-.mention-row { display: flex; align-items: center; gap: 2px; padding: 4px 8px; border-radius: 6px; cursor: pointer; font-size: 14px;
+.suggest-row { display: flex; align-items: center; gap: 2px; padding: 4px 8px; border-radius: 6px; cursor: pointer; font-size: 14px;
   white-space: nowrap; overflow: hidden; }
-.mention-row b { font-weight: 600; }
-.mention-row span:not(.avatar) { margin-left: 6px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; }
-.mention-row.on, .mention-row:hover { background: var(--btn-hover); }
-.mention-row.on { box-shadow: inset 2px 0 0 var(--accent); }
+.suggest-row b { font-weight: 600; }
+.suggest-row span:not(.avatar, .glyph, .title) { margin-left: 6px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; }
+.suggest-row .num { flex-shrink: 0; }
+.suggest-row .title { margin-left: 6px; overflow: hidden; text-overflow: ellipsis; }
+.suggest-row .octicon { flex-shrink: 0; margin-right: 4px; }
+.suggest-row .octicon.open { color: var(--added); } .suggest-row .octicon.closed { color: var(--danger); }
+.suggest-row .octicon.merged, .suggest-row .octicon.completed { color: var(--done); }
+.suggest-row .octicon.draft, .suggest-row .octicon.not-planned { color: var(--muted); }
+.suggest-row .glyph { display: inline-flex; justify-content: center; width: 20px; margin-right: 6px; font-size: 16px; }
+.suggest-row .glyph img { width: 18px; height: 18px; }
+.suggest-row.on, .suggest-row:hover { background: var(--btn-hover); }
+.suggest-row.on { box-shadow: inset 2px 0 0 var(--accent); }

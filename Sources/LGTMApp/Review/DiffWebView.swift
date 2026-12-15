@@ -123,6 +123,7 @@ struct DiffWebEvent: Decodable {
     var request: ConversationRequest?   // "conversation": an action on the GitHub conversation
     var name: String?           // "upload": the file's name, its bytes in base64 in `data`
     var data: String?
+    var kind: String?           // "suggest": what the typed trigger completes, mention, issue or emoji
 }
 
 /// The bundled Web/ pages and the files they link.

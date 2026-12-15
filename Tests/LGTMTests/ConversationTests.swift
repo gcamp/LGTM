@@ -64,6 +64,54 @@ struct ConversationTests {
         #expect(users == [MentionCandidate(login: "felix", name: "Félix", avatarURL: "https://a/1"), MentionCandidate(login: "fern")])
     }
 
+    @Test func readsReferableIssuesAndPullRequests() throws {
+        let data = Data("""
+            {"data": {"search": {"nodes": [
+              {"__typename": "Issue", "number": 7, "title": "Crash", "state": "OPEN", "stateReason": null},
+              {"__typename": "Issue", "number": 6, "title": "Dup", "state": "CLOSED", "stateReason": "NOT_PLANNED"},
+              {"__typename": "Issue", "number": 5, "title": "Done", "state": "CLOSED", "stateReason": "COMPLETED"},
+              {"__typename": "PullRequest", "number": 4, "title": "WIP", "state": "OPEN", "isDraft": true},
+              {"__typename": "PullRequest", "number": 3, "title": "Landed", "state": "MERGED", "isDraft": false},
+              {"__typename": "PullRequest", "number": 2, "title": "Dropped", "state": "CLOSED", "isDraft": false}]}}}
+            """.utf8)
+        let found = try ConversationClient.parseIssueSearch(data)
+        #expect(found.map(\.state) == ["open", "not-planned", "completed", "draft", "merged", "closed"])
+        #expect(found.map(\.isIssue) == [true, true, true, false, false, false])
+        #expect(found.first == IssueCandidate(number: 7, title: "Crash", state: "open", isIssue: true))
+
+        let byNumber = Data("""
+            {"data": {"repository": {"issueOrPullRequest": {"__typename": "PullRequest", "number": 12, "title": "Fix", "state": "OPEN", "isDraft": false}}}}
+            """.utf8)
+        #expect(try ConversationClient.parseIssueByNumber(byNumber) == [IssueCandidate(number: 12, title: "Fix", state: "open", isIssue: false)])
+    }
+
+    @Test func readsEmojiShortcodes() throws {
+        let data = Data("""
+            {"smile": "https://github.githubassets.com/images/icons/emoji/unicode/1f604.png?v8",
+             "family_man_woman_boy": "https://github.githubassets.com/images/icons/emoji/unicode/1f468-1f469-1f466.png?v8",
+             "basketball_man": "https://github.githubassets.com/images/icons/emoji/unicode/26f9-2642.png?v8",
+             "hash": "https://github.githubassets.com/images/icons/emoji/unicode/0023-20e3.png?v8",
+             "heart": "https://github.githubassets.com/images/icons/emoji/unicode/2764.png?v8",
+             "scotland": "https://github.githubassets.com/images/icons/emoji/unicode/1f3f4-e0067-e0062-e0073-e0063-e0074-e007f.png?v8",
+             "us": "https://github.githubassets.com/images/icons/emoji/unicode/1f1fa-1f1f8.png?v8",
+             "octocat": "https://github.githubassets.com/images/icons/emoji/octocat.png?v8"}
+            """.utf8)
+        let emojis = try ConversationClient.parseEmojis(data)
+        #expect(emojis.map(\.name) == ["basketball_man", "family_man_woman_boy", "hash", "heart", "octocat", "scotland", "smile", "us"])
+        let glyphs = ["\u{26F9}\u{FE0F}\u{200D}\u{2642}\u{FE0F}", "\u{1F468}\u{200D}\u{1F469}\u{200D}\u{1F466}", "#\u{FE0F}\u{20E3}",
+                      "\u{2764}\u{FE0F}", nil, "\u{1F3F4}\u{E0067}\u{E0062}\u{E0073}\u{E0063}\u{E0074}\u{E007F}", "\u{1F604}", "\u{1F1FA}\u{1F1F8}"]
+        #expect(emojis.map { $0.glyph?.unicodeScalars.map(\.value) } == glyphs.map { $0?.unicodeScalars.map(\.value) })
+        #expect(emojis.map(\.glyph?.count) == [1, 1, 1, 1, nil, 1, 1, 1])
+        #expect(emojis[4].imageURL == "https://github.githubassets.com/images/icons/emoji/octocat.png?v8")
+    }
+
+    @Test func ranksEmojiPrefixMatchesFirst() {
+        let emojis = ["grinning_smiley", "smile", "smiley", "smiling_imp", "nosmile", "heart"].map { EmojiCandidate(name: $0) }
+        #expect(ConversationClient.matchingEmoji("smi", in: emojis).map(\.name)
+            == ["smile", "smiley", "smiling_imp", "grinning_smiley", "nosmile"])
+        #expect(ConversationClient.matchingEmoji("smi", in: emojis, limit: 2).map(\.name) == ["smile", "smiley"])
+    }
+
     @Test func ordersTheTimelineNewestFirst() throws {
         let items = try parse().items
         #expect(items.map(\.id) == ["threads-R9", "L1", "P3", "I1", "R1", "E1", "P1"])

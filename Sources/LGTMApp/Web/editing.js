@@ -194,7 +194,7 @@ function handleEditingKey(event) {
   if (!isMarkdownBox(field) || event.isComposing || event.keyCode === 229) return;
   if (event.metaKey && event.key.toLowerCase() === "v") { pastePlain = event.shiftKey; return; }
   let handled = handleFormattingKey(event, field);
-  if (!handled && !event.metaKey && !event.ctrlKey && !event.altKey && !document.getElementById("mention-menu")) {
+  if (!handled && !event.metaKey && !event.ctrlKey && !event.altKey && !document.getElementById("suggest-menu")) {
     if (event.key === "Enter" && !event.shiftKey && field.selectionStart === field.selectionEnd) handled = continueList(field);
     else if (event.key === "Tab") handled = indentList(field, event.shiftKey);
   }

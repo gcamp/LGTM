@@ -75,8 +75,8 @@ final class MainWindowState {
             perform(request, on: model.conversation, page: page)
         } else if event.type == "upload" || event.type == "preview" {
             attach(event, repo: hub.model(key: event.key)?.conversation.subject?.ref.repo, page: page)
-        } else if event.type == "mentions" {
-            suggestMentions(event, repo: hub.model(key: event.key)?.conversation.subject?.ref.repo, page: page)
+        } else if event.type == "suggest" {
+            suggest(event, repo: hub.model(key: event.key)?.conversation.subject?.ref.repo, page: page)
         } else {
             hub.handle(event)
         }
@@ -97,8 +97,8 @@ final class MainWindowState {
             if let request = event.request { perform(request, on: model, page: inboxPage) }
         case "upload", "preview":
             attach(event, repo: model.subject?.ref.repo, page: inboxPage)
-        case "mentions":
-            suggestMentions(event, repo: model.subject?.ref.repo, page: inboxPage)
+        case "suggest":
+            suggest(event, repo: model.subject?.ref.repo, page: inboxPage)
         case "saveHeader":
             guard let conversation = model.conversation, let title = event.title, let body = event.body else { return }
             let edit: ConversationMutation = conversation.isIssue
@@ -157,20 +157,36 @@ final class MainWindowState {
         }
     }
 
-    /// Answers an `@` typed in a comment box with the repo's mentionable users; a failure answers with none.
-    private func suggestMentions(_ event: DiffWebEvent, repo: String?, page: DiffPage) {
-        guard let id = event.id else { return }
+    /// Answers an `@`, `#` or `:` typed in a comment box with people, issues or emoji matching what follows it; a failure
+    /// answers with none.
+    private func suggest(_ event: DiffWebEvent, repo: String?, page: DiffPage) {
+        guard let id = event.id, let kind = event.kind else { return }
         let query = event.text ?? ""
         Task {
-            var users: [MentionCandidate] = []
-            if let repo { users = (try? await ConversationClient.mentionable(repo: repo, query: query)) ?? [] }
-            let list = users.map { user -> [String: Any] in
-                var entry: [String: Any] = ["login": user.login]
-                if let name = user.name { entry["name"] = name }
-                if let avatar = user.avatarURL { entry["avatarURL"] = avatar }
-                return entry
+            let items: [[String: Any]]
+            switch kind {
+            case "mention":
+                var users: [MentionCandidate] = []
+                if let repo { users = (try? await ConversationClient.mentionable(repo: repo, query: query)) ?? [] }
+                items = users.map { user in
+                    var entry: [String: Any] = ["login": user.login]
+                    if let name = user.name { entry["name"] = name }
+                    if let avatar = user.avatarURL { entry["avatarURL"] = avatar }
+                    return entry
+                }
+            case "issue":
+                var issues: [IssueCandidate] = []
+                if let repo { issues = (try? await ConversationClient.referable(repo: repo, query: query)) ?? [] }
+                items = issues.map { ["number": $0.number, "title": $0.title, "state": $0.state, "isIssue": $0.isIssue] }
+            case "emoji":
+                let emojis = ConversationClient.matchingEmoji(query, in: (try? await ConversationClient.emojis()) ?? [])
+                items = emojis.map { emoji in
+                    emoji.glyph.map { ["name": emoji.name, "glyph": $0] } ?? ["name": emoji.name, "imageURL": emoji.imageURL ?? ""]
+                }
+            default:
+                return
             }
-            page.call("mentionsDone", ["id": id, "query": query, "users": list] as [String: Any])
+            page.call("suggestDone", ["id": id, "kind": kind, "query": query, "items": items] as [String: Any])
         }
     }
 

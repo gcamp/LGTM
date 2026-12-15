@@ -590,7 +590,7 @@ function handleDiscussionAction(element) {
 
 // ⌘↩ sends what the focused box holds, Escape backs out of a reply or edit.
 function handleDiscussionKey(event) {
-  if (handleMentionKey(event)) return true;
+  if (handleSuggestionKey(event)) return true;
   const id = event.target.id || "";
   const send = event.key === "Enter" && event.metaKey;
   if (id === "cmp-text") {
@@ -638,7 +638,7 @@ function handleDiscussionInput(event) {
   saveDraftsSoon();
   // The composer may have re-rendered, so the box is looked up again.
   const field = document.getElementById(id);
-  if (field) updateMentions(field);
+  if (field) updateSuggestions(field);
 }
 
 // What the user was writing on GitHub, saved per key with the view state.
@@ -651,8 +651,8 @@ function discussionDrafts() {
 function resetDiscussion(drafts) {
   const saved = drafts || {};
   Object.assign(attachments, { error: null, preview: null });
-  closeMentions();
-  mentions.remote.clear();
+  closeSuggestions();
+  suggest.remote.clear();
   Object.assign(discussion, { composer: saved.composer || "", mode: saved.mode || "comment", verdict: saved.verdict || "COMMENT",
     preview: false, replies: saved.replies || {}, editing: saved.editing || null, menu: null });
   Object.assign(commentView, { filter: "all", resolved: true, outdated: true, bots: true, authors: new Set() });
@@ -775,32 +775,41 @@ document.addEventListener("drop", (event) => {
   attachFiles(event.target, event.dataTransfer.files);
 });
 
-// MARK: - @mentions
+// MARK: - Suggestions: @people, #issues, :emoji:
 
-// The open suggestion list: the box, where its "@" sits, what follows it, and the highlighted row.
-const mentions = { field: null, at: 0, query: "", users: [], active: 0, remote: new Map(), timer: null, next: 0 };
-const MENTION_LIMIT = 8;
+// The open suggestion list: the box, which trigger, where it sits, what follows it, and the highlighted row.
+const suggest = { field: null, kind: null, at: 0, query: "", items: [], active: 0, remote: new Map(), timer: null, next: 0 };
+const SUGGEST_LIMIT = 8;
 
-function acceptsMentions(element) {
+// GitHub's triggers: the character at the start or after a non-word character, then what it completes up to the caret.
+const SUGGESTERS = {
+  mention: { trigger: /(^|[^\w`@/])@([A-Za-z0-9-]{0,39})$/, delay: 150, candidates: mentionCandidates, row: mentionRow, text: mentionText },
+  issue: { trigger: /(^|[^\w`#/&])#([\p{L}\p{N}_-]{0,50})$/u, delay: 150, candidates: issueCandidates, row: issueRow, text: issueText },
+  emoji: { trigger: /(^|[^\w`:]):([a-z0-9_+-]{2,40})$/i, delay: 0, candidates: emojiCandidates, row: emojiRow, text: emojiText },
+};
+
+function acceptsSuggestions(element) {
   return isCommentBox(element) || (element && element.id === "h-body-input");
 }
 
-// GitHub's trigger: an "@" at the start or after a non-word character, then a login's characters up to the caret.
-function mentionAtCaret(field) {
+function suggestionAtCaret(field) {
   if (field.selectionStart !== field.selectionEnd) return null;
   const before = field.value.slice(0, field.selectionStart);
-  const match = /(^|[^\w`@/])@([A-Za-z0-9-]{0,39})$/.exec(before);
-  return match ? { at: before.length - match[2].length - 1, query: match[2] } : null;
+  for (const [kind, suggester] of Object.entries(SUGGESTERS)) {
+    const match = suggester.trigger.exec(before);
+    if (match) return { kind, at: before.length - match[2].length - 1, query: kind === "emoji" ? match[2].toLowerCase() : match[2] };
+  }
+  return null;
 }
 
-function updateMentions(field) {
-  const found = acceptsMentions(field) && document.activeElement === field ? mentionAtCaret(field) : null;
-  if (!found) { closeMentions(); return; }
-  const changed = mentions.field !== field.id || mentions.query !== found.query;
-  Object.assign(mentions, { field: field.id, at: found.at, query: found.query });
-  if (changed) mentions.active = 0;
-  requestMentions(found.query);
-  renderMentions();
+function updateSuggestions(field) {
+  const found = acceptsSuggestions(field) && document.activeElement === field ? suggestionAtCaret(field) : null;
+  if (!found) { closeSuggestions(); return; }
+  const changed = suggest.field !== field.id || suggest.kind !== found.kind || suggest.query !== found.query;
+  Object.assign(suggest, { field: field.id, kind: found.kind, at: found.at, query: found.query });
+  if (changed) suggest.active = 0;
+  requestSuggestions();
+  renderSuggestions();
 }
 
 // The people already in the conversation, then whoever GitHub says the repo can mention.
@@ -810,8 +819,26 @@ function mentionCandidates(query) {
   const rank = (user) => (user.login.toLowerCase().startsWith(needle) ? 0 : 1);
   const local = conversationParticipants().filter(matches).sort((a, b) => rank(a) - rank(b));
   const seen = new Set(local.map((user) => user.login));
-  const remote = (mentions.remote.get(query) || []).filter((user) => !seen.has(user.login));
-  return local.concat(remote).slice(0, MENTION_LIMIT);
+  const remote = (suggest.remote.get("mention:" + query) || []).filter((user) => !seen.has(user.login));
+  return local.concat(remote);
+}
+
+function issueCandidates(query) {
+  const needle = query.toLowerCase();
+  return remoteCandidates("issue", query, (item) => String(item.number).startsWith(needle) || item.title.toLowerCase().includes(needle));
+}
+
+function emojiCandidates(query) {
+  return remoteCandidates("emoji", query, (emoji) => emoji.name.includes(query));
+}
+
+// GitHub's answer for `query`, or until it comes, the answer for a shorter query narrowed to what still matches.
+function remoteCandidates(kind, query, matches) {
+  for (let end = query.length; end >= 0; end--) {
+    const answer = suggest.remote.get(`${kind}:${query.slice(0, end)}`);
+    if (answer) return end === query.length ? answer : answer.filter(matches);
+  }
+  return [];
 }
 
 function conversationParticipants() {
@@ -826,69 +853,89 @@ function conversationParticipants() {
   return [...people.values()];
 }
 
-// Each query asks GitHub once, a moment after typing pauses.
-function requestMentions(query) {
-  clearTimeout(mentions.timer);
-  if (mentions.remote.has(query)) return;
-  mentions.timer = setTimeout(() => post({ type: "mentions", id: "mn" + ++mentions.next, text: query }), 150);
+function mentionRow(user) {
+  return `${avatarHTML(user, true)}<b>${escapeHTML(user.login)}</b>${user.name ? `<span>${escapeHTML(user.name)}</span>` : ""}`;
 }
 
-function mentionsDone(result) {
-  mentions.remote.set(result.query, result.users || []);
-  if (mentions.field && mentions.query === result.query) renderMentions();
+function issueRow(item) {
+  const icon = item.isIssue && item.state === "open" ? "issue-opened" : STATE_ICONS[item.state] || "git-pull-request";
+  return `${octicon(icon, 16, item.state)}<span class="num">#${item.number}</span><span class="title">${escapeHTML(item.title)}</span>`;
 }
 
-function renderMentions() {
-  const field = document.getElementById(mentions.field);
-  mentions.users = mentionCandidates(mentions.query);
-  let menu = document.getElementById("mention-menu");
-  if (!field || !mentions.users.length) { if (menu) menu.remove(); return; }
-  mentions.active = Math.min(mentions.active, mentions.users.length - 1);
+function emojiRow(emoji) {
+  const glyph = emoji.glyph ? escapeHTML(emoji.glyph) : `<img src="${escapeHTML(emoji.imageURL)}" alt="">`;
+  return `<span class="glyph">${glyph}</span><b>${escapeHTML(emoji.name)}</b>`;
+}
+
+function mentionText(user) { return `@${user.login} `; }
+function issueText(item) { return `#${item.number} `; }
+function emojiText(emoji) { return `${emoji.glyph || `:${emoji.name}:`} `; }
+
+// Each query asks Swift once, a moment after typing pauses.
+function requestSuggestions() {
+  clearTimeout(suggest.timer);
+  const { kind, query } = suggest;
+  if (suggest.remote.has(`${kind}:${query}`)) return;
+  suggest.timer = setTimeout(() => post({ type: "suggest", kind, id: "sg" + ++suggest.next, text: query }), SUGGESTERS[kind].delay);
+}
+
+function suggestDone(result) {
+  suggest.remote.set(`${result.kind}:${result.query}`, result.items || []);
+  if (suggest.field && suggest.kind === result.kind) renderSuggestions();
+}
+
+function renderSuggestions() {
+  const field = document.getElementById(suggest.field);
+  const suggester = SUGGESTERS[suggest.kind];
+  suggest.items = suggester ? suggester.candidates(suggest.query).slice(0, SUGGEST_LIMIT) : [];
+  let menu = document.getElementById("suggest-menu");
+  if (!field || !suggest.items.length) { if (menu) menu.remove(); return; }
+  suggest.active = Math.min(suggest.active, suggest.items.length - 1);
   if (!menu) {
     menu = document.createElement("div");
-    menu.id = "mention-menu";
-    menu.className = "mention-menu";
+    menu.id = "suggest-menu";
+    menu.className = "suggest-menu";
     document.body.appendChild(menu);
   }
-  menu.innerHTML = mentions.users.map((user, index) =>
-    `<div class="mention-row${index === mentions.active ? " on" : ""}" data-index="${index}">${avatarHTML(user, true)}` +
-    `<b>${escapeHTML(user.login)}</b>${user.name ? `<span>${escapeHTML(user.name)}</span>` : ""}</div>`).join("");
-  const caret = caretPoint(field, mentions.at);
+  menu.innerHTML = suggest.items.map((item, index) =>
+    `<div class="suggest-row${index === suggest.active ? " on" : ""}" data-index="${index}">${suggester.row(item)}</div>`).join("");
+  const caret = caretPoint(field, suggest.at);
   const below = caret.bottom + menu.offsetHeight + 4 <= window.innerHeight;
   menu.style.left = `${Math.max(4, Math.min(caret.left, window.innerWidth - menu.offsetWidth - 4))}px`;
   menu.style.top = `${below ? caret.bottom + 4 : caret.top - menu.offsetHeight - 4}px`;
 }
 
-function closeMentions() {
-  clearTimeout(mentions.timer);
-  mentions.field = null;
-  const menu = document.getElementById("mention-menu");
+function closeSuggestions() {
+  clearTimeout(suggest.timer);
+  suggest.field = null;
+  const menu = document.getElementById("suggest-menu");
   if (menu) menu.remove();
 }
 
-// Swaps "@que" for "@login " and lets the box's input handlers save the draft.
-function acceptMention(index) {
-  const field = document.getElementById(mentions.field);
-  const user = mentions.users[index];
-  if (!field || !user) return;
-  closeMentions();
+// Swaps the trigger and what follows it for the row's text, and lets the box's input handlers save the draft.
+function acceptSuggestion(index) {
+  const field = document.getElementById(suggest.field);
+  const item = suggest.items[index];
+  if (!field || !item) return;
+  const text = SUGGESTERS[suggest.kind].text(item);
+  closeSuggestions();
   field.focus();
-  field.setRangeText(`@${user.login} `, mentions.at, field.selectionStart, "end");
+  field.setRangeText(text, suggest.at, field.selectionStart, "end");
   field.dispatchEvent(new Event("input", { bubbles: true }));
 }
 
 // Arrows, ⌃N/⌃P, Return and Tab work the list while it is open; Escape closes only the list.
-function handleMentionKey(event) {
-  if (!mentions.field || event.isComposing || event.target.id !== mentions.field || !mentions.users.length) return false;
+function handleSuggestionKey(event) {
+  if (!suggest.field || event.isComposing || event.target.id !== suggest.field || !suggest.items.length) return false;
   const step = event.key === "ArrowDown" || (event.ctrlKey && event.key === "n") ? 1
     : event.key === "ArrowUp" || (event.ctrlKey && event.key === "p") ? -1 : 0;
   if (step) {
-    mentions.active = (mentions.active + step + mentions.users.length) % mentions.users.length;
-    renderMentions();
+    suggest.active = (suggest.active + step + suggest.items.length) % suggest.items.length;
+    renderSuggestions();
   } else if ((event.key === "Enter" || event.key === "Tab") && !event.metaKey && !event.shiftKey) {
-    acceptMention(mentions.active);
+    acceptSuggestion(suggest.active);
   } else if (event.key === "Escape") {
-    closeMentions();
+    closeSuggestions();
   } else {
     return false;
   }
@@ -920,15 +967,15 @@ function caretPoint(field, index) {
 }
 
 document.addEventListener("mousedown", (event) => {
-  const row = event.target.closest(".mention-row");
-  if (row) { event.preventDefault(); acceptMention(Number(row.dataset.index)); return; }
-  if (mentions.field && event.target.id !== mentions.field) closeMentions();
+  const row = event.target.closest(".suggest-row");
+  if (row) { event.preventDefault(); acceptSuggestion(Number(row.dataset.index)); return; }
+  if (suggest.field && event.target.id !== suggest.field) closeSuggestions();
 });
 
 document.addEventListener("keyup", (event) => {
-  if (["ArrowLeft", "ArrowRight", "Home", "End"].includes(event.key) && acceptsMentions(event.target)) updateMentions(event.target);
+  if (["ArrowLeft", "ArrowRight", "Home", "End"].includes(event.key) && acceptsSuggestions(event.target)) updateSuggestions(event.target);
 });
 
-document.addEventListener("click", (event) => { if (acceptsMentions(event.target)) updateMentions(event.target); });
-document.addEventListener("focusout", (event) => { if (event.target.id === mentions.field) closeMentions(); });
-document.getElementById("main").addEventListener("scroll", () => { if (mentions.field) closeMentions(); }, { passive: true });
+document.addEventListener("click", (event) => { if (acceptsSuggestions(event.target)) updateSuggestions(event.target); });
+document.addEventListener("focusout", (event) => { if (event.target.id === suggest.field) closeSuggestions(); });
+document.getElementById("main").addEventListener("scroll", () => { if (suggest.field) closeSuggestions(); }, { passive: true });

@@ -206,6 +206,93 @@ enum ConversationClient {
         }
     }
 
+    static let issueFields = "__typename ... on Issue { number title state stateReason } ... on PullRequest { number title state isDraft }"
+    static let issueSearchQuery = """
+        query($q: String!) { search(type: ISSUE, query: $q, first: 8) { nodes { \(issueFields) } } }
+        """
+    static let issueByNumberQuery = """
+        query($owner: String!, $name: String!, $number: Int!) {
+          repository(owner: $owner, name: $name) { issueOrPullRequest(number: $number) { \(issueFields) } }
+        }
+        """
+
+    /// What a `#` in a comment can name: the repo's issues and pull requests matching `query`, or the recently updated
+    /// ones; a number typed in full comes first.
+    @concurrent static func referable(repo: String, query: String) async throws -> [IssueCandidate] {
+        guard let (owner, name) = GitHubRepo.split(repo) else { return [] }
+        let search = query.isEmpty ? "repo:\(repo) sort:updated-desc" : "repo:\(repo) \(query)"
+        async let found = GraphQL.run(issueSearchQuery, ["q": search])
+        var exact: [IssueCandidate] = []
+        if let number = Int(query), number > 0,
+           let data = try? await GraphQL.run(issueByNumberQuery, ["owner": owner, "name": name, "number": number]) {
+            exact = (try? parseIssueByNumber(data)) ?? []
+        }
+        let matches = try parseIssueSearch(try await found)
+        return exact + matches.filter { !exact.contains($0) }
+    }
+
+    static func parseIssueSearch(_ data: Data) throws -> [IssueCandidate] {
+        let payload = try GraphQLResponse<ConversationResponse.IssueSearchPayload>.decode(data).payload()
+        return (payload?.search.nodes ?? []).compactMap(\.candidate)
+    }
+
+    static func parseIssueByNumber(_ data: Data) throws -> [IssueCandidate] {
+        let payload = try GraphQLResponse<ConversationResponse.IssueByNumberPayload>.decode(data).payload()
+        return [payload?.repository?.issueOrPullRequest?.candidate].compactMap { $0 }
+    }
+
+    @MainActor private static var emojiList: Task<[EmojiCandidate], any Error>?
+
+    /// GitHub's emoji shortcodes, fetched once for the app's lifetime; a failed fetch is retried on the next ask.
+    @MainActor static func emojis() async throws -> [EmojiCandidate] {
+        let task = emojiList ?? Task { try parseEmojis(Data(try await Shell.run(["gh", "api", "emojis"]).utf8)) }
+        emojiList = task
+        do { return try await task.value } catch { emojiList = nil; throw error }
+    }
+
+    /// `gh api emojis` maps each name to an image whose file names the unicode code points, as in `unicode/1f468-200d-1f469.png`.
+    static func parseEmojis(_ data: Data) throws -> [EmojiCandidate] {
+        let images = try JSONDecoder().decode([String: String].self, from: data)
+        return images.map { name, url in EmojiCandidate(name: name, glyph: emojiGlyph(url), imageURL: url) }
+            .sorted { $0.name < $1.name }
+    }
+
+    /// The file name leaves out zero-width joiners and variation selectors, so they are put back: a joiner between people
+    /// and objects, but not before a keycap, tag, skin tone or a flag's second letter, and FE0F after text-style symbols.
+    static func emojiGlyph(_ url: String) -> String? {
+        guard let path = URL(string: url)?.path(), path.contains("/unicode/") else { return nil }
+        let points = (path as NSString).lastPathComponent.replacing(".png", with: "").split(separator: "-")
+        let scalars = points.compactMap { UInt32($0, radix: 16).flatMap(Unicode.Scalar.init) }
+        guard !scalars.isEmpty, scalars.count == points.count else { return nil }
+        var glyph = String.UnicodeScalarView()
+        for (index, scalar) in scalars.enumerated() {
+            let attaches = scalar == "\u{20E3}" || (0xE0020...0xE007F).contains(scalar.value) || scalar.properties.isEmojiModifier
+                || (isRegionalIndicator(scalar) && index > 0 && isRegionalIndicator(scalars[index - 1]))
+            if index > 0 && !attaches { glyph.append("\u{200D}") }
+            glyph.append(scalar)
+            let nextAttaches = index + 1 < scalars.count && scalars[index + 1].properties.isEmojiModifier
+            if !attaches && !scalar.properties.isEmojiPresentation && !nextAttaches { glyph.append("\u{FE0F}") }
+        }
+        return String(glyph)
+    }
+
+    private static func isRegionalIndicator(_ scalar: Unicode.Scalar) -> Bool {
+        (0x1F1E6...0x1F1FF).contains(scalar.value)
+    }
+
+    /// Up to `limit` shortcodes containing `query`: names starting with it first, then a word in them, shorter names first.
+    static func matchingEmoji(_ query: String, in emojis: [EmojiCandidate], limit: Int = 8) -> [EmojiCandidate] {
+        let needle = query.lowercased()
+        func rank(_ emoji: EmojiCandidate) -> Int? {
+            if emoji.name.hasPrefix(needle) { return 0 }
+            if emoji.name.contains("_" + needle) { return 1 }
+            return emoji.name.contains(needle) ? 2 : nil
+        }
+        let ranked = emojis.compactMap { emoji in rank(emoji).map { (rank: $0, emoji: emoji) } }
+        return ranked.sorted { ($0.rank, $0.emoji.name.count, $0.emoji.name) < ($1.rank, $1.emoji.name.count, $1.emoji.name) }
+            .prefix(limit).map(\.emoji)
+    }
+
     /// Every label the repo has, by name.
     @concurrent static func labels(repo: String) async throws -> [PRLabel] {
         guard let (owner, name) = GitHubRepo.split(repo) else { return [] }
@@ -638,6 +725,37 @@ enum ConversationResponse {
             var avatarUrl: String?
         }
         struct Repository: Decodable { var mentionableUsers: Connection<User> }
+        var repository: Repository?
+    }
+
+    /// An `Issue` or `PullRequest` node, read into what a `#` suggestion shows.
+    struct IssueNode: Decodable {
+        var __typename: String
+        var number: Int?
+        var title: String?
+        var state: String?
+        var stateReason: String?
+        var isDraft: Bool?
+
+        var candidate: IssueCandidate? {
+            guard let number, let title, let state else { return nil }
+            let isIssue = __typename == "Issue"
+            let shown = switch state {
+            case "MERGED": "merged"
+            case "CLOSED" where isIssue: stateReason == "COMPLETED" || stateReason == nil ? "completed" : "not-planned"
+            case "CLOSED": "closed"
+            default: isDraft == true ? "draft" : "open"
+            }
+            return IssueCandidate(number: number, title: title, state: shown, isIssue: isIssue)
+        }
+    }
+
+    struct IssueSearchPayload: Decodable {
+        var search: Connection<IssueNode>
+    }
+
+    struct IssueByNumberPayload: Decodable {
+        struct Repository: Decodable { var issueOrPullRequest: IssueNode? }
         var repository: Repository?
     }
 
