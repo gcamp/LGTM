@@ -120,7 +120,7 @@ struct ConversationTests {
 
     @Test func ordersTheTimelineNewestFirst() throws {
         let items = try parse().items
-        #expect(items.map(\.id) == ["threads-R9", "L1", "P3", "I1", "R1", "E1", "P1"])
+        #expect(items.map(\.id) == ["L1", "P3", "I1", "R1", "E1", "P1"])
         #expect(zip(items, items.dropFirst()).allSatisfy { $0.at >= $1.at })
     }
 
@@ -147,15 +147,14 @@ struct ConversationTests {
         #expect(commitGroups[1].at == commitGroups[1].commits[0].at)
     }
 
-    @Test func attachesThreadsAndSurfacesRepliesOnTheirOwn() throws {
+    @Test func attachesThreadsAndKeepsRepliesInTheirThread() throws {
         let items = try parse().items
         let review = try #require(items.first { $0.id == "R1" })
         #expect(review.verdict == "CHANGES_REQUESTED")
         #expect(review.threads.first?.comments.map(\.id) == ["C1", "C2"])
         #expect(review.threads.first?.hunk == [" a", "-b", "+c"])
-        let reply = try #require(items.first { $0.kind == .threadComments })
-        #expect(reply.threads.first?.comments.map(\.id) == ["C2"])
-        #expect(reply.threads.first?.replyTo?.id == "C1")
+        // The reply shows only in the original review's thread, as on GitHub.
+        #expect(!items.contains { $0.kind == .threadComments })
         // The bot's empty "commented" review carries nothing to show.
         #expect(!items.contains { $0.id == "R2" })
     }

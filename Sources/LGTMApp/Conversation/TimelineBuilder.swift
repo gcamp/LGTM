@@ -33,11 +33,10 @@ struct TimelineBuilder {
             }
             items.append(item)
         }
-        // Replies in older threads come in reviews the timeline omits; each becomes its own item so it surfaces on top.
+        // A reply shows only inside its thread's original review, as on GitHub; only threads started in an omitted review get an item.
         for reviewId in reviewOrder where !reviewIds.contains(reviewId) {
-            guard let threads = byReview[reviewId], let latest = threads.flatMap(\.comments).max(by: { $0.at < $1.at }) else {
-                continue
-            }
+            guard let threads = byReview[reviewId]?.filter({ $0.replyTo == nil }),
+                  let latest = threads.flatMap(\.comments).max(by: { $0.at < $1.at }) else { continue }
             items.append(TimelineItem(
                 id: "threads-\(reviewId)", kind: .threadComments, at: latest.at, actor: latest.author, url: latest.url,
                 threads: threads))
