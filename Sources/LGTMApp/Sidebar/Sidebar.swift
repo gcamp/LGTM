@@ -21,7 +21,6 @@ struct Sidebar: View {
     @State private var newName = ""
     @State private var deleting: Project?
     @FocusState private var searchFocused: Bool
-    @State private var drawnRows = DrawnSidebarRows()
 
     var body: some View {
         let query = hub.sidebarQuery
@@ -38,7 +37,6 @@ struct Sidebar: View {
         let sidebar = layout.shown
         let searchedInbox = store.inboxList.filter { !search.isActive || search.matches($0) }
         let inboxList = filter.inbox(searchedInbox, selected: Set(selection.compactMap(Self.inboxId)))
-        let listed = rowIDs(layout, inbox: inboxList)
         List(selection: $selection) {
             // Headers are plain rows: a Section header gets macOS's own hover chevron beside ours.
             if showsInbox && !inboxList.isEmpty {
@@ -113,8 +111,6 @@ struct Sidebar: View {
                 .font(.caption)
             }
         }
-        // Rows done, snoozed, merged or new slide out and in rather than jump.
-        .modifier(SidebarRowAnimation(rows: listed, selected: Self.rowKeys(selection), drawn: drawnRows))
         .contextMenu(forSelectionType: SidebarSelection.self) { items in
             menu(for: items)
         } primaryAction: { items in
@@ -224,23 +220,6 @@ struct Sidebar: View {
         }
         if projectIds.count == 1, reviews.isEmpty, let project = projects.project(projectIds[0]) {
             projectMenu(project)
-        }
-    }
-
-    /// The selection as `rowIDs` names its rows.
-    private static func rowKeys(_ selection: Set<SidebarSelection>) -> Set<String> {
-        Set(selection.map { item in
-            switch item {
-            case .review(let target): target.storageKey
-            case .project(let id): id
-            case .inbox(let id): id
-            }
-        })
-    }
-
-    private func rowIDs(_ layout: SidebarLayout, inbox: [InboxItem]) -> [String] {
-        inbox.map(\.id) + (layout.groups + [layout.loose].compactMap { $0 }).flatMap { section in
-            [section.id] + section.shownItems(selection: selection).map(\.target.storageKey)
         }
     }
 
@@ -419,31 +398,5 @@ extension ReviewHub {
         case .replied?, .failed?, .background(.blocked?)?: return true
         default: return false
         }
-    }
-}
-
-/// The rows and selection the sidebar last drew. Not observed: it only informs the next change's animation.
-final class DrawnSidebarRows {
-    var rows: Set<String> = []
-    var selected: Set<String> = []
-
-    /// No slide when a selected row leaves or arrives: the List then leaves its old row view drawn over the new rows.
-    func animation(to new: [String], selected now: Set<String>) -> Animation? {
-        let changed = rows.symmetricDifference(new)
-        return changed.isDisjoint(with: selected.union(now)) ? .snappy : nil
-    }
-}
-
-/// Slides the sidebar's rows in and out as they change, except where the selected row is involved.
-private struct SidebarRowAnimation: ViewModifier {
-    let rows: [String]
-    let selected: Set<String>
-    let drawn: DrawnSidebarRows
-
-    func body(content: Content) -> some View {
-        content
-            .animation(drawn.animation(to: rows, selected: selected), value: rows)
-            .onChange(of: rows, initial: true) { _, rows in drawn.rows = Set(rows) }
-            .onChange(of: selected, initial: true) { _, selected in drawn.selected = selected }
     }
 }
