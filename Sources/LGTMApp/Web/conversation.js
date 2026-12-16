@@ -329,7 +329,7 @@ function reviewHTML(item) {
 function timelineThreadHTML(thread) {
   const collapsed = thread.isResolved !== state.timelineOpen.has(thread.id);
   const can = thread.can || {};
-  const tags = (thread.isOutdated ? `<span class="Label attention">Outdated</span>` : "") +
+  const tags = (thread.isOutdated && !thread.isResolved ? `<span class="Label attention">Outdated</span>` : "") +
     (thread.isResolved ? `<span class="Label">Resolved</span>` : "");
   const line = thread.line != null ? `<span class="th-line">Line ${thread.line}</span>` : "";
   const show = state.diffless ? "" : `<button class="icon-btn" data-action="show-path" data-path="${escapeHTML(thread.path)}" ` +
