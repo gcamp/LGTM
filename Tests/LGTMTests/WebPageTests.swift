@@ -23,7 +23,7 @@ struct WebPageTests {
         }
     }
 
-    /// bodyHTML's signed attachment URLs expire, so images load by id through the app and links use the upload URL.
+    /// bodyHTML's signed attachment URLs expire, so images and videos load by id through the app and links use the upload URL.
     @Test func githubAttachmentsLoadByTheirId() throws {
         let context = try #require(JSContext())
         context.evaluateScript(try #require(WebResources.text("markdown.js")))
@@ -33,10 +33,10 @@ struct WebPageTests {
         func call(_ function: String, _ url: String) -> String? {
             context.objectForKeyedSubscript(function).call(withArguments: [url])?.toString()
         }
-        #expect(call("imageSource", signed) == "lgtm-asset://\(id)")
-        #expect(call("imageSource", upload) == "lgtm-asset://\(id)")
+        #expect(call("mediaSource", signed) == "lgtm-asset://\(id)")
+        #expect(call("mediaSource", upload) == "lgtm-asset://\(id)")
         #expect(call("githubAssetPage", signed) == upload)
-        #expect(call("imageSource", "https://example.com/a.png") == "https://example.com/a.png")
+        #expect(call("mediaSource", "https://example.com/a.png") == "https://example.com/a.png")
         #expect(GitHubAssets.id(of: URL(string: "lgtm-asset://\(id)")!) == id)
         #expect(GitHubAssets.id(of: URL(string: "lgtm-asset://not-an-id")!) == nil)
     }

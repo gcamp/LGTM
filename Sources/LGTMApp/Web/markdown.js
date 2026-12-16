@@ -39,7 +39,7 @@ function cleanGitHubHTML(html) {
       if (lower.startsWith("on") || (URL_ATTRIBUTES.has(lower) && !safeURL(value.trim()) && !value.startsWith("#"))) element.removeAttribute(name);
     }
     if (element.tagName === "INPUT") element.disabled = true;
-    if (element.tagName === "IMG" && element.hasAttribute("src")) element.src = imageSource(element.getAttribute("src"));
+    if (MEDIA_TAGS.has(element.tagName) && element.hasAttribute("src")) element.src = mediaSource(element.getAttribute("src"));
     if (element.tagName === "A" && githubAssetID(element.getAttribute("href"))) element.href = githubAssetPage(element.getAttribute("href"));
   }
   return template.innerHTML;
@@ -56,8 +56,10 @@ function githubAssetID(url) {
   return match ? match[1].toLowerCase() : null;
 }
 
+const MEDIA_TAGS = new Set(["IMG", "VIDEO", "SOURCE"]);
+
 // Attachments load through the app, which fetches them with gh's token; the page has no GitHub sign-in.
-function imageSource(url) {
+function mediaSource(url) {
   if (localImages.has(url)) return localImages.get(url);
   const id = githubAssetID(url);
   return id ? `lgtm-asset://${id}` : url;
@@ -189,7 +191,7 @@ function inline(text) {
     (_, ticks, code) => stashHTML(stash, `<code>${escapeHTML(code.trim())}</code>`));
   html = escapeHTML(html);
   html = html.replace(/!\[([^\]]*)\]\(([^)\s]+)[^)]*\)/g, (whole, alt, url) =>
-    safeURL(url) ? stashHTML(stash, `<a href="${githubAssetPage(url)}"><img src="${imageSource(url)}" alt="${alt}"></a>`) : whole);
+    safeURL(url) ? stashHTML(stash, `<a href="${githubAssetPage(url)}"><img src="${mediaSource(url)}" alt="${alt}"></a>`) : whole);
   html = html.replace(/\[([^\]]*)\]\(([^)\s]+)[^)]*\)/g, (whole, label, url) =>
     safeURL(url) ? stashHTML(stash, `<a href="${url}">${label || url}</a>`) : whole);
   html = html.replace(/(^|[\s(])(https?:\/\/[^\s<)]*[^\s<).,;:!?])/g,
