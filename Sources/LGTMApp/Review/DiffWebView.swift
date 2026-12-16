@@ -60,6 +60,7 @@ final class DiffPage: NSObject, WKScriptMessageHandler, WKNavigationDelegate, WK
     private func makeWebView() -> WKWebView {
         let configuration = WKWebViewConfiguration()
         configuration.userContentController.add(WeakScriptHandler(self), name: "lgtm")
+        configuration.setURLSchemeHandler(GitHubAssetSchemeHandler(), forURLScheme: GitHubAssets.scheme)
         let webView = WKWebView(frame: .zero, configuration: configuration)
         webView.navigationDelegate = self
         webView.uiDelegate = self

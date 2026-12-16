@@ -39,13 +39,35 @@ function cleanGitHubHTML(html) {
       if (lower.startsWith("on") || (URL_ATTRIBUTES.has(lower) && !safeURL(value.trim()) && !value.startsWith("#"))) element.removeAttribute(name);
     }
     if (element.tagName === "INPUT") element.disabled = true;
-    if (element.tagName === "IMG" && localImages.has(element.getAttribute("src"))) element.src = localImages.get(element.getAttribute("src"));
+    if (element.tagName === "IMG" && element.hasAttribute("src")) element.src = imageSource(element.getAttribute("src"));
+    if (element.tagName === "A" && githubAssetID(element.getAttribute("href"))) element.href = githubAssetPage(element.getAttribute("href"));
   }
   return template.innerHTML;
 }
 
 // Images uploaded from this page, shown from memory until GitHub serves them.
 const localImages = new Map();
+
+const GITHUB_ASSET = /^https:\/\/(?:private-user-images\.githubusercontent\.com\/\d+\/\d+-|github\.com\/user-attachments\/assets\/)([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})(?=[.?#/]|$)/i;
+
+// The id of a GitHub attachment, from its upload URL or the signed one in bodyHTML, which expires in five minutes.
+function githubAssetID(url) {
+  const match = GITHUB_ASSET.exec(url || "");
+  return match ? match[1].toLowerCase() : null;
+}
+
+// Attachments load through the app, which fetches them with gh's token; the page has no GitHub sign-in.
+function imageSource(url) {
+  if (localImages.has(url)) return localImages.get(url);
+  const id = githubAssetID(url);
+  return id ? `lgtm-asset://${id}` : url;
+}
+
+// A link to an attachment points at its upload URL, which never expires, rather than the signed copy.
+function githubAssetPage(url) {
+  const id = githubAssetID(url);
+  return id ? `https://github.com/user-attachments/assets/${id}` : url;
+}
 
 function renderMarkdown(source) {
   return renderBlocks(source.replace(/<!--[\s\S]*?-->/g, "").replace(/\r\n?/g, "\n").split("\n"));
@@ -167,7 +189,7 @@ function inline(text) {
     (_, ticks, code) => stashHTML(stash, `<code>${escapeHTML(code.trim())}</code>`));
   html = escapeHTML(html);
   html = html.replace(/!\[([^\]]*)\]\(([^)\s]+)[^)]*\)/g, (whole, alt, url) =>
-    safeURL(url) ? stashHTML(stash, `<a href="${url}"><img src="${localImages.get(url) || url}" alt="${alt}"></a>`) : whole);
+    safeURL(url) ? stashHTML(stash, `<a href="${githubAssetPage(url)}"><img src="${imageSource(url)}" alt="${alt}"></a>`) : whole);
   html = html.replace(/\[([^\]]*)\]\(([^)\s]+)[^)]*\)/g, (whole, label, url) =>
     safeURL(url) ? stashHTML(stash, `<a href="${url}">${label || url}</a>`) : whole);
   html = html.replace(/(^|[\s(])(https?:\/\/[^\s<)]*[^\s<).,;:!?])/g,

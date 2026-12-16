@@ -23,6 +23,24 @@ struct WebPageTests {
         }
     }
 
+    /// bodyHTML's signed attachment URLs expire, so images load by id through the app and links use the upload URL.
+    @Test func githubAttachmentsLoadByTheirId() throws {
+        let context = try #require(JSContext())
+        context.evaluateScript(try #require(WebResources.text("markdown.js")))
+        let id = "4a39da47-579b-4901-8090-d2a49d3ebd86"
+        let signed = "https://private-user-images.githubusercontent.com/1643244/743686796-\(id).png?jwt=eyJ0"
+        let upload = "https://github.com/user-attachments/assets/\(id)"
+        func call(_ function: String, _ url: String) -> String? {
+            context.objectForKeyedSubscript(function).call(withArguments: [url])?.toString()
+        }
+        #expect(call("imageSource", signed) == "lgtm-asset://\(id)")
+        #expect(call("imageSource", upload) == "lgtm-asset://\(id)")
+        #expect(call("githubAssetPage", signed) == upload)
+        #expect(call("imageSource", "https://example.com/a.png") == "https://example.com/a.png")
+        #expect(GitHubAssets.id(of: URL(string: "lgtm-asset://\(id)")!) == id)
+        #expect(GitHubAssets.id(of: URL(string: "lgtm-asset://not-an-id")!) == nil)
+    }
+
     @Test func githubDraftsAreKeptAcrossLaunches() {
         #expect(SavedDrafts.hasDrafts(#"{"github":{"composer":"LGTM","mode":"comment","replies":{}}}"#))
         #expect(SavedDrafts.hasDrafts(#"{"github":{"composer":"","replies":{"PRRT_1":"Fixed?"}}}"#))
