@@ -108,6 +108,7 @@ struct ConversationThread: Encodable, Hashable, Sendable {
     var line: Int?
     var startLine: Int?             // where a multi-line comment starts
     var isResolved: Bool
+    var resolvedBy: String?         // the login that resolved it
     var isOutdated: Bool
     var hunk: [String]          // the last lines of the diff hunk, ending at the commented line
     var comments: [ConversationComment]

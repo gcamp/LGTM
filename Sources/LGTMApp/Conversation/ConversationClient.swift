@@ -34,7 +34,7 @@ enum ConversationClient {
                 ... on StatusContext { context state targetUrl }
               } } } } } }
               reviewThreads(first: $threads) { totalCount nodes {
-                id isResolved isOutdated path line originalLine startLine originalStartLine viewerCanReply viewerCanResolve viewerCanUnresolve
+                id isResolved resolvedBy { login } isOutdated path line originalLine startLine originalStartLine viewerCanReply viewerCanResolve viewerCanUnresolve
                 comments(first: 50) { nodes {
                   id author { \(actorFields) } body bodyHTML createdAt url diffHunk pullRequestReview { id } \(commentAbilities)
                 } }
@@ -284,6 +284,7 @@ enum ConversationResponse {
     struct Thread: Decodable {
         var id: String
         var isResolved: Bool
+        var resolvedBy: Viewer?
         var isOutdated: Bool
         var viewerCanReply: Bool?
         var viewerCanResolve: Bool?

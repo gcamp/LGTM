@@ -180,6 +180,8 @@ struct ConversationActionTests {
     @Test func reapplyingAResolveGitHubAlreadyHasCountsItOnce() {
         let resolved = conversation().applying(.resolve(threadId: "T_1"))
         #expect(resolved.applying(.resolve(threadId: "T_1")).unresolvedThreads == 0)
+        #expect(resolved.items[1].threads[0].resolvedBy == resolved.viewer)
+        #expect(resolved.applying(.unresolve(threadId: "T_1")).items[1].threads[0].resolvedBy == nil)
         #expect(conversation().applying(.unresolve(threadId: "T_1")).unresolvedThreads == 1)
     }
 

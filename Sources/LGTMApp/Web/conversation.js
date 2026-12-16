@@ -341,12 +341,14 @@ function timelineThreadHTML(thread) {
     `title="${collapsed ? "Expand" : "Collapse"}">${octicon(collapsed ? "chevron-right" : "chevron-down")}</button>` +
     `<span class="th-file"><a class="th-loc" data-action="show-path" data-path="${escapeHTML(thread.path)}">${escapeHTML(thread.path)}</a>${line}</span>` +
     `${tags}<span class="spacer"></span>${show}${resolve}</div>`;
-  if (collapsed) return `<div class="thread collapsed${thread.isResolved ? " resolved" : ""}">${head}</div>`;
+  const resolvedBy = thread.isResolved && thread.resolvedBy
+    ? `<div class="th-resolved"><b>${escapeHTML(thread.resolvedBy)}</b> marked this conversation as resolved.</div>` : "";
+  if (collapsed) return `<div class="thread collapsed${thread.isResolved ? " resolved" : ""}">${head}${resolvedBy}</div>`;
   const replyTo = thread.replyTo
     ? `<div class="th-replyto">${octicon("comment")} In reply to <b>${escapeHTML(thread.replyTo.author.login)}</b>: ` +
       `${escapeHTML(firstLine(thread.replyTo.body))}</div>` : "";
   const comments = thread.comments.map(threadCommentHTML).join("");
-  return `<div class="thread${thread.isResolved ? " resolved" : ""}">${head}${hunkHTML(thread)}${replyTo}${comments}${threadFooterHTML(thread)}</div>`;
+  return `<div class="thread${thread.isResolved ? " resolved" : ""}">${head}${hunkHTML(thread)}${replyTo}${comments}${resolvedBy}${threadFooterHTML(thread)}</div>`;
 }
 
 // The hunk's tail ends on the commented line, so new-side numbers count back from it; removed lines get none.

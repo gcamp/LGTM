@@ -73,7 +73,7 @@ struct TimelineBuilder {
                     unresolve: thread.viewerCanUnresolve ?? false),
                 path: thread.path, line: thread.line ?? thread.originalLine,
                 startLine: thread.line != nil ? thread.startLine : thread.originalStartLine,
-                isResolved: thread.isResolved, isOutdated: thread.isOutdated, hunk: hunk,
+                isResolved: thread.isResolved, resolvedBy: thread.isResolved ? thread.resolvedBy?.login : nil, isOutdated: thread.isOutdated, hunk: hunk,
                 comments: isOrigin ? comments.map(\.comment) : grouped[reviewId] ?? [],
                 replyTo: isOrigin ? nil : first.comment)
             return (reviewId, part)

@@ -386,11 +386,11 @@ extension PRConversation {
             copy.updateThreads(threadId) { $0.comments.append(reply) }
         case .resolve(let threadId):
             guard hasThread(threadId, resolved: false) else { break }
-            copy.updateThreads(threadId) { Self.setResolved(&$0, true) }
+            copy.updateThreads(threadId) { Self.setResolved(&$0, true, by: viewer) }
             copy.unresolvedThreads = max(0, unresolvedThreads - 1)
         case .unresolve(let threadId):
             guard hasThread(threadId, resolved: true) else { break }
-            copy.updateThreads(threadId) { Self.setResolved(&$0, false) }
+            copy.updateThreads(threadId) { Self.setResolved(&$0, false, by: viewer) }
             copy.unresolvedThreads += 1
         case .editComment(_, let id, let body):
             copy.setBody(of: id, to: body)
@@ -440,8 +440,9 @@ extension PRConversation {
         if verdict != "COMMENTED" || reviewers[index].verdict == "REQUESTED" { reviewers[index].verdict = verdict }
     }
 
-    private static func setResolved(_ thread: inout ConversationThread, _ resolved: Bool) {
+    private static func setResolved(_ thread: inout ConversationThread, _ resolved: Bool, by login: String) {
         thread.isResolved = resolved
+        thread.resolvedBy = resolved ? login : nil
         thread.can.resolve = !resolved
         thread.can.unresolve = resolved
     }

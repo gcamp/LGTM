@@ -302,6 +302,9 @@ a.commit-msg:hover { color: var(--accent); }
 .muted-icon { color: var(--muted); }
 .th-replyto { display: flex; align-items: center; gap: 6px; padding: 8px 16px 0; color: var(--muted); font-size: 12px;
   white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.th-resolved { padding: 0 16px 12px; color: var(--muted); font-size: 12px; }
+.th-resolved b { color: var(--fg); font-weight: 600; }
+.thread:not(.collapsed) > .th-resolved { padding-top: 8px; }
 .hunk { border-bottom: 1px solid var(--border-muted); font: 12px/20px ui-monospace, SFMono-Regular, Menlo, monospace; }
 .hunk > div { display: flex; white-space: pre; }
 .hunk .ln { flex: none; width: 64px; padding: 0 12px; text-align: right; color: var(--muted); user-select: none; }
