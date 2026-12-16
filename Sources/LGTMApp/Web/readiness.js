@@ -16,12 +16,22 @@ function readinessHTML() {
   if (conv.isDraft && can.update) buttons += `<button data-action="pr-ready">Ready for review</button>`;
   if (requested && can.review) buttons += `<button data-action="rd-review">Start your review</button>`;
   if (can.merge && !conv.isDraft) {
-    buttons += `<button class="${tone === "success" ? "primary" : ""}" data-action="pr-merge" title="Merge with the repo’s method (⇧⌘M)">Merge pull request…</button>`;
+    const below = stackOpenBelow(conv);
+    const label = below ? `Merge ${below + 1} pull requests…` : "Merge pull request…";
+    const help = below ? "Merge it with the open PRs below it in its stack, all or none (⇧⌘M)" : "Merge with the repo’s method (⇧⌘M)";
+    buttons += `<button class="${tone === "success" ? "primary" : ""}" data-action="pr-merge" title="${help}">${label}</button>`;
   }
   const panel = readiness.panel === "checks" ? checksPanelHTML(conv) : readiness.panel === "approvals" ? approvalsPanelHTML(conv) : "";
   return `<div class="readiness"><div class="rd-top"><span class="rd-icon ${tone}"><span>${octicon(icon)}</span></span>` +
     `<div class="rd-text"><b>${title}</b>${detail ? `<span>${detail}</span>` : ""}</div><div class="rd-actions">${buttons}</div></div>` +
     `<div class="rd-cells">${checksCellHTML(conv)}${commentsCellHTML(conv)}${approvalsCellHTML(conv)}</div>${panel}</div>`;
+}
+
+// The open PRs below this one in its stack, which merging it merges too.
+function stackOpenBelow(conv) {
+  const entries = (conv.stack && conv.stack.entries) || [];
+  const index = entries.findIndex((entry) => entry.url === conv.url);
+  return index < 0 ? 0 : entries.slice(0, index).filter((entry) => entry.state === "OPEN").length;
 }
 
 function checkCounts(conv) {

@@ -115,6 +115,17 @@ button.State:hover { filter: brightness(1.08); }
 .State.closed { background: var(--danger-em); } .State.draft, .State.not-planned { background: var(--neutral-em); }
 .State.trial { background: transparent; color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); }
 .State.trial .octicon { color: var(--accent); }
+.stack-wrap { margin-right: 12px; }
+.stack-pill { display: inline-flex; align-items: center; gap: 4px; height: 32px; padding: 0 8px 0 12px; border-radius: 2em;
+  font: 500 14px/20px -apple-system, sans-serif; font-variant-numeric: tabular-nums; }
+.stack-wrap .menu { left: 0; right: auto; min-width: 320px; max-width: 480px; }
+.stack-menu .stack-title { padding: 4px 16px 8px; margin-bottom: 4px; border-bottom: 1px solid var(--border); font-weight: 600; }
+.stack-menu > button > span:last-child { min-width: 0; }
+.stack-menu > button b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.stack-menu > button.current { background: var(--btn-hover); cursor: default; }
+.stack-menu .octicon.pr-open { color: var(--added); } .stack-menu .octicon.pr-merged { color: var(--done); }
+.stack-menu .octicon.pr-closed { color: var(--danger); } .stack-menu .octicon.pr-draft { color: var(--muted); }
+.stack-menu .stack-base { display: flex; align-items: center; gap: 8px; padding: 6px 16px 2px; color: var(--muted); }
 .branch { font: 12px/20px ui-monospace, SFMono-Regular, Menlo, monospace; color: var(--accent); background: var(--accent-muted);
   padding: 0 6px; border-radius: 6px; }
 .icon-btn.copy.copied { color: var(--added); }

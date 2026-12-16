@@ -35,7 +35,7 @@ struct MainWindow: View {
             window.page.onEvent = { [window, hub] event in window.handle(event, hub: hub) }
             window.page.onOpenLink = { [window, hub] url, inBrowser in window.openLink(url, hub: hub, inBrowser: inBrowser) }
             window.inboxPage.onOpenLink = { url, _ in NSWorkspace.shared.open(url) }
-            window.inboxPage.onEvent = { [window, store] event in window.handleInbox(event, store: store) }
+            window.inboxPage.onEvent = { [window, store, hub] event in window.handleInbox(event, store: store, hub: hub) }
             window.reviewBrowser.onDone = inbox.doneOnPage
             window.inboxThreads.pullRequestConversation = { [hub] ref in
                 hub.model(for: .pullRequest(ref)).conversation

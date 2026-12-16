@@ -17,6 +17,7 @@ enum GitHubClient {
                 reviewThreads { totalCount }
                 latestOpinionatedReviews(first: 20) { nodes { state submittedAt } }
                 commits(last: 1) { nodes { commit { statusCheckRollup { state } } } }
+                stackEntry { position } stack { number size }
               }
             }
           }
@@ -92,6 +93,11 @@ private struct Node: Decodable {
         var nodes: [Entry]
     }
     struct Count: Decodable { var totalCount: Int }
+    struct StackEntry: Decodable { var position: Int }
+    struct Stack: Decodable {
+        var number: Int
+        var size: Int
+    }
     struct Reviews: Decodable {
         struct Review: Decodable {
             var state: String
@@ -115,6 +121,8 @@ private struct Node: Decodable {
     var latestOpinionatedReviews: Reviews?
     var reviews: Count?
     var reviewThreads: Count?
+    var stackEntry: StackEntry?
+    var stack: Stack?
 
     var reviewThreadCount: (PullRequestRef, Int)? {
         guard let number, let repository, let count = reviewThreads?.totalCount else { return nil }
@@ -133,6 +141,9 @@ private struct Node: Decodable {
             isDraft: false, section: .awaitingReview, updatedAt: updatedAt, headOid: headRefOid,
             changesRequestedAt: changesRequestedAt, baseRef: baseRefName,
             hasReviewFeedback: (reviews?.totalCount ?? 0) + (reviewThreads?.totalCount ?? 0) > 0)
+        if let stack, let stackEntry {
+            pr.stack = StackSlot(number: stack.number, position: stackEntry.position, size: stack.size)
+        }
         pr.applyStatus(
             isDraft: isDraft ?? false,
             reviewDecision: GitHubClient.reviewDecision(reviewDecision, latestOpinions: latestOpinionatedReviews?.nodes.map(\.state) ?? []),

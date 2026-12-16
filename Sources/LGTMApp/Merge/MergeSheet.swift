@@ -42,6 +42,8 @@ final class MergeModel {
     let prompt: MergePrompt
     private(set) var info: MergeInfo?
     private(set) var cleanups: [LocalCleanup] = []
+    /// The head each cleanup's PR is at, which its worktree must match to go.
+    private var cleanupHeads: [LocalCleanup: String] = [:]
     var phase = Phase.loading
     var method = MergeMethod.squash
     var subject = ""
@@ -71,10 +73,22 @@ final class MergeModel {
                 try await MergeClient.fetch(repo: prompt.repo, number: prompt.number)
             }
             apply(info)
-            cleanups = await LocalCleanup.find(repo: info.repo, branch: info.headRef, headOid: info.headOid)
+            await findCleanups(info)
             phase = .ready
         } catch {
             phase = .failed(error.userMessage)
+        }
+    }
+
+    /// LGTM's worktrees for every PR the merge lands.
+    private func findCleanups(_ info: MergeInfo) async {
+        var heads = [(branch: info.headRef, oid: info.headOid)]
+        heads += info.stackBelow.compactMap { entry in entry.headOid.map { (branch: entry.headRef, oid: $0) } }
+        for head in heads {
+            for cleanup in await LocalCleanup.find(repo: info.repo, branch: head.branch, headOid: head.oid) {
+                cleanups.append(cleanup)
+                cleanupHeads[cleanup] = head.oid
+            }
         }
     }
 
@@ -96,7 +110,12 @@ final class MergeModel {
     }
 
     func merge(auto: Bool, store: AppStore, poller: PRPoller) async {
-        guard let info, let request = request(auto: auto) else { return }
+        guard let info else { return }
+        if info.mergesStack {
+            await mergeStack(info, store: store, poller: poller)
+            return
+        }
+        guard let request = request(auto: auto) else { return }
         phase = .merging(auto: auto)
         do {
             if GitHubWrites.dryRun {
@@ -112,13 +131,48 @@ final class MergeModel {
             phase = .done("Auto-merge is on: GitHub merges #\(info.number) once what blocks it clears.")
             return
         }
-        store.noteMerged(PullRequestRef(repo: info.repo, number: info.number).key)
+        await finish(merged: [info.number], message: "Merged #\(info.number) into \(info.status.baseRef).", store: store, poller: poller)
+    }
+
+    /// GitHub merges the stack in the background; this waits for it to merge, queue or fail.
+    private func mergeStack(_ info: MergeInfo, store: AppStore, poller: PRPoller) async {
+        let request = StackMergeRequest(repo: info.repo, number: info.number, method: method)
+        let numbers = info.stackBelow.map(\.number) + [info.number]
+        let names = numbers.map { "#\($0)" }.formatted()
+        phase = .merging(auto: false)
+        let result: StackMergeResult
+        if GitHubWrites.dryRun {
+            GitHubWrites.printSkipped(request.arguments)
+            result = StackMergeResult(status: .merged)
+        } else {
+            do {
+                result = try await request.run()
+            } catch {
+                phase = .failed(error.userMessage)
+                return
+            }
+        }
+        switch result.status {
+        case .merged:
+            await finish(merged: numbers, message: "Merged \(names) into \(info.mergeBase).", store: store, poller: poller)
+        case .enqueued:
+            phase = .done("Added \(names) to \(info.mergeBase)’s merge queue.")
+        case .pending:
+            phase = .done("GitHub is still merging \(names); it finishes in the background.")
+        case .failed:
+            phase = .failed(result.details?.message ?? "GitHub couldn’t merge \(names).")
+        }
+    }
+
+    private func finish(merged numbers: [Int], message: String, store: AppStore, poller: PRPoller) async {
+        guard let info else { return }
+        for number in numbers { store.noteMerged(PullRequestRef(repo: info.repo, number: number).key) }
         didMerge = true
-        var message = "Merged #\(info.number) into \(info.status.baseRef)."
+        var message = message
         var cleanedUp = true
         if removeWorktree {
             for cleanup in cleanups {
-                let (outcome, removed) = await remove(cleanup, headOid: info.headOid)
+                let (outcome, removed) = await remove(cleanup, headOid: cleanupHeads[cleanup] ?? info.headOid)
                 message += " " + outcome
                 cleanedUp = cleanedUp && removed
             }
@@ -162,11 +216,12 @@ struct MergeSheet: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
             VStack(alignment: .leading, spacing: 3) {
-                Text("Merge #\(String(model.prompt.number)) into \(model.info?.status.baseRef ?? "…")?").font(.headline)
+                Text(heading).font(.headline)
                 Text("\(model.info?.title ?? model.prompt.title) · \(model.prompt.repo)")
                     .foregroundStyle(.secondary)
                     .lineLimit(2)
             }
+            if let info = model.info, info.mergesStack { stackList(info) }
             if let info = model.info {
                 options(info)
                 Divider()
@@ -193,6 +248,34 @@ struct MergeSheet: View {
         }
     }
 
+    private var heading: String {
+        let number = "#\(String(model.prompt.number))"
+        guard let info = model.info else { return "Merge \(number)?" }
+        switch info.stackBelow.count {
+        case 0: return "Merge \(number) into \(info.mergeBase)?"
+        case 1: return "Merge \(number) and the PR below it into \(info.mergeBase)?"
+        case let count: return "Merge \(number) and the \(count) PRs below it into \(info.mergeBase)?"
+        }
+    }
+
+    /// The stack's PRs the merge lands, top first as GitHub lists them.
+    private func stackList(_ info: MergeInfo) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            ForEach(info.stackBelow.reversed(), id: \.number) { entry in
+                Label {
+                    Text(verbatim: "#\(entry.number) \(entry.title)").lineLimit(1).truncationMode(.tail)
+                } icon: {
+                    GlyphImage(entry.isDraft ? Octicon.gitPullRequestDraft.symbol : Octicon.gitPullRequest.symbol)
+                        .foregroundStyle(entry.isDraft ? .secondary : Color.green)
+                }
+            }
+            Text("GitHub merges them together, bottom first, or none of them.")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+        }
+        .font(.callout)
+    }
+
     @ViewBuilder private func options(_ info: MergeInfo) -> some View {
         @Bindable var model = model
         let editable = model.phase == .ready
@@ -202,6 +285,39 @@ struct MergeSheet: View {
         .pickerStyle(.menu)
         .fixedSize()
         .disabled(!editable || info.settings.allowed.count < 2)
+        if info.mergesStack {
+            Text("GitHub writes the commit messages.").font(.caption).foregroundStyle(.secondary)
+        } else {
+            messageOptions(info)
+        }
+        VStack(alignment: .leading, spacing: 4) {
+            if info.mergesStack {
+                Text(info.settings.deleteBranchOnMerge
+                    ? "The repo deletes the merged branches itself." : "The stack merge has no option to delete the branches.")
+                    .font(.caption).foregroundStyle(.secondary)
+            } else {
+                Toggle("Delete \(info.headRef) on GitHub", isOn: $model.deleteBranch)
+                if info.settings.deleteBranchOnMerge {
+                    Text("The repo also deletes merged branches itself.").font(.caption).foregroundStyle(.secondary)
+                }
+            }
+            if let cleanup = model.cleanups.first, model.cleanups.count == 1 {
+                Toggle("Remove the worktree \(cleanup.worktreeName) and the local branch", isOn: $model.removeWorktree)
+                    .help(cleanup.worktree)
+            } else if !model.cleanups.isEmpty {
+                Toggle(
+                    "Remove the worktrees \(model.cleanups.map(\.worktreeName).formatted()) and their local branches",
+                    isOn: $model.removeWorktree)
+                    .help(model.cleanups.map(\.worktree).joined(separator: "\n"))
+            }
+        }
+        .disabled(!editable)
+    }
+
+    /// The squash message, or what GitHub writes for the other methods.
+    @ViewBuilder private func messageOptions(_ info: MergeInfo) -> some View {
+        @Bindable var model = model
+        let editable = model.phase == .ready
         switch model.method {
         case .squash:
             VStack(alignment: .leading, spacing: 6) {
@@ -227,22 +343,6 @@ struct MergeSheet: View {
         case .rebase:
             Text("Each commit lands on \(info.status.baseRef) as is.").font(.caption).foregroundStyle(.secondary)
         }
-        VStack(alignment: .leading, spacing: 4) {
-            Toggle("Delete \(info.headRef) on GitHub", isOn: $model.deleteBranch)
-            if info.settings.deleteBranchOnMerge {
-                Text("The repo also deletes merged branches itself.").font(.caption).foregroundStyle(.secondary)
-            }
-            if let cleanup = model.cleanups.first, model.cleanups.count == 1 {
-                Toggle("Remove the worktree \(cleanup.worktreeName) and the local branch", isOn: $model.removeWorktree)
-                    .help(cleanup.worktree)
-            } else if !model.cleanups.isEmpty {
-                Toggle(
-                    "Remove the worktrees \(model.cleanups.map(\.worktreeName).formatted()) and their local branches",
-                    isOn: $model.removeWorktree)
-                    .help(model.cleanups.map(\.worktree).joined(separator: "\n"))
-            }
-        }
-        .disabled(!editable)
     }
 
     @ViewBuilder private func blockers(_ info: MergeInfo) -> some View {

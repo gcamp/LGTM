@@ -304,10 +304,11 @@ function closeMenus() {
   return true;
 }
 
-// The state menu, readiness summary and description's reactions live in the header, the rest in the timeline.
+// The state and stack menus, readiness summary and description's reactions live in the header, the rest in the timeline.
 function renderDiscussionViews(menuId) {
   const conv = conversationDoc();
-  if (menuId && (menuId === "state" || (conv && menuId === "rx:" + conv.id)) && !state.editingHeader) renderHeader();
+  const inHeader = menuId === "state" || menuId === "stack" || (conv && menuId === "rx:" + conv.id);
+  if (inHeader && !state.editingHeader) renderHeader();
   renderTimeline();
 }
 
@@ -410,6 +411,7 @@ function handleDiscussionAction(element) {
       if (confirm("Convert this pull request to a draft? Code owners are no longer asked to review until it is ready.")) sendRequest({ action: "draft" });
       return true;
     case "pr-merge": post({ type: "merge" }); return true;
+    case "open-pr": closeMenus(); if (!element.classList.contains("current")) post({ type: "openPullRequest", text: element.dataset.url }); return true;
     case "attach-pick": pickFiles(element.dataset.field); return true;
     case "cm-filter": commentView.filter = element.dataset.filter; renderTimeline(); return true;
     case "cm-toggle": commentView[element.dataset.key] = !commentView[element.dataset.key]; renderTimeline(); return true;

@@ -28,6 +28,81 @@ struct MergeRequest: Hashable, Sendable {
     var display: String { Shell.displayLine(arguments) }
 }
 
+/// GitHub's atomic stack merge, which `gh pr merge` lacks: merges the open PRs below `number` and it into the stack's
+/// base, all or none. GitHub routes it through the base's merge queue when there is one.
+struct StackMergeRequest: Hashable, Sendable {
+    var repo: String
+    var number: Int
+    var method: MergeMethod
+
+    static let pollInterval = Duration.seconds(2)
+    static let maxPolls = 150
+
+    var arguments: [String] {
+        ["gh", "api", "--method", "PUT", "repos/\(repo)/pulls/\(number)/merge-async",
+         "-f", "merge_method=\(method.rawValue)", "-f", "merge_action=default"]
+    }
+
+    func pollArguments(uuid: String) -> [String] {
+        ["gh", "api", "repos/\(repo)/pulls/\(number)/merge-async/\(uuid)"]
+    }
+
+    /// Submits the merge and polls it until GitHub merges, queues or fails it, or stops polling while it still runs.
+    func run() async throws -> StackMergeResult {
+        var result = try await Self.result(of: arguments)
+        var polls = 0
+        while result.status == .pending, let uuid = result.details?.uuid, polls < Self.maxPolls {
+            try await Task.sleep(for: Self.pollInterval)
+            result = try await Self.result(of: pollArguments(uuid: uuid))
+            polls += 1
+        }
+        return result
+    }
+
+    /// GitHub's own message for a refused merge, from the body `gh` prints on stdout.
+    private static func result(of arguments: [String]) async throws -> StackMergeResult {
+        do {
+            return try StackMergeResult.decode(Data(try await Shell.run(arguments).utf8))
+        } catch let failure as Shell.Failure {
+            if let message = try? StackMergeResult.decode(Data(failure.stdout.utf8)).details?.message, !message.isEmpty {
+                throw StackMergeError.refused(message)
+            }
+            if failure.message.contains("HTTP 404") { throw StackMergeError.unavailable }
+            if failure.message.contains("HTTP 409") { throw StackMergeError.alreadyRunning }
+            throw failure
+        }
+    }
+}
+
+/// The merge-async endpoints' answer: `details` carries the uuid while pending, the commit once merged, a message on failure.
+struct StackMergeResult: Decodable, Hashable, Sendable {
+    enum Status: String, Decodable, Sendable { case pending, merged, enqueued, failed }
+    struct Details: Decodable, Hashable, Sendable {
+        var message: String?
+        var uuid: String?
+    }
+
+    var status: Status
+    var details: Details?
+
+    static func decode(_ data: Data) throws -> StackMergeResult {
+        try JSONDecoder().decode(StackMergeResult.self, from: data)
+    }
+}
+
+enum StackMergeError: Error, CustomStringConvertible {
+    case unavailable, alreadyRunning
+    case refused(String)
+
+    var description: String {
+        switch self {
+        case .unavailable: "GitHub's stack merge isn't available for this repo."
+        case .alreadyRunning: "GitHub is already merging this stack."
+        case .refused(let message): message
+        }
+    }
+}
+
 /// A worktree a quick action created for the PR's branch, which can go once the PR merges.
 struct LocalCleanup: Hashable, Sendable {
     var clone: String

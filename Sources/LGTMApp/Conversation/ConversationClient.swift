@@ -24,7 +24,7 @@ enum ConversationClient {
             viewerPermission
             pullRequest(number: $number) {
               url createdAt updatedAt state isDraft mergeable mergeStateStatus reviewDecision author { \(actorFields) }
-              title body bodyHTML headRefName baseRefName \(subjectFields)
+              title body bodyHTML headRefName baseRefName \(subjectFields) \(PullRequestStack.fields)
               reviewRequests(first: 20) { nodes { requestedReviewer { \(reviewerFields) } } }
               latestReviews(first: 30) { nodes { author { \(actorFields) } state } }
               latestOpinionatedReviews(first: 30) { nodes { state } }
@@ -123,6 +123,7 @@ enum ConversationClient {
         conversation.baseRef = pr.baseRefName
         conversation.author = pr.author?.actor
         conversation.createdAt = pr.createdAt
+        conversation.stack = pr.stack?.stack
         apply(pr.subject, viewer: payload?.viewer, permission: payload?.repository?.viewerPermission, to: &conversation)
         conversation.can.review = !conversation.viewerDidAuthor && conversation.can.comment && pr.state == "OPEN"
         conversation.reviewers = reviewers(pr.fields)
@@ -407,6 +408,7 @@ enum ConversationResponse {
         var commits: Connection<CommitNode>
         var reviewThreads: ThreadConnection
         var timelineItems: Connection<Node>
+        var stack: PullRequestStack.Response?
     }
 
     struct Issue: Decodable {

@@ -9,6 +9,9 @@ extension RemotePR {
             mergeable: conversation.mergeable, mergeStateStatus: conversation.mergeStateStatus)
         handled = handled && section == .changesRequested
         updatedAt = max(updatedAt, conversation.updatedAt)
+        stack = conversation.stack.flatMap { stack in
+            stack.position(of: number).map { StackSlot(number: stack.number, position: $0, size: stack.entries.count) }
+        }
     }
 }
 

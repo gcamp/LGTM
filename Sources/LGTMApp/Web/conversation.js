@@ -475,7 +475,7 @@ function renderHeader() {
   const edit = header.editable === false ? ""
     : `<button class="icon-btn h-edit" data-action="edit-header" title="Edit the title and description">${octicon("pencil")}</button>`;
   element.innerHTML = `<h1 class="h-title">${escapeHTML(header.title)}${edit}</h1>
-    <div class="h-meta">${statePillHTML(header)}${items}</div>${readinessHTML()}${descriptionHTML(header)}`;
+    <div class="h-meta">${statePillHTML(header)}${stackPillHTML()}${items}</div>${readinessHTML()}${descriptionHTML(header)}`;
   clampBodies(element);
   watchMetaWrapping(element.querySelector(".h-meta"));
 }
@@ -492,6 +492,29 @@ function statePillHTML(header) {
     : `<button data-action="pr-draft">${octicon("git-pull-request-draft")}<span>Convert to draft</span></button>`}</div>` : "";
   return `<span class="menu-wrap state-wrap"><button class="State ${escapeHTML(header.state)}" data-action="menu" data-menu="state">` +
     `${label}${octicon("triangle-down")}</button>${menu}</span>`;
+}
+
+// Where the PR sits in its GitHub stack, "2/3", opening the stack's PRs top first over its base, as GitHub shows it.
+function stackPillHTML() {
+  const conv = conversationDoc();
+  const stack = conv && !conv.isIssue && conv.stack;
+  const index = stack ? stack.entries.findIndex((entry) => entry.url === conv.url) : -1;
+  if (index < 0) return "";
+  const title = `Stack #${stack.number}`;
+  const menu = discussion.menu === "stack"
+    ? `<div class="menu stack-menu"><div class="stack-title">${escapeHTML(title)}</div>` +
+      stack.entries.map((entry) => stackEntryHTML(entry, entry.url === conv.url)).reverse().join("") +
+      `<div class="stack-base">${octicon("git-branch")}<span class="branch base">${escapeHTML(stack.base)}</span></div></div>`
+    : "";
+  return `<span class="menu-wrap stack-wrap"><button class="stack-pill" data-action="menu" data-menu="stack" title="${escapeHTML(title)}">` +
+    `${octicon("stack")}${index + 1}/${stack.entries.length}${octicon("triangle-down")}</button>${menu}</span>`;
+}
+
+function stackEntryHTML(entry, current) {
+  const state = entry.state === "MERGED" ? "merged" : entry.state === "CLOSED" ? "closed" : entry.isDraft ? "draft" : "open";
+  return `<button class="${current ? "current" : ""}" data-action="open-pr" data-url="${escapeHTML(entry.url)}">` +
+    `${octicon(STATE_ICONS[state], 16, "pr-" + state)}<span><b>${escapeHTML(entry.title)}</b>` +
+    `<span>#${entry.number} · ${escapeHTML(entry.headRef)}</span></span></button>`;
 }
 
 // The description, as the Overview shows it: a card headed by who created it.

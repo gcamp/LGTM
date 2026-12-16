@@ -284,6 +284,7 @@ struct ItemRow: View {
                     case .pullRequest(let pr):
                         Text(pr.shortRepo).lineLimit(1).truncationMode(.middle)
                         Text(verbatim: "#\(pr.number)").fixedSize().padding(.leading, -4)
+                        if let stack = pr.stack { StackSlotLabel(slot: stack) }
                     }
                     Spacer(minLength: 4)
                     Text(item.date.shortAge).lineLimit(1).fixedSize()
@@ -356,6 +357,20 @@ struct ItemRow: View {
             case .newCommits: Text("New commits").foregroundStyle(.status(.green))
             }
         }
+    }
+}
+
+/// Where a PR sits in its GitHub stack, as GitHub's pill shows it: "2/3".
+struct StackSlotLabel: View {
+    let slot: StackSlot
+
+    var body: some View {
+        HStack(spacing: 2) {
+            GlyphImage(Octicon.stack.symbol).imageScale(.small)
+            Text(slot.label).monospacedDigit()
+        }
+        .fixedSize()
+        .help("PR \(slot.position) of \(slot.size) in stack #\(String(slot.number))")
     }
 }
 

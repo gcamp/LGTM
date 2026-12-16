@@ -49,6 +49,12 @@ enum MergeDebug {
             print("  [\(blocker.blocking ? "blocking" : "warning")\(blocker.autoMergeWaits ? ", auto waits" : "")] \(blocker.message)")
         }
         print("cleanup: \(model.cleanups.isEmpty ? "-" : model.cleanups.map { "\($0.worktree) (\($0.branch))" }.joined(separator: ", "))")
+        if info.mergesStack, let stack = info.stack {
+            let numbers = info.stackBelow.map { "#\($0.number)" }.joined(separator: ", ")
+            print("stack #\(stack.number): merges \(numbers) below it into \(info.mergeBase), all or none")
+            let request = StackMergeRequest(repo: info.repo, number: info.number, method: model.method)
+            return print("merge would run: \(Shell.displayLine(request.arguments)), polling its merge-async result")
+        }
         if let request = model.request(auto: false) { print("merge would run: \(request.display)") }
         if let request = model.request(auto: true) { print("merge when ready would run: \(request.display)") }
     }

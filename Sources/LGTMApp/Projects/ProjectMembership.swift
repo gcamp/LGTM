@@ -44,14 +44,19 @@ enum ProjectMembership {
             }
         }
         let groups = projects.filter { includeArchived || !$0.archived }
-            .map { ProjectGroup(project: $0, items: sortedItems(itemsByProject[$0.id] ?? [])) }
+            .map { ProjectGroup(project: $0, items: sidebarOrder(itemsByProject[$0.id] ?? [])) }
             .sorted { ($0.lastActivity, $0.project.name) > ($1.lastActivity, $1.project.name) }
-        return SidebarGrouping(groups: groups, loose: sortedItems(loose))
+        return SidebarGrouping(groups: groups, loose: sidebarOrder(loose))
     }
 
     /// Newest first.
     static func sortedItems(_ items: [ProjectItem]) -> [ProjectItem] {
         items.sorted { $0.date > $1.date }
+    }
+
+    /// Newest first, with each stack's PRs kept together.
+    static func sidebarOrder(_ items: [ProjectItem]) -> [ProjectItem] {
+        keepingStacksTogether(sortedItems(items))
     }
 
     // MARK: - Suggestions

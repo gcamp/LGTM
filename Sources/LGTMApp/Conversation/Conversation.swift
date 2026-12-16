@@ -241,6 +241,7 @@ struct PRConversation: Encodable, Hashable, Sendable {
     var checks: [CheckEntry] = []   // failing first
     var items: [TimelineItem] = []  // newest first
     var unresolvedThreads = 0
+    var stack: PullRequestStack?
 
     var hasChangesRequested: Bool { reviewDecision == "CHANGES_REQUESTED" }
     var checksFailing: Bool { GitHubClient.checksFailed(checksState) }

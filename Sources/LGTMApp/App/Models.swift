@@ -43,6 +43,7 @@ struct RemotePR: Codable, Identifiable, Hashable {
     var checksFailed = false        // also set on drafts, whose section hides CI
     var isBehind = false            // the base has commits the branch lacks
     var hasReviewFeedback = false   // any review or review thread
+    var stack: StackSlot?
 
     var needsAttention: Bool { section.needsAttention && !handled }
 }

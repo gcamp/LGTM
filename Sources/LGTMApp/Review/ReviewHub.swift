@@ -150,6 +150,13 @@ final class ReviewHub {
         selection.flatMap(store.project(for:))
     }
 
+    /// Selects the PR's review when the sidebar lists it.
+    func selectListed(_ ref: PullRequestRef) -> Bool {
+        guard store.listedPR(.pullRequest(ref)) != nil else { return false }
+        selection = .pullRequest(ref)
+        return true
+    }
+
     func showProject(of target: ReviewTarget) {
         if let id = store.project(for: target)?.id { selectedProject = id }
     }

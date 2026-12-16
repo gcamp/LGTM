@@ -187,6 +187,21 @@ struct MergeAssessment: Hashable, Sendable {
         return checks.map(\.name).filter { seen.insert($0).inserted }
     }
 
+    /// A stack merges all or none, so a draft or closed PR below this one stops it.
+    static func stackBlockers(_ stack: PullRequestStack?, below number: Int) -> [MergeBlocker] {
+        guard let stack, let position = stack.position(of: number) else { return [] }
+        return stack.entries.prefix(position - 1).compactMap { entry in
+            if entry.state == "CLOSED" {
+                return MergeBlocker(message: "#\(entry.number) below it is closed, so the stack can't merge past it.", blocking: true)
+            }
+            if entry.isOpen && entry.isDraft {
+                return MergeBlocker(
+                    message: "#\(entry.number) below it is a draft, and merging merges it too. Mark it ready first.", blocking: true)
+            }
+            return nil
+        }
+    }
+
     private static func count(_ names: [String], _ noun: String) -> String {
         names.count == 1 ? "1 \(noun)" : "\(names.count) \(noun)s"
     }
@@ -207,11 +222,25 @@ struct MergeInfo: Hashable, Sendable {
     var autoMergeEnabled = false
     /// The headline of the PR's only commit, which COMMIT_OR_PR_TITLE squashes use.
     var onlyCommit: String?
+    var stack: PullRequestStack?
 
-    var assessment: MergeAssessment { MergeAssessment(status) }
+    /// What merging takes along: the open PRs below this one in its stack, which GitHub merges with it, all or none.
+    var stackBelow: [PullRequestStack.Entry] { stack?.openBelow(number) ?? [] }
 
+    /// With open PRs below it, its base is the next PR's branch, so only GitHub's stack merge lands it in the stack's base.
+    var mergesStack: Bool { !stackBelow.isEmpty }
+
+    /// Where the merge lands.
+    var mergeBase: String { mergesStack ? stack?.base ?? status.baseRef : status.baseRef }
+
+    var assessment: MergeAssessment {
+        MergeAssessment(blockers: MergeAssessment.stackBlockers(stack, below: number) + MergeAssessment(status).blockers)
+    }
+
+    /// Auto-merge would land the PR in the branch below it.
     var offersAutoMerge: Bool {
-        settings.autoMergeAllowed && viewerCanEnableAutoMerge && !autoMergeEnabled && assessment.autoMergeCouldWait
+        settings.autoMergeAllowed && viewerCanEnableAutoMerge && !autoMergeEnabled && !mergesStack
+            && assessment.autoMergeCouldWait
     }
 }
 
@@ -224,7 +253,7 @@ enum MergeClient {
             viewerDefaultMergeMethod squashMergeCommitTitle squashMergeCommitMessage
             pullRequest(number: $number) {
               title body url state isDraft mergeable mergeStateStatus reviewDecision headRefName headRefOid baseRefName
-              viewerCanEnableAutoMerge autoMergeRequest { enabledAt }
+              viewerCanEnableAutoMerge autoMergeRequest { enabledAt } \(PullRequestStack.fields)
               latestReviews(first: 30) { nodes { state } }
               reviewThreads(first: 100) { nodes { isResolved } }
               commits(last: 1) { totalCount nodes { commit { messageHeadline statusCheckRollup { contexts(first: 100) { nodes {
@@ -265,7 +294,7 @@ enum MergeClient {
             repo: repo, number: number, title: pr.title, body: pr.body, url: URL(string: pr.url), headRef: pr.headRefName,
             headOid: pr.headRefOid, settings: settings, status: status,
             viewerCanEnableAutoMerge: pr.viewerCanEnableAutoMerge, autoMergeEnabled: pr.autoMergeRequest != nil,
-            onlyCommit: pr.commits.totalCount == 1 ? commit?.messageHeadline : nil)
+            onlyCommit: pr.commits.totalCount == 1 ? commit?.messageHeadline : nil, stack: pr.stack?.stack)
     }
 }
 
@@ -312,5 +341,6 @@ private enum MergeResponse {
         var latestReviews: Connection<Review>
         var reviewThreads: Connection<Thread>
         var commits: Commits
+        var stack: PullRequestStack.Response?
     }
 }

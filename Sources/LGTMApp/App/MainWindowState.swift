@@ -64,6 +64,12 @@ final class MainWindowState {
         reviewBrowser.show(url)
     }
 
+    /// A PR picked from a stack's menu: its own review when the sidebar lists it, else its GitHub page.
+    func openPullRequest(_ url: URL, hub: ReviewHub) {
+        if let ref = PullRequestRef.parse(url.absoluteString), hub.selectListed(ref) { return }
+        openLink(url, hub: hub)
+    }
+
     func closeWebPage() {
         webPageTarget = nil
     }
@@ -75,6 +81,8 @@ final class MainWindowState {
             chosenPanes[target] = pane
         } else if event.type == "copy", let text = event.text {
             Pasteboard.copy(text)
+        } else if event.type == "openPullRequest", let url = event.text.flatMap(URL.init(string:)) {
+            openPullRequest(url, hub: hub)
         } else if event.type == "openFile", let path = event.text,
                   let directory = hub.model(key: event.key)?.context?.workingDirectory {
             Editor.open(URL(fileURLWithPath: directory).appending(path: path).path, line: event.index)
@@ -92,7 +100,7 @@ final class MainWindowState {
     }
 
     /// The inbox page's events: a thread's conversation is changed in place, its header edited on GitHub directly.
-    func handleInbox(_ event: DiffWebEvent, store: AppStore) {
+    func handleInbox(_ event: DiffWebEvent, store: AppStore, hub: ReviewHub) {
         guard let key = event.key, let model = inboxThreads.model(key: key) else {
             if event.type == "copy", let text = event.text { Pasteboard.copy(text) }
             return
@@ -116,6 +124,8 @@ final class MainWindowState {
             Task { _ = await model.perform([edit]) }
         case "merge":
             if case .pullRequest(let ref) = model.subject { store.promptMerge(ref, title: model.conversation?.title ?? "") }
+        case "openPullRequest":
+            if let url = event.text.flatMap(URL.init(string:)) { openPullRequest(url, hub: hub) }
         default:
             break
         }

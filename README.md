@@ -13,6 +13,8 @@ that share notes across sessions.
 - **Projects**: trials, PRs and sessions grouped by the work they belong to, with a shared `NOTES.md`.
 - **Quick actions**: "Address review comments" and "Fix CI" start a background Claude session in a worktree.
 - **Merge**: merge or enable auto-merge with the repo's settings, then remove the worktrees LGTM made for the PR.
+- **Stacks**: a stacked PR shows its place in the stack ("2/3") in the sidebar and its header, whose menu opens the
+  stack's other PRs. Merging one merges the open PRs below it too, all or none, through GitHub's stack merge.
 - **Snooze**, a "handled" mark for changes-requested PRs, a menu bar list and a Dock badge for what needs you.
 
 ## How it talks to Claude Code
