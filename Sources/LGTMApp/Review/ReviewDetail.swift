@@ -20,6 +20,7 @@ struct ReviewDetail: View {
             .task(id: ref) {
                 if let ref { await model.conversation.loadIfStale(ref, updatedAt: remotePR?.updatedAt ?? inboxItem?.updatedAt) }
             }
+            .prefetchesMergeInfo(ref, conversation: model.conversation.conversation)
             .onChange(of: remotePR) { _, pr in
                 guard let ref, model.conversation.isStale(comparedWith: pr) else { return }
                 Task { await model.conversation.load(ref) }

@@ -41,6 +41,7 @@ struct InboxNativeView: View {
         }
         .task(id: item.detailsKey ?? item.id) { await window.inboxThreads.loadIfStale(item) }
         .conversationWaitTelemetry(subject, threads: window.inboxThreads)
+        .prefetchesMergeInfo(subject.ref, conversation: window.inboxThreads.conversation(for: subject))
     }
 
     @ViewBuilder private func conversation(_ subject: InboxSubject, key: String) -> some View {

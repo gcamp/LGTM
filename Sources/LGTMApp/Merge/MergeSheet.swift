@@ -6,6 +6,7 @@ struct MergePrompt: Identifiable, Hashable {
     var number: Int
     var title: String
     var id: String { "\(repo)#\(number)" }
+    var ref: PullRequestRef { PullRequestRef(repo: repo, number: number) }
 }
 
 extension AppStore {
@@ -52,9 +53,30 @@ final class MergeModel {
     var removeWorktree = true
     /// An empty body leaves GitHub's default (the commit messages) when the repo squashes that way.
     private(set) var bodyDefaultsToCommits = false
+    /// A prefetched copy is shown but its cleanups, or a fresh copy if it's old, haven't arrived yet.
+    private(set) var isConfirming = false
+    /// Who was fetching the info when the sheet opened, and who fetched the copy shown, for the wait telemetry.
+    private(set) var loadingFor: GitHubWork.Purpose?
+    private(set) var loadedBy: GitHubWork.Purpose?
+    private var fetchedAt: Date?
+    private let cache: MergeInfoCache
+    private let findCleanups: CleanupFinder
 
-    init(prompt: MergePrompt) {
+    typealias CleanupFinder = @Sendable (_ repo: String, _ branch: String, _ headOid: String) async -> [LocalCleanup]
+
+    init(prompt: MergePrompt, cache: MergeInfoCache = .shared, findCleanups: @escaping CleanupFinder = LocalCleanup.find) {
         self.prompt = prompt
+        self.cache = cache
+        self.findCleanups = findCleanups
+        if let entry = cache.entry(for: prompt.ref) {
+            apply(entry.info)
+            loadedBy = entry.source
+            fetchedAt = entry.fetchedAt
+            isConfirming = true
+            phase = .ready
+        } else if cache.isFetching(prompt.ref) {
+            loadingFor = .prefetch
+        }
     }
 
     var hasFailed: Bool { if case .failed = phase { true } else { false } }
@@ -67,39 +89,83 @@ final class MergeModel {
     private(set) var closesItself = false
 
     func load() async {
+        if info != nil {
+            if isConfirming { await confirm() }
+            return
+        }
+        guard phase == .loading else { return }
         do {
-            let prompt = prompt
-            let info = try await GitHubWork.$surface.withValue(.merge) {
-                try await MergeClient.fetch(repo: prompt.repo, number: prompt.number)
-            }
-            apply(info)
-            await findCleanups(info)
+            let entry = try await cache.fetch(prompt.ref)
+            apply(entry.info)
+            loadedBy = entry.source
+            fetchedAt = entry.fetchedAt
+            await addCleanups(entry.info)
             phase = .ready
         } catch {
             phase = .failed(error.userMessage)
         }
     }
 
+    /// Finds the prefetched copy's cleanups, then fetches again; merging waits for that only when the copy is old.
+    private func confirm() async {
+        defer { isConfirming = false }
+        guard let shown = info else { return }
+        await addCleanups(shown)
+        if let fetchedAt, Date.now.timeIntervalSince(fetchedAt) < MergeInfoCache.trustedAge { isConfirming = false }
+        guard let fresh = try? await cache.fetch(prompt.ref).info, fresh != shown, phase == .ready, info == shown else { return }
+        if Prefill(shown) == Prefill(model: self) { apply(fresh) } else { info = fresh }
+        if Self.heads(fresh).elementsEqual(Self.heads(shown), by: { $0.branch == $1.branch && $0.oid == $1.oid }) { return }
+        cleanups = []
+        cleanupHeads = [:]
+        await addCleanups(fresh)
+    }
+
+    private static func heads(_ info: MergeInfo) -> [(branch: String, oid: String)] {
+        [(branch: info.headRef, oid: info.headOid)]
+            + info.stackBelow.compactMap { entry in entry.headOid.map { (branch: entry.headRef, oid: $0) } }
+    }
+
     /// LGTM's worktrees for every PR the merge lands.
-    private func findCleanups(_ info: MergeInfo) async {
-        var heads = [(branch: info.headRef, oid: info.headOid)]
-        heads += info.stackBelow.compactMap { entry in entry.headOid.map { (branch: entry.headRef, oid: $0) } }
-        for head in heads {
-            for cleanup in await LocalCleanup.find(repo: info.repo, branch: head.branch, headOid: head.oid) {
+    private func addCleanups(_ info: MergeInfo) async {
+        for head in Self.heads(info) {
+            for cleanup in await findCleanups(info.repo, head.branch, head.oid) {
                 cleanups.append(cleanup)
                 cleanupHeads[cleanup] = head.oid
             }
         }
     }
 
+    /// The method and squash message GitHub's merge box would start with, or the ones the sheet holds now.
+    private struct Prefill: Equatable {
+        var method: MergeMethod
+        var subject: String
+        var body: String
+        var bodyDefaultsToCommits: Bool
+
+        init(_ info: MergeInfo) {
+            method = info.settings.defaultMethod ?? .squash
+            subject = info.settings.squashSubject(title: info.title, number: info.number, onlyCommit: info.onlyCommit)
+            let squashBody = info.settings.squashBody(prBody: info.body)
+            body = squashBody ?? ""
+            bodyDefaultsToCommits = squashBody == nil
+        }
+
+        @MainActor init(model: MergeModel) {
+            method = model.method
+            subject = model.subject
+            body = model.body
+            bodyDefaultsToCommits = model.bodyDefaultsToCommits
+        }
+    }
+
     /// Prefills the method and squash message the way GitHub's merge box would.
     func apply(_ info: MergeInfo) {
         self.info = info
-        method = info.settings.defaultMethod ?? .squash
-        subject = info.settings.squashSubject(title: info.title, number: info.number, onlyCommit: info.onlyCommit)
-        let squashBody = info.settings.squashBody(prBody: info.body)
-        body = squashBody ?? ""
-        bodyDefaultsToCommits = squashBody == nil
+        let prefill = Prefill(info)
+        method = prefill.method
+        subject = prefill.subject
+        body = prefill.body
+        bodyDefaultsToCommits = prefill.bodyDefaultsToCommits
     }
 
     func request(auto: Bool) -> MergeRequest? {
@@ -110,7 +176,7 @@ final class MergeModel {
     }
 
     func merge(auto: Bool, store: AppStore, poller: PRPoller) async {
-        guard let info else { return }
+        guard let info, !isConfirming else { return }
         if info.mergesStack {
             await mergeStack(info, store: store, poller: poller)
             return
@@ -233,8 +299,10 @@ struct MergeSheet: View {
         }
         .padding(20)
         .frame(width: 560)
-        .task { if model.phase == .loading { await model.load() } }
-        .waitTelemetry(.merge, subject: model.prompt.id, ready: model.phase != .loading, failed: model.hasFailed)
+        .task { await model.load() }
+        .waitTelemetry(
+            .merge, subject: model.prompt.id, ready: model.phase != .loading, failed: model.hasFailed, loading: model.loadingFor,
+            loadedBy: model.loadedBy)
         .task(id: model.didMerge) {
             guard model.didMerge else { return }
             if !GitHubWrites.dryRun { NSSound(named: "Glass")?.play() }
@@ -406,14 +474,18 @@ struct MergeSheet: View {
             if model.isFinished {
                 Button("Done") { dismiss() }.keyboardShortcut(.defaultAction)
             } else {
+                if model.isConfirming {
+                    ProgressView().controlSize(.small).help("Checking GitHub for changes since this was loaded")
+                }
                 Button("Cancel", role: .cancel) { dismiss() }
                 if model.canAutoMerge {
                     Button("Merge When Ready") { Task { await model.merge(auto: true, store: store, poller: poller) } }
+                        .disabled(model.isConfirming)
                 }
                 Button("Merge") { Task { await model.merge(auto: false, store: store, poller: poller) } }
                     .buttonStyle(.borderedProminent)
                     .keyboardShortcut(model.canMerge ? .defaultAction : nil)
-                    .disabled(!model.canMerge)
+                    .disabled(!model.canMerge || model.isConfirming)
             }
         }
     }
