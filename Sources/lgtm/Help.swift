@@ -7,6 +7,7 @@ enum Help {
           lgtm trial register      Register the current branch as a trial for review
           lgtm trial update <id>   Change a trial's title or body
           lgtm trial list          List registered trials
+          lgtm trial delete <id>   Remove a trial from LGTM, e.g. after deleting its branch
           lgtm trial snooze <id>   Hide a trial until a PR or another trial merges, or until a date
           lgtm trial unsnooze <id> Bring a snoozed trial back
           lgtm project find        Find the project of a session or PR
@@ -22,7 +23,7 @@ enum Help {
         """
 
     static let trial = """
-        Usage: lgtm trial <register|update|list|snooze|unsnooze> [options]
+        Usage: lgtm trial <register|update|list|delete|snooze|unsnooze> [options]
         Run `lgtm trial <command> --help` for each command's options.
         """
 
@@ -68,6 +69,13 @@ enum Help {
         Prints the registered trials, newest first.
           --session <id>   Only the trials this Claude Code session registered
           --loose          Only the trials in no project
+        """
+
+    static let trialDelete = """
+        Usage: lgtm trial delete <id>
+
+        Removes the trial from LGTM, as the app's Discard does, and prints the removed record. It leaves git alone:
+        delete the branch and worktree yourself if they should go too.
         """
 
     static let trialSnooze = """

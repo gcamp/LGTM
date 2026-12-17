@@ -111,6 +111,15 @@ struct ToolTests {
         #expect(await run(["trial", "list", "--session", "other"]).output.replacingOccurrences(of: "\n", with: "") == "[]")
     }
 
+    @Test func deletesATrial() async throws {
+        _ = await run(["trial", "register", "--title", "T"])
+        let deleted = try decodeTrial(await run(["trial", "delete", "myrepo-gcamp-fix"]))
+        #expect(deleted.id == "myrepo-gcamp-fix")
+        #expect(try TrialRecords.all(in: db).isEmpty)
+        #expect(await run(["trial", "delete", "myrepo-gcamp-fix"]).status == 1)
+        #expect(await run(["trial", "delete"]).status == 2)
+    }
+
     @Test func createsJoinsAndFindsProjects() async throws {
         let created = await run(["project", "create", "--name", "Bug hunt"])
         #expect(created.status == 0 && created.output.contains(#""notesPath" : ""#))

@@ -39,6 +39,8 @@ lgtm trial snooze <id> --until-trial <other trial id> --note 'pins its shared wo
 5. If `projectId` is null, check for this session's other trials in no project: `lgtm trial list --session "$CLAUDE_CODE_SESSION_ID" --loose`. If there are others, or this session already opened other PRs, follow **Starting a project**.
 6. Tell the user in one line that the branch is ready for review in LGTM (and in which project, if any).
 
+A trial that's abandoned or superseded comes out of LGTM with `lgtm trial delete <id>`; it doesn't touch git, so delete the branch and worktree yourself if they should go too.
+
 ## Starting a project
 
 A project groups one body of work's trials and PRs in LGTM, with a shared `NOTES.md`. Once this session has made more than one trial or PR and they're in no project, **ask the user** whether to start one, proposing a short name for the session's overall work (e.g. "widgetLib bug hunt"). Never create one for a single trial unless the user asks. Only if they say yes:

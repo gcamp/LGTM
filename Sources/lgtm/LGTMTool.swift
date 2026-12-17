@@ -65,6 +65,7 @@ struct Tool {
         case ("trial", "register"): return wantsHelp ? Help.trialRegister : try await register(Array(args.dropFirst(2)))
         case ("trial", "update"): return wantsHelp ? Help.trialUpdate : try updateTrial(Array(args.dropFirst(2)))
         case ("trial", "list"): return wantsHelp ? Help.trialList : try listTrials(Array(args.dropFirst(2)))
+        case ("trial", "delete"): return wantsHelp ? Help.trialDelete : try deleteTrial(Array(args.dropFirst(2)))
         case ("trial", "snooze"): return wantsHelp ? Help.trialSnooze : try await snooze(Array(args.dropFirst(2)))
         case ("trial", "unsnooze"): return wantsHelp ? Help.trialUnsnooze : try unsnooze(Array(args.dropFirst(2)))
         case ("project", "find"): return wantsHelp ? Help.projectFind : try findProject(Array(args.dropFirst(2)))
@@ -169,6 +170,16 @@ struct Tool {
         let body = try body(arguments)
         guard title != nil || body != nil else { throw UsageError("Nothing to update: pass --title, --body-file or --body") }
         return try Self.json(TrialRecords.update(id, title: title, body: body, in: openDatabase()))
+    }
+
+    /// Removes the record only; the app sees it go as it would a discard, logging it to History and waking snoozes on it.
+    private func deleteTrial(_ args: [String]) throws -> String {
+        let command = "trial delete"
+        let id = try Arguments(args, command: command).operand("id", command: command)
+        let db = try openDatabase()
+        guard let trial = try TrialRecords.record(id, in: db) else { throw TrialError.notFound(id) }
+        try TrialRecords.delete(id, in: db)
+        return try Self.json(trial)
     }
 
     private func listTrials(_ args: [String]) throws -> String {
