@@ -12,5 +12,13 @@
     <key>CFBundleShortVersionString</key><string>0.1</string>
     <key>CFBundleVersion</key><string>1</string>
     <key>LSMinimumSystemVersion</key><string>15.0</string>
+    <!-- lgtm://trial/<id> and lgtm://project/<id>, which `lgtm` prints for agents to link. -->
+    <key>CFBundleURLTypes</key>
+    <array>
+        <dict>
+            <key>CFBundleURLName</key><string>LGTM link</string>
+            <key>CFBundleURLSchemes</key><array><string>lgtm</string></array>
+        </dict>
+    </array>
 </dict>
 </plist>

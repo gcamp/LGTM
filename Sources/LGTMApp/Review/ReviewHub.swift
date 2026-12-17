@@ -62,6 +62,8 @@ final class ReviewHub {
     /// Last run's selection, until its row shows up, the user picks another, or launch is long past.
     @ObservationIgnored private var selectionToRestore = LastSelection.load()
     @ObservationIgnored private let restoreDeadline = Date.now.addingTimeInterval(30)
+    /// A deep link's row not listed yet, such as a trial registered a moment ago, and when to give up on it.
+    @ObservationIgnored private var pendingLink: (item: SidebarSelection, deadline: Date)?
 
     init(store: AppStore) {
         self.store = store
@@ -165,6 +167,17 @@ final class ReviewHub {
         return true
     }
 
+    /// Selects the row now, or once it is listed if it shows up within a minute.
+    func open(_ item: SidebarSelection) {
+        selectionToRestore = nil
+        if Self.isListed(item, reviews: Set(targets), projects: Set(store.projects.map(\.id))) {
+            pendingLink = nil
+            selectedItems = [item]
+        } else {
+            pendingLink = (item, Date.now.addingTimeInterval(60))
+        }
+    }
+
     func showProject(of target: ReviewTarget) {
         if let id = store.project(for: target)?.id { selectedProject = id }
     }
@@ -204,6 +217,15 @@ final class ReviewHub {
                 inbox.contains(id) ? item : folding.row(of: id).flatMap { current.contains($0) ? .review($0) : nil }
             }
         })
+        if let link = pendingLink {
+            if Date.now > link.deadline {
+                pendingLink = nil
+            } else if Self.isListed(link.item, reviews: current, projects: projects) {
+                pendingLink = nil
+                selectedItems = [link.item]
+                return
+            }
+        }
         if let restoring = selectionToRestore {
             if !selectedItems.isEmpty || Date.now > restoreDeadline {
                 selectionToRestore = nil

@@ -70,6 +70,17 @@ struct LGTM: App {
             MainWindowOpener.open()
             return true
         }
+        AppDelegate.onOpenLink = { link in
+            switch link {
+            case .trial(let id):
+                trialStore.scheduleReload()
+                hub.open(.review(.trial(id)))
+            case .project(let id):
+                projects.scheduleReload()
+                hub.open(.project(id))
+            }
+            MainWindowOpener.open()
+        }
         store.onPullRequestsClosed = inbox.markDone(aboutPullRequests:)
         AppDelegate.dockMenu = { DockMenu.make(store: store, hub: hub, poller: poller, inbox: inbox) }
         Notifier.onReviewOpened = { key in

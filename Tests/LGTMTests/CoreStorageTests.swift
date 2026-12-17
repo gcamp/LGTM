@@ -199,3 +199,15 @@ struct ReplyRecordTests {
         #expect(try ReplyRecords.all(in: db).isEmpty)
     }
 }
+
+struct DeepLinkTests {
+    @Test func roundTripsTrialsAndProjects() throws {
+        for link in [DeepLink.trial("my repo-gcamp-fix"), .project("bug-hunt")] {
+            #expect(DeepLink(url: link.url) == link)
+        }
+        #expect(DeepLink.trial("myrepo-gcamp-fix").url.absoluteString == "lgtm://trial/myrepo-gcamp-fix")
+        #expect(DeepLink(url: try #require(URL(string: "LGTM://Project/bug-hunt/"))) == nil)
+        #expect(DeepLink(url: try #require(URL(string: "lgtm://inbox/1"))) == nil)
+        #expect(DeepLink(url: try #require(URL(string: "lgtm://trial/"))) == nil)
+    }
+}

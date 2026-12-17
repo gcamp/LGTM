@@ -114,6 +114,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     /// Set by the app before launch: applies the Dock settings once NSApp is ready.
     @MainActor static var onLaunch: (() -> Void)?
     @MainActor static var dockMenu: (() -> NSMenu)?
+    /// Set by the app before launch: opens an `lgtm://` link.
+    @MainActor static var onOpenLink: ((DeepLink) -> Void)?
 
     @MainActor func applicationDockMenu(_ sender: NSApplication) -> NSMenu? {
         Self.dockMenu?()
@@ -121,6 +123,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         MainActor.assumeIsolated { Self.onLaunch?() }
+    }
+
+    func application(_ application: NSApplication, open urls: [URL]) {
+        MainActor.assumeIsolated {
+            for link in urls.compactMap(DeepLink.init(url:)) { Self.onOpenLink?(link) }
+        }
     }
 
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool {

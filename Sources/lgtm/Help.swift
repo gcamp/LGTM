@@ -30,9 +30,10 @@ enum Help {
     static let trialRegister = """
         Usage: lgtm trial register --title <title> --body-file <path|-> [options]
 
-        Registers the branch checked out in the current directory as a trial and prints it. Rerunning it updates the
-        record but keeps its creation date, reviewed commit, project and the reviewers the user picked. The trial then
-        joins the project of its session, else the project of the PR given with --follows.
+        Registers the branch checked out in the current directory as a trial and prints it, with a `url` that opens it
+        in LGTM. Rerunning it updates the record but keeps its creation date, reviewed commit, project and the reviewers
+        the user picked. The trial then joins the project of its session, else the project of the PR given with
+        --follows.
 
           --title <title>            The PR title (required the first time)
           --body-file <path|->       The PR body, from a file or stdin; --body <text> passes it inline
@@ -111,8 +112,9 @@ enum Help {
     static let projectCreate = """
         Usage: lgtm project create --name <name> [--id <slug>]
 
-        Creates the project with a NOTES.md holding its name as a heading, and prints it. The id defaults to a slug of
-        the name; an --id that is taken is an error. Add members with `lgtm project join`.
+        Creates the project with a NOTES.md holding its name as a heading, and prints it with a `url` that opens it in
+        LGTM. The id defaults to a slug of the name; an --id that is taken is an error. Add members with
+        `lgtm project join`.
         """
 
     static let projectJoin = """

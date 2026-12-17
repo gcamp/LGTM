@@ -159,7 +159,7 @@ struct Tool {
             try ProjectRecords.join(project.id, trials: [trial.id], in: db)
             trial = try TrialRecords.record(trial.id, in: db) ?? trial
         }
-        return try Self.json(trial)
+        return try Self.json(TrialOutput(trial: trial))
     }
 
     private func updateTrial(_ args: [String]) throws -> String {
@@ -350,7 +350,7 @@ struct Tool {
         return ProjectRecords.notesURL(id, in: db).path
     }
 
-    /// A project as `lgtm` prints it: its record plus where its notes are.
+    /// A project as `lgtm` prints it: its record plus where its notes are and the link that opens it in LGTM.
     struct ProjectOutput: Encodable {
         var project: Project
         var notesPath: String
@@ -361,13 +361,29 @@ struct Tool {
         }
 
         private enum CodingKeys: String, CodingKey {
-            case notesPath
+            case notesPath, url
         }
 
         func encode(to encoder: Encoder) throws {
             try project.encode(to: encoder)
             var container = encoder.container(keyedBy: CodingKeys.self)
             try container.encode(notesPath, forKey: .notesPath)
+            try container.encode(DeepLink.project(project.id).url.absoluteString, forKey: .url)
+        }
+    }
+
+    /// A registered trial plus the link that opens it in LGTM.
+    struct TrialOutput: Encodable {
+        var trial: LocalTrial
+
+        private enum CodingKeys: String, CodingKey {
+            case url
+        }
+
+        func encode(to encoder: Encoder) throws {
+            try trial.encode(to: encoder)
+            var container = encoder.container(keyedBy: CodingKeys.self)
+            try container.encode(DeepLink.trial(trial.id).url.absoluteString, forKey: .url)
         }
     }
 
