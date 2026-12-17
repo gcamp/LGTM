@@ -6,7 +6,10 @@ extension InboxItem {
         let color = details.map { Self.color(of: $0.state) } ?? .secondary
         switch kind {
         case .pullRequest: return Glyph(symbol: Self.pullRequestIcon(details?.state).symbol, color: color)
-        case .issue: return Glyph(symbol: (details?.state == .closed ? Octicon.issueClosed : .issueOpened).symbol, color: color)
+        case .issue:
+            // A closed issue is done, not rejected: purple as on github.com, where only closed PRs are red.
+            let closed = details?.state == .closed
+            return Glyph(symbol: (closed ? Octicon.issueClosed : .issueOpened).symbol, color: closed ? .purple : color)
         case .release: return Glyph(symbol: Octicon.tag.symbol, color: .secondary)
         case .discussion: return Glyph(symbol: Octicon.commentDiscussion.symbol, color: .secondary)
         case .commit: return Glyph(symbol: Octicon.gitCommit.symbol, color: .secondary)
