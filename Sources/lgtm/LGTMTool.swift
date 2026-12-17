@@ -70,6 +70,7 @@ struct Tool {
         case ("project", "find"): return wantsHelp ? Help.projectFind : try findProject(Array(args.dropFirst(2)))
         case ("project", "create"): return wantsHelp ? Help.projectCreate : try createProject(Array(args.dropFirst(2)))
         case ("project", "join"): return wantsHelp ? Help.projectJoin : try joinProject(Array(args.dropFirst(2)))
+        case ("project", "leave"): return wantsHelp ? Help.projectLeave : try leaveProject(Array(args.dropFirst(2)))
         case ("project", "notes"): return wantsHelp ? Help.projectNotes : try projectNotes(Array(args.dropFirst(2)))
         case ("reply", _): return wantsHelp ? Help.reply : try reply(Array(args.dropFirst()))
         case ("waits", _): return wantsHelp ? Help.waits : try waits(Array(args.dropFirst()))
@@ -311,6 +312,22 @@ struct Tool {
         let project = try ProjectRecords.join(
             id, sessions: arguments.list("session") ?? session.map { [$0] } ?? [], trials: arguments.list("trial") ?? [],
             pullRequests: arguments.list("pr") ?? [], in: db)
+        return try Self.json(ProjectOutput(project: project, db: db))
+    }
+
+    private func leaveProject(_ args: [String]) throws -> String {
+        let command = "project leave"
+        let arguments = try Arguments(args, command: command, lists: ["session", "trial", "pr"])
+        let id = try arguments.operand("id", command: command)
+        let trials = arguments.list("trial") ?? []
+        let pullRequests = arguments.list("pr") ?? []
+        // The current session leaves only when nothing else was named, so taking out a trial never drops the session.
+        let sessions = arguments.list("session") ?? (trials.isEmpty && pullRequests.isEmpty ? session.map { [$0] } ?? [] : [])
+        guard !sessions.isEmpty || !trials.isEmpty || !pullRequests.isEmpty else {
+            throw UsageError("`lgtm project leave` needs --session, --trial or --pr")
+        }
+        let db = try openDatabase()
+        let project = try ProjectRecords.leave(id, sessions: sessions, trials: trials, pullRequests: pullRequests, in: db)
         return try Self.json(ProjectOutput(project: project, db: db))
     }
 

@@ -48,6 +48,8 @@ ID=$(lgtm project create --name '…' | jq -r .id)
 lgtm project join "$ID" --trial <trial id>… --pr owner/name#12 …   # this session's loose trials and PRs; adds the session too
 ```
 
+Joined the wrong thing? `lgtm project leave "$ID" --session <id>… --trial <id>… --pr owner/name#12 …` takes it back out.
+
 Then write the notes (below).
 
 ## Project notes

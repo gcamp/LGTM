@@ -12,6 +12,7 @@ enum Help {
           lgtm project find        Find the project of a session or PR
           lgtm project create      Start a project
           lgtm project join <id>   Add sessions, trials and PRs to a project
+          lgtm project leave <id>  Take sessions, trials and PRs out of a project
           lgtm project notes <id>  Print the path of a project's NOTES.md
           lgtm reply <review-key>  Answer a comment of a review sent from LGTM
           lgtm waits               How long the app waited on GitHub, and the requests it spent
@@ -87,7 +88,7 @@ enum Help {
         """
 
     static let project = """
-        Usage: lgtm project <find|create|join|notes> [options]
+        Usage: lgtm project <find|create|join|leave|notes> [options]
         Run `lgtm project <command> --help` for each command's options.
         """
 
@@ -111,6 +112,16 @@ enum Help {
 
         Adds the sessions, trials and PRs to the project and prints it; joined trials are tagged with it. Safe to rerun.
           --session <id>…  Sessions (default: $CLAUDE_CODE_SESSION_ID)
+          --trial <id>…    Registered trials
+          --pr <key>…      PRs as owner/name#n
+        """
+
+    static let projectLeave = """
+        Usage: lgtm project leave <id> [--session <id>…] [--trial <id>…] [--pr <owner/name#n>…]
+
+        Undoes `join`: takes the sessions, trials and PRs out of the project and prints it. Removed trials lose their
+        project tag, and the project's sessions stop pulling them back in. Members it doesn't hold are ignored.
+          --session <id>…  Sessions (default: $CLAUDE_CODE_SESSION_ID, only when no --trial or --pr is given)
           --trial <id>…    Registered trials
           --pr <key>…      PRs as owner/name#n
         """

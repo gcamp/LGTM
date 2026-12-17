@@ -126,6 +126,22 @@ struct ToolTests {
         #expect(await run(["project", "join", "nope"]).status == 1)
     }
 
+    @Test func leavesProjects() async throws {
+        _ = await run(["project", "create", "--name", "Bug hunt"])
+        _ = await run(["trial", "register", "--title", "T"])
+        _ = await run(["project", "join", "bug-hunt", "--session", "s1", "none-placeholder", "--trial", "myrepo-gcamp-fix", "--pr", "o/r#1"])
+        let left = await run(["project", "leave", "bug-hunt", "--session", "none-placeholder", "--trial", "myrepo-gcamp-fix", "--pr", "O/R#1"])
+        let project = try StateCoding.decoder().decode(Project.self, from: Data(left.output.utf8))
+        #expect(project.sessionIds == ["s1"] && project.trialIds.isEmpty && project.pullRequests.isEmpty)
+        #expect(project.detached == ["myrepo-gcamp-fix", "o/r#1"])
+        #expect(try TrialRecords.record("myrepo-gcamp-fix", in: db)?.projectId == nil)
+        #expect(await run(["project", "leave", "bug-hunt", "--pr", "o/r#9"]).status == 0)
+        let session = try StateCoding.decoder().decode(Project.self, from: Data(await run(["project", "leave", "bug-hunt"]).output.utf8))
+        #expect(session.sessionIds.isEmpty)
+        #expect(await run(["project", "leave", "bug-hunt"], session: nil).status == 2)
+        #expect(await run(["project", "leave", "nope", "--session", "x"]).status == 1)
+    }
+
     @Test func repliesToAReviewComment() async throws {
         try TestDatabase.addReview("trial_myrepo-gcamp-fix", commentIds: ["c1"], in: db)
         let result = await run(["reply", "trial_myrepo-gcamp-fix", "--comment", "c1", "--body-file", "-", "--commit", "abc", "def"], stdin: "Because.\n")

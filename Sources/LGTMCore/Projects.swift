@@ -156,6 +156,35 @@ public enum ProjectRecords {
         return project
     }
 
+    /// Takes sessions, trials and PRs out of the project, undoing `join`; removed trials and PRs are detached so its
+    /// sessions don't pull them back in. Members it doesn't hold are ignored, so it's safe to rerun.
+    @discardableResult
+    public static func leave(
+        _ id: ProjectID, sessions: [String] = [], trials: [TrialID] = [], pullRequests: [String] = [], in db: Database = .shared
+    ) throws -> Project {
+        let keys = try pullRequests.map { text in
+            guard let key = PullRequestRef.parse(text)?.key else { throw ProjectError.invalidPullRequest(text) }
+            return key
+        }
+        let project = try db.transaction {
+            guard var project = try record(id, in: db) else { throw ProjectError.notFound(id) }
+            project.sessionIds.removeAll { sessions.contains($0) }
+            let removed = project.trialIds.filter(trials.contains) + project.pullRequests.filter(keys.contains)
+            project.trialIds.removeAll { trials.contains($0) }
+            project.pullRequests.removeAll { keys.contains($0) }
+            project.detached += removed.filter { !project.detached.contains($0) }
+            for trialId in trials {
+                guard var trial = try TrialRecords.record(trialId, in: db), trial.projectId == id else { continue }
+                trial.projectId = nil
+                try TrialRecords.insertOrUpdate(trial, in: db)
+            }
+            try insertOrUpdate(project, in: db)
+            return project
+        }
+        db.notifyChanged()
+        return project
+    }
+
     /// The project `session` works in, else the one holding `pullRequest`.
     public static func find(session: String?, pullRequest: String?, in db: Database = .shared) throws -> Project? {
         let projects = try all(in: db)
