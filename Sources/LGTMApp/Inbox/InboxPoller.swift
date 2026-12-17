@@ -235,6 +235,7 @@ final class InboxPoller {
     @discardableResult
     func markDone(_ items: [InboxItem]) -> Task<Void, Never> {
         for item in items { overrides.done[item.id] = item.updatedAt }
+        store.history.record(items.map { HistoryEntry(thread: $0) })
         saveDone()
         publish()
         return Task {
@@ -244,6 +245,20 @@ final class InboxPoller {
             saveDone()
             publish()
         }
+    }
+
+    /// Whether GitHub still lists a thread marked done here, so taking the mark off brings it back.
+    func canRestore(_ id: InboxItem.ID) -> Bool {
+        overrides.done[id] != nil && fetched.contains { $0.id == id }
+    }
+
+    /// Takes the done mark off threads GitHub still lists, which puts them back in the inbox.
+    func restore(_ ids: [InboxItem.ID]) {
+        let restorable = ids.filter(canRestore)
+        guard !restorable.isEmpty else { return }
+        for id in restorable { overrides.done[id] = nil }
+        saveDone()
+        publish()
     }
 
     private func saveDone() {

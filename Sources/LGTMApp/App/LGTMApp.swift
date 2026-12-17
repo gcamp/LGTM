@@ -128,6 +128,18 @@ struct LGTM: App {
         .onChange(of: showsInDockAlways) { _, always in dockPresence.showsAlways = always }
         .commands { LGTMCommands(store: store, hub: hub, poller: poller, inbox: inbox, projects: projects, quickActions: quickActions) }
 
+        Window("History", id: HistoryWindow.id) {
+            HistoryWindow()
+                .environment(store)
+                .environment(hub)
+                .environment(inbox)
+                .onAppear { dockPresence.windowOpened(HistoryWindow.id) }
+                .onDisappear { dockPresence.windowClosed(HistoryWindow.id) }
+        }
+        .defaultSize(width: 520, height: 640)
+        .defaultLaunchBehavior(.suppressed)
+        .restorationBehavior(.disabled)
+
         WindowGroup("Quick Action", id: QuickActionWindow.id, for: QuickActionRequest.self) { $request in
             if let request {
                 QuickActionWindow(request: request)

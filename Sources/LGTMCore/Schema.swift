@@ -3,7 +3,7 @@ import Foundation
 /// The database schema, versioned by `PRAGMA user_version`: migration N moves version N to N + 1.
 /// Forward-only, so never edit one that shipped; add the next.
 enum Schema {
-    static let migrations: [String] = [version1, version2, version3, version4, version5]
+    static let migrations: [String] = [version1, version2, version3, version4, version5, version6]
 
     static func migrate(_ db: Database) throws {
         // Read the version inside the write transaction, so the app and the CLI opening a new file can't both migrate it.
@@ -176,5 +176,23 @@ enum Schema {
                 AND (other.handled_at > handled_reviews.handled_at
                     OR (other.handled_at = handled_reviews.handled_at AND other.rowid > handled_reviews.rowid)));
         UPDATE handled_reviews SET pull_request = lower(pull_request);
+        """
+
+    /// What left the sidebar lately, for the History window: threads marked done, PRs that closed, trials that went.
+    private static let version6 = """
+        -- `PullRequestRef.key` for a PR or a thread about one, "thread:<id>" for other threads, "trial:<id>" for a trial.
+        CREATE TABLE IF NOT EXISTS history (
+            item_key TEXT PRIMARY KEY,
+            kind TEXT NOT NULL,
+            title TEXT NOT NULL,
+            repo TEXT,
+            number INTEGER,
+            url TEXT,
+            thread_id TEXT,
+            branch TEXT,
+            worktree_path TEXT,
+            done_at REAL NOT NULL
+        );
+        CREATE INDEX IF NOT EXISTS history_by_time ON history(done_at);
         """
 }

@@ -30,7 +30,7 @@ struct SchemaTests {
         let tables = Set(try db.query("SELECT name FROM sqlite_master WHERE type = 'table'").compactMap { $0.string("name") })
         #expect(tables.isSuperset(of: [
             "trials", "projects", "project_members", "reviews", "replies", "pull_requests", "handled_reviews", "snoozes",
-            "inbox_done", "quick_action_runs", "repo_paths", "dismissed_suggestions",
+            "inbox_done", "quick_action_runs", "repo_paths", "dismissed_suggestions", "history",
         ]))
         #expect(try db.query("PRAGMA journal_mode").first?.string("journal_mode") == "wal")
         #expect(try db.query("PRAGMA foreign_keys").first?.int("foreign_keys") == 1)

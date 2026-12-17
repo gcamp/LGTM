@@ -93,6 +93,14 @@ final class ReviewHub {
         return ids.count == selectedItems.count ? ids : []
     }
 
+    /// A PR opened from History, which stays selected though no sidebar row lists it.
+    @ObservationIgnored private var visited: ReviewTarget?
+
+    func visit(_ target: ReviewTarget) {
+        visited = target
+        selection = target
+    }
+
     /// Selects the thread and shows its page in the main window, which marks it read.
     func openInbox(_ id: InboxItem.ID) {
         selectedItems = [.inbox(id)]
@@ -171,7 +179,8 @@ final class ReviewHub {
     }
 
     func reviewsChanged() {
-        let current = Set(targets)
+        if let visited, !selectedItems.contains(.review(visited)) { self.visited = nil }
+        let current = Set(targets).union(visited.map { [$0] } ?? [])
         let inboxPullRequests = Set(store.inboxList.compactMap { InboxSubject($0).reviewTarget })
         models = models.filter { current.contains($0.key) || inboxPullRequests.contains($0.key) }
         for model in models.values { model.refreshTrial(from: store.localTrials) }

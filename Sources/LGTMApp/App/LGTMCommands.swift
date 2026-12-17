@@ -34,6 +34,11 @@ struct LGTMCommands: Commands {
                 NSApp.activate()
             }
             .keyboardShortcut("0")
+            Button("Show History") {
+                openWindow(id: HistoryWindow.id)
+                NSApp.activate()
+            }
+            .keyboardShortcut("y")
         }
         CommandGroup(replacing: .textEditing) {
             let finder = window?.isPresenting == false ? window?.finder : nil

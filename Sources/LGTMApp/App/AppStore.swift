@@ -5,12 +5,19 @@ import Observation
 @MainActor
 @Observable
 final class AppStore {
-    var localTrials: [LocalTrial] = [] { didSet { groupingCache = nil } }
+    var localTrials: [LocalTrial] = [] {
+        didSet {
+            groupingCache = nil
+            recordGoneTrials(oldValue)
+        }
+    }
     var remotePRs: [RemotePR] = [] {
         didSet {
             groupingCache = nil
             let closed = Set(oldValue.map(\.id)).subtracting(remotePRs.map(\.id))
-            if !closed.isEmpty { onPullRequestsClosed?(closed) }
+            guard !closed.isEmpty else { return }
+            history.record(oldValue.filter { closed.contains($0.id) }.map { HistoryEntry(pullRequest: $0) })
+            onPullRequestsClosed?(closed)
         }
     }
     /// GitHub notification threads, read and unread, newest first.
@@ -38,10 +45,24 @@ final class AppStore {
     @ObservationIgnored let tipWatcher = BranchTipWatcher()
     @ObservationIgnored let replyStore: ReplyStore
     @ObservationIgnored let runTracker = BackgroundRunTracker()
+    @ObservationIgnored let history: HistoryLog
 
     init(db: Database = .shared) {
         snoozes = SnoozedItems.load(in: db)
         replyStore = ReplyStore(db: db)
+        history = HistoryLog(db: db)
+    }
+
+    /// Trials that left without becoming a PR: one published, or mirroring a draft, has its PR listed by then.
+    private func recordGoneTrials(_ previous: [LocalTrial]) {
+        let live = Set(localTrials.map(\.id))
+        let gone = previous.filter { !live.contains($0.id) }
+        guard !gone.isEmpty else { return }
+        let branches = Set(remotePRs.map(\.headRef))
+        let listed = Set(remotePRs.map(\.ref))
+        history.record(gone.filter { trial in
+            !branches.contains(trial.branch) && !(trial.draftPullRequest.map(listed.contains) ?? false)
+        }.map { HistoryEntry(trial: $0) })
     }
 
     /// GitHub drafts the user reviews locally, minus those a local trial already mirrors.
