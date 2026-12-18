@@ -35,3 +35,10 @@ extension PRConversation {
     /// An open, ready PR its reviewers approved.
     var isApprovedAndOpen: Bool { !isIssue && state == "OPEN" && !isDraft && reviewDecision == "APPROVED" }
 }
+
+extension QuickAction {
+    /// The action bar's button, and the Review menu's item for the action the bar suggests first.
+    var suggestionTitle: String {
+        self == .addressReviews ? "Address Review Comments with Claude" : "\(title) with Claude"
+    }
+}

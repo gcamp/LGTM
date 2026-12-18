@@ -7,6 +7,19 @@ struct ConversationActionBar: View {
     @Environment(\.openWindow) private var openWindow
     let model: ReviewModel
 
+    /// Runs the first suggested action, the one the bar shows this hint beside.
+    static let shortcut = KeyboardShortcut("k", modifiers: [.command, .shift])
+    static let shortcutHint = "⇧⌘K"
+
+    /// The action the shortcut runs: the bar's first button, while the bar offers its buttons.
+    static func shortcutAction(for model: ReviewModel, store: AppStore, quickActions: QuickActionRunner) -> QuickAction? {
+        guard store.quickActionSubject(for: model.target) != nil, quickActions.activeRun(for: model.target) == nil,
+              !quickActions.isBusy(model.target)
+        else { return nil }
+        let work = ReviewWork(conversation: model.conversation.conversation, handleable: store.handleablePR(model.target) != nil)
+        return work.suggestions.first
+    }
+
     var body: some View {
         let conversation = model.conversation.conversation
         let handleable = store.handleablePR(model.target)
@@ -29,7 +42,7 @@ struct ConversationActionBar: View {
                     ProgressView().controlSize(.small)
                     Text("Starting…").foregroundStyle(.secondary)
                 } else {
-                    ForEach(work.suggestions) { quickActionButton($0) }
+                    ForEach(work.suggestions) { quickActionButton($0, showsShortcut: $0 == work.suggestions.first) }
                 }
                 if let handleable { HandledButton(pr: handleable) }
             }
@@ -38,21 +51,14 @@ struct ConversationActionBar: View {
         }
     }
 
-    @ViewBuilder private func quickActionButton(_ action: QuickAction) -> some View {
+    @ViewBuilder private func quickActionButton(_ action: QuickAction, showsShortcut: Bool) -> some View {
         if store.quickActionSubject(for: model.target) != nil {
-            Button(Self.title(action), systemImage: action.symbol) {
+            Button(action.suggestionTitle, systemImage: action.symbol) {
                 let editsPrompt = NSEvent.modifierFlags.contains(.option)
                 quickActions.trigger(action, on: model.target, store: store, editsPrompt: editsPrompt, openWindow: openWindow)
             }
-            .help("Start a background Claude session; Option-click to edit the prompt first")
-        }
-    }
-
-    private static func title(_ action: QuickAction) -> String {
-        switch action {
-        case .addressReviews: "Address Review Comments with Claude"
-        case .fixCI: "Fix CI with Claude"
-        default: "\(action.title) with Claude"
+            .help("Start a background Claude session (\(showsShortcut ? Self.shortcutHint + "; " : "")Option-click to edit the prompt first)")
+            if showsShortcut { Text(Self.shortcutHint).font(.callout).foregroundStyle(.secondary) }
         }
     }
 

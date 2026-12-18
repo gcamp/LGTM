@@ -84,6 +84,15 @@ struct LGTMCommands: Commands {
         CommandMenu("Review") {
             reviewActions
             Divider()
+            let suggested = isShowingConversation ? model.flatMap {
+                ConversationActionBar.shortcutAction(for: $0, store: store, quickActions: quickActions)
+            } : nil
+            Button(suggested?.suggestionTitle ?? "Run Suggested Quick Action") {
+                guard let suggested, let target = model?.target else { return }
+                quickActions.trigger(suggested, on: target, store: store, editsPrompt: false, openWindow: openWindow)
+            }
+            .keyboardShortcut(ConversationActionBar.shortcut)
+            .disabled(suggested == nil)
             Menu("Quick Actions") {
                 if let target = model?.target {
                     QuickActionMenu(target: target).environment(store).environment(quickActions)
