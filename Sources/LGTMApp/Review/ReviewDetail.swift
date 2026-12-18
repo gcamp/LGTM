@@ -3,6 +3,7 @@ import SwiftUI
 /// The selected review: its header and diff in the page, the toolbar, and the send/discard/publish flows. A PR opened
 /// from the inbox shows here too, without the publish and discard that only the user's own reviews have.
 struct ReviewDetail: View {
+    @State private var hasGlassBanners = false
     @Environment(ClaudeHealthMonitor.self) private var health: ClaudeHealthMonitor?
     @Environment(AppStore.self) private var store
     @Environment(QuickActionRunner.self) private var quickActions
@@ -92,41 +93,45 @@ struct ReviewDetail: View {
         let scrollsReply = phase?.isReply == true
         let scroll = window.page.replyScroll
         return VStack(spacing: 0) {
-            GlassEffectContainer(spacing: 6) {
-                VStack(spacing: 6) {
-                    if model.isPublishing { PublishingBanner(opensPR: model.context?.trial != nil) }
-                    if let phase, !scrollsReply {
-                        DeliveryBanner(model: model, phase: phase) { window.sheet = .log }
+            VStack(spacing: 0) {
+                ReviewActionBar(model: model)
+                GlassEffectContainer(spacing: 6) {
+                    VStack(spacing: 6) {
+                        if model.isPublishing { PublishingBanner(opensPR: model.context?.trial != nil) }
+                        if let phase, !scrollsReply {
+                            DeliveryBanner(model: model, phase: phase) { window.sheet = .log }
+                        }
+                        if scrollsReply, let warning = health?.report?.warning {
+                            Label(warning, systemImage: "exclamationmark.triangle.fill")
+                                .font(.callout)
+                                .foregroundStyle(.orange)
+                                .help("See Settings › Claude Code")
+                                .compactBanner()
+                        }
+                        if let launch = quickActions.launches[model.target] {
+                            QuickActionLaunchBanner(target: model.target, launch: launch)
+                        } else if let run = quickActions.latestRun(for: model.target) {
+                            QuickActionBanner(run: run) { window.sheet = .runLog }
+                        }
+                        if pane == .conversation { ConversationErrorBanner(model: model.conversation) }
+                        if let pr = store.listedPR(model.target), pr.myTurn { MyTurnBanner(pr: pr) }
                     }
-                    if scrollsReply, let warning = health?.report?.warning {
-                        Label(warning, systemImage: "exclamationmark.triangle.fill")
-                            .font(.callout)
-                            .foregroundStyle(.orange)
-                            .help("See Settings › Claude Code")
-                            .compactBanner()
-                    }
-                    if let launch = quickActions.launches[model.target] {
-                        QuickActionLaunchBanner(target: model.target, launch: launch)
-                    } else if let run = quickActions.latestRun(for: model.target) {
-                        QuickActionBanner(run: run) { window.sheet = .runLog }
-                    }
-                    ReviewActionBar(model: model)
-                    if pane == .conversation { ConversationErrorBanner(model: model.conversation) }
-                    if let pr = store.listedPR(model.target), pr.myTurn { MyTurnBanner(pr: pr) }
                 }
+                .onGeometryChange(for: Bool.self) { $0.size.height > 0 } action: { hasGlassBanners = $0 }
+                .padding(.horizontal, 10)
+                .padding(.vertical, hasGlassBanners ? 8 : 0)
             }
             .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height in
-                window.page.pinnedInset = height > 0 ? height + 16 : 0
+                window.page.pinnedInset = height
             }
-            .padding(.vertical, scroll.hasPinnedBanners ? 8 : 0)
             if scrollsReply, let phase {
                 DeliveryBanner(model: model, phase: phase) { window.sheet = .log }
+                    .padding(.horizontal, 10)
                     .padding(.vertical, 8)
                     .offset(y: -scroll.offset)
                     .clipped()
             }
         }
-        .padding(.horizontal, 10)
         .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height in
             window.page.topInset = height
         }

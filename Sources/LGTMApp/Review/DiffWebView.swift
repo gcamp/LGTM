@@ -43,15 +43,10 @@ final class DiffPage: NSObject, WKScriptMessageHandler, WKNavigationDelegate, WK
     private var renderedPane = ReviewPane.changes
     @Observable final class ReplyScroll {
         var offset: CGFloat = 0
-        var hasPinnedBanners = false
     }
     let replyScroll = ReplyScroll()
     var pinnedInset: CGFloat = 0 {
-        didSet {
-            guard pinnedInset != oldValue else { return }
-            replyScroll.hasPinnedBanners = pinnedInset > 0
-            applyTopInset()
-        }
+        didSet { if pinnedInset != oldValue { applyTopInset() } }
     }
     /// The full spacer stays in the document even after the reply has scrolled out.
     var topInset: CGFloat = 0 {

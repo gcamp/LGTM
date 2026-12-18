@@ -2,6 +2,7 @@ import SwiftUI
 
 /// Review status and suggested actions shared by Conversation and Changes.
 struct ReviewActionBar: View {
+    @Environment(\.colorScheme) private var colorScheme
     @Environment(AppStore.self) private var store
     @Environment(QuickActionRunner.self) private var quickActions
     @Environment(\.openWindow) private var openWindow
@@ -51,7 +52,10 @@ struct ReviewActionBar: View {
             }
             .controlSize(.small)
             .buttonStyle(.borderless)
-            .compactBanner()
+            .padding(.horizontal, 12)
+            .frame(maxWidth: .infinity, minHeight: 30)
+            .background(Color(hex: colorScheme == .dark ? "151b23" : "f6f8fa") ?? .clear)
+            .overlay(alignment: .bottom) { Divider() }
         }
     }
 
@@ -61,6 +65,7 @@ struct ReviewActionBar: View {
             let editsPrompt = NSEvent.modifierFlags.contains(.option)
             quickActions.trigger(action, on: model.target, store: store, editsPrompt: editsPrompt, openWindow: openWindow)
         }
+        .foregroundStyle(Color.accentColor)
         .modifier(BannerHint(text: "\(action.suggestionTitle)\(shortcut). Option-click to edit the prompt first."))
     }
 
