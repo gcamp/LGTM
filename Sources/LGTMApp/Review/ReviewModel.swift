@@ -103,6 +103,14 @@ final class ReviewModel {
     /// The app running the session the last delivery reached.
     var deliveryApp: AgentApp { draft.delivery?.run?.owner ?? .claude }
 
+    /// The delivery banner offers to open the session; the desktop app can't while its background job runs.
+    var canShowInAgentApp: Bool {
+        guard let phase = deliveryPhase, !phase.isSending else { return false }
+        if case .failed = phase { return false }
+        guard deliverySessionId != nil || deliveryApp == .t3 else { return false }
+        return backgroundState?.isActive != true || deliveryApp == .t3
+    }
+
     /// A trial or a draft; an open, ready PR has nothing left to publish.
     var canPublish: Bool { context.map { $0.pullRequest?.isDraft != false } ?? false }
 

@@ -183,6 +183,11 @@ struct LGTMCommands: Commands {
         Button("Open in Browser") { if let model { window?.openInBrowser(model) } }
             .keyboardShortcut(selectedInbox.isEmpty ? InboxActions.openInBrowserShortcut : nil)
             .disabled(model?.context?.pullRequest == nil)
+        Button(model?.deliveryApp.openTitle ?? AgentApp.preferred.openTitle) {
+            if let model { Task { await model.showInAgentApp() } }
+        }
+        .keyboardShortcut(DeliveryBanner.openShortcut)
+        .disabled(model?.canShowInAgentApp != true)
         CopyMenu(targets: copyTargets, linkShortcut: KeyboardShortcut("c", modifiers: [.command, .shift]))
         Button(rowThreads.count > 1 ? "Mark \(rowThreads.count) Notifications as Done" : "Mark Notification as Done") {
             inbox.markDone(rowThreads)

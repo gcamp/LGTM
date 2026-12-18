@@ -2,6 +2,9 @@ import SwiftUI
 
 /// The prominent strip above a review saying where the last send went and what Claude is doing with it.
 struct DeliveryBanner: View {
+    static let openShortcut = KeyboardShortcut("o", modifiers: [.command, .option])
+    static let openShortcutHint = "⌥⌘O"
+
     let model: ReviewModel
     let phase: DeliveryPhase
     let showLog: () -> Void
@@ -86,11 +89,10 @@ struct DeliveryBanner: View {
             if case .failed = phase {
                 Button("Try Again") { Task { await model.sendReview() } }
                 Button("Mark as Sent") { model.markFailedReviewSent() }
-            } else if !phase.isSending, model.deliverySessionId != nil || model.deliveryApp == .t3 {
-                // The desktop app can't open a session while its background job runs; T3 opens a thread any time.
-                if model.backgroundState?.isActive != true || model.deliveryApp == .t3 {
+            } else if !phase.isSending {
+                if model.canShowInAgentApp {
                     Button(model.deliveryApp.openTitle) { Task { await model.showInAgentApp() } }
-                        .help(model.deliveryApp.openHelp)
+                        .help("\(model.deliveryApp.openHelp) (\(Self.openShortcutHint))")
                 }
                 if model.deliverySessionId != nil {
                     Button("Show Log", action: showLog)
