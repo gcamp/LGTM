@@ -68,7 +68,8 @@ struct LiveSessionDelivery: ReviewDelivery {
         do {
             return .background(try await startNew(message, context: context))
         } catch {
-            failures.append("starting a new session: \(error.userMessage)")
+            let what = AgentApp.preferred == .t3 ? "a T3 Code thread" : "a new session"
+            failures.append("starting \(what): \(error.userMessage)")
         }
         return await fallBack(message, reason: failures.joined(separator: "; "))
     }
@@ -93,13 +94,18 @@ struct LiveSessionDelivery: ReviewDelivery {
         return try await BackgroundSessions.resume(sessionId, message: message, in: directory, isBackgroundJob: isJob)
     }
 
+    /// Works in a worktree on the branch, as quick actions do: the session's own directory may be the main checkout,
+    /// on another branch, which T3 refuses.
     private func startNew(_ message: String, context: ReviewContext) async throws -> BackgroundRun {
-        guard let directory = context.workingDirectory else { throw BackgroundSessionError.noDirectory }
-        let text = message + "\n\n" + ReviewFormatter.newSessionNote(for: context)
+        guard let found = context.repoPath ?? context.workingDirectory else { throw BackgroundSessionError.noDirectory }
+        let clone = FilePaths.canonical(found)
+        let plan = try await Worktrees.resolveDirectory(
+            branch: context.branch, clone: clone, pushesToOrigin: context.pullRequest != nil)
+        let directory = try await Worktrees.materialize(plan, clone: clone)
+        let text = message + "\n\n" + ReviewFormatter.newSessionNote(for: context, localBranch: plan.branch)
         let name = "\(AppName.display) review of \(context.branch)"
-        let clone = context.repoPath ?? directory
         return try await AgentApp.preferred.start(
-            message: text, worktree: directory, branch: context.branch, clone: clone, name: name, model: nil)
+            message: text, worktree: directory, branch: plan.branch, clone: clone, name: name, model: nil)
     }
 
     /// The T3 thread behind the context's session, or behind the live session found for it, which T3 runs.

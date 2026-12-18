@@ -47,12 +47,19 @@ enum ReviewFormatter {
     }
 
     /// Appended when LGTM has to start a new session, which knows nothing about the branch.
-    static func newSessionNote(for context: ReviewContext) -> String {
+    /// `localBranch` is the branch checked out where the session starts: LGTM's own `lgtm/` branch when the PR's branch
+    /// is checked out elsewhere.
+    static func newSessionNote(for context: ReviewContext, localBranch: String) -> String {
         let origin = context.pullRequest.map { "PR #\($0.number) in \($0.repo)" }
             ?? "local trial `\(context.trial?.id ?? "?")` registered in LGTM"
-        return "LGTM started this session because no Claude session was running for this branch. "
-            + "The work is on `\(context.branch)` (\(origin)), against `\(context.baseRef)`; check the branch out here "
-            + "if it isn't already, read its commits for context, and follow the local-pr skill."
+        var note = "LGTM started this session because no Claude session was running for this branch. "
+            + "The work is on `\(context.branch)` (\(origin)), against `\(context.baseRef)`; read its commits for "
+            + "context, and follow the local-pr skill."
+        if let pr = context.pullRequest, localBranch != context.branch {
+            note += " This worktree is on `\(localBranch)`, LGTM's own branch tracking `origin/\(pr.headRefName)`: "
+                + "push with `git push origin HEAD:\(pr.headRefName)`, never a plain `git push`."
+        }
+        return note
     }
 
     /// Points the session at the project's shared notes, which it reads first and updates before finishing.

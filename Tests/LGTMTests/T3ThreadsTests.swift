@@ -199,6 +199,17 @@ struct T3RoutingTests {
         let claude = LiveSession(pid: 1, sessionId: "s", cwd: "/r/w", entrypoint: "cli", peerProtocol: 1)
         #expect(throws: Never.self) { try LiveSessionRegistry.checkDeliverable(claude) }
     }
+
+    @Test func aNewSessionOnLGTMsOwnBranchPushesToThePRsBranch() {
+        let info = PullRequestInfo(
+            repo: "o/r", number: 7, url: URL(string: "https://github.com/o/r/pull/7")!, headRefName: "b", headRefOid: "x",
+            baseRefName: "main", isDraft: false)
+        let pr = ReviewContext(
+            target: .pullRequest(PullRequestRef(repo: "o/r", number: 7)), title: "", body: "", branch: "b", baseRef: "origin/main",
+            repoPath: "/r", workingDirectory: "/r", sessionId: nil, reviewedHead: nil, pullRequest: info, trial: nil)
+        #expect(!ReviewFormatter.newSessionNote(for: pr, localBranch: "b").contains("HEAD:"))
+        #expect(ReviewFormatter.newSessionNote(for: pr, localBranch: "lgtm/b").contains("`git push origin HEAD:b`"))
+    }
 }
 
 struct T3OutageTests {
