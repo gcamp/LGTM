@@ -3,6 +3,7 @@ import SwiftUI
 /// The selected review: its header and diff in the page, the toolbar, and the send/discard/publish flows. A PR opened
 /// from the inbox shows here too, without the publish and discard that only the user's own reviews have.
 struct ReviewDetail: View {
+    @Environment(ClaudeHealthMonitor.self) private var health: ClaudeHealthMonitor?
     @Environment(AppStore.self) private var store
     @Environment(QuickActionRunner.self) private var quickActions
     @Environment(ReviewHub.self) private var hub
@@ -85,33 +86,46 @@ struct ReviewDetail: View {
         }
     }
 
-    /// The banners on glass over the page's top, which scrolls under them and starts below them.
+    /// Completed replies travel with the title. Keep actionable banners above the sticky file header.
     private func banners(_ pane: ReviewPane) -> some View {
-        GlassEffectContainer(spacing: 6) {
-            VStack(spacing: 6) {
-                if model.isPublishing { PublishingBanner(opensPR: model.context?.trial != nil) }
-                if let phase = model.deliveryPhase {
-                    DeliveryBanner(model: model, phase: phase) { window.sheet = .log }
+        let scrollsReply = if case .replied = model.deliveryPhase { health?.report?.warning == nil } else { false }
+        let scroll = window.page.replyScroll
+        return VStack(spacing: 0) {
+            GlassEffectContainer(spacing: 6) {
+                VStack(spacing: 6) {
+                    if model.isPublishing { PublishingBanner(opensPR: model.context?.trial != nil) }
+                    if let phase = model.deliveryPhase, !scrollsReply {
+                        DeliveryBanner(model: model, phase: phase) { window.sheet = .log }
+                    }
+                    if let launch = quickActions.launches[model.target] {
+                        QuickActionLaunchBanner(target: model.target, launch: launch)
+                    } else if let run = quickActions.latestRun(for: model.target) {
+                        QuickActionBanner(run: run) { window.sheet = .runLog }
+                    }
+                    if pane == .conversation {
+                        ConversationActionBar(model: model)
+                        ConversationErrorBanner(model: model.conversation)
+                    } else if let pr = store.handleablePR(model.target) {
+                        HandledBanner(pr: pr)
+                    }
+                    if let pr = store.listedPR(model.target), pr.myTurn { MyTurnBanner(pr: pr) }
                 }
-                if let launch = quickActions.launches[model.target] {
-                    QuickActionLaunchBanner(target: model.target, launch: launch)
-                } else if let run = quickActions.latestRun(for: model.target) {
-                    QuickActionBanner(run: run) { window.sheet = .runLog }
-                }
-                if pane == .conversation {
-                    ConversationActionBar(model: model)
-                    ConversationErrorBanner(model: model.conversation)
-                } else if let pr = store.handleablePR(model.target) {
-                    HandledBanner(pr: pr)
-                }
-                if let pr = store.listedPR(model.target), pr.myTurn { MyTurnBanner(pr: pr) }
+            }
+            .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height in
+                window.page.pinnedInset = height > 0 ? height + 16 : 0
+            }
+            .padding(.vertical, scroll.hasPinnedBanners ? 8 : 0)
+            if scrollsReply, let phase = model.deliveryPhase {
+                DeliveryBanner(model: model, phase: phase) { window.sheet = .log }
+                    .padding(.vertical, 8)
+                    .offset(y: -scroll.offset)
+                    .clipped()
             }
         }
         .padding(.horizontal, 10)
         .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height in
-            window.page.topInset = height > 0 ? height + 16 : 0
+            window.page.topInset = height
         }
-        .padding(.vertical, 8)
     }
 
     private var header: DiffHeader? {

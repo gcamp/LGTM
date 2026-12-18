@@ -9,6 +9,7 @@ struct DiffWebEvent: Decodable {
     var files: [DiffFile]?
     var outdated: [String]?
     var index: Int?
+    var offset: CGFloat?
     var state: String?
     var title: String?
     var body: String?
@@ -40,7 +41,19 @@ final class DiffPage: NSObject, WKScriptMessageHandler, WKNavigationDelegate, WK
     private var renderedThreads: DiffThreads?
     private var renderedTimeline: ConversationDocument?
     private var renderedPane = ReviewPane.changes
-    /// The height of the banners floating over the page's top, which its content and sticky headers start below.
+    @Observable final class ReplyScroll {
+        var offset: CGFloat = 0
+        var hasPinnedBanners = false
+    }
+    let replyScroll = ReplyScroll()
+    var pinnedInset: CGFloat = 0 {
+        didSet {
+            guard pinnedInset != oldValue else { return }
+            replyScroll.hasPinnedBanners = pinnedInset > 0
+            applyTopInset()
+        }
+    }
+    /// The full spacer stays in the document even after the reply has scrolled out.
     var topInset: CGFloat = 0 {
         didSet { if topInset != oldValue { applyTopInset() } }
     }
@@ -81,7 +94,7 @@ final class DiffPage: NSObject, WKScriptMessageHandler, WKNavigationDelegate, WK
 
     private func applyTopInset() {
         guard isReady else { return }
-        webView.evaluateJavaScript("document.documentElement.style.setProperty('--banner-inset', '\(Int(topInset))px')")
+        call("setBannerInsets", ["total": topInset, "pinned": pinnedInset])
     }
 
     private func renderIfPossible() {
@@ -137,6 +150,10 @@ final class DiffPage: NSObject, WKScriptMessageHandler, WKNavigationDelegate, WK
             isReady = true
             applyTopInset()
             renderIfPossible()
+            return
+        }
+        if event.type == "replyScroll", let offset = event.offset {
+            replyScroll.offset = offset
             return
         }
         onEvent?(event)

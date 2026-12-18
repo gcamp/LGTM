@@ -3,7 +3,7 @@ html, body { margin: 0; height: 100%; background: var(--bg); color: var(--fg);
   font: 14px/1.5 -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; }
 body { overflow: hidden; }
 #main { height: 100%; overflow: auto; padding: 0 24px 48px;
-  scroll-padding-top: var(--banner-inset, 0px); }
+  scroll-padding-top: var(--pinned-inset, 0px); }
 /* WebKit adds scroll container padding to the sticky header's top offset. */
 #main::before { content: ""; display: block; height: var(--banner-inset, 0px); }
 a { color: var(--accent); text-decoration: none; } a:hover { text-decoration: underline; }
@@ -36,7 +36,7 @@ button.primary:disabled { opacity: .5; }
 /* MARK: Changes */
 
 .file { border: 1px solid var(--border); border-radius: 6px; margin-bottom: 16px; }
-.file-header { position: sticky; top: var(--banner-inset, 0px); z-index: 2; display: flex; gap: 8px; align-items: center; padding: 8px 16px 8px 10px;
+.file-header { position: sticky; top: var(--pinned-inset, 0px); z-index: 2; display: flex; gap: 8px; align-items: center; padding: 8px 16px 8px 10px;
   min-height: 40px; background: var(--side); border-bottom: 1px solid var(--border); border-radius: 6px 6px 0 0; cursor: pointer;
   font: 12px ui-monospace, SFMono-Regular, Menlo, monospace; }
 .file.collapsed .file-header { border-bottom: none; border-radius: 6px; }

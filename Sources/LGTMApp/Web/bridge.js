@@ -101,7 +101,24 @@ function resolveSelection(keys) {
   return { file, start: lines.get(keys.startKey), end: lines.get(keys.endKey) };
 }
 
+// Only bridge scroll events while the native reply bar is moving.
+let replyHeight = 0, replyOffset = 0;
+function syncReplyOffset() {
+  const offset = Math.min(replyHeight, Math.max(0, document.getElementById("main").scrollTop));
+  if (offset === replyOffset) return;
+  replyOffset = offset;
+  post({ type: "replyScroll", offset });
+}
+document.getElementById("main").addEventListener("scroll", syncReplyOffset, { passive: true });
+
 window.lgtm = {
+  setBannerInsets({ total, pinned }) {
+    document.documentElement.style.setProperty("--banner-inset", total + "px");
+    document.documentElement.style.setProperty("--pinned-inset", pinned + "px");
+    replyHeight = Math.max(0, total - pinned);
+    syncReplyOffset();
+  },
+
   render(doc) {
     const main = document.getElementById("main");
     const switching = doc.key !== state.key;
