@@ -169,7 +169,7 @@ struct SendReviewSheet: View {
     private var claudeDestination: String {
         if let t3Thread { return "goes to T3 thread \(t3Thread)" }
         if let liveSession { return "goes to live session \(liveSession.displayName)" }
-        if let sessionId = model.deliverySessionId ?? model.context?.sessionId {
+        if AgentApp.preferred == .claude, let sessionId = model.deliverySessionId ?? model.context?.sessionId {
             return "resumes session \(sessionId.prefix(8)) in the background"
         }
         return AgentApp.preferred == .t3 ? "starts a new T3 thread" : "starts a new background Claude session"

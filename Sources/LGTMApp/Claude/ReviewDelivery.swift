@@ -24,8 +24,8 @@ enum ClipboardDelivery {
     }
 }
 
-/// To a T3 thread through T3, else the live session, else resumes the branch's session or starts one in the app the
-/// setting picks; copies the review to the clipboard only when all of that fails.
+/// To a T3 thread through T3, else the live session, else resumes the branch's Claude session (only when the setting
+/// picks Claude) or starts one in the app the setting picks; copies the review to the clipboard only when all that fails.
 struct LiveSessionDelivery: ReviewDelivery {
     func deliver(_ message: String, to context: ReviewContext) async throws -> DeliveryResult {
         let live = LiveSessionRegistry.session(for: context)
@@ -57,7 +57,8 @@ struct LiveSessionDelivery: ReviewDelivery {
             }
         }
         var failures: [String] = []
-        if let sessionId = context.sessionId {
+        // With T3 picked, a Claude session resumed here would run in the Claude app, so start a T3 thread instead.
+        if AgentApp.preferred == .claude, let sessionId = context.sessionId {
             do {
                 return .background(try await resume(sessionId, message: message, context: context))
             } catch {
