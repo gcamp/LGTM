@@ -180,8 +180,26 @@ struct SidebarFilterBar: View {
 
     var body: some View {
         HStack(spacing: 8) {
-            PresetControl(selection: presetBinding)
-                .fixedSize()
+            HStack(spacing: 2) {
+                ForEach(FilterPreset.allCases, id: \.self) { preset in
+                    let selected = filter == preset.filter
+                    Button {
+                        filter = preset.filter
+                    } label: {
+                        Text(preset.title)
+                            .font(.callout.weight(.medium))
+                            .foregroundStyle(selected ? .primary : .secondary)
+                            .padding(.horizontal, 10)
+                            .frame(height: 24)
+                            .background(.primary.opacity(selected ? 0.11 : 0), in: .capsule)
+                            .contentShape(.capsule)
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityAddTraits(selected ? .isSelected : [])
+                    .help(preset.help)
+                }
+            }
+            .fixedSize()
             Spacer(minLength: 0)
             Button {
                 showsPopover.toggle()
@@ -202,17 +220,6 @@ struct SidebarFilterBar: View {
     }
 
     private var isCustom: Bool { filter.isActive && !filter.isNeedsMe && !filter.isUnread }
-
-    /// Nil, so neither segment is on, while a custom set of statuses filters.
-    private var presetBinding: Binding<FilterPreset?> {
-        Binding(get: {
-            if !filter.isActive { return .all }
-            if filter.isNeedsMe { return .needsMe }
-            return filter.isUnread ? .unread : nil
-        }, set: { preset in
-            if let preset { filter = preset.filter }
-        })
-    }
 
     /// The filter icon, or with a custom set the chosen statuses' icons in a tinted capsule.
     @ViewBuilder private var filterLabel: some View {
@@ -270,42 +277,6 @@ enum FilterPreset: Int, CaseIterable {
         case .all: SidebarFilter()
         case .needsMe: SidebarFilter(statuses: SidebarStatus.needsMe)
         case .unread: SidebarFilter(statuses: [.unread])
-        }
-    }
-}
-
-/// The presets as a native segmented control, which unlike a SwiftUI picker can show no segment selected.
-private struct PresetControl: NSViewRepresentable {
-    @Binding var selection: FilterPreset?
-
-    func makeNSView(context: Context) -> NSSegmentedControl {
-        let control = NSSegmentedControl(
-            labels: FilterPreset.allCases.map(\.title), trackingMode: .selectOne, target: context.coordinator,
-            action: #selector(Coordinator.changed(_:)))
-        control.segmentStyle = .automatic
-        for preset in FilterPreset.allCases { control.setToolTip(preset.help, forSegment: preset.rawValue) }
-        return control
-    }
-
-    func updateNSView(_ control: NSSegmentedControl, context: Context) {
-        context.coordinator.selection = $selection
-        control.selectedSegment = selection?.rawValue ?? -1
-    }
-
-    func makeCoordinator() -> Coordinator {
-        Coordinator(selection: $selection)
-    }
-
-    @MainActor
-    final class Coordinator: NSObject {
-        var selection: Binding<FilterPreset?>
-
-        init(selection: Binding<FilterPreset?>) {
-            self.selection = selection
-        }
-
-        @objc func changed(_ control: NSSegmentedControl) {
-            selection.wrappedValue = FilterPreset(rawValue: control.selectedSegment)
         }
     }
 }
