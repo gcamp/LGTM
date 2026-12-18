@@ -32,12 +32,14 @@ struct SidebarLayout: Equatable {
     var loose: Section?
 
     /// `notified` rows have an unread GitHub notification, which neither the filter nor the waiting tail hides.
+    /// The filter keeps `filterKeeps` shown whether they match or not, by default the whole selection.
     init(
         _ sidebar: SidebarGrouping, statuses: [ReviewTarget: Set<SidebarStatus>], needsUser: Set<ReviewTarget>,
         filter: SidebarFilter, selection: Set<SidebarSelection>, collapsed: Set<ProjectID>, expandedTails: Set<String>,
-        collapsedSections: Set<SidebarSectionKey> = [], notified: Set<ReviewTarget> = []
+        collapsedSections: Set<SidebarSectionKey> = [], notified: Set<ReviewTarget> = [],
+        filterKeeps: Set<SidebarSelection>? = nil
     ) {
-        shown = filter.apply(to: sidebar, statuses: statuses, keeping: selection, notified: notified)
+        shown = filter.apply(to: sidebar, statuses: statuses, keeping: filterKeeps ?? selection, notified: notified)
         let needsUser = needsUser.union(notified)
         for group in shown.groups {
             let tail = SidebarTail(group.items, statuses: statuses, needsUser: needsUser, filtering: filter.isActive)

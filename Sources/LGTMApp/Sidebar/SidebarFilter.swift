@@ -102,6 +102,21 @@ struct SidebarFilter: RawRepresentable, Equatable {
         return items.filter { $0.unread || selected.contains($0.id) }
     }
 
+    /// The selected rows it shows on their own merits, which may then stay shown once they stop matching.
+    func matching(
+        _ selection: Set<SidebarSelection>, statuses: [ReviewTarget: Set<SidebarStatus>], notified: Set<ReviewTarget>,
+        inbox items: [InboxItem]
+    ) -> Set<SidebarSelection> {
+        let inboxIds = Set(inbox(items, selected: []).map(\.id))
+        return selection.filter { selected in
+            switch selected {
+            case .review(let target): notified.contains(target) || matches(statuses[target] ?? [])
+            case .inbox(let id): inboxIds.contains(id)
+            case .project: !isActive
+            }
+        }
+    }
+
     /// Hides non-matching items and the projects left empty, except what `keeping` holds and `notified` rows.
     func apply(
         to sidebar: SidebarGrouping, statuses: [ReviewTarget: Set<SidebarStatus>], keeping selection: Set<SidebarSelection>,

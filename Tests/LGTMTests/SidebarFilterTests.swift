@@ -86,6 +86,21 @@ struct SidebarFilterTests {
         #expect(shown.loose == [unreadLoose])
     }
 
+    @Test func selectedRowsMatchOnlyOnTheirOwnMerits() {
+        let unread = ProjectItem.pullRequest(pr(.ciFailing, number: 1))
+        let read = ProjectItem.pullRequest(pr(.ciFailing, number: 2))
+        let notified = ProjectItem.pullRequest(pr(.awaitingReview, number: 3))
+        let statuses: [ReviewTarget: Set<SidebarStatus>] = [unread.target: [.ciFailing, .unread], read.target: [.ciFailing]]
+        let items = [thread("1", unread: true), thread("2", unread: false)]
+        let selection: Set<SidebarSelection> = [
+            .review(unread.target), .review(read.target), .review(notified.target), .inbox("1"), .inbox("2"), .project("a"),
+        ]
+        let matching = SidebarFilter(statuses: [.unread]).matching(
+            selection, statuses: statuses, notified: [notified.target], inbox: items)
+        #expect(matching == [.review(unread.target), .review(notified.target), .inbox("1")])
+        #expect(SidebarFilter().matching(selection, statuses: statuses, notified: [], inbox: items) == selection)
+    }
+
     @Test func onlyUnreadNarrowsTheInbox() {
         let items = [thread("1", unread: true), thread("2", unread: false), thread("3", unread: false)]
         #expect(SidebarFilter(statuses: [.unread]).inbox(items, selected: ["3"]).map(\.id) == ["1", "3"])
