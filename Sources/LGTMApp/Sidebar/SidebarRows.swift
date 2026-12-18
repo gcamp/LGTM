@@ -64,6 +64,7 @@ struct ProjectHeader: View {
     var body: some View {
         let hasNotes = projects.projectsWithNotes.contains(group.id)
         let unread = group.items.contains { store.rowNotifications($0.target).contains(where: \.unread) }
+        let ready = tail.actionable.contains(where: Self.isReadyToMerge)
         HStack(spacing: 6) {
             Image(systemName: group.project.archived ? "archivebox" : "folder")
                 .foregroundStyle(folderStyle)
@@ -78,15 +79,20 @@ struct ProjectHeader: View {
             }
             Spacer(minLength: 4)
             if unread || !tail.actionable.isEmpty {
-                SidebarCountBadge(count: tail.actionable.count, unread: unread)
-                    .help(badgeHelp(unread: unread))
+                SidebarCountBadge(count: tail.actionable.count, unread: unread, ready: ready)
+                    .help(badgeHelp(unread: unread, ready: ready))
             }
         }
         .help(hasNotes ? "Click to see notes" : "")
     }
 
-    private func badgeHelp(unread: Bool) -> String {
+    private static func isReadyToMerge(_ item: ProjectItem) -> Bool {
+        if case .pullRequest(let pr) = item { pr.section == .readyToMerge && !pr.handled } else { false }
+    }
+
+    private func badgeHelp(unread: Bool, ready: Bool) -> String {
         var parts = ["\(tail.actionable.count) for you"]
+        if ready { parts.append("ready to merge") }
         if !tail.waiting.isEmpty { parts.append("\(tail.waiting.count) waiting on others") }
         if unread { parts.append("unread GitHub notifications") }
         return parts.joined(separator: ", ")
@@ -98,20 +104,25 @@ struct ProjectHeader: View {
     }
 }
 
-/// A sidebar count in a capsule: quiet gray, or accent-filled with a bell while it carries unread notifications.
-/// On a selected row it turns white so it doesn't vanish into the accent highlight.
+/// A sidebar count in a capsule: quiet gray, accent-filled with a bell while it carries unread notifications, or
+/// green with a checkmark while a PR is ready to merge. On a selected row it turns white so it stays visible.
 struct SidebarCountBadge: View {
     let count: Int
     var unread = false
+    var ready = false
     @Environment(\.backgroundProminence) private var prominence
 
     var body: some View {
         HStack(spacing: 2) {
-            if unread { Image(systemName: "bell.fill").imageScale(.small) }
+            if unread {
+                Image(systemName: "bell.fill").imageScale(.small)
+            } else if ready {
+                Image(systemName: "checkmark").imageScale(.small)
+            }
             if count > 0 || !unread { Text("\(count)").contentTransition(.numericText(value: Double(count))) }
         }
         .animation(.snappy, value: count)
-        .font(.caption.weight(unread ? .semibold : .medium).monospacedDigit())
+        .font(.caption.weight(highlighted ? .semibold : .medium).monospacedDigit())
         .foregroundStyle(foreground)
         .padding(.horizontal, 6)
         .frame(minWidth: 22, minHeight: 17)
@@ -120,19 +131,22 @@ struct SidebarCountBadge: View {
     }
 
     private var isOnAccent: Bool { prominence == .increased }
+    private var highlighted: Bool { unread || ready }
+    /// Unread wins over ready to merge: it's the more urgent of the two.
+    private var tint: Color { unread ? .accentColor : .green }
 
     private var foreground: Color {
-        switch (unread, isOnAccent) {
-        case (true, true): .accentColor
+        switch (highlighted, isOnAccent) {
+        case (true, true): tint
         case (true, false), (false, true): .white
         case (false, false): .secondary
         }
     }
 
     private var fill: Color {
-        switch (unread, isOnAccent) {
+        switch (highlighted, isOnAccent) {
         case (true, true): .white
-        case (true, false): .accentColor
+        case (true, false): tint
         case (false, true): .white.opacity(0.22)
         case (false, false): .primary.opacity(0.08)
         }
