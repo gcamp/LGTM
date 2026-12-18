@@ -209,6 +209,8 @@ struct ReviewDetail: View {
         }
     }
 
+    @State private var verifying = false
+
     private var statusBar: some View {
         HStack {
             Text(model.statusMessage ?? "")
@@ -220,6 +222,12 @@ struct ReviewDetail: View {
                 Toggle("Since last review", isOn: sinceLastReviewBinding)
                     .toggleStyle(.checkbox)
                     .help("Show only what changed since the review you last sent (⇧⌘L)")
+            }
+            if quickActions.runs.contains(where: { $0.target == model.target && $0.verification != nil }) || model.comments.contains(where: \.isSent) {
+                Button("Verify Feedback", systemImage: "checklist") { verifying = true }
+                    .sheet(isPresented: $verifying) {
+                        FeedbackVerification(model: model).id(model.target)
+                    }
             }
             Text(model.pendingLabel)
         }

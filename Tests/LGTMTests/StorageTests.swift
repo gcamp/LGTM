@@ -52,6 +52,25 @@ struct AppStateStorageTests {
         #expect(HandledReviews.load(in: db) == records)
     }
 
+    @Test func verificationKeepsOriginalFeedbackAndLocalDecisions() throws {
+        let db = try TestDatabase.make()
+        let comment = FeedbackComment(author: "dev", isBot: false, body: "Check cancellation", url: "https://github.com/example")
+        let feedback = ReviewFeedback(
+            threads: [ReviewThread(path: "Task.swift", line: 42, isOutdated: false, comments: [comment])],
+            reviews: [.init(state: "CHANGES_REQUESTED", comment: comment)], comments: [comment])
+        var snapshot = FeedbackSnapshot(feedback, head: "abc")
+        #expect(snapshot.items.map(\.title) == ["Task.swift:42", "Review by @dev", "Comment by @dev"])
+        snapshot.toggle(0)
+        snapshot.toggle(1)
+        snapshot.toggle(1)
+        #expect(snapshot.verified == [0])
+        let run = QuickActionRun(
+            jobId: "verify", action: .addressReviews, target: .pullRequest(PullRequestRef(repo: "o/r", number: 1)),
+            title: "Address", directory: "/r", startedAt: TestDatabase.date, phase: .finished, verification: snapshot)
+        QuickActionRuns.save([run], in: db)
+        #expect(QuickActionRuns.load(in: db).first?.verification == snapshot)
+    }
+
     @Test func quickActionRunsKeepTheirOrder() throws {
         let db = try TestDatabase.make()
         let first = QuickActionRun(

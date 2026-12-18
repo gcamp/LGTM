@@ -9,6 +9,7 @@ that share notes across sessions.
 
 - **Reviews**: a GitHub-style diff of a trial or PR with line comments, threaded replies from Claude, and a
   Conversation view of the PR's timeline, checks and reviewers.
+- **Verify Feedback**: in the review status bar, check sent line comments and the latest Address review comments run against the updated diff. Verify or reopen items locally without changing GitHub threads.
 - **Inbox**: GitHub notifications, opened in place and marked done from the app.
 - **Projects**: trials, PRs and sessions grouped by the work they belong to, with a shared `NOTES.md`.
 - **Quick actions**: "Address review comments" and "Fix CI" start a background Claude session in a worktree.

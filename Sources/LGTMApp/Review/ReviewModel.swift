@@ -281,6 +281,7 @@ final class ReviewModel {
                 comment.shortId = stored.shortId
                 comment.sentAt = stored.sentAt
                 comment.resolved = stored.resolved
+                comment.sentHead = stored.sentHead
             }
             if comment.shortId == nil {
                 comment.shortId = "c\(draft.nextCommentNumber)"
@@ -502,6 +503,7 @@ final class ReviewModel {
     private func markSent(comments commentIds: Set<String>, followUps followUpIds: Set<String>) {
         for index in draft.comments.indices where commentIds.contains(draft.comments[index].id) {
             draft.comments[index].sentAt = .now
+            draft.comments[index].sentHead = diff?.tip
         }
         for index in draft.followUps.indices where followUpIds.contains(draft.followUps[index].id) {
             draft.followUps[index].sentAt = .now
