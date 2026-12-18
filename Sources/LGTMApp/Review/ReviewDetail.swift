@@ -243,7 +243,7 @@ struct ReviewDetail: View {
         }
         if model.canSubmitToGitHub {
             ToolbarItem(placement: .primaryAction) {
-                DestinationPicker(model: model)
+                DestinationPicker(model: model).padding(.trailing, 8)
             }
         }
         ToolbarItemGroup(placement: .primaryAction) {

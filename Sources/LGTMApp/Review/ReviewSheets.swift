@@ -193,7 +193,7 @@ struct DestinationPicker: View {
             .pickerStyle(.segmented)
             .labelsHidden()
         }
-        .fixedSize()
+        // No fixedSize: it left AppKit's toolbar slot 18pt narrower than the item, overlapping the Send button.
         .help("Where your new comments go: the Claude session on this branch, or GitHub as a pull request review")
     }
 }
