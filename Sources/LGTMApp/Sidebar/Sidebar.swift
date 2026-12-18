@@ -22,8 +22,6 @@ struct Sidebar: View {
     @State private var newName = ""
     @State private var deleting: Project?
     @FocusState private var searchFocused: Bool
-    /// Selected rows the filter keeps after they stop matching: picked while shown, so reading one doesn't hide it.
-    @State private var filterKeeps: Set<SidebarSelection> = []
 
     var body: some View {
         let query = hub.sidebarQuery
@@ -36,10 +34,10 @@ struct Sidebar: View {
             full, statuses: statuses, needsUser: hub.needsUser(statuses, quickActions: quickActions), filter: filter,
             selection: selection, collapsed: search.isActive ? [] : collapsed,
             expandedTails: search.isActive ? Set(full.groups.map(\.id) + [SidebarLayout.looseKey]) : expandedTails,
-            collapsedSections: search.isActive ? [] : collapsedSections, notified: notified, filterKeeps: filterKeeps)
+            collapsedSections: search.isActive ? [] : collapsedSections, notified: notified)
         let sidebar = layout.shown
         let searchedInbox = store.inboxList.filter { !search.isActive || search.matches($0) }
-        let inboxList = filter.inbox(searchedInbox, selected: Set(filterKeeps.compactMap(Self.inboxId)))
+        let inboxList = filter.inbox(searchedInbox, selected: Set(selection.compactMap(Self.inboxId)))
         let matchingSelection = filter.matching(selection, statuses: statuses, notified: notified, inbox: store.inboxList)
         List(selection: $selection) {
             // Headers are plain rows: a Section header gets macOS's own hover chevron beside ours.
@@ -140,10 +138,9 @@ struct Sidebar: View {
         .sheet(item: snoozePromptBinding) { prompt in SnoozeSheet(prompt: prompt) }
         .onChange(of: selection) { old, new in
             for case .review(let target) in old.union(new) { store.markSnoozeSeen(target) }
-            filterKeeps = filterKeeps.intersection(new).union(new.subtracting(old))
         }
-        // A new filter starts over: it keeps only the selected rows it would show anyway.
-        .onChange(of: filter) { filterKeeps = matchingSelection }
+        // A new filter deselects what it hides; a row that stops matching while selected stays until you leave it.
+        .onChange(of: filter) { selection = matchingSelection }
         .alert("Rename Project", isPresented: renamingBinding, presenting: renaming) { project in
             TextField("Name", text: $newName)
             Button("Rename") { projects.rename(project.id, to: newName) }

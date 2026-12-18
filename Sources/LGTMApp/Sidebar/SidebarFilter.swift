@@ -102,7 +102,7 @@ struct SidebarFilter: RawRepresentable, Equatable {
         return items.filter { $0.unread || selected.contains($0.id) }
     }
 
-    /// The selected rows it shows on their own merits, which may then stay shown once they stop matching.
+    /// The selected rows it shows on their own merits rather than for being selected.
     func matching(
         _ selection: Set<SidebarSelection>, statuses: [ReviewTarget: Set<SidebarStatus>], notified: Set<ReviewTarget>,
         inbox items: [InboxItem]
