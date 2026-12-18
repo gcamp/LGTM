@@ -207,7 +207,9 @@ struct Sidebar: View {
             Divider()
         }
         if reviews.count == 1, items.count == 1, let pr = store.mergeablePR(reviews[0]) {
-            Button("Merge…", systemImage: "arrow.triangle.merge") { store.promptMerge(pr) }
+            Button { store.promptMerge(pr) } label: {
+                Label { Text("Merge…") } icon: { Image(nsImage: Octicon.gitMerge.templateImage()) }
+            }
             Divider()
         }
         if !reviews.isEmpty, reviews.count == items.count, reviews.allSatisfy(store.isPublishable) {
