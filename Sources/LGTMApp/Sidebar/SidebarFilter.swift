@@ -171,7 +171,8 @@ extension ReviewHub {
     }
 }
 
-/// The bottom of the sidebar: All, Needs Me or Unread, and a button whose popover picks statuses, which shows their icons.
+/// The bottom of the sidebar, a glass capsule the rows scroll under: All, Needs Me or Unread, and a button whose popover
+/// picks statuses, which shows their icons.
 struct SidebarFilterBar: View {
     @Binding var filter: SidebarFilter
     let counts: SidebarStatusCounts
@@ -193,8 +194,11 @@ struct SidebarFilterBar: View {
                 SidebarFilterPopover(filter: $filter, counts: counts)
             }
         }
-        .padding(.horizontal, 10)
-        .padding(.vertical, 7)
+        .padding(.leading, 4)
+        .padding(.trailing, 8)
+        .padding(.vertical, 4)
+        .glassEffect(.regular, in: .capsule)
+        .padding(8)
     }
 
     private var isCustom: Bool { filter.isActive && !filter.isNeedsMe && !filter.isUnread }
