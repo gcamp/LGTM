@@ -13,7 +13,10 @@ enum GitHubClient {
               ... on PullRequest {
                 number title url headRefName headRefOid baseRefName isDraft reviewDecision mergeable mergeStateStatus updatedAt
                 repository { nameWithOwner }
+                author { login }
                 reviews { totalCount }
+                reviewRequests { totalCount }
+                latestReviews(first: 20) { nodes { author { login __typename } } }
                 reviewThreads { totalCount }
                 latestOpinionatedReviews(first: 20) { nodes { state submittedAt } }
                 commits(last: 1) { nodes { commit { statusCheckRollup { state } } } }
@@ -98,6 +101,14 @@ private struct Node: Decodable {
         var number: Int
         var size: Int
     }
+    struct Login: Decodable {
+        var login: String
+        var __typename: String?
+    }
+    struct LatestReviews: Decodable {
+        struct Review: Decodable { var author: Login? }
+        var nodes: [Review]
+    }
     struct Reviews: Decodable {
         struct Review: Decodable {
             var state: String
@@ -119,7 +130,10 @@ private struct Node: Decodable {
     var repository: Repository?
     var commits: Commits?
     var latestOpinionatedReviews: Reviews?
+    var author: Login?
     var reviews: Count?
+    var reviewRequests: Count?
+    var latestReviews: LatestReviews?
     var reviewThreads: Count?
     var stackEntry: StackEntry?
     var stack: Stack?
@@ -134,13 +148,23 @@ private struct Node: Decodable {
         latestOpinionatedReviews?.nodes.filter { $0.state == "CHANGES_REQUESTED" }.compactMap(\.submittedAt).max()
     }
 
+    /// No pending request and no review from anyone but the author or a bot, so nobody is set to review it.
+    var hasNoReviewers: Bool {
+        guard let reviewRequests, let latestReviews else { return false }
+        return reviewRequests.totalCount == 0 && latestReviews.nodes.allSatisfy {
+            guard let reviewer = $0.author else { return true }
+            return GitHubActor.isBot(login: reviewer.login, typename: reviewer.__typename) || reviewer.login == author?.login
+        }
+    }
+
     var remotePR: RemotePR? {
         guard let number, let title, let url, let headRefName, let repository, let updatedAt else { return nil }
         var pr = RemotePR(
             repo: repository.nameWithOwner, number: number, title: title, url: url, headRef: headRefName,
             isDraft: false, section: .awaitingReview, updatedAt: updatedAt, headOid: headRefOid,
             changesRequestedAt: changesRequestedAt, baseRef: baseRefName,
-            hasReviewFeedback: (reviews?.totalCount ?? 0) + (reviewThreads?.totalCount ?? 0) > 0)
+            hasReviewFeedback: (reviews?.totalCount ?? 0) + (reviewThreads?.totalCount ?? 0) > 0,
+            hasNoReviewers: hasNoReviewers)
         if let stack, let stackEntry {
             pr.stack = StackSlot(number: stack.number, position: stackEntry.position, size: stack.size)
         }

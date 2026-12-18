@@ -348,6 +348,7 @@ struct ItemRow: View {
                 if pr.hasConflicts {
                     GlyphImage(Octicon.gitMerge.symbol).foregroundStyle(.status(.orange)).help("Merge conflicts")
                 }
+                if pr.needsReviewer { NoReviewerIcon() }
             }
         } else {
             // No icon, so the status lines up with the title like a PR's does.
@@ -358,6 +359,17 @@ struct ItemRow: View {
             }
         }
     }
+}
+
+/// Warns that an open PR has no reviewer, so nobody will review it.
+struct NoReviewerIcon: View {
+    var body: some View {
+        Image(systemName: "exclamationmark.triangle.fill")
+            .foregroundStyle(.status(.orange))
+            .help(Self.explanation)
+    }
+
+    static let explanation = "No reviewer requested: nobody will review this PR"
 }
 
 /// Where a PR sits in its GitHub stack, as GitHub's pill shows it: "2/3".

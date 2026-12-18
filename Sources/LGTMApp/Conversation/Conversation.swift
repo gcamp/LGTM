@@ -245,6 +245,9 @@ struct PRConversation: Encodable, Hashable, Sendable {
 
     var hasChangesRequested: Bool { reviewDecision == "CHANGES_REQUESTED" }
     var checksFailing: Bool { GitHubClient.checksFailed(checksState) }
+    var hasNoReviewers: Bool { reviewers.allSatisfy { $0.reviewer.isBot || $0.reviewer.login == author?.login } }
+    /// An open PR nobody was asked to review.
+    var needsReviewer: Bool { !isIssue && state == "OPEN" && !isDraft && hasNoReviewers }
 }
 
 /// What the page's timeline shows for one review; dates go to the page as milliseconds.

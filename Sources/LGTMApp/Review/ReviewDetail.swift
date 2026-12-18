@@ -173,6 +173,12 @@ struct ReviewDetail: View {
         return ref.waitSubject
     }
 
+    /// The user's own open PR with nobody asked to review it; the loaded conversation is fresher than the list.
+    private var needsReviewer: Bool {
+        guard inboxItem == nil, model.pullRequestRef != nil else { return false }
+        return model.conversation.conversation?.needsReviewer ?? remotePR?.needsReviewer ?? false
+    }
+
     /// The listed PR behind this review, whose `updatedAt` tells when the conversation is stale.
     private var remotePR: RemotePR? {
         guard let ref = model.pullRequestRef else { return nil }
@@ -222,6 +228,16 @@ struct ReviewDetail: View {
                 .pickerStyle(.segmented)
                 .labelsHidden()
                 .help("Show the PR's conversation (⌘1) or its changes (⌘2)")
+            }
+        }
+        if needsReviewer {
+            ToolbarItem(placement: .primaryAction) {
+                Button("No Reviewer", systemImage: "exclamationmark.triangle.fill") {
+                    window.show(.conversation, for: model)
+                    window.showsInspector = true
+                }
+                .foregroundStyle(.status(.orange))
+                .help("\(NoReviewerIcon.explanation). Click to pick one.")
             }
         }
         if model.canSubmitToGitHub {

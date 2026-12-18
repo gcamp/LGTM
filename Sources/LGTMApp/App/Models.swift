@@ -43,9 +43,12 @@ struct RemotePR: Codable, Identifiable, Hashable {
     var checksFailed = false        // also set on drafts, whose section hides CI
     var isBehind = false            // the base has commits the branch lacks
     var hasReviewFeedback = false   // any review or review thread
+    var hasNoReviewers = false      // no request pending and no review but the author's
     var stack: StackSlot?
 
     var needsAttention: Bool { section.needsAttention && !handled }
+    /// Open for review, but nobody was asked to review it.
+    var needsReviewer: Bool { hasNoReviewers && !isDraft }
 }
 
 /// What a review window shows: a local trial, or a GitHub draft PR reviewed the same way.
