@@ -84,6 +84,7 @@ struct SidebarFilter: RawRepresentable, Equatable {
 
     var isActive: Bool { !statuses.isEmpty }
     var isNeedsMe: Bool { statuses == SidebarStatus.needsMe }
+    var isUnread: Bool { statuses == [.unread] }
 
     var summary: String {
         if isNeedsMe { return "Needs Me" }
@@ -155,7 +156,7 @@ extension ReviewHub {
     }
 }
 
-/// The bottom of the sidebar: All or Needs Me, and a button whose popover picks statuses, which shows their icons.
+/// The bottom of the sidebar: All, Needs Me or Unread, and a button whose popover picks statuses, which shows their icons.
 struct SidebarFilterBar: View {
     @Binding var filter: SidebarFilter
     let counts: SidebarStatusCounts
@@ -165,7 +166,6 @@ struct SidebarFilterBar: View {
         HStack(spacing: 8) {
             PresetControl(selection: presetBinding)
                 .fixedSize()
-                .help("Needs Me: reviews to do and PRs waiting on you (⌥⌘F)")
             Spacer(minLength: 0)
             Button {
                 showsPopover.toggle()
@@ -182,19 +182,16 @@ struct SidebarFilterBar: View {
         .padding(.vertical, 7)
     }
 
-    private var isCustom: Bool { filter.isActive && !filter.isNeedsMe }
+    private var isCustom: Bool { filter.isActive && !filter.isNeedsMe && !filter.isUnread }
 
     /// Nil, so neither segment is on, while a custom set of statuses filters.
     private var presetBinding: Binding<FilterPreset?> {
         Binding(get: {
             if !filter.isActive { return .all }
-            return filter.isNeedsMe ? .needsMe : nil
+            if filter.isNeedsMe { return .needsMe }
+            return filter.isUnread ? .unread : nil
         }, set: { preset in
-            switch preset {
-            case .all?: filter = SidebarFilter()
-            case .needsMe?: filter = SidebarFilter(statuses: SidebarStatus.needsMe)
-            case nil: break
-            }
+            if let preset { filter = preset.filter }
         })
     }
 
@@ -230,19 +227,44 @@ struct SidebarFilterBar: View {
     }
 }
 
-enum FilterPreset: Int {
-    case all, needsMe
+enum FilterPreset: Int, CaseIterable {
+    case all, needsMe, unread
+
+    var title: String {
+        switch self {
+        case .all: "All"
+        case .needsMe: "Needs Me"
+        case .unread: "Unread"
+        }
+    }
+
+    var help: String {
+        switch self {
+        case .all: "Show everything"
+        case .needsMe: "Needs Me: reviews to do and PRs waiting on you (⌥⌘F)"
+        case .unread: "Unread: notifications and PRs with unread notifications (⌥⌘U)"
+        }
+    }
+
+    var filter: SidebarFilter {
+        switch self {
+        case .all: SidebarFilter()
+        case .needsMe: SidebarFilter(statuses: SidebarStatus.needsMe)
+        case .unread: SidebarFilter(statuses: [.unread])
+        }
+    }
 }
 
-/// All | Needs Me as a native segmented control, which unlike a SwiftUI picker can show neither segment selected.
+/// The presets as a native segmented control, which unlike a SwiftUI picker can show no segment selected.
 private struct PresetControl: NSViewRepresentable {
     @Binding var selection: FilterPreset?
 
     func makeNSView(context: Context) -> NSSegmentedControl {
         let control = NSSegmentedControl(
-            labels: ["All", "Needs Me"], trackingMode: .selectOne, target: context.coordinator,
+            labels: FilterPreset.allCases.map(\.title), trackingMode: .selectOne, target: context.coordinator,
             action: #selector(Coordinator.changed(_:)))
         control.segmentStyle = .automatic
+        for preset in FilterPreset.allCases { control.setToolTip(preset.help, forSegment: preset.rawValue) }
         return control
     }
 

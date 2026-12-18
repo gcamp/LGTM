@@ -31,6 +31,11 @@ struct SidebarFilterTests {
         #expect(!SidebarFilter(rawValue: "ciFailing,readyToMerge").isNeedsMe)
     }
 
+    @Test func unreadPresetIsTheUnreadStatusAlone() {
+        #expect(FilterPreset.unread.filter.isUnread && SidebarFilter(rawValue: "unread").isUnread)
+        #expect(!SidebarFilter(statuses: [.unread, .draft]).isUnread && !FilterPreset.needsMe.filter.isUnread)
+    }
+
     @Test func hidesEmptyProjectsButKeepsTheSelection() {
         let failing = ProjectItem.pullRequest(pr(.ciFailing, number: 1))
         let waiting = ProjectItem.pullRequest(pr(.awaitingReview, number: 2))

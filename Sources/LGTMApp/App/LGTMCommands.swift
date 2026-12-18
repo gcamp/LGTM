@@ -69,6 +69,8 @@ struct LGTMCommands: Commands {
             Divider()
             Toggle("Filter: Needs Me", isOn: needsMeBinding)
                 .keyboardShortcut("f", modifiers: [.command, .option])
+            Toggle("Filter: Unread", isOn: unreadBinding)
+                .keyboardShortcut("u", modifiers: [.command, .option])
             Button("Search Sidebar") { hub.focusSidebarSearch() }
                 .keyboardShortcut("f", modifiers: [.command, .shift])
                 .disabled(window == nil || window?.isPresenting == true)
@@ -249,6 +251,10 @@ struct LGTMCommands: Commands {
 
     private var needsMeBinding: Binding<Bool> {
         Binding(get: { filter.isNeedsMe }, set: { filter = SidebarFilter(statuses: $0 ? SidebarStatus.needsMe : []) })
+    }
+
+    private var unreadBinding: Binding<Bool> {
+        Binding(get: { filter.isUnread }, set: { filter = SidebarFilter(statuses: $0 ? [.unread] : []) })
     }
 
     private var showsArchivedBinding: Binding<Bool> {
