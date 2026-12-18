@@ -23,16 +23,11 @@ extension View {
 /// Register the compact controls directly with AppKit so it handles tooltip timing and placement.
 struct BannerHint: ViewModifier {
     let text: String
-    var compact = true
 
     func body(content: Content) -> some View {
-        if compact {
-            content
-                .accessibilityHint(Text(text))
-                .overlay { TooltipRegion(text: text) }
-        } else {
-            content.help(text)
-        }
+        content
+            .accessibilityHint(Text(text))
+            .overlay { TooltipRegion(text: text) }
     }
 }
 

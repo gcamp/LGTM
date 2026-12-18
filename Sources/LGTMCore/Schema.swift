@@ -3,7 +3,26 @@ import Foundation
 /// The database schema, versioned by `PRAGMA user_version`: migration N moves version N to N + 1.
 /// Forward-only, so never edit one that shipped; add the next.
 enum Schema {
-    static let migrations: [String] = [version1, version2, version3, version4, version5, version6, version7, version8, version9]
+    static let migrations: [String] = [version1, version2, version3, version4, version5, version6, version7, version8, version9, version10]
+
+    /// Preserve the old undismissed "Claude replied" counts without resurfacing older history.
+    private static let version10 = """
+        CREATE TABLE IF NOT EXISTS reply_reads (
+            review_key TEXT PRIMARY KEY COLLATE NOCASE REFERENCES reviews(review_key) ON DELETE CASCADE,
+            through_id INTEGER NOT NULL
+        );
+        WITH ordered AS (
+            SELECT review_key, id, row_number() OVER (PARTITION BY review_key ORDER BY id) AS position
+            FROM replies
+        )
+        INSERT OR IGNORE INTO reply_reads (review_key, through_id)
+        SELECT review_key, max(id) FROM ordered JOIN reviews USING (review_key)
+        WHERE CASE WHEN json_valid(delivery) THEN
+            coalesce(json_extract(delivery, '$.dismissed'), 0) OR json_extract(delivery, '$.route') = 'clipboard'
+            OR position <= coalesce(json_extract(delivery, '$.replyCountAtSend'), position)
+        ELSE 1 END
+        GROUP BY review_key;
+        """
 
     private static let version9 = "ALTER TABLE quick_action_runs ADD COLUMN verification TEXT;"
 

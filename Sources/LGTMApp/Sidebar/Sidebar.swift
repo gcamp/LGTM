@@ -37,19 +37,21 @@ struct Sidebar: View {
             collapsedSections: search.isActive ? [] : collapsedSections, notified: notified)
         let sidebar = layout.shown
         let searchedInbox = store.inboxList.filter { !search.isActive || search.matches($0) }
-        let inboxList = filter.inbox(searchedInbox, selected: Set(selection.compactMap(Self.inboxId)))
-        let matchingSelection = filter.matching(selection, statuses: statuses, notified: notified, inbox: store.inboxList)
+        let replies = hub.unreadReplyInbox(store.inboxList)
+        let unreadInbox = showsInbox ? searchedInbox.count { $0.unread || replies.contains($0.id) } : 0
+        let keepVisible = Set(selection.compactMap(Self.inboxId)).union(replies)
+        let inboxList = filter.inbox(searchedInbox, selected: keepVisible)
+        let matchingSelection = filter.matching(selection, statuses: statuses, notified: notified, inbox: store.inboxList, replies: replies)
         List(selection: $selection) {
             // Headers are plain rows: a Section header gets macOS's own hover chevron beside ours.
             if showsInbox && !inboxList.isEmpty {
-                let unread = store.unreadInbox.count
                 SidebarSectionHeader(
-                    title: "Inbox", isExpanded: sectionExpansion(.inbox), count: inboxList.count, badge: unread,
-                    badgeHelp: "\(unread) unread of \(inboxList.count)")
+                    title: "Inbox", isExpanded: sectionExpansion(.inbox), count: inboxList.count, badge: unreadInbox,
+                    badgeHelp: "\(unreadInbox) unread of \(inboxList.count)")
                 if !collapsedSections.contains(.inbox) || search.isActive {
                     // Claude's threads, unread ones, and the selected one so opening it doesn't move it; read ones fold below.
                     let rows = InboxRows(
-                        inboxList, selected: Set(selection.compactMap(Self.inboxId)), active: hub.claudeActiveInbox(inboxList))
+                        inboxList, selected: keepVisible, active: hub.claudeActiveInbox(inboxList))
                     let (top, read) = search.isActive ? (inboxList, []) : (rows.shown, rows.read)
                     ForEach(top) { item in
                         InboxSidebarRow(item: item, isSelected: selection.contains(.inbox(item.id))).tag(SidebarSelection.inbox(item.id))
@@ -128,7 +130,6 @@ struct Sidebar: View {
             }
         }
         .safeAreaBar(edge: .bottom, spacing: 0) {
-            let unreadInbox = showsInbox ? searchedInbox.count(where: \.unread) : 0
             VStack(spacing: 0) {
                 StatusErrors()
                 SidebarFilterBar(filter: $filter, counts: SidebarStatusCounts(statuses.values, unreadInbox: unreadInbox))
@@ -406,8 +407,10 @@ extension ReviewHub {
 
     private func needsUser(_ target: ReviewTarget, quickActions: QuickActionRunner) -> Bool {
         if quickActions.activeRun(for: target)?.phase == .blocked { return true }
-        switch model(for: target).deliveryPhase {
-        case .replied?, .failed?, .background(.blocked?)?: return true
+        let review = model(for: target)
+        if review.unreadReplyCount > 0 { return true }
+        switch review.deliveryPhase {
+        case .failed?, .background(.blocked?)?: return true
         default: return false
         }
     }

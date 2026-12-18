@@ -257,10 +257,21 @@ final class ReviewHub {
     private func inboxRowOrder(_ items: [InboxItem], selected: Set<InboxItem.ID>) -> [InboxItem.ID] {
         let search = SidebarSearch(sidebarQuery)
         let filter = SidebarFilter(rawValue: UserDefaults.standard.string(forKey: SidebarFilter.storageKey) ?? "")
+        let selected = selected.union(unreadReplyInbox(items))
         let items = filter.inbox(items, selected: selected)
         if search.isActive { return items.filter(search.matches).map(\.id) }
         let showsRead = UserDefaults.standard.bool(forKey: InboxRows.showsReadKey)
         return InboxRows(items, selected: selected, active: claudeActiveInbox(items)).order(showsRead: showsRead)
+    }
+
+    func hasUnreadReplies(_ target: ReviewTarget) -> Bool { store.replyStore.unreadCount(for: target) > 0 }
+
+    /// Keep unread Claude replies visible independently of GitHub's notification state.
+    func unreadReplyInbox(_ items: [InboxItem]) -> Set<InboxItem.ID> {
+        Set(items.compactMap { item in
+            guard let target = InboxSubject(item).reviewTarget, hasUnreadReplies(target) else { return nil }
+            return item.id
+        })
     }
 
     /// Whether Claude is busy on the thread's PR, from a quick action or the last review sent.

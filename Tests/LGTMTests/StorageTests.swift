@@ -76,6 +76,48 @@ struct AppStateStorageTests {
 
 @MainActor
 struct ChangeReloadTests {
+    @Test func openingAReviewMarksOnlyItsLoadedRepliesRead() throws {
+        let db = try TestDatabase.make()
+        let target = ReviewTarget.trial("one")
+        let other = ReviewTarget.trial("two")
+        for review in [target, other] {
+            try ReviewDraft().save(for: review, in: db)
+            try ReplyRecords.add(to: review.storageKey, comment: nil, body: "First", in: db)
+        }
+        let store = ReplyStore(db: db)
+        store.start()
+        #expect(store.unreadCount(for: target) == 1)
+        try ReplyRecords.add(to: target.storageKey, comment: nil, body: "Not loaded yet", in: db)
+        try store.markRead(target)
+        #expect(store.unreadCount(for: target) == 0)
+        #expect(store.unreadCount(for: other) == 1)
+        store.reload()
+        #expect(store.unreadCount(for: target) == 1)
+        try store.markRead(target)
+        let reopened = ReplyStore(db: db)
+        reopened.start()
+        #expect(reopened.unreadCount(for: target) == 0)
+        #expect(reopened.replies(for: target).count == 2)
+        #expect(reopened.unreadCount(for: other) == 1)
+    }
+
+    @Test func upgradeKeepsOnlyPreviouslyVisibleReplyNotifications() throws {
+        let db = try TestDatabase.make()
+        for dismissed in [true, false] {
+            let target = ReviewTarget.trial(String(dismissed))
+            let delivery = DeliveryRecord(route: .live, at: .now, replyCountAtSend: 1, dismissed: dismissed)
+            try ReviewDraft(delivery: delivery).save(for: target, in: db)
+            for body in ["Before send", "New", "Newest"] {
+                try ReplyRecords.add(to: target.storageKey, comment: nil, body: body, in: db)
+            }
+        }
+        try db.executeScript("DROP TABLE reply_reads; PRAGMA user_version = 9")
+        let store = ReplyStore(db: try Database(path: db.path))
+        store.start()
+        #expect(store.unreadCount(for: .trial("true")) == 0)
+        #expect(store.unreadCount(for: .trial("false")) == 2)
+    }
+
     @Test func replyStoreReportsOnlyRepliesWrittenSinceItsLastRead() throws {
         let db = try TestDatabase.make()
         let target = ReviewTarget.trial("t")

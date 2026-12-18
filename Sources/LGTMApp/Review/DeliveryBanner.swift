@@ -11,27 +11,6 @@ struct DeliveryBanner: View {
     @Environment(ClaudeHealthMonitor.self) private var health: ClaudeHealthMonitor?
 
     var body: some View {
-        if case .replied = phase {
-            HStack(spacing: 8) {
-                HStack(spacing: 8) {
-                    icon
-                    Text(title).font(.callout.weight(.medium))
-                }
-                .modifier(BannerHint(text: "Replies are on the review comments."))
-                if model.backgroundState == .working {
-                    ProgressView().controlSize(.mini).accessibilityLabel("Claude is still working")
-                        .help("Claude is still working")
-                }
-                Divider().frame(height: 14)
-                actions(compact: true).buttonStyle(.borderless)
-            }
-            .compactBanner()
-        } else {
-            statusBanner
-        }
-    }
-
-    private var statusBanner: some View {
         HStack(spacing: 10) {
             icon.bannerIcon()
             VStack(alignment: .leading, spacing: 1) {
@@ -60,7 +39,6 @@ struct DeliveryBanner: View {
         case .background(let state) where state == .blocked:
             Image(systemName: "exclamationmark.bubble.fill").foregroundStyle(tint)
         case .background: Image(systemName: "moon.zzz.fill").foregroundStyle(tint)
-        case .replied: Image(systemName: "text.bubble.fill").foregroundStyle(tint)
         case .failed: Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(tint)
         }
     }
@@ -77,7 +55,6 @@ struct DeliveryBanner: View {
             case .idle?: "Claude finished in the background"
             case .gone?: "The background session ended"
             }
-        case .replied(let count): count == 1 ? "Claude replied" : "\(count) replies from Claude"
         case .failed: "Couldn't deliver the review to Claude"
         }
     }
@@ -99,12 +76,10 @@ struct DeliveryBanner: View {
         case .live:
             if model.backgroundState == .blocked { return "Claude is waiting for input." }
             return "Replies will appear on the comments."
-        case .replied:
-            return model.backgroundState == .working ? "Claude is still working." : nil
         }
     }
 
-    private func actions(compact: Bool = false) -> some View {
+    private func actions() -> some View {
         HStack(spacing: 8) {
             if case .failed = phase {
                 Button("Try Again") { Task { await model.sendReview() } }
@@ -112,18 +87,18 @@ struct DeliveryBanner: View {
             } else if !phase.isSending {
                 if model.canShowInAgentApp {
                     Button(model.deliveryApp.openTitle) { Task { await model.showInAgentApp() } }
-                        .modifier(BannerHint(text: "\(model.deliveryApp.openHelp) (\(Self.openShortcutHint))", compact: compact))
+                        .help("\(model.deliveryApp.openHelp) (\(Self.openShortcutHint))")
                 }
                 if model.deliverySessionId != nil {
                     Button("Show Log", action: showLog)
-                        .modifier(BannerHint(text: "What Claude has been doing in the session", compact: compact))
+                        .help("What Claude has been doing in the session")
                 }
             }
             if !phase.isSending {
                 Button("Dismiss", systemImage: "xmark") { model.dismissDelivery() }
                     .labelStyle(.iconOnly)
                     .buttonStyle(.borderless)
-                    .modifier(BannerHint(text: "Dismiss", compact: compact))
+                    .help("Dismiss")
             }
         }
         .controlSize(.small)
@@ -150,7 +125,6 @@ struct DeliveryBanner: View {
         switch phase {
         case .sending, .live: .accentColor
         case .background(let state): state == .blocked ? .orange : .accentColor
-        case .replied: .green
         case .failed: .red
         }
     }

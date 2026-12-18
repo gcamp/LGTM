@@ -27,7 +27,7 @@ enum SidebarStatus: String, CaseIterable, Hashable {
     static let needsMe: Set<SidebarStatus> = [.notReviewed, .newCommits, .ciFailing, .changesRequested, .myTurn, .readyToMerge]
 
     /// Every status an item has; a draft PR carries both `.draft` and its review status. A snoozed item is only snoozed,
-    /// and `.unread` (an unread GitHub notification on its row) goes with any of them.
+    /// and `.unread` (a GitHub notification or Claude reply) goes with any of them.
     static func of(
         _ item: ProjectItem, review: ReviewStatus, quickActionRunning: Bool, snoozed: Bool = false, unread: Bool = false
     ) -> Set<SidebarStatus> {
@@ -105,9 +105,9 @@ struct SidebarFilter: RawRepresentable, Equatable {
     /// The selected rows it shows on their own merits rather than for being selected.
     func matching(
         _ selection: Set<SidebarSelection>, statuses: [ReviewTarget: Set<SidebarStatus>], notified: Set<ReviewTarget>,
-        inbox items: [InboxItem]
+        inbox items: [InboxItem], replies: Set<InboxItem.ID> = []
     ) -> Set<SidebarSelection> {
-        let inboxIds = Set(inbox(items, selected: []).map(\.id))
+        let inboxIds = Set(inbox(items, selected: replies).map(\.id))
         return selection.filter { selected in
             switch selected {
             case .review(let target): notified.contains(target) || matches(statuses[target] ?? [])
@@ -165,7 +165,7 @@ extension ReviewHub {
         for item in sidebar.groups.flatMap(\.items) + sidebar.loose {
             result[item.target] = SidebarStatus.of(
                 item, review: status(for: item.target), quickActionRunning: quickActions.activeRun(for: item.target) != nil,
-                snoozed: snoozed.contains(item.target), unread: unread.contains(item.target))
+                snoozed: snoozed.contains(item.target), unread: unread.contains(item.target) || hasUnreadReplies(item.target))
         }
         return result
     }
@@ -268,7 +268,7 @@ enum FilterPreset: Int, CaseIterable {
         switch self {
         case .all: "Show everything"
         case .needsMe: "Needs Me: reviews to do and PRs waiting on you (⌥⌘F)"
-        case .unread: "Unread: notifications and PRs with unread notifications (⌥⌘U)"
+        case .unread: "Unread: GitHub notifications and Claude replies (⌥⌘U)"
         }
     }
 

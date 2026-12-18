@@ -9,7 +9,6 @@ struct DiffWebEvent: Decodable {
     var files: [DiffFile]?
     var outdated: [String]?
     var index: Int?
-    var offset: CGFloat?
     var state: String?
     var title: String?
     var body: String?
@@ -41,18 +40,9 @@ final class DiffPage: NSObject, WKScriptMessageHandler, WKNavigationDelegate, WK
     private var renderedThreads: DiffThreads?
     private var renderedTimeline: ConversationDocument?
     private var renderedPane = ReviewPane.changes
-    @Observable final class ReplyScroll {
-        var offset: CGFloat = 0
-    }
-    let replyScroll = ReplyScroll()
     var pinnedInset: CGFloat = 0 {
         didSet { if pinnedInset != oldValue { applyTopInset() } }
     }
-    /// The full spacer stays in the document even after the reply has scrolled out.
-    var topInset: CGFloat = 0 {
-        didSet { if topInset != oldValue { applyTopInset() } }
-    }
-
     func show(_ document: DiffDocument?, header: DiffHeader?, timeline: ConversationDocument? = nil, pane: ReviewPane = .changes) {
         pendingDocument = document
         pendingHeader = header
@@ -89,7 +79,7 @@ final class DiffPage: NSObject, WKScriptMessageHandler, WKNavigationDelegate, WK
 
     private func applyTopInset() {
         guard isReady else { return }
-        call("setBannerInsets", ["total": topInset, "pinned": pinnedInset])
+        call("setPinnedInset", pinnedInset)
     }
 
     private func renderIfPossible() {
@@ -145,10 +135,6 @@ final class DiffPage: NSObject, WKScriptMessageHandler, WKNavigationDelegate, WK
             isReady = true
             applyTopInset()
             renderIfPossible()
-            return
-        }
-        if event.type == "replyScroll", let offset = event.offset {
-            replyScroll.offset = offset
             return
         }
         onEvent?(event)

@@ -317,6 +317,7 @@ struct ItemRow: View {
                     if store.isBackFromSnooze(item.target) { BackFromSnoozeLabel() }
                     RowNotificationLabel(target: item.target)
                     let model = hub.model(for: item.target)
+                    UnreadReplyLabel(count: model.unreadReplyCount)
                     if let phase = model.deliveryPhase { DeliveryLabel(phase: phase) }
                     if model.pendingCount > 0 {
                         Label(model.pendingLabel, systemImage: "text.bubble")
@@ -432,10 +433,24 @@ struct ClaudeStatusLabel: View {
     let target: ReviewTarget
 
     var body: some View {
+        let model = hub.model(for: target)
+        UnreadReplyLabel(count: model.unreadReplyCount).font(.caption)
         if let run = quickActions.activeRun(for: target) {
             RunningLabel(run: run)
-        } else if let phase = hub.model(for: target).deliveryPhase {
+        } else if let phase = model.deliveryPhase {
             DeliveryLabel(phase: phase).font(.caption)
+        }
+    }
+}
+
+private struct UnreadReplyLabel: View {
+    let count: Int
+
+    var body: some View {
+        if count > 0 {
+            Label(count == 1 ? "1 new reply" : "\(count) new replies", systemImage: "text.bubble.fill")
+                .foregroundStyle(.status(.green))
+                .help("Unread replies from Claude")
         }
     }
 }
@@ -457,8 +472,6 @@ struct DeliveryLabel: View {
             case .idle?: Label("Claude done", systemImage: "checkmark.circle").foregroundStyle(.secondary)
             case .gone?: Label("Session ended", systemImage: "stop.circle").foregroundStyle(.secondary)
             }
-        case .replied:
-            Label("Claude replied", systemImage: "text.bubble.fill").foregroundStyle(.status(.green))
         case .failed:
             Label("Not delivered", systemImage: "exclamationmark.triangle.fill").foregroundStyle(.status(.red))
         }

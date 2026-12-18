@@ -7,7 +7,7 @@ body { overflow: hidden; }
   clip-path: inset(var(--pinned-inset, 0px) 0 0);
   scroll-padding-top: var(--pinned-inset, 0px); }
 /* WebKit adds scroll container padding to the sticky header's top offset. */
-#main::before { content: ""; display: block; height: var(--banner-inset, 0px); }
+#main::before { content: ""; display: block; height: var(--pinned-inset, 0px); }
 a { color: var(--accent); text-decoration: none; } a:hover { text-decoration: underline; }
 .octicon { display: inline-block; flex: none; vertical-align: text-bottom; overflow: visible; }
 .muted { color: var(--muted); font-size: 12px; }
@@ -86,8 +86,8 @@ textarea:focus, input:focus { outline: 2px solid var(--focus); outline-offset: -
 
 /* MARK: Header, as GitHub's Overview: title and pencil, state pill, author and branches */
 
-/* Leave a small gap under the pinned row. Scrolling replies have their own padding. */
-#pr-header { padding: max(0px, 24px - var(--banner-inset, 0px), 8px + var(--pinned-inset, 0px) - var(--banner-inset, 0px)) 0 16px; margin-bottom: 16px; border-bottom: 1px solid var(--border); }
+/* Leave a small gap under the pinned row. */
+#pr-header { padding: max(8px, 24px - var(--pinned-inset, 0px)) 0 16px; margin-bottom: 16px; border-bottom: 1px solid var(--border); }
 #pr-header:empty { display: none; }
 body.view-conversation #pr-header { border-bottom: none; margin-bottom: 0; padding-bottom: 0; }
 body.view-conversation #pr-header .h-meta { padding-bottom: 16px; border-bottom: 1px solid var(--border); }

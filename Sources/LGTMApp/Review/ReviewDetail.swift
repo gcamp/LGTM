@@ -49,6 +49,7 @@ struct ReviewDetail: View {
                 ready: model.conversation.conversation != nil, failed: model.conversation.errorMessage != nil,
                 loading: model.conversation.loadingFor, loadedBy: model.conversation.loadedBy)
             .onChange(of: model.target, initial: true) { old, new in
+                model.markRepliesRead()
                 if old != new { store.tipWatcher.windowClosed(old) }
                 store.tipWatcher.windowOpened(new)
             }
@@ -87,53 +88,37 @@ struct ReviewDetail: View {
         }
     }
 
-    /// Completed replies travel with the title. Keep actionable banners above the sticky file header.
+    /// Only pending work and review actions reserve space above the page.
     private func banners(_ pane: ReviewPane) -> some View {
-        let phase = model.deliveryPhase
-        let scrollsReply = phase?.isReply == true
-        let scroll = window.page.replyScroll
-        return VStack(spacing: 0) {
-            VStack(spacing: 0) {
-                ReviewActionBar(model: model)
-                GlassEffectContainer(spacing: 6) {
-                    VStack(spacing: 6) {
-                        if model.isPublishing { PublishingBanner(opensPR: model.context?.trial != nil) }
-                        if let phase, !scrollsReply {
-                            DeliveryBanner(model: model, phase: phase) { window.sheet = .log }
-                        }
-                        if scrollsReply, let warning = health?.report?.warning {
-                            Label(warning, systemImage: "exclamationmark.triangle.fill")
-                                .font(.callout)
-                                .foregroundStyle(.orange)
-                                .help("See Settings › Claude Code")
-                                .compactBanner()
-                        }
-                        if let launch = quickActions.launches[model.target] {
-                            QuickActionLaunchBanner(target: model.target, launch: launch)
-                        } else if let run = quickActions.latestRun(for: model.target) {
-                            QuickActionBanner(run: run) { window.sheet = .runLog }
-                        }
-                        if pane == .conversation { ConversationErrorBanner(model: model.conversation) }
-                        if let pr = store.listedPR(model.target), pr.myTurn { MyTurnBanner(pr: pr) }
+        VStack(spacing: 0) {
+            ReviewActionBar(model: model)
+            GlassEffectContainer(spacing: 6) {
+                VStack(spacing: 6) {
+                    if model.isPublishing { PublishingBanner(opensPR: model.context?.trial != nil) }
+                    if let phase = model.deliveryPhase {
+                        DeliveryBanner(model: model, phase: phase) { window.sheet = .log }
+                    } else if model.hasDeliveryReplies, let warning = health?.report?.warning {
+                        Label(warning, systemImage: "exclamationmark.triangle.fill")
+                            .font(.callout)
+                            .foregroundStyle(.orange)
+                            .help("See Settings › Claude Code")
+                            .compactBanner()
                     }
+                    if let launch = quickActions.launches[model.target] {
+                        QuickActionLaunchBanner(target: model.target, launch: launch)
+                    } else if let run = quickActions.latestRun(for: model.target) {
+                        QuickActionBanner(run: run) { window.sheet = .runLog }
+                    }
+                    if pane == .conversation { ConversationErrorBanner(model: model.conversation) }
+                    if let pr = store.listedPR(model.target), pr.myTurn { MyTurnBanner(pr: pr) }
                 }
-                .onGeometryChange(for: Bool.self) { $0.size.height > 0 } action: { hasGlassBanners = $0 }
-                .padding(.horizontal, 10)
-                .padding(.vertical, hasGlassBanners ? 8 : 0)
             }
-            .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height in
-                window.page.pinnedInset = height
-            }
-            if scrollsReply, let phase {
-                DeliveryBanner(model: model, phase: phase) { window.sheet = .log }
-                    .padding(.horizontal, 10)
-                    .padding(.vertical, 8)
-                    .offset(y: -scroll.offset)
-                    .clipped()
-            }
+            .onGeometryChange(for: Bool.self) { $0.size.height > 0 } action: { hasGlassBanners = $0 }
+            .padding(.horizontal, 10)
+            .padding(.vertical, hasGlassBanners ? 8 : 0)
         }
         .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height in
-            window.page.topInset = height
+            window.page.pinnedInset = height
         }
     }
 
@@ -311,6 +296,15 @@ struct ReviewDetail: View {
                     Button("Open in Browser") { window.openInBrowser(model) }
                 }
                 Divider()
+                if model.canShowInAgentApp || model.deliverySessionId != nil {
+                    if model.canShowInAgentApp {
+                        Button(model.deliveryApp.openTitle) { Task { await model.showInAgentApp() } }
+                    }
+                    if model.deliverySessionId != nil {
+                        Button("Show Log") { window.sheet = .log }
+                    }
+                    Divider()
+                }
                 Menu("Quick Actions", systemImage: "bolt") { QuickActionMenu(target: model.target) }
             }
         }

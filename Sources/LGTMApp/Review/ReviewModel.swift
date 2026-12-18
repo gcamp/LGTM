@@ -6,10 +6,8 @@ enum DeliveryPhase: Equatable {
     case sending(ReviewDestination)
     case live(name: String)
     case background(BackgroundState?)   // nil until the first `claude agents` poll
-    case replied(count: Int)
     case failed(String)
 
-    var isReply: Bool { if case .replied = self { true } else { false } }
     var isSending: Bool { if case .sending = self { true } else { false } }
 }
 
@@ -74,12 +72,25 @@ final class ReviewModel {
     var pendingLabel: String { pendingCount == 1 ? "1 pending" : "\(pendingCount) pending" }
     var replies: [ClaudeReply] { replyStore?.replies(for: target) ?? [] }
 
+    var unreadReplyCount: Int { replyStore?.unreadCount(for: target) ?? 0 }
+
+    func markRepliesRead() {
+        do { try replyStore?.markRead(target) }
+        catch { errorMessage = error.userMessage }
+    }
+
+    var hasDeliveryReplies: Bool {
+        guard let record = draft.delivery else { return false }
+        return record.route != .clipboard && replies.count > record.replyCountAtSend
+    }
+
     var deliveryPhase: DeliveryPhase? {
         if let sendingTo { return .sending(sendingTo) }
         guard let record = draft.delivery, record.dismissed != true else { return nil }
         if record.route == .clipboard { return .failed(record.failure ?? "the review couldn't be delivered") }
-        let newReplies = replies.count - record.replyCountAtSend
-        if newReplies > 0 { return .replied(count: newReplies) }
+        if hasDeliveryReplies {
+            return backgroundState == .blocked ? .background(.blocked) : nil
+        }
         if record.route == .background, let jobId = deliveryJobId { return .background(runTracker?.states[jobId]) }
         return .live(name: record.sessionName ?? "Claude")
     }
@@ -104,11 +115,9 @@ final class ReviewModel {
     /// The app running the session the last delivery reached.
     var deliveryApp: AgentApp { draft.delivery?.run?.owner ?? .claude }
 
-    /// The delivery banner offers to open the session; the desktop app can't while its background job runs.
+    /// Session actions remain available after the delivery banner goes away.
     var canShowInAgentApp: Bool {
-        guard let phase = deliveryPhase, !phase.isSending else { return false }
-        if case .failed = phase { return false }
-        guard deliverySessionId != nil || deliveryApp == .t3 else { return false }
+        guard !isSending, deliverySessionId != nil || draft.delivery?.run?.threadId != nil else { return false }
         return backgroundState?.isActive != true || deliveryApp == .t3
     }
 
