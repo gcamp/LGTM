@@ -40,6 +40,10 @@ final class DiffPage: NSObject, WKScriptMessageHandler, WKNavigationDelegate, WK
     private var renderedThreads: DiffThreads?
     private var renderedTimeline: ConversationDocument?
     private var renderedPane = ReviewPane.changes
+    /// The height of the banners floating over the page's top, which its content and sticky headers start below.
+    var topInset: CGFloat = 0 {
+        didSet { if topInset != oldValue { applyTopInset() } }
+    }
 
     func show(_ document: DiffDocument?, header: DiffHeader?, timeline: ConversationDocument? = nil, pane: ReviewPane = .changes) {
         pendingDocument = document
@@ -73,6 +77,11 @@ final class DiffPage: NSObject, WKScriptMessageHandler, WKNavigationDelegate, WK
 
     static func pageHTML() -> String? {
         WebResources.page("diff.html")
+    }
+
+    private func applyTopInset() {
+        guard isReady else { return }
+        webView.evaluateJavaScript("document.documentElement.style.setProperty('--banner-inset', '\(Int(topInset))px')")
     }
 
     private func renderIfPossible() {
@@ -126,6 +135,7 @@ final class DiffPage: NSObject, WKScriptMessageHandler, WKNavigationDelegate, WK
         else { return }
         if event.type == "ready" {
             isReady = true
+            applyTopInset()
             renderIfPossible()
             return
         }

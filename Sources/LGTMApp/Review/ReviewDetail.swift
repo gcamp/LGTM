@@ -81,27 +81,37 @@ struct ReviewDetail: View {
                 timeline: model.pullRequestRef == nil ? nil : model.conversation.document(key: model.target.storageKey), pane: pane)
                 .overlay { placeholder(pane) }
                 .findable(window.page.webView, finder: window.finder)
-                .safeAreaInset(edge: .top, spacing: 0) {
-                    VStack(spacing: 0) {
-                        if model.isPublishing { PublishingBanner(opensPR: model.context?.trial != nil) }
-                        if let phase = model.deliveryPhase {
-                            DeliveryBanner(model: model, phase: phase) { window.sheet = .log }
-                        }
-                        if let launch = quickActions.launches[model.target] {
-                            QuickActionLaunchBanner(target: model.target, launch: launch)
-                        } else if let run = quickActions.latestRun(for: model.target) {
-                            QuickActionBanner(run: run) { window.sheet = .runLog }
-                        }
-                        if pane == .conversation {
-                            ConversationActionBar(model: model)
-                            ConversationErrorBanner(model: model.conversation)
-                        } else if let pr = store.handleablePR(model.target) {
-                            HandledBanner(pr: pr)
-                        }
-                        if let pr = store.listedPR(model.target), pr.myTurn { MyTurnBanner(pr: pr) }
-                    }
-                }
+                .overlay(alignment: .top) { banners(pane) }
         }
+    }
+
+    /// The banners on glass over the page's top, which scrolls under them and starts below them.
+    private func banners(_ pane: ReviewPane) -> some View {
+        GlassEffectContainer(spacing: 6) {
+            VStack(spacing: 6) {
+                if model.isPublishing { PublishingBanner(opensPR: model.context?.trial != nil) }
+                if let phase = model.deliveryPhase {
+                    DeliveryBanner(model: model, phase: phase) { window.sheet = .log }
+                }
+                if let launch = quickActions.launches[model.target] {
+                    QuickActionLaunchBanner(target: model.target, launch: launch)
+                } else if let run = quickActions.latestRun(for: model.target) {
+                    QuickActionBanner(run: run) { window.sheet = .runLog }
+                }
+                if pane == .conversation {
+                    ConversationActionBar(model: model)
+                    ConversationErrorBanner(model: model.conversation)
+                } else if let pr = store.handleablePR(model.target) {
+                    HandledBanner(pr: pr)
+                }
+                if let pr = store.listedPR(model.target), pr.myTurn { MyTurnBanner(pr: pr) }
+            }
+        }
+        .padding(.horizontal, 10)
+        .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height in
+            window.page.topInset = height > 0 ? height + 16 : 0
+        }
+        .padding(.vertical, 8)
     }
 
     private var header: DiffHeader? {
