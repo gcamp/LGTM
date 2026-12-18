@@ -4,7 +4,7 @@ import PackageDescription
 // The app target isn't named LGTM: on a case-insensitive disk its product and module would collide with the `lgtm` CLI's.
 let package = Package(
     name: "LGTM",
-    platforms: [.macOS(.v15)],
+    platforms: [.macOS("27.0")],
     targets: [
         .target(name: "LGTMCore", path: "Sources/LGTMCore"),
         .executableTarget(

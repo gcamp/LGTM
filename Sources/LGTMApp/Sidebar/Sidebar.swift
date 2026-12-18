@@ -127,7 +127,7 @@ struct Sidebar: View {
                     .foregroundStyle(.secondary)
             }
         }
-        .bottomBar {
+        .safeAreaBar(edge: .bottom, spacing: 0) {
             let unreadInbox = showsInbox ? searchedInbox.count(where: \.unread) : 0
             VStack(spacing: 0) {
                 StatusErrors()
@@ -377,17 +377,6 @@ struct Sidebar: View {
 
     private var snoozePromptBinding: Binding<SnoozePrompt?> {
         Binding(get: { store.snoozePrompt }, set: { store.snoozePrompt = $0 })
-    }
-}
-
-extension View {
-    /// A bar pinned to the bottom that rows scroll under: the system's edge effect on macOS 26, a bar material before.
-    @ViewBuilder func bottomBar(@ViewBuilder _ content: () -> some View) -> some View {
-        if #available(macOS 26, *) {
-            safeAreaBar(edge: .bottom, spacing: 0, content: content)
-        } else {
-            safeAreaInset(edge: .bottom, spacing: 0) { content().background(.bar) }
-        }
     }
 }
 
