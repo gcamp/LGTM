@@ -309,4 +309,23 @@ struct QuickActionTests {
         #expect(text.hasSuffix("\n\nFix it."))
         #expect(BackgroundSessions.confining("Fix it.", to: clone, branch: "gcamp/fix", clone: clone) == "Fix it.")
     }
+
+    @Test func approvedPRSuggestsDeployOnceCIPasses() {
+        var conversation = PRConversation(url: "u", updatedAt: .now, viewer: "me", state: "OPEN", isDraft: false, mergeable: "MERGEABLE")
+        conversation.reviewDecision = "APPROVED"
+        #expect(ReviewWork(conversation: conversation, handleable: false).suggestions == [.deploy])
+
+        conversation.unresolvedThreads = 2
+        #expect(ReviewWork(conversation: conversation, handleable: false).suggestions == [.addressReviews, .deploy])
+
+        conversation.checksState = "FAILURE"
+        #expect(ReviewWork(conversation: conversation, handleable: false).suggestions == [.addressReviews, .fixCI])
+
+        conversation.checksState = nil
+        conversation.isDraft = true
+        #expect(ReviewWork(conversation: conversation, handleable: false).suggestions == [.addressReviews])
+
+        conversation.unresolvedThreads = 0
+        #expect(!ReviewWork(conversation: conversation, handleable: false).isShown)
+    }
 }

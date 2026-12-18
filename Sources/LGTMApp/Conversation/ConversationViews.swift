@@ -10,16 +10,15 @@ struct ConversationActionBar: View {
     var body: some View {
         let conversation = model.conversation.conversation
         let handleable = store.handleablePR(model.target)
-        let unresolved = conversation?.unresolvedThreads ?? 0
-        let needsReviewWork = unresolved > 0 || conversation?.hasChangesRequested == true || handleable != nil
-        let ciFailing = conversation?.checksFailing == true
+        let handled = handleable?.handled == true
+        let work = ReviewWork(conversation: conversation, handleable: handleable != nil)
         // Merging lives in the conversation's status box, so the bar only reports work to do.
-        if needsReviewWork || ciFailing {
+        if work.isShown {
             HStack(spacing: 10) {
-                Image(systemName: icon(handled: handleable?.handled == true, ciFailing: ciFailing))
-                    .foregroundStyle(tint(handled: handleable?.handled == true, ciFailing: ciFailing))
+                Image(systemName: icon(work, handled: handled))
+                    .foregroundStyle(tint(work, handled: handled))
                     .bannerIcon()
-                Text(summary(conversation, handled: handleable?.handled == true, ciFailing: ciFailing))
+                Text(summary(work, handled: handled))
                     .font(.callout.weight(.semibold))
                     .lineLimit(1)
                 Spacer(minLength: 8)
@@ -30,19 +29,18 @@ struct ConversationActionBar: View {
                     ProgressView().controlSize(.small)
                     Text("Starting…").foregroundStyle(.secondary)
                 } else {
-                    if needsReviewWork { quickActionButton(.addressReviews, title: "Address Review Comments with Claude") }
-                    if ciFailing { quickActionButton(.fixCI, title: "Fix CI with Claude") }
+                    ForEach(work.suggestions) { quickActionButton($0) }
                 }
                 if let handleable { HandledButton(pr: handleable) }
             }
             .controlSize(.small)
-            .bannerStrip(tint(handled: handleable?.handled == true, ciFailing: ciFailing), dense: true)
+            .bannerStrip(tint(work, handled: handled), dense: true)
         }
     }
 
-    @ViewBuilder private func quickActionButton(_ action: QuickAction, title: String) -> some View {
+    @ViewBuilder private func quickActionButton(_ action: QuickAction) -> some View {
         if store.quickActionSubject(for: model.target) != nil {
-            Button(title, systemImage: action.symbol) {
+            Button(Self.title(action), systemImage: action.symbol) {
                 let editsPrompt = NSEvent.modifierFlags.contains(.option)
                 quickActions.trigger(action, on: model.target, store: store, editsPrompt: editsPrompt, openWindow: openWindow)
             }
@@ -50,24 +48,33 @@ struct ConversationActionBar: View {
         }
     }
 
-    private func summary(_ conversation: PRConversation?, handled: Bool, ciFailing: Bool) -> String {
-        var parts: [String] = []
-        if conversation?.hasChangesRequested == true || store.handleablePR(model.target) != nil {
-            parts.append(handled ? "Changes requested, handled" : "Changes requested")
+    private static func title(_ action: QuickAction) -> String {
+        switch action {
+        case .addressReviews: "Address Review Comments with Claude"
+        case .fixCI: "Fix CI with Claude"
+        default: "\(action.title) with Claude"
         }
-        let unresolved = conversation?.unresolvedThreads ?? 0
+    }
+
+    private func summary(_ work: ReviewWork, handled: Bool) -> String {
+        var parts: [String] = []
+        if work.approved { parts.append("Approved") }
+        if work.changesRequested || work.handleable { parts.append(handled ? "Changes requested, handled" : "Changes requested") }
+        let unresolved = work.unresolvedThreads
         if unresolved > 0 { parts.append(unresolved == 1 ? "1 unresolved thread" : "\(unresolved) unresolved threads") }
-        if ciFailing { parts.append("CI failing") }
+        if work.ciFailing { parts.append("CI failing") }
         return parts.joined(separator: " · ")
     }
 
-    private func icon(handled: Bool, ciFailing: Bool) -> String {
-        if ciFailing { return Glyph(section: .ciFailing).symbol }
+    private func icon(_ work: ReviewWork, handled: Bool) -> String {
+        if work.ciFailing { return Glyph(section: .ciFailing).symbol }
+        if !work.needsReviewWork { return "checkmark.seal.fill" }
         return handled ? "checkmark.circle.fill" : Glyph(section: .changesRequested).symbol
     }
 
-    private func tint(handled: Bool, ciFailing: Bool) -> Color {
-        if ciFailing { return Glyph(section: .ciFailing).color }
+    private func tint(_ work: ReviewWork, handled: Bool) -> Color {
+        if work.ciFailing { return Glyph(section: .ciFailing).color }
+        if !work.needsReviewWork { return .green }
         return handled ? .secondary : Glyph(section: .changesRequested).color
     }
 }
