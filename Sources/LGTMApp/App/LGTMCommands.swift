@@ -39,6 +39,10 @@ struct LGTMCommands: Commands {
                 NSApp.activate()
             }
             .keyboardShortcut("y")
+            Button("Show Cleanup") {
+                openWindow(id: CleanupWindow.id)
+                NSApp.activate()
+            }
         }
         CommandGroup(replacing: .textEditing) {
             let finder = window?.isPresenting == false ? window?.finder : nil

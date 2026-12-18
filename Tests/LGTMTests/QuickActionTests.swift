@@ -255,6 +255,40 @@ struct QuickActionTests {
     }
 
     /// On a throwaway repo: a foreign dirty worktree on the PR branch gets an lgtm/ worktree tracking origin.
+    @Test func cleanupRechecksFilesAndKeepsBranches() async throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent("cleanup-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: root) }
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        let clone = FilePaths.canonical(root.path)
+        try await git(["init", "-q", "-b", "main"], in: clone)
+        try "ignored.txt\n".write(toFile: clone + "/.gitignore", atomically: true, encoding: .utf8)
+        try await git(["add", ".gitignore"], in: clone)
+        try await git(["commit", "-qm", "base"], in: clone)
+        let own = clone + "/.claude/worktrees/lgtm-test"
+        try await git(["worktree", "add", "-qb", "test", own], in: clone)
+        try await git(["worktree", "add", "-qb", "foreign", clone + "/.claude/worktrees/other"], in: clone)
+        let (rows, failures) = await CleanupWorktree.scan([clone])
+        #expect(failures == 0)
+        #expect(rows.map(\.id) == [own])
+        let row = try #require(rows.first)
+        #expect(row.bytes != nil && row.date != nil)
+        #expect(try await row.stillRemovable())
+        for file in ["ignored.txt", "untracked.txt"] {
+            let path = own + "/" + file
+            try "keep".write(toFile: path, atomically: true, encoding: .utf8)
+            #expect(try await !row.stillRemovable())
+            try FileManager.default.removeItem(atPath: path)
+        }
+        try await git(["worktree", "lock", own], in: clone)
+        #expect(try await !row.stillRemovable())
+        try await git(["worktree", "unlock", own], in: clone)
+        try await Worktrees.remove(worktree: own, branch: nil, in: clone)
+        try await git(["show-ref", "--verify", "refs/heads/test"], in: clone)
+        let (branches, errors) = await CleanupBranch.list([clone])
+        #expect(errors == 0)
+        #expect(branches.map(\.name) == ["test"])
+    }
+
     @Test func materializesAnOwnWorktreeBesideADirtyForeignOne() async throws {
         let root = FileManager.default.temporaryDirectory.appendingPathComponent("lgtm-plan-\(UUID().uuidString)")
         defer { try? FileManager.default.removeItem(at: root) }

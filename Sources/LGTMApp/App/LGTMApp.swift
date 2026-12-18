@@ -157,6 +157,18 @@ struct LGTM: App {
         .defaultLaunchBehavior(.suppressed)
         .restorationBehavior(.disabled)
 
+        Window("Cleanup", id: CleanupWindow.id) {
+            CleanupWindow()
+                .environment(hub)
+                .environment(store)
+                .environment(quickActions)
+                .onAppear { dockPresence.windowOpened(CleanupWindow.id) }
+                .onDisappear { dockPresence.windowClosed(CleanupWindow.id) }
+        }
+        .defaultSize(width: 680, height: 640)
+        .defaultLaunchBehavior(.suppressed)
+        .restorationBehavior(.disabled)
+
         WindowGroup("Quick Action", id: QuickActionWindow.id, for: QuickActionRequest.self) { $request in
             if let request {
                 QuickActionWindow(request: request)
