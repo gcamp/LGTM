@@ -282,6 +282,46 @@ struct QuickActionTests {
         #expect(again == .existing(path: own, branch: "lgtm/gcamp/fix"))
     }
 
+    @Test func parsesGitmodulesPaths() {
+        let output = "submodule.Djinni.path\nSubmodules/djinni\0submodule.svgren/src.path\nSubmodules/svgren/src\0"
+        #expect(WorktreeSubmodules.parse(output) == [
+            SubmoduleEntry(name: "Djinni", path: "Submodules/djinni"),
+            SubmoduleEntry(name: "svgren/src", path: "Submodules/svgren/src"),
+        ])
+    }
+
+    /// The clone's cloned submodule is filled in a new worktree from the clone's own repo; the uncloned one is left alone.
+    @Test func newWorktreeBorrowsTheClonesSubmodules() async throws {
+        // Submodule clones ignore repo config, so local-path submodules need the setting from the environment.
+        setenv("GIT_CONFIG_COUNT", "1", 1)
+        setenv("GIT_CONFIG_KEY_0", "protocol.file.allow", 1)
+        setenv("GIT_CONFIG_VALUE_0", "always", 1)
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent("lgtm-sub-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: root) }
+        let clone = FilePaths.canonical(root.appendingPathComponent("clone").path)
+        try FileManager.default.createDirectory(atPath: clone, withIntermediateDirectories: true)
+        for name in ["lib", "big"] {
+            let sub = root.appendingPathComponent(name).path
+            try await Shell.run(["git", "init", "-q", "-b", "main", sub])
+            try await git(["commit", "-q", "--allow-empty", "-m", name], in: sub)
+        }
+        try await Shell.run(["git", "init", "-q", "-b", "main", clone])
+        for name in ["lib", "big"] {
+            try await git(["submodule", "add", "-q", root.appendingPathComponent(name).path, "deps/\(name)"], in: clone)
+        }
+        try await git(["commit", "-q", "-m", "base"], in: clone)
+        try await git(["submodule", "deinit", "-q", "-f", "deps/big"], in: clone)
+        try FileManager.default.removeItem(atPath: "\(clone)/.git/modules/deps/big")
+        try await git(["branch", "wt"], in: clone)
+
+        let path = try await Worktrees.materialize(.create(path: "\(clone)/.claude/worktrees/wt", branch: "wt", upstream: nil), clone: clone)
+        let status = try await Shell.run(["git", "submodule", "status"], in: path).split(separator: "\n")
+        #expect(status.first { $0.contains("deps/lib") }?.first == " ")
+        #expect(status.first { $0.contains("deps/big") }?.first == "-")
+        let alternates = try String(contentsOfFile: "\(clone)/.git/worktrees/wt/modules/deps/lib/objects/info/alternates", encoding: .utf8)
+        #expect(alternates.contains("\(clone)/.git/modules/deps/lib/objects"))
+    }
+
     private func git(_ args: [String], in directory: String) async throws {
         try await Shell.run(["git", "-c", "user.name=t", "-c", "user.email=t@t"] + args, in: directory)
     }

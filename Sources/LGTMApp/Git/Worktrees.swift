@@ -209,6 +209,7 @@ enum Worktrees {
         } else {
             try await Shell.run(["git", "worktree", "add", path, branch], in: clone)
         }
+        await WorktreeSubmodules.fill(worktree: path, clone: clone)
         return path
     }
 }
