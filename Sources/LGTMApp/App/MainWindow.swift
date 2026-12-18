@@ -25,7 +25,9 @@ struct MainWindow: View {
                     inspector
                         .inspectorColumnWidth(min: 220, ideal: 290, max: 460)
                 }
+                .overlay(alignment: .top) { ToolbarBand() }
         }
+        .toolbarBackgroundVisibility(.hidden, for: .windowToolbar)
         .navigationTitle(AppName.display)
         .frame(minWidth: 1000, minHeight: 560)
         .focusedSceneValue(\.mainWindow, window)
