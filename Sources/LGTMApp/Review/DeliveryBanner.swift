@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// The prominent strip above a review saying where the last send went and what Claude is doing with it.
+/// The status strip above a review saying where the last send went and what Claude is doing with it.
 struct DeliveryBanner: View {
     static let openShortcut = KeyboardShortcut("o", modifiers: [.command, .option])
     static let openShortcutHint = "⌥⌘O"
@@ -11,6 +11,26 @@ struct DeliveryBanner: View {
     @Environment(ClaudeHealthMonitor.self) private var health: ClaudeHealthMonitor?
 
     var body: some View {
+        if case .replied = phase, health?.report?.warning == nil {
+            HStack(spacing: 8) {
+                icon
+                Text(title).font(.callout.weight(.medium))
+                if model.backgroundState == .working {
+                    ProgressView().controlSize(.mini).accessibilityLabel("Claude is still working")
+                        .help("Claude is still working")
+                }
+                Divider().frame(height: 14)
+                actions.buttonStyle(.borderless)
+            }
+            .padding(.horizontal, 12)
+            .padding(.vertical, 6)
+            .glassEffect(.regular, in: .rect(cornerRadius: 14))
+        } else {
+            statusBanner
+        }
+    }
+
+    private var statusBanner: some View {
         HStack(spacing: 10) {
             icon.bannerIcon()
             VStack(alignment: .leading, spacing: 1) {
@@ -56,7 +76,7 @@ struct DeliveryBanner: View {
             case .idle?: "Claude finished in the background"
             case .gone?: "The background session ended"
             }
-        case .replied(let count): count == 1 ? "Claude replied" : "Claude replied \(count) times"
+        case .replied(let count): count == 1 ? "Claude replied" : "\(count) replies from Claude"
         case .failed: "Couldn't deliver the review to Claude"
         }
     }
@@ -79,8 +99,7 @@ struct DeliveryBanner: View {
             if model.backgroundState == .blocked { return "Claude is waiting for input." }
             return "Replies will appear on the comments."
         case .replied:
-            if model.backgroundState == .working { return "Replies are on the comments; Claude is still working." }
-            return "Replies are on the comments."
+            return model.backgroundState == .working ? "Claude is still working." : nil
         }
     }
 
