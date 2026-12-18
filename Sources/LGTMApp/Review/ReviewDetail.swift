@@ -98,6 +98,7 @@ struct ReviewDetail: View {
                         } else if let pr = store.handleablePR(model.target) {
                             HandledBanner(pr: pr)
                         }
+                        if let pr = store.listedPR(model.target), pr.myTurn { MyTurnBanner(pr: pr) }
                     }
                 }
         }

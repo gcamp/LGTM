@@ -3,7 +3,7 @@ import Foundation
 /// The database schema, versioned by `PRAGMA user_version`: migration N moves version N to N + 1.
 /// Forward-only, so never edit one that shipped; add the next.
 enum Schema {
-    static let migrations: [String] = [version1, version2, version3, version4, version5, version6, version7]
+    static let migrations: [String] = [version1, version2, version3, version4, version5, version6, version7, version8]
 
     static func migrate(_ db: Database) throws {
         // Read the version inside the write transaction, so the app and the CLI opening a new file can't both migrate it.
@@ -202,5 +202,14 @@ enum Schema {
         UPDATE snoozes SET blockers = blocker_repo || '#' || blocker_number WHERE blocker_repo IS NOT NULL AND blocker_number IS NOT NULL;
         ALTER TABLE snoozes DROP COLUMN blocker_repo;
         ALTER TABLE snoozes DROP COLUMN blocker_number;
+        """
+
+    /// Awaiting-review PRs the user marked as theirs to move, and the head commit then: a push takes the mark away.
+    private static let version8 = """
+        CREATE TABLE IF NOT EXISTS my_turn_marks (
+            pull_request TEXT PRIMARY KEY,
+            head_oid TEXT,
+            marked_at REAL NOT NULL
+        );
         """
 }

@@ -30,7 +30,8 @@ final class PRPoller {
     /// Until the first poll answers, which takes seconds, the PRs the last one returned.
     private func showCachedPRs() {
         guard store.remotePRs.isEmpty, let cached = LaunchCache.load([RemotePR].self, from: LaunchCache.openPullRequests) else { return }
-        store.remotePRs = HandledReviews.reconcile(cached, records: HandledReviews.load()).prs
+        let handled = HandledReviews.reconcile(cached, records: HandledReviews.load()).prs
+        store.remotePRs = MyTurnMarks.reconcile(handled, records: MyTurnMarks.load()).prs
     }
 
     func refresh() async {
@@ -42,7 +43,7 @@ final class PRPoller {
             LaunchCache.save(fetched, as: LaunchCache.openPullRequests)
             let handled = HandledReviews.apply(to: fetched)
             notifyTransitions(in: handled.prs, reopened: handled.reopened)
-            let open = handled.prs.filter { !store.mergedPRs.contains($0.id) }
+            let open = MyTurnMarks.apply(to: handled.prs).prs.filter { !store.mergedPRs.contains($0.id) }
             store.remotePRs = store.overlayingFreshConversations(store.overlayingPublished(open))
             lastError = nil
             lastRefreshed = .now

@@ -8,6 +8,7 @@ extension RemotePR {
             isDraft: conversation.isDraft, reviewDecision: conversation.reviewDecision, checks: conversation.checksState,
             mergeable: conversation.mergeable, mergeStateStatus: conversation.mergeStateStatus)
         handled = handled && section == .changesRequested
+        myTurn = myTurn && section == .awaitingReview
         hasNoReviewers = conversation.hasNoReviewers
         updatedAt = max(updatedAt, conversation.updatedAt)
         stack = conversation.stack.flatMap { stack in

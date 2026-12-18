@@ -39,6 +39,7 @@ struct RemotePR: Codable, Identifiable, Hashable {
     var headOid: String?
     var changesRequestedAt: Date?   // newest outstanding CHANGES_REQUESTED review
     var handled = false             // user marked the changes-requested review as dealt with
+    var myTurn = false              // user marked an awaiting-review PR as waiting on them
     var baseRef: String?            // branch the PR merges into
     var checksFailed = false        // also set on drafts, whose section hides CI
     var isBehind = false            // the base has commits the branch lacks
@@ -46,7 +47,7 @@ struct RemotePR: Codable, Identifiable, Hashable {
     var hasNoReviewers = false      // no request pending and no review but the author's
     var stack: StackSlot?
 
-    var needsAttention: Bool { section.needsAttention && !handled }
+    var needsAttention: Bool { (section.needsAttention && !handled) || myTurn }
     /// Open for review, but nobody was asked to review it.
     var needsReviewer: Bool { hasNoReviewers && !isDraft }
 }

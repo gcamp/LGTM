@@ -22,11 +22,12 @@ struct Glyph {
 
     static let trial = Glyph(symbol: "laptopcomputer", color: .accentColor)
     static let snoozed = Glyph(symbol: "moon.zzz", color: .indigo)
+    static let myTurn = Glyph(symbol: "hand.raised.fill", color: .purple)
 
     init(item: ProjectItem) {
         switch item {
         case .trial: self = .trial
-        case .pullRequest(let pr): self.init(section: pr.section)
+        case .pullRequest(let pr): self = pr.myTurn ? .myTurn : Glyph(section: pr.section)
         }
     }
 }
@@ -45,6 +46,7 @@ extension Glyph {
         case .changesRequested: self.init(section: .changesRequested)
         case .handled: self.init(symbol: "checkmark.circle", color: .secondary)
         case .awaitingReview: self.init(section: .awaitingReview)
+        case .myTurn: self = .myTurn
         case .readyToMerge: self.init(section: .readyToMerge)
         case .snoozed: self = .snoozed
         }

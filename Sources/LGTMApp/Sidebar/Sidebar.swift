@@ -189,6 +189,12 @@ struct Sidebar: View {
             Button(action.title, systemImage: action.symbol) { store.toggleHandled(handleable) }
             Divider()
         }
+        let markable = reviews.compactMap(store.markablePR)
+        if !markable.isEmpty, markable.count == items.count {
+            let action = MyTurnAction(prs: markable)
+            Button(action.title, systemImage: action.symbol) { store.toggleMyTurn(markable) }
+            Divider()
+        }
         let threads = reviews.flatMap(store.rowNotifications)
         if !threads.isEmpty, reviews.count == items.count {
             Button(threads.count == 1 ? "Mark Notification as Done" : "Mark \(threads.count) Notifications as Done", systemImage: "checkmark") {

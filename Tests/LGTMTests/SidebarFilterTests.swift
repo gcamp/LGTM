@@ -24,6 +24,13 @@ struct SidebarFilterTests {
         #expect(SidebarFilter(rawValue: "").isActive == false)
     }
 
+    @Test func storesNeedsMeByName() {
+        #expect(SidebarFilter(statuses: SidebarStatus.needsMe).rawValue == "needsMe")
+        // Saved before My Turn joined the preset.
+        #expect(SidebarFilter(rawValue: "notReviewed,newCommits,ciFailing,changesRequested,readyToMerge").isNeedsMe)
+        #expect(!SidebarFilter(rawValue: "ciFailing,readyToMerge").isNeedsMe)
+    }
+
     @Test func hidesEmptyProjectsButKeepsTheSelection() {
         let failing = ProjectItem.pullRequest(pr(.ciFailing, number: 1))
         let waiting = ProjectItem.pullRequest(pr(.awaitingReview, number: 2))

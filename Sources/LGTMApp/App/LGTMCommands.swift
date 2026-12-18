@@ -152,6 +152,12 @@ struct LGTMCommands: Commands {
         }
         .keyboardShortcut("h", modifiers: [.command, .shift])
         .disabled(handleable == nil)
+        let markable = window?.isPresenting == false ? model.flatMap { store.markablePR($0.target) } : nil
+        Button(markable.map { MyTurnAction(prs: [$0]).title } ?? "Mark as My Turn") {
+            if let markable { store.toggleMyTurn([markable]) }
+        }
+        .keyboardShortcut("y", modifiers: [.command, .shift])
+        .disabled(markable == nil)
         let snoozable = window?.isPresenting == false && store.snoozePrompt == nil && ownsReview ? model?.target : nil
         Button("Snooze…") { if let snoozable { store.snoozePrompt = SnoozePrompt(targets: [snoozable]) } }
             .keyboardShortcut("s", modifiers: [.command, .option])

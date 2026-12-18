@@ -20,6 +20,7 @@ struct MenuContentView: View {
                 VStack(alignment: .leading, spacing: 8) {
                     if showsInbox { InboxMenuSection(open: openNotification) }
                     toReviewSection
+                    myTurnSection
                     ForEach(Self.githubSections, id: \.self) { section in
                         githubSection(section)
                     }
@@ -67,10 +68,22 @@ struct MenuContentView: View {
         }
     }
 
+    /// Awaiting-review PRs the user marked as theirs to move; snoozed ones stay under Awaiting review.
+    @ViewBuilder
+    private var myTurnSection: some View {
+        let prs = store.remotePRs.filter { $0.myTurn && !store.isSnoozed($0.target) }
+        if !prs.isEmpty {
+            SectionHeader(title: "My turn", count: prs.count)
+            ForEach(prs) { pr in
+                githubRow(pr)
+            }
+        }
+    }
+
     /// Handled changes-requested PRs, then snoozed ones, sit dimmed under their own sub-headers at the bottom of the section.
     @ViewBuilder
     private func githubSection(_ section: PRSection) -> some View {
-        let prs = store.remotePRs.filter { $0.section == section }
+        let prs = store.remotePRs.filter { $0.section == section && !($0.myTurn && !store.isSnoozed($0.target)) }
         let snoozed = prs.filter { store.isSnoozed($0.target) }
         let handled = prs.filter { $0.handled && !store.isSnoozed($0.target) }
         if !prs.isEmpty {
@@ -97,16 +110,24 @@ struct MenuContentView: View {
 
     private func githubRow(_ pr: RemotePR) -> some View {
         PRRow(
-            glyph: store.isSnoozed(pr.target) ? .snoozed : Glyph(section: pr.section), title: pr.title, repo: pr.shortRepo,
+            glyph: store.isSnoozed(pr.target) ? .snoozed : Glyph(item: .pullRequest(pr)), title: pr.title, repo: pr.shortRepo,
             branch: pr.headRef, date: pr.updatedAt, hasConflicts: pr.hasConflicts,
-            isDimmed: pr.handled || store.isSnoozed(pr.target), handledToggle: handledToggle(for: pr),
+            isDimmed: pr.handled || store.isSnoozed(pr.target), markToggle: markToggle(for: pr),
             target: pr.target
         ) { open(pr.url) }
     }
 
-    private func handledToggle(for pr: RemotePR) -> HandledToggle? {
-        guard pr.section == .changesRequested else { return nil }
-        return HandledToggle(action: HandledAction(prs: [pr])) { store.toggleHandled([pr]) }
+    private func markToggle(for pr: RemotePR) -> MarkToggle? {
+        switch pr.section {
+        case .changesRequested:
+            let action = HandledAction(prs: [pr])
+            return MarkToggle(title: action.title, symbol: action.symbol) { store.toggleHandled([pr]) }
+        case .awaitingReview:
+            let action = MyTurnAction(prs: [pr])
+            return MarkToggle(title: action.title, symbol: action.symbol) { store.toggleMyTurn([pr]) }
+        case .draft, .ciFailing, .readyToMerge:
+            return nil
+        }
     }
 
     private var footer: some View {
@@ -183,13 +204,11 @@ private struct SectionHeader: View {
     }
 }
 
-/// The handled action on a changes-requested row.
-private struct HandledToggle {
-    let action: HandledAction
+/// A row's mark: Handled on a changes-requested PR, My Turn on an awaiting-review one.
+private struct MarkToggle {
+    let title: String
+    let symbol: String
     let toggle: () -> Void
-
-    var title: String { action.title }
-    var symbol: String { action.symbol }
 }
 
 private struct PRRow: View {
@@ -203,7 +222,7 @@ private struct PRRow: View {
     var hasConflicts = false
     var browserURL: URL?
     var isDimmed = false
-    var handledToggle: HandledToggle?
+    var markToggle: MarkToggle?
     var target: ReviewTarget?
     let action: () -> Void
 
@@ -255,11 +274,11 @@ private struct PRRow: View {
                     .buttonStyle(.borderless)
                     .help("Open on GitHub")
             }
-            if let handledToggle {
-                Button(handledToggle.title, systemImage: handledToggle.symbol, action: handledToggle.toggle)
+            if let markToggle {
+                Button(markToggle.title, systemImage: markToggle.symbol, action: markToggle.toggle)
                     .labelStyle(.iconOnly)
                     .buttonStyle(.borderless)
-                    .help(handledToggle.title)
+                    .help(markToggle.title)
                     .revealed(isHovered)
             }
         }
@@ -272,8 +291,8 @@ private struct PRRow: View {
         .onHover { isHovered = $0 }
         .onTapGesture(perform: action)
         .contextMenu {
-            if let handledToggle {
-                Button(handledToggle.title, systemImage: handledToggle.symbol, action: handledToggle.toggle)
+            if let markToggle {
+                Button(markToggle.title, systemImage: markToggle.symbol, action: markToggle.toggle)
             }
             if let target {
                 Divider()

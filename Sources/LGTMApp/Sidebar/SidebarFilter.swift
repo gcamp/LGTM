@@ -3,7 +3,7 @@ import SwiftUI
 /// A status the sidebar can filter reviews and PRs by.
 enum SidebarStatus: String, CaseIterable, Hashable {
     case unread, notReviewed, waitingOnClaude, newCommits, quickActionRunning, draft, ciFailing, changesRequested, handled,
-         awaitingReview, readyToMerge, snoozed
+         awaitingReview, myTurn, readyToMerge, snoozed
 
     var title: String {
         switch self {
@@ -17,13 +17,14 @@ enum SidebarStatus: String, CaseIterable, Hashable {
         case .changesRequested: "Changes Requested"
         case .handled: "Handled"
         case .awaitingReview: "Awaiting Review"
+        case .myTurn: "My Turn"
         case .readyToMerge: "Ready to Merge"
         case .snoozed: "Snoozed"
         }
     }
 
     /// The Needs Me preset: reviews to do and PRs waiting on the user.
-    static let needsMe: Set<SidebarStatus> = [.notReviewed, .newCommits, .ciFailing, .changesRequested, .readyToMerge]
+    static let needsMe: Set<SidebarStatus> = [.notReviewed, .newCommits, .ciFailing, .changesRequested, .myTurn, .readyToMerge]
 
     /// Every status an item has; a draft PR carries both `.draft` and its review status. A snoozed item is only snoozed,
     /// and `.unread` (an unread GitHub notification on its row) goes with any of them.
@@ -40,7 +41,7 @@ enum SidebarStatus: String, CaseIterable, Hashable {
                 switch pr.section {
                 case .ciFailing: statuses.insert(.ciFailing)
                 case .changesRequested: statuses.insert(.changesRequested)
-                case .awaitingReview: statuses.insert(.awaitingReview)
+                case .awaitingReview: statuses.insert(pr.myTurn ? .myTurn : .awaitingReview)
                 case .readyToMerge: statuses.insert(.readyToMerge)
                 case .draft: break
                 }
@@ -57,9 +58,11 @@ enum SidebarStatus: String, CaseIterable, Hashable {
     }
 }
 
-/// The sidebar's status filter, OR-combined; empty shows everything. Stored in @AppStorage as comma-separated names.
+/// The sidebar's status filter, OR-combined; empty shows everything. Stored in @AppStorage as comma-separated names,
+/// or "needsMe" for the preset so it keeps up as statuses join it.
 struct SidebarFilter: RawRepresentable, Equatable {
     static let storageKey = "sidebarFilter"
+    private static let needsMeRawValue = "needsMe"
     var statuses: Set<SidebarStatus> = []
 
     init(statuses: Set<SidebarStatus> = []) {
@@ -68,10 +71,15 @@ struct SidebarFilter: RawRepresentable, Equatable {
 
     init(rawValue: String) {
         statuses = Set(rawValue.split(separator: ",").compactMap { SidebarStatus(rawValue: String($0)) })
+        // The preset was stored as its statuses before My Turn joined it.
+        if rawValue == Self.needsMeRawValue || statuses == SidebarStatus.needsMe.subtracting([.myTurn]) {
+            statuses = SidebarStatus.needsMe
+        }
     }
 
     var rawValue: String {
-        SidebarStatus.allCases.filter(statuses.contains).map(\.rawValue).joined(separator: ",")
+        if isNeedsMe { return Self.needsMeRawValue }
+        return SidebarStatus.allCases.filter(statuses.contains).map(\.rawValue).joined(separator: ",")
     }
 
     var isActive: Bool { !statuses.isEmpty }
@@ -267,7 +275,7 @@ struct SidebarFilterPopover: View {
     let counts: SidebarStatusCounts
 
     private static let clusters: [(title: String, statuses: [SidebarStatus])] = [
-        ("You", [.unread, .notReviewed, .newCommits, .ciFailing, .changesRequested, .readyToMerge]),
+        ("You", [.unread, .notReviewed, .newCommits, .ciFailing, .changesRequested, .myTurn, .readyToMerge]),
         ("Claude", [.waitingOnClaude, .quickActionRunning]),
         ("Others", [.draft, .awaitingReview, .handled, .snoozed]),
     ]

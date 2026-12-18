@@ -40,12 +40,13 @@ enum ProjectDebug {
     private static func printPullRequests() async {
         do {
             let fetched = try await GitHubClient.fetchOpenPRs()
-            let prs = HandledReviews.reconcile(fetched, records: HandledReviews.load()).prs
+            let handled = HandledReviews.reconcile(fetched, records: HandledReviews.load()).prs
+            let prs = MyTurnMarks.reconcile(handled, records: MyTurnMarks.load()).prs
             for section in PRSection.allCases {
                 let matching = prs.filter { $0.section == section }
                 print("\(section.title): \(matching.count)")
                 for pr in matching {
-                    print("  \(pr.id)\(pr.hasConflicts ? " [conflicts]" : "")\(handledDetail(pr)) \(pr.title)")
+                    print("  \(pr.id)\(pr.hasConflicts ? " [conflicts]" : "")\(handledDetail(pr))\(pr.myTurn ? " [my turn]" : "") \(pr.title)")
                 }
             }
         } catch {

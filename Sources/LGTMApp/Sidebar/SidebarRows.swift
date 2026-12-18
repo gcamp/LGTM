@@ -333,6 +333,13 @@ struct ItemRow: View {
                     .buttonStyle(.borderless)
                     .help(action.title)
                     .revealed(isHovered)
+            } else if let pr = store.markablePR(item.target) {
+                let action = MyTurnAction(prs: [pr])
+                Button(action.title, systemImage: action.symbol) { store.toggleMyTurn([pr]) }
+                    .labelStyle(.iconOnly)
+                    .buttonStyle(.borderless)
+                    .help(action.title)
+                    .revealed(isHovered)
             }
             SnoozeHoverButton(target: item.target, isHovered: isHovered)
         }
@@ -357,8 +364,8 @@ struct ItemRow: View {
     @ViewBuilder private var statusLabel: some View {
         if case .pullRequest(let pr) = item, pr.section != .draft {
             HStack(spacing: 4) {
-                Text(pr.handled ? "\(pr.section.title), handled" : pr.section.title)
-                    .foregroundStyle(.status(pr.needsAttention ? Glyph(section: pr.section).color : .secondary))
+                Text(pr.myTurn ? "My turn" : pr.handled ? "\(pr.section.title), handled" : pr.section.title)
+                    .foregroundStyle(.status(pr.needsAttention ? Glyph(item: item).color : .secondary))
                 if pr.hasConflicts {
                     GlyphImage(Octicon.gitMerge.symbol).foregroundStyle(.status(.orange)).help("Merge conflicts")
                 }
