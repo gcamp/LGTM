@@ -94,6 +94,22 @@ struct QuickActionTests {
         #expect(text.contains("## Task\n\nRename the flag."))
     }
 
+    @Test func smartPublishPromptListsEveryPRAndTheInstructions() {
+        var stacked = pr
+        stacked.number = 16318
+        stacked.url = URL(string: "https://github.com/Acme/widgetLib/pull/16318")!
+        stacked.headRef = "gcamp/get-only-2"
+        stacked.baseRef = "gcamp/get-only"
+        let prompt = SmartPublishPrompt(pullRequests: [pr, stacked])
+        let text = prompt.text(instructions: "  Mention the rollout.  ")
+        #expect(text.hasPrefix("Smart Publish from LGTM: the user just published these 2 PRs together."))
+        #expect(text.contains("- Acme/widgetLib#16318 https://github.com/Acme/widgetLib/pull/16318 “Drop legacy endpoints”: `gcamp/get-only-2` into `gcamp/get-only`"))
+        #expect(text.contains("gh pr edit <number> -R <owner/repo> --body-file"))
+        #expect(text.hasSuffix("\n\nMention the rollout."))
+        #expect(!prompt.text().contains("## The user's instructions"))
+        #expect(!QuickAction.smartPublish.isAvailable(for: .pullRequest(pr), inProject: true))
+    }
+
     @Test func parsesReviewFeedbackAndDropsResolvedThreads() throws {
         let json = """
             {"data":{"repository":{"pullRequest":{

@@ -39,7 +39,7 @@ final class MainWindowState {
     /// Publishes several reviews one after another; what failed or only partly worked shows once all are done.
     func publish(_ targets: [ReviewTarget], hub: ReviewHub, poller: PRPoller) {
         Task {
-            let problems = await hub.publish(targets)
+            let problems = await hub.publish(targets).problems
             if !problems.isEmpty { publishWarning = problems.joined(separator: "\n\n") }
             await poller.refresh()
         }

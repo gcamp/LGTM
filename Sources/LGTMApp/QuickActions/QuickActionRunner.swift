@@ -220,6 +220,50 @@ final class QuickActionRunner {
         return run
     }
 
+    /// Publishes `targets`, then starts a session that links their PRs to each other; returns what went wrong.
+    func smartPublish(_ targets: [ReviewTarget], instructions: String, hub: ReviewHub) async -> [String] {
+        let outcome = await hub.publish(targets)
+        var problems = outcome.problems
+        guard outcome.published.count > 1 else {
+            problems.append("Claude didn't start: fewer than two PRs were published, so there is nothing to link.")
+            return problems
+        }
+        do {
+            try await startSmartPublish(outcome.published, instructions: instructions)
+        } catch {
+            problems.append("Claude didn't start: \(error.userMessage)")
+        }
+        return problems
+    }
+
+    /// Runs in the clone of the first repo found; Claude edits the PRs through `gh` and leaves the checkout alone.
+    private func startSmartPublish(_ prs: [RemotePR], instructions: String) async throws {
+        let clone = try await Self.clone(ofAny: prs)
+        let owner = prs.first { activeRun(for: $0.target) == nil } ?? prs[0]
+        let title = prs.map(\.title).joined(separator: " · ")
+        let started = try await (agentApp ?? AgentApp.preferred).start(
+            message: SmartPublishPrompt(pullRequests: prs).text(instructions: instructions), worktree: clone,
+            branch: owner.headRef, clone: clone, name: "\(QuickAction.smartPublish.title): \(title)", model: model)
+        let project = projects.project(forPullRequest: owner.id)
+        if let project, let sessionId = started.sessionId {
+            projects.addSession(sessionId, to: project.id)
+        }
+        let run = QuickActionRun(
+            jobId: started.jobId, sessionId: started.sessionId, action: .smartPublish, target: owner.target, title: title,
+            url: owner.url, directory: clone, sessionDirectory: started.directory, projectId: project?.id, startedAt: .now,
+            phase: .working, app: started.app)
+        runs = Array((runs + [run]).suffix(Self.keptRuns))
+        save()
+        startPolling()
+    }
+
+    @concurrent private static func clone(ofAny prs: [RemotePR]) async throws -> String {
+        for repo in prs.map(\.repo) {
+            if let found = RepoLocator.clone(of: repo) { return FilePaths.canonical(found) }
+        }
+        throw QuickActionError.noClone(prs.map(\.repo).joined(separator: " or "))
+    }
+
     private func brief(of project: Project) -> ProjectBrief {
         let url = projects.notesURL(for: project.id)
         let notes = (try? String(contentsOf: url, encoding: .utf8)) ?? ""

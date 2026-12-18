@@ -9,6 +9,7 @@ struct Sidebar: View {
     @Environment(InboxPoller.self) private var inbox
     @Environment(QuickActionRunner.self) private var quickActions
     @Environment(PRPoller.self) private var poller
+    @Environment(\.openWindow) private var openWindow
     @Binding var selection: Set<SidebarSelection>
     let window: MainWindowState
     @AppStorage(SidebarFilter.storageKey) private var filter = SidebarFilter()
@@ -211,6 +212,10 @@ struct Sidebar: View {
                 window.publish(reviews, hub: hub, poller: poller)
             }
             .disabled(!hub.publishing.isDisjoint(with: reviews))
+            if reviews.count > 1 {
+                Button("Smart Publish…", systemImage: QuickAction.smartPublish.symbol) { smartPublish(reviews) }
+                    .disabled(!hub.publishing.isDisjoint(with: reviews))
+            }
             Divider()
         }
         if !reviews.isEmpty, reviews.count == items.count {
@@ -238,6 +243,11 @@ struct Sidebar: View {
         } else {
             store.inboxItems(ids).forEach { inbox.openInBrowser($0) }
         }
+    }
+
+    private func smartPublish(_ targets: [ReviewTarget]) {
+        openWindow(id: SmartPublishWindow.id, value: SmartPublishRequest(targets: hub.inSidebarOrder(targets)))
+        NSApp.activate()
     }
 
     @ViewBuilder private func quickActions(for target: ReviewTarget) -> some View {

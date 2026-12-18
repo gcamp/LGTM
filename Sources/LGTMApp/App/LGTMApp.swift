@@ -170,6 +170,21 @@ struct LGTM: App {
         .defaultLaunchBehavior(.suppressed)
         .restorationBehavior(.disabled)
 
+        WindowGroup(QuickAction.smartPublish.title, id: SmartPublishWindow.id, for: SmartPublishRequest.self) { $request in
+            if let request {
+                SmartPublishWindow(request: request)
+                    .environment(store)
+                    .environment(hub)
+                    .environment(poller)
+                    .environment(quickActions)
+                    .onAppear { dockPresence.windowOpened(request.id) }
+                    .onDisappear { dockPresence.windowClosed(request.id) }
+            }
+        }
+        .windowResizability(.contentSize)
+        .defaultLaunchBehavior(.suppressed)
+        .restorationBehavior(.disabled)
+
         Settings {
             SettingsView()
                 .environment(claudeHealth)

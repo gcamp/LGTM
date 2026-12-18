@@ -327,26 +327,32 @@ final class ReviewHub {
         return inSidebarOrder(targets)
     }
 
-    /// Publishes each in sidebar order; returns why any failed or only partly worked.
-    func publish(_ targets: [ReviewTarget]) async -> [String] {
+    /// What a batch publish opened, and why any item failed or only partly worked.
+    struct PublishOutcome {
+        var published: [RemotePR] = []
+        var problems: [String] = []
+    }
+
+    /// Publishes each in sidebar order.
+    func publish(_ targets: [ReviewTarget]) async -> PublishOutcome {
         let targets = inSidebarOrder(targets.filter { !publishing.contains($0) })
         publishing.formUnion(targets)
         defer { publishing.subtract(targets) }
-        var problems: [String] = []
+        var outcome = PublishOutcome()
         for target in targets {
             let model = model(for: target)
             guard let (url, warning) = await model.publish(), let context = model.context else {
                 let title = store.sidebarItem(target)?.title ?? target.storageKey
-                problems.append("\(title): \(model.errorMessage ?? "not published")")
+                outcome.problems.append("\(title): \(model.errorMessage ?? "not published")")
                 continue
             }
-            _ = published(target, context: context, at: url)
-            if let warning { problems.append(warning) }
+            if let pr = published(target, context: context, at: url) { outcome.published.append(pr) }
+            if let warning { outcome.problems.append(warning) }
         }
-        return problems
+        return outcome
     }
 
-    private func inSidebarOrder(_ targets: [ReviewTarget]) -> [ReviewTarget] {
+    func inSidebarOrder(_ targets: [ReviewTarget]) -> [ReviewTarget] {
         let order = sidebarOrder
         return targets.sorted { (order.firstIndex(of: $0) ?? .max) < (order.firstIndex(of: $1) ?? .max) }
     }

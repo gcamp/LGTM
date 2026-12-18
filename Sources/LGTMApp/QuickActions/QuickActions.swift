@@ -3,6 +3,8 @@ import Foundation
 /// A one-click job that starts a new background Claude session on a PR or trial.
 enum QuickAction: String, Codable, CaseIterable, Identifiable, Sendable {
     case fixCI, addressReviews, updateBase, deploy, continueProject, custom
+    /// Publishes several trials or drafts, then links their PRs to each other; started from the sidebar, never this menu.
+    case smartPublish
 
     var id: String { rawValue }
 
@@ -14,6 +16,7 @@ enum QuickAction: String, Codable, CaseIterable, Identifiable, Sendable {
         case .deploy: "Deploy"
         case .continueProject: "Continue Project"
         case .custom: "Custom Prompt"
+        case .smartPublish: "Smart Publish"
         }
     }
 
@@ -28,6 +31,7 @@ enum QuickAction: String, Codable, CaseIterable, Identifiable, Sendable {
         case .deploy: "paperplane"
         case .continueProject: "folder"
         case .custom: "text.cursor"
+        case .smartPublish: "link"
         }
     }
 
@@ -39,6 +43,7 @@ enum QuickAction: String, Codable, CaseIterable, Identifiable, Sendable {
         case .deploy: "Deploying…"
         case .continueProject: "Continuing the project…"
         case .custom: "Running a custom prompt…"
+        case .smartPublish: "Linking the published PRs…"
         }
     }
 
@@ -53,6 +58,7 @@ enum QuickAction: String, Codable, CaseIterable, Identifiable, Sendable {
         case .deploy: subject.pullRequest.map { !$0.isDraft } ?? false
         case .continueProject: inProject
         case .custom: true
+        case .smartPublish: false
         }
     }
 }
@@ -285,7 +291,7 @@ struct QuickActionPrompt: Hashable, Sendable {
                 """
         case .continueProject:
             return "Continue this project's work, starting from its notes. The user's instructions:\n\n\(instructions)"
-        case .custom:
+        case .custom, .smartPublish:
             return instructions
         }
     }
