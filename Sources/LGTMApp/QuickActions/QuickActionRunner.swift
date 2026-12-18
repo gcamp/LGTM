@@ -34,7 +34,6 @@ struct QuickActionRun: AgentOwned, Codable, Hashable, Identifiable, Sendable {
     var dismissed: Bool?
     /// The app running the session, whose thread id `jobId` is for T3; nil for runs recorded before T3, all Claude.
     var app: AgentApp? = nil
-    var verification: FeedbackSnapshot? = nil
 
     var isActive: Bool { phase == .working || phase == .blocked }
 
@@ -210,13 +209,10 @@ final class QuickActionRunner {
         if let project, let sessionId = started.sessionId {
             projects.addSession(sessionId, to: project.id)
         }
-        var run = QuickActionRun(
+        let run = QuickActionRun(
             jobId: started.jobId, sessionId: started.sessionId, action: plan.action, target: target, title: plan.subject.title,
             url: plan.subject.url, directory: directory, sessionDirectory: started.directory, projectId: project?.id,
             startedAt: .now, phase: .working, app: started.app)
-        if case .feedback(let feedback) = plan.prompt.details, !feedback.isEmpty {
-            run.verification = FeedbackSnapshot(feedback, head: plan.subject.pullRequest?.headOid)
-        }
         runs = Array((runs + [run]).suffix(Self.keptRuns))
         launches[target] = nil
         save()
@@ -326,12 +322,6 @@ final class QuickActionRunner {
     private func notify(_ run: QuickActionRun) {
         guard run.phase != .working else { return }
         Notifier.post(title: run.statusTitle, body: run.title, url: run.url, kind: .quickActionFinished)
-    }
-
-    func toggleVerification(job: String, index: Int) {
-        guard let i = runs.firstIndex(where: { $0.jobId == job }) else { return }
-        runs[i].verification?.toggle(index)
-        save()
     }
 
     private func save() {

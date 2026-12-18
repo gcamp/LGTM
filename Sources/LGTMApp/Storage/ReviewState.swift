@@ -16,7 +16,6 @@ struct ReviewComment: Codable, Hashable, Identifiable, Sendable {
     var shortId: String?        // "c1", stable for the life of the review; Claude replies to it
     var sentAt: Date?           // nil while the comment waits for the next Send
     var resolved: Bool?
-    var sentHead: String?
 
     var isSent: Bool { sentAt != nil }
     var isResolved: Bool { resolved == true }
