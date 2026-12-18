@@ -84,7 +84,8 @@ textarea:focus, input:focus { outline: 2px solid var(--focus); outline-offset: -
 
 /* MARK: Header, as GitHub's Overview: title and pencil, state pill, author and branches */
 
-#pr-header { padding: 24px 0 16px; margin-bottom: 16px; border-bottom: 1px solid var(--border); }
+/* The banner inset already includes space below the bar. */
+#pr-header { padding: max(0px, 24px - var(--banner-inset, 0px)) 0 16px; margin-bottom: 16px; border-bottom: 1px solid var(--border); }
 #pr-header:empty { display: none; }
 body.view-conversation #pr-header { border-bottom: none; margin-bottom: 0; padding-bottom: 0; }
 body.view-conversation #pr-header .h-meta { padding-bottom: 16px; border-bottom: 1px solid var(--border); }
