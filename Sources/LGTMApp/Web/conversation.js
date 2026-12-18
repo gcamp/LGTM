@@ -596,8 +596,11 @@ function metaItemHTML(item, hasNext) {
   const text = item.avatar ? `<b>${escapeHTML(item.text)}</b>` : escapeHTML(item.text);
   const link = item.linkTitle && item.linkAction
     ? `<button class="link" data-action="${escapeHTML(item.linkAction)}">${escapeHTML(item.linkTitle)}</button>` : "";
-  const content = item.url && safeURL(item.url) ? `<a class="text" href="${escapeHTML(item.url)}">${text}</a>` : `<span class="text">${text}</span>`;
-  return `<span class="${classes}" title="${escapeHTML(item.text)}">${avatar}${content}${link}${sep}</span>`;
+  const content = item.parts
+    ? `<span class="text">${item.parts.map((part) => part.url && safeURL(part.url)
+      ? `<a href="${escapeHTML(part.url)}">${escapeHTML(part.text)}</a>` : escapeHTML(part.text)).join("")}</span>`
+    : item.url && safeURL(item.url) ? `<a class="text" href="${escapeHTML(item.url)}">${text}</a>` : `<span class="text">${text}</span>`;
+  return `<span class="${classes}" title="${escapeHTML(item.hover || item.text)}">${avatar}${content}${link}${sep}</span>`;
 }
 
 function copyText(element) {

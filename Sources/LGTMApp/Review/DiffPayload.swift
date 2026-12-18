@@ -74,8 +74,16 @@ struct DiffThreads: Encodable, Equatable {
 /// The title, description and metadata shown above the diff.
 struct DiffHeader: Encodable, Equatable {
     struct Item: Encodable, Equatable {
+        /// A piece of `parts`, linked when it has a URL.
+        struct Part: Encodable, Equatable {
+            var text: String
+            var url: String?
+        }
+
         var text: String
         var url: String?
+        var parts: [Part]?      // shown instead of `text`, to link only some words
+        var hover: String?      // the tooltip, when it should say more than `text`
         var tone: String?       // "live" adds a green dot
         var linkTitle: String?  // a link after the text, posting `linkAction`
         var linkAction: String?

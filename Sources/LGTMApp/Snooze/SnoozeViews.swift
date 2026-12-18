@@ -6,11 +6,15 @@ extension AppStore {
         Set(snoozes.filter(\.value.isActive).keys.compactMap(ReviewTarget.init(snoozeKey:)))
     }
 
-    /// The review header's snooze line, whose link opens the snooze sheet.
+    /// The review header's snooze line, whose link opens the snooze sheet. Each blocking PR links to it; the note shows
+    /// on hover.
     func snoozeHeaderItem(for target: ReviewTarget) -> DiffHeader.Item {
         guard let record = snooze(for: target) else { return .init(text: "", linkTitle: "Snooze…", linkAction: "snooze") }
-        let note = record.note.map { " — \($0)" } ?? ""
-        return .init(text: "Snoozed \(SnoozeFormat.wakeLabel(record, now: .now))\(note)", linkTitle: "Change", linkAction: "snooze")
+        let parts = SnoozeFormat.headerParts(record, now: .now)
+        let hover = ["Snoozed \(record.snoozedAt.formatted(.relative(presentation: .named)))", record.note].compactMap(\.self)
+        return .init(
+            text: parts.map(\.text).joined(), parts: parts, hover: hover.joined(separator: "\n"), linkTitle: "Change",
+            linkAction: "snooze")
     }
 
     /// The repo a bare `repo#n` or `#n` blocker resolves against: the PR's own, or a trial's mirrored draft.

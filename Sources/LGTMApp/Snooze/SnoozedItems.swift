@@ -161,6 +161,19 @@ enum SnoozeFormat {
         return "until \(time(until, now: now, calendar: calendar))"
     }
 
+    /// "Snoozed until infra#1 and web#2 merge", every blocking PR named and linked, unlike the row's short label.
+    static func headerParts(_ record: SnoozeRecord, now: Date) -> [DiffHeader.Item.Part] {
+        let blockers = record.blockers
+        guard !blockers.isEmpty else { return [.init(text: "Snoozed \(wakeLabel(record, now: now))")] }
+        var parts: [DiffHeader.Item.Part] = [.init(text: "Snoozed until ")]
+        for (index, blocker) in blockers.enumerated() {
+            if index > 0 { parts.append(.init(text: index == blockers.count - 1 ? " and " : ", ")) }
+            parts.append(.init(text: blocker.label, url: "https://github.com/\(blocker.repo)/pull/\(blocker.number)"))
+        }
+        parts.append(.init(text: blockers.count == 1 ? " merges" : " merge"))
+        return parts
+    }
+
     /// The labels around the time are English, so the time is too, in the region's style.
     private static func englishLocale(_ locale: Locale) -> Locale {
         locale.language.languageCode == .english ? locale : Locale(languageCode: .english, languageRegion: locale.region)
