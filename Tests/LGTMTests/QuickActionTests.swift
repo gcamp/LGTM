@@ -255,6 +255,21 @@ struct QuickActionTests {
     }
 
     /// On a throwaway repo: a foreign dirty worktree on the PR branch gets an lgtm/ worktree tracking origin.
+    @Test func automaticCleanupRequiresConfirmedClosureAndExclusiveBranch() {
+        func head(_ state: String, branch: String = "fix", fork: Bool = false, open: Int = 0) -> String? {
+            let response = ClosedPRCleanup(repository: .init(
+                pullRequest: .init(state: state, headRefName: branch, headRefOid: "abc", isCrossRepository: fork),
+                pullRequests: .init(totalCount: open)))
+            return response.confirmedHead(branch: "fix")
+        }
+        #expect(head("MERGED") == "abc")
+        #expect(head("CLOSED") == "abc")
+        #expect(head("OPEN") == nil)
+        #expect(head("MERGED", open: 1) == nil)
+        #expect(head("CLOSED", fork: true) == nil)
+        #expect(head("MERGED", branch: "renamed") == nil)
+    }
+
     @Test func cleanupRechecksFilesAndKeepsBranches() async throws {
         let root = FileManager.default.temporaryDirectory.appendingPathComponent("cleanup-\(UUID().uuidString)")
         defer { try? FileManager.default.removeItem(at: root) }
@@ -286,7 +301,11 @@ struct QuickActionTests {
         try await git(["worktree", "add", "-qb", "other", other], in: clone)
         let (batch, _) = await CleanupWorktree.scan([clone])
         #expect(batch.count == 2)
-        let skipped = await CleanupWorktree.remove(batch) { $0.id == other }
+        let mismatch = await CleanupWorktree.remove([row], requiredHead: "wrong") { _ in false }
+        #expect(mismatch.count == 1)
+        #expect(FileManager.default.fileExists(atPath: own))
+        let head = try await Shell.run(["git", "rev-parse", "HEAD"], in: own).trimmingCharacters(in: .whitespacesAndNewlines)
+        let skipped = await CleanupWorktree.remove(batch, requiredHead: head) { $0.id == other }
         #expect(skipped.count == 1)
         #expect(FileManager.default.fileExists(atPath: other))
         #expect(!FileManager.default.fileExists(atPath: own))

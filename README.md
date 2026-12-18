@@ -13,7 +13,9 @@ that share notes across sessions.
 - **Projects**: trials, PRs and sessions grouped by the work they belong to, with a shared `NOTES.md`.
 - **Quick actions**: "Address review comments" and "Fix CI" start a background Claude session in a worktree.
 - **Cleanup**: File → Show Cleanup scans known repositories for LGTM worktrees, sorted by disk usage. Inspect them
-  in Finder or confirm removal of a clean checkout. Branches and commits stay intact.
+  in Finder or confirm removal of a clean checkout. When a listed PR disappears, LGTM confirms closure or merge
+  with GitHub and automatically removes eligible LGTM worktrees at the final PR commit, keeping local branches.
+  Merges through LGTM follow the merge sheet’s separate worktree and branch removal choice.
 - **Merge**: merge or enable auto-merge with the repo's settings, then remove the worktrees LGTM made for the PR.
 - **Stacks**: a stacked PR shows its place in the stack ("2/3") in the sidebar and its header, whose menu opens the
   stack's other PRs. Merging one merges the open PRs below it too, all or none, through GitHub's stack merge.

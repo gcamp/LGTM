@@ -95,6 +95,16 @@ struct LGTM: App {
             MainWindowOpener.open()
             return true
         }
+        if !isDebugRun {
+            poller.onLeftOpenList = { prs in
+                Task {
+                    for pr in prs {
+                        do { try await ClosedPRCleanup.clean(pr, store: store, hub: hub, runner: quickActions) }
+                        catch { NSLog("LGTM: couldn't check cleanup for \(pr.id): \(error)") }
+                    }
+                }
+            }
+        }
         poller.start()
         inbox.start()
         trialStore.start()

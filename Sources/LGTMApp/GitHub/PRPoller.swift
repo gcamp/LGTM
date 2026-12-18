@@ -12,6 +12,7 @@ final class PRPoller {
 
     /// Called after each successful poll, e.g. to look up the sessions behind new PRs.
     @ObservationIgnored var onRefreshed: (@MainActor () -> Void)?
+    @ObservationIgnored var onLeftOpenList: (@MainActor ([RemotePR]) -> Void)?
     @ObservationIgnored private let store: AppStore
     @ObservationIgnored private var loop: Task<Void, Never>?
     /// Sections from the previous successful poll; nil until the first one, so launch doesn't notify.
@@ -44,7 +45,10 @@ final class PRPoller {
             let handled = HandledReviews.apply(to: fetched)
             notifyTransitions(in: handled.prs, reopened: handled.reopened)
             let open = MyTurnMarks.apply(to: handled.prs).prs.filter { !store.mergedPRs.contains($0.id) }
+            let previous = store.remotePRs
             store.remotePRs = store.overlayingFreshConversations(store.overlayingPublished(open))
+            let remaining = Set(store.remotePRs.map(\.id)).union(store.mergedPRs)
+            onLeftOpenList?(previous.filter { !remaining.contains($0.id) })
             lastError = nil
             lastRefreshed = .now
             onRefreshed?()

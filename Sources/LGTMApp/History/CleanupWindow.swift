@@ -45,11 +45,11 @@ struct CleanupWorktree: Identifiable, Sendable {
         return (rows.sorted { ($0.bytes ?? 0) > ($1.bytes ?? 0) }, failed)
     }
 
-    @MainActor static func remove(_ rows: [Self], protected: (Self) -> Bool) async -> [String] {
+    @MainActor static func remove(_ rows: [Self], requiredHead: String? = nil, protected: (Self) -> Bool) async -> [String] {
         var failures: [String] = []
         for row in rows {
             do {
-                guard try await row.stillRemovable(), !protected(row) else {
+                guard try await row.stillRemovable(requiredHead: requiredHead), !protected(row) else {
                     failures.append("\(row.id) changed or is in use.")
                     continue
                 }
@@ -61,9 +61,13 @@ struct CleanupWorktree: Identifiable, Sendable {
         return failures
     }
 
-    func stillRemovable() async throws -> Bool {
+    func stillRemovable(requiredHead: String? = nil) async throws -> Bool {
         let state = try await Worktrees.read(clone: clone)
         guard Self.managed(entry, clone: clone), state.worktrees.dropFirst().contains(entry) else { return false }
+        if let requiredHead {
+            let head = try await Shell.run(["git", "rev-parse", "HEAD"], in: id)
+            guard head.trimmingCharacters(in: .whitespacesAndNewlines) == requiredHead else { return false }
+        }
         return await Self.warning(for: entry) == nil
     }
 }
