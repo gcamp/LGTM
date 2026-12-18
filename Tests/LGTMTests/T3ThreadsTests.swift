@@ -137,6 +137,7 @@ struct T3SessionMapTests {
 struct AgentAppStorageTests {
     @Test func runsRecordedBeforeT3StayClaudeAfterTheMigration() throws {
         let db = try TestDatabase.make()
+        try SchemaTests.rewindSnoozeBlockers(db)
         try db.executeScript("ALTER TABLE quick_action_runs DROP COLUMN agent_app; PRAGMA user_version = 3;")
         try db.execute(
             """

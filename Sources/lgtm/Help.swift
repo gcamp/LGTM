@@ -8,8 +8,10 @@ enum Help {
           lgtm trial update <id>   Change a trial's title or body
           lgtm trial list          List registered trials
           lgtm trial delete <id>   Remove a trial from LGTM, e.g. after deleting its branch
-          lgtm trial snooze <id>   Hide a trial until a PR or another trial merges, or until a date
+          lgtm trial snooze <id>   Hide a trial until PRs or another trial merge, or until a date
           lgtm trial unsnooze <id> Bring a snoozed trial back
+          lgtm pr snooze <pr>      Hide a published PR the same way
+          lgtm pr unsnooze <pr>    Bring a snoozed PR back
           lgtm project find        Find the project of a session or PR
           lgtm project create      Start a project
           lgtm project join <id>   Add sessions, trials and PRs to a project
@@ -80,10 +82,34 @@ enum Help {
         """
 
     static let trialSnooze = """
-        Usage: lgtm trial snooze <id> (--until-pr <ref> | --until-trial <id> | --until <date>) [--note <text>]
+        Usage: lgtm trial snooze <id> (--until-pr <ref>… | --until-trial <id> | --until <date>) [--note <text>]
 
         Snoozes the trial in LGTM, as the app's Snooze does, and prints the snooze. Rerunning it replaces the snooze.
-          --until-pr <ref>      Wakes when that PR merges or closes: owner/repo#n, repo#n, #n or a PR link
+        \(snoozeOptions)
+        """
+
+    static let prSnooze = """
+        Usage: lgtm pr snooze <pr> (--until-pr <ref>… | --until-trial <id> | --until <date>) [--note <text>]
+
+        Snoozes a published PR in LGTM, as the app's Snooze does, and prints the snooze. <pr> is owner/repo#n or a PR
+        link, or repo#n or #n inside a checkout of its repo. Rerunning it replaces the snooze.
+        \(snoozeOptions)
+        """
+
+    static let prUnsnooze = """
+        Usage: lgtm pr unsnooze <pr>
+
+        Removes the PR's snooze and prints it as {"snoozed": false}. Safe to rerun.
+        """
+
+    static let pr = """
+        Usage: lgtm pr <snooze|unsnooze> [options]
+        Run `lgtm pr <command> --help` for each command's options.
+        """
+
+    private static let snoozeOptions = """
+          --until-pr <ref>…     Wakes once all those PRs merge or close: owner/repo#n, repo#n, #n or PR links, repeated
+                                or comma-separated
           --until-trial <id>    Wakes when that trial's PR merges or closes, once it's published from LGTM; also wakes
                                 if that trial is discarded unpublished
           --until <date>        Wakes at an ISO 8601 time, e.g. 2026-12-15T09:00 (local) or with an offset

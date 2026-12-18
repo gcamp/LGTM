@@ -150,7 +150,12 @@ enum SnoozeFormat {
     }
 
     static func wakeLabel(_ record: SnoozeRecord, now: Date, calendar: Calendar = .current) -> String {
-        if let blocker = record.blocker { return "until \(blocker.label) merges" }
+        switch record.blockers.count {
+        case 0: break
+        case 1: return "until \(record.blockers[0].label) merges"
+        case 2: return "until \(record.blockers[0].label) and \(record.blockers[1].label) merge"
+        default: return "until \(record.blockers.count) PRs merge"
+        }
         if let trial = record.blockerTrial { return "until \(trial) merges" }
         guard let until = record.until else { return "snoozed" }
         return "until \(time(until, now: now, calendar: calendar))"

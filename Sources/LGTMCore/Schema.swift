@@ -3,7 +3,7 @@ import Foundation
 /// The database schema, versioned by `PRAGMA user_version`: migration N moves version N to N + 1.
 /// Forward-only, so never edit one that shipped; add the next.
 enum Schema {
-    static let migrations: [String] = [version1, version2, version3, version4, version5, version6]
+    static let migrations: [String] = [version1, version2, version3, version4, version5, version6, version7]
 
     static func migrate(_ db: Database) throws {
         // Read the version inside the write transaction, so the app and the CLI opening a new file can't both migrate it.
@@ -194,5 +194,13 @@ enum Schema {
             done_at REAL NOT NULL
         );
         CREATE INDEX IF NOT EXISTS history_by_time ON history(done_at);
+        """
+
+    /// A snooze can wait on several PRs: "Owner/Name#n" per line replaces the single blocker's two columns.
+    private static let version7 = """
+        ALTER TABLE snoozes ADD COLUMN blockers TEXT;
+        UPDATE snoozes SET blockers = blocker_repo || '#' || blocker_number WHERE blocker_repo IS NOT NULL AND blocker_number IS NOT NULL;
+        ALTER TABLE snoozes DROP COLUMN blocker_repo;
+        ALTER TABLE snoozes DROP COLUMN blocker_number;
         """
 }

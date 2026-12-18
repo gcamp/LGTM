@@ -46,6 +46,7 @@ struct SchemaTests {
 
     @Test func lowercasesPullRequestKeysKeepingTheNewestRow() throws {
         let db = try TestDatabase.make()
+        try Self.rewindSnoozeBlockers(db)
         try db.executeScript("PRAGMA user_version = 4")
         for (key, snoozedAt) in [("O/R#1", 1.0), ("o/r#1", 2.0), ("Other/Repo#2", 1.0), ("Repo-Fix-Login", 1.0)] {
             try db.execute("INSERT INTO snoozes (item_key, snoozed_at, note) VALUES (?, ?, ?)", key, snoozedAt, key)
@@ -60,6 +61,28 @@ struct SchemaTests {
         ])
         let handled = try migrated.query("SELECT pull_request, head_oid FROM handled_reviews ORDER BY pull_request")
         #expect(handled.map { [$0.string("pull_request"), $0.string("head_oid")] } == [["a/b#4", "A/B#4"], ["o/r#1", "O/R#1"]])
+    }
+
+    @Test func movesASnoozesBlockerIntoItsList() throws {
+        let db = try TestDatabase.make()
+        try Self.rewindSnoozeBlockers(db)
+        try db.executeScript("PRAGMA user_version = 6")
+        try db.execute(
+            "INSERT INTO snoozes (item_key, snoozed_at, blocker_repo, blocker_number) VALUES (?, ?, ?, ?)", "o/r#1", 1.0, "O/Infra", 12)
+        try db.execute("INSERT INTO snoozes (item_key, snoozed_at) VALUES (?, ?)", "o/r#2", 1.0)
+        let migrated = try Database(path: db.path)
+        let records = try SnoozeRecords.all(in: migrated)
+        #expect(records["o/r#1"]?.blockers == [PullRequestRef(repo: "O/Infra", number: 12)])
+        #expect(records["o/r#2"]?.blockers == [])
+    }
+
+    /// Puts back the single-blocker columns migration 7 replaced, to replay it.
+    static func rewindSnoozeBlockers(_ db: Database) throws {
+        try db.executeScript("""
+            ALTER TABLE snoozes ADD COLUMN blocker_repo TEXT;
+            ALTER TABLE snoozes ADD COLUMN blocker_number INTEGER;
+            ALTER TABLE snoozes DROP COLUMN blockers;
+            """)
     }
 
     @Test func refusesADatabaseFromANewerBuild() throws {

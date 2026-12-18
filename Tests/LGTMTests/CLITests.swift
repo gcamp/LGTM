@@ -171,11 +171,14 @@ struct ToolTests {
         let id = "myrepo-gcamp-fix"
         let result = await run(["trial", "snooze", id, "--until-pr", "actions#12", "--note", " after the shared workflow "])
         #expect(result.status == 0, "\(result.error ?? "")")
-        #expect(result.output.contains(#""untilPR" : "Acme/actions#12""#) && result.output.contains(#""note" : "after the shared workflow""#))
-        #expect(try SnoozeRecords.record(id, in: db)?.blocker == PullRequestRef(repo: "Acme/actions", number: 12))
+        #expect(result.output.contains(#""Acme/actions#12""#) && result.output.contains(#""note" : "after the shared workflow""#))
+        #expect(try SnoozeRecords.record(id, in: db)?.blockers == [PullRequestRef(repo: "Acme/actions", number: 12)])
+        #expect(await run(["trial", "snooze", id, "--until-pr", "actions#12, infra#3", "--until-pr", "#4"]).status == 0)
+        #expect(try SnoozeRecords.record(id, in: db)?.blockers.map(\.description)
+            == ["Acme/actions#12", "Acme/infra#3", "Acme/myrepo#4"])
 
         #expect(await run(["trial", "snooze", id, "--until", "2999-01-02T09:00"]).status == 0)
-        #expect(try SnoozeRecords.record(id, in: db)?.blocker == nil)
+        #expect(try SnoozeRecords.record(id, in: db)?.blockers == [])
         #expect(await run(["trial", "snooze", id, "--until", "2001-01-01T09:00:00Z"]).status == 2)
         #expect(await run(["trial", "snooze", id]).status == 2)
         #expect(await run(["trial", "snooze", id, "--until-pr", "o/r#1", "--until", "2999-01-01T00:00:00Z"]).status == 2)
@@ -186,6 +189,19 @@ struct ToolTests {
         #expect(unsnoozed.status == 0 && unsnoozed.output.contains(#""snoozed" : false"#))
         #expect(try SnoozeRecords.record(id, in: db) == nil)
         #expect(await run(["trial", "unsnooze", "nope"]).status == 1)
+    }
+
+    @Test func snoozesAPublishedPullRequest() async throws {
+        try await Shell.run(["git", "remote", "add", "origin", "https://github.com/Acme/myrepo.git"], in: repo.path)
+        let result = await run(["pr", "snooze", "#16314", "--until-pr", "#16438,other#2", "--note", "after the test fix"])
+        #expect(result.status == 0, "\(result.error ?? "")")
+        #expect(result.output.contains(#""pullRequest" : "Acme/myrepo#16314""#))
+        let record = try #require(try SnoozeRecords.record("acme/myrepo#16314", in: db))
+        #expect(record.blockers.map(\.description) == ["Acme/myrepo#16438", "Acme/other#2"] && record.note == "after the test fix")
+        #expect(await run(["pr", "snooze", "o/r#1", "--until-pr", "o/r#1"]).status == 2)
+        #expect(await run(["pr", "snooze", "nope", "--until-pr", "o/r#1"]).status == 2)
+        #expect(await run(["pr", "unsnooze", "https://github.com/Acme/myrepo/pull/16314"]).status == 0)
+        #expect(try SnoozeRecords.record("acme/myrepo#16314", in: db) == nil)
     }
 
     @Test func snoozesUntilAnotherTrialMerges() async throws {
@@ -201,14 +217,14 @@ struct ToolTests {
         // Publishing the blocker moves the snooze to its PR.
         #expect(try SnoozeRecords.trialPublished("actions-shared", as: PullRequestRef(repo: "Acme/actions", number: 9), in: db) == 1)
         let moved = try #require(try SnoozeRecords.record(id, in: db))
-        #expect(moved.blocker == PullRequestRef(repo: "Acme/actions", number: 9) && moved.blockerTrial == nil)
+        #expect(moved.blockers == [PullRequestRef(repo: "Acme/actions", number: 9)] && moved.blockerTrial == nil)
 
         // A blocker that already mirrors a draft waits on that PR from the start.
         var drafted = try #require(try TrialRecords.record("actions-shared", in: db))
         drafted.draftPRNumber = 4
         drafted.draftPRRepo = "Acme/actions"
         try TrialRecords.save(drafted, in: db)
-        #expect(await run(["trial", "snooze", id, "--until-trial", "actions-shared"]).output.contains(#""untilPR" : "Acme/actions#4""#))
+        #expect(await run(["trial", "snooze", id, "--until-trial", "actions-shared"]).output.contains(#""Acme/actions#4""#))
     }
 
     @Test func summarizesWaits() async throws {

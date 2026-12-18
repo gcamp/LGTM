@@ -62,12 +62,15 @@ struct Tool {
         case (nil, _), ("help", _): return Help.main
         case ("trial", nil): return Help.trial
         case ("project", nil): return Help.project
+        case ("pr", nil): return Help.pr
         case ("trial", "register"): return wantsHelp ? Help.trialRegister : try await register(Array(args.dropFirst(2)))
         case ("trial", "update"): return wantsHelp ? Help.trialUpdate : try updateTrial(Array(args.dropFirst(2)))
         case ("trial", "list"): return wantsHelp ? Help.trialList : try listTrials(Array(args.dropFirst(2)))
         case ("trial", "delete"): return wantsHelp ? Help.trialDelete : try deleteTrial(Array(args.dropFirst(2)))
-        case ("trial", "snooze"): return wantsHelp ? Help.trialSnooze : try await snooze(Array(args.dropFirst(2)))
-        case ("trial", "unsnooze"): return wantsHelp ? Help.trialUnsnooze : try unsnooze(Array(args.dropFirst(2)))
+        case ("trial", "snooze"): return wantsHelp ? Help.trialSnooze : try snoozeTrial(Array(args.dropFirst(2)))
+        case ("trial", "unsnooze"): return wantsHelp ? Help.trialUnsnooze : try unsnoozeTrial(Array(args.dropFirst(2)))
+        case ("pr", "snooze"): return wantsHelp ? Help.prSnooze : try await snoozePR(Array(args.dropFirst(2)))
+        case ("pr", "unsnooze"): return wantsHelp ? Help.prUnsnooze : try await unsnoozePR(Array(args.dropFirst(2)))
         case ("project", "find"): return wantsHelp ? Help.projectFind : try findProject(Array(args.dropFirst(2)))
         case ("project", "create"): return wantsHelp ? Help.projectCreate : try createProject(Array(args.dropFirst(2)))
         case ("project", "join"): return wantsHelp ? Help.projectJoin : try joinProject(Array(args.dropFirst(2)))
@@ -215,42 +218,20 @@ struct Tool {
 
     // MARK: - Snoozes
 
-    private func snooze(_ args: [String]) async throws -> String {
+    private func snoozeTrial(_ args: [String]) throws -> String {
         let command = "trial snooze"
-        let arguments = try Arguments(args, command: command, options: ["note", "until-pr", "until-trial", "until"])
+        let arguments = try Arguments(args, command: command, options: Self.snoozeOptions)
         let id = try arguments.operand("id", command: command)
         let db = try openDatabase()
         guard let trial = try TrialRecords.record(id, in: db) else { throw TrialError.notFound(id) }
-        let wakes = ["until-pr", "until-trial", "until"].filter { arguments.value($0) != nil }
-        guard wakes.count == 1 else { throw UsageError("Pass one of --until-pr, --until-trial or --until") }
-        let wake: SnoozeWake
-        if let text = arguments.value("until-pr") {
-            guard let blocker = PullRequestRef.parse(text, defaultRepo: trial.draftRepo) else {
-                throw UsageError("--until-pr takes owner/repo#n, repo#n or a PR link, not \(text)")
-            }
-            wake = .merged(blocker)
-        } else if let blockerId = arguments.value("until-trial") {
-            guard blockerId != id else { throw UsageError("A trial can't wait on itself") }
-            guard let blocker = try TrialRecords.record(blockerId, in: db) else { throw TrialError.notFound(blockerId) }
-            // A trial that mirrors a GitHub draft already has its PR.
-            if let number = blocker.draftPRNumber, let repo = blocker.draftRepo {
-                wake = .merged(PullRequestRef(repo: repo, number: number))
-            } else {
-                wake = .trialMerged(blockerId)
-            }
-        } else {
-            let text = arguments.value("until") ?? ""
-            guard let date = Self.date(text) else { throw UsageError("--until takes an ISO 8601 date and time, not \(text)") }
-            guard date > .now else { throw UsageError("--until \(text) is in the past") }
-            wake = .until(date)
-        }
+        let wake = try snoozeWake(arguments, defaultRepo: trial.draftRepo, waiting: id, in: db)
         let record = SnoozeRecord(wake: wake, note: arguments.value("note"), at: .now)
         try SnoozeRecords.save([id: record], in: db)
         db.notifyChanged()
         return try Self.json(SnoozeOutput(trial: id, record: record))
     }
 
-    private func unsnooze(_ args: [String]) throws -> String {
+    private func unsnoozeTrial(_ args: [String]) throws -> String {
         let command = "trial unsnooze"
         let id = try Arguments(args, command: command).operand("id", command: command)
         let db = try openDatabase()
@@ -258,6 +239,73 @@ struct Tool {
         try SnoozeRecords.save([id: nil], in: db)
         db.notifyChanged()
         return try Self.json(SnoozeOutput(trial: id, record: nil))
+    }
+
+    private func snoozePR(_ args: [String]) async throws -> String {
+        let command = "pr snooze"
+        let arguments = try Arguments(args, command: command, options: Self.snoozeOptions)
+        let repo = await currentRepo()
+        let pullRequest = try pullRequestOperand(arguments, command: command, defaultRepo: repo)
+        let db = try openDatabase()
+        let wake = try snoozeWake(arguments, defaultRepo: pullRequest.repo, waiting: pullRequest.key, in: db)
+        let record = SnoozeRecord(wake: wake, note: arguments.value("note"), at: .now)
+        try SnoozeRecords.save([pullRequest.key: record], in: db)
+        db.notifyChanged()
+        return try Self.json(SnoozeOutput(pullRequest: pullRequest, record: record))
+    }
+
+    private func unsnoozePR(_ args: [String]) async throws -> String {
+        let command = "pr unsnooze"
+        let arguments = try Arguments(args, command: command)
+        let pullRequest = try pullRequestOperand(arguments, command: command, defaultRepo: await currentRepo())
+        let db = try openDatabase()
+        try SnoozeRecords.save([pullRequest.key: nil], in: db)
+        db.notifyChanged()
+        return try Self.json(SnoozeOutput(pullRequest: pullRequest, record: nil))
+    }
+
+    private static let snoozeOptions: Set<String> = ["note", "until-pr", "until-trial", "until"]
+
+    private func pullRequestOperand(_ arguments: Arguments, command: String, defaultRepo: String?) throws -> PullRequestRef {
+        let text = try arguments.operand("pr", command: command)
+        guard let ref = PullRequestRef.parse(text, defaultRepo: defaultRepo) else {
+            throw UsageError("<pr> takes owner/repo#n, a PR link, or repo#n or #n inside a checkout, not \(text)")
+        }
+        return ref
+    }
+
+    /// The GitHub repo of the checkout the command runs in, for `#n` and `repo#n`.
+    private func currentRepo() async -> String? {
+        guard let url = try? await Shell.run(["git", "remote", "get-url", "origin"], in: directory) else { return nil }
+        return GitHubRemote.repo(fromURL: url.trimmingCharacters(in: .whitespacesAndNewlines))
+    }
+
+    /// The wake the options ask for. `--until-pr` takes several PRs, repeated or comma-separated, and waits on all of them.
+    /// `key` is the snoozed item's, so it can't wait on itself.
+    private func snoozeWake(_ arguments: Arguments, defaultRepo: String?, waiting key: String, in db: Database) throws -> SnoozeWake {
+        let wakes = ["until-pr", "until-trial", "until"].filter { arguments.value($0) != nil }
+        guard wakes.count == 1 else { throw UsageError("Pass one of --until-pr, --until-trial or --until") }
+        if let texts = arguments.list("until-pr") {
+            let text = texts.joined(separator: ",")
+            guard let blockers = PullRequestRef.parseList(text, defaultRepo: defaultRepo) else {
+                throw UsageError("--until-pr takes owner/repo#n, repo#n or PR links, not \(text)")
+            }
+            guard !blockers.contains(where: { $0.key == key }) else { throw UsageError("A PR can't wait on itself") }
+            return .merged(blockers)
+        }
+        if let blockerId = arguments.value("until-trial") {
+            guard blockerId != key else { throw UsageError("A trial can't wait on itself") }
+            guard let blocker = try TrialRecords.record(blockerId, in: db) else { throw TrialError.notFound(blockerId) }
+            // A trial that mirrors a GitHub draft already has its PR.
+            if let number = blocker.draftPRNumber, let repo = blocker.draftRepo {
+                return .merged([PullRequestRef(repo: repo, number: number)])
+            }
+            return .trialMerged(blockerId)
+        }
+        let text = arguments.value("until") ?? ""
+        guard let date = Self.date(text) else { throw UsageError("--until takes an ISO 8601 date and time, not \(text)") }
+        guard date > .now else { throw UsageError("--until \(text) is in the past") }
+        return .until(date)
     }
 
     /// "2026-12-15T09:00:00-05:00", or without an offset in the local time zone.
@@ -272,21 +320,23 @@ struct Tool {
         return nil
     }
 
-    /// A trial's snooze as `lgtm` prints it; `snoozed` is false after unsnooze.
+    /// A trial's or PR's snooze as `lgtm` prints it; `snoozed` is false after unsnooze.
     struct SnoozeOutput: Encodable {
-        var trial: TrialID
+        var trial: TrialID?
+        var pullRequest: String?
         var snoozed: Bool
         var note: String?
         var until: Date?
-        var untilPR: String?
+        var untilPRs: [String]?
         var untilTrial: TrialID?
 
-        init(trial: TrialID, record: SnoozeRecord?) {
+        init(trial: TrialID? = nil, pullRequest: PullRequestRef? = nil, record: SnoozeRecord?) {
             self.trial = trial
+            self.pullRequest = pullRequest?.description
             snoozed = record != nil
             note = record?.note
             until = record?.until
-            untilPR = record?.blocker?.description
+            untilPRs = record.flatMap { $0.blockers.isEmpty ? nil : $0.blockers.map(\.description) }
             untilTrial = record?.blockerTrial
         }
     }

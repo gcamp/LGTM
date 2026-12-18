@@ -69,9 +69,17 @@ extension AppStore {
         }
     }
 
-    /// Picks up snoozes the `lgtm` CLI wrote, and trial blockers that publishing moved to their PR.
+    /// Picks up snoozes the `lgtm` CLI wrote, and trial blockers that publishing moved to their PR. The CLI can't see the
+    /// PR, so its snoozes get their activity baseline here.
     func reloadSnoozes() {
-        let loaded = SnoozedItems.load()
+        var loaded = SnoozedItems.load()
+        var baselined: [String: SnoozeRecord?] = [:]
+        for (key, record) in loaded where record.isActive && record.seenUpdatedAt == nil {
+            guard let target = ReviewTarget(snoozeKey: key), let pr = listedPR(target) else { continue }
+            loaded[key]?.markSeen(pr)
+            baselined[key] = loaded[key]
+        }
+        if !baselined.isEmpty { SnoozedItems.save(baselined) }
         if loaded != snoozes { snoozes = loaded }
     }
 
@@ -103,7 +111,7 @@ extension AppStore {
 
     /// The PRs active snoozes wait on.
     var snoozeBlockers: Set<PullRequestRef> {
-        Set(snoozes.values.filter(\.isActive).compactMap(\.blocker))
+        Set(snoozes.values.filter(\.isActive).flatMap(\.blockers))
     }
 }
 

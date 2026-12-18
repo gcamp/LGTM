@@ -47,6 +47,17 @@ public struct PullRequestRef: Codable, Hashable, Sendable, CustomStringConvertib
         }
     }
 
+    /// Several references separated by commas or whitespace; nil when there are none or one doesn't parse.
+    public static func parseList(_ text: String, defaultRepo: String? = nil) -> [PullRequestRef]? {
+        let parts = text.split { $0 == "," || $0.isWhitespace }.map(String.init)
+        var refs: [PullRequestRef] = []
+        for part in parts {
+            guard let ref = parse(part, defaultRepo: defaultRepo) else { return nil }
+            if !refs.contains(ref) { refs.append(ref) }
+        }
+        return refs.isEmpty ? nil : refs
+    }
+
     /// Names go into a GraphQL request, so only GitHub's own owner and repo characters pass.
     private static func make(owner: String, name: String, number: Int) -> PullRequestRef? {
         guard isName(owner), isName(name), number > 0 else { return nil }
@@ -58,10 +69,10 @@ public struct PullRequestRef: Codable, Hashable, Sendable, CustomStringConvertib
     }
 }
 
-/// When a snoozed item comes back: at a date, once another PR merges or closes, or once a trial's PR does.
+/// When a snoozed item comes back: at a date, once other PRs have all merged or closed, or once a trial's PR does.
 public enum SnoozeWake: Hashable, Sendable {
     case until(Date)
-    case merged(PullRequestRef)
+    case merged([PullRequestRef])
     /// Becomes `.merged` when the trial is published from LGTM; wakes if the trial goes away unpublished.
     case trialMerged(TrialID)
 }
@@ -69,7 +80,7 @@ public enum SnoozeWake: Hashable, Sendable {
 /// A snoozed PR or trial, a row of `snoozes`. `wokeAt` keeps the "Back from snooze" dot until it's seen.
 public struct SnoozeRecord: Hashable, Sendable {
     public var until: Date?
-    public var blocker: PullRequestRef?
+    public var blockers: [PullRequestRef] = []
     public var blockerTrial: TrialID?
     public var note: String?
     public var snoozedAt: Date
@@ -80,7 +91,7 @@ public struct SnoozeRecord: Hashable, Sendable {
     public init(wake: SnoozeWake, note: String?, at date: Date) {
         switch wake {
         case .until(let until): self.until = until
-        case .merged(let blocker): self.blocker = blocker
+        case .merged(let blockers): self.blockers = blockers
         case .trialMerged(let trial): blockerTrial = trial
         }
         let note = note?.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -94,7 +105,7 @@ public struct SnoozeRecord: Hashable, Sendable {
     public func isDue(at now: Date, closedBlockers: Set<PullRequestRef>, liveTrials: Set<TrialID>? = nil) -> Bool {
         guard isActive else { return false }
         if let until, until <= now { return true }
-        if let blocker, closedBlockers.contains(blocker) { return true }
+        if !blockers.isEmpty, blockers.allSatisfy(closedBlockers.contains) { return true }
         if let blockerTrial, let liveTrials, !liveTrials.contains(blockerTrial) { return true }
         return false
     }
@@ -126,11 +137,11 @@ public enum SnoozeRecords {
                 }
                 try db.execute(
                     """
-                    INSERT OR REPLACE INTO snoozes (item_key, wake_at, blocker_repo, blocker_number, blocker_trial, note,
+                    INSERT OR REPLACE INTO snoozes (item_key, wake_at, blockers, blocker_trial, note,
                         snoozed_at, seen_updated_at, seen_checks_failed, woke_at)
-                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
                     """,
-                    key, record.until, record.blocker?.repo, record.blocker?.number, record.blockerTrial, record.note,
+                    key, record.until, blockersColumn(record.blockers), record.blockerTrial, record.note,
                     record.snoozedAt, record.seenUpdatedAt, record.seenChecksFailed, record.wokeAt)
             }
         }
@@ -142,21 +153,24 @@ public enum SnoozeRecords {
         let moved = try db.transaction {
             let count = try db.query("SELECT COUNT(*) AS n FROM snoozes WHERE blocker_trial = ?", trial).first?.int("n") ?? 0
             try db.execute(
-                "UPDATE snoozes SET blocker_repo = ?, blocker_number = ?, blocker_trial = NULL WHERE blocker_trial = ?",
-                pullRequest.repo, pullRequest.number, trial)
+                "UPDATE snoozes SET blockers = ?, blocker_trial = NULL WHERE blocker_trial = ?",
+                blockersColumn([pullRequest]), trial)
             return count
         }
         if moved > 0 { db.notifyChanged() }
         return moved
     }
 
+    /// "Owner/Name#n" per line, GitHub's casing kept.
+    private static func blockersColumn(_ blockers: [PullRequestRef]) -> String? {
+        blockers.isEmpty ? nil : blockers.map(\.description).joined(separator: "\n")
+    }
+
     private static func record(_ row: Row) -> SnoozeRecord? {
         guard let snoozedAt = row.date("snoozed_at") else { return nil }
         var record = SnoozeRecord(wake: .until(.distantFuture), note: row.string("note"), at: snoozedAt)
         record.until = row.date("wake_at")
-        if let repo = row.string("blocker_repo"), let number = row.int("blocker_number") {
-            record.blocker = PullRequestRef(repo: repo, number: number)
-        }
+        record.blockers = row.string("blockers").flatMap { PullRequestRef.parseList($0) } ?? []
         record.blockerTrial = row.string("blocker_trial")
         record.seenUpdatedAt = row.date("seen_updated_at")
         record.seenChecksFailed = row.bool("seen_checks_failed")

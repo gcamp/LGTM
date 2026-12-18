@@ -96,12 +96,16 @@ struct SnoozeTests {
         let records = [
             "o/r#1": SnoozeRecord(wake: .until(now.addingTimeInterval(-1)), note: nil, at: now, pr: nil),
             "o/r#2": SnoozeRecord(wake: .until(now.addingTimeInterval(3600)), note: nil, at: now, pr: nil),
-            "o/r#3": SnoozeRecord(wake: .merged(blocker), note: nil, at: now, pr: nil),
+            "o/r#3": SnoozeRecord(wake: .merged([blocker]), note: nil, at: now, pr: nil),
+            "o/r#5": SnoozeRecord(wake: .merged([blocker, PullRequestRef(repo: "o/infra", number: 4)]), note: nil, at: now, pr: nil),
             "trial-a": SnoozeRecord(wake: .until(now), note: nil, at: now, pr: nil),
             "o/r#4": woke,
         ]
         #expect(SnoozedItems.dueKeys(records, at: now) == ["o/r#1", "trial-a"])
         #expect(SnoozedItems.dueKeys(records, at: now, closedBlockers: [blocker]) == ["o/r#1", "o/r#3", "trial-a"])
+        // Several blockers wake it only once every one has closed.
+        let both: Set = [blocker, PullRequestRef(repo: "O/Infra", number: 4)]
+        #expect(SnoozedItems.dueKeys(records, at: now, closedBlockers: both) == ["o/r#1", "o/r#3", "o/r#5", "trial-a"])
         #expect(SnoozedItems.nextWake(records) == now.addingTimeInterval(-1))
     }
 
@@ -130,7 +134,7 @@ struct SnoozeTests {
     @Test func roundTripsThroughTheDatabase() throws {
         let now = Self.date("2026-12-11T12:00:00Z")
         var records = [
-            "Acme/lgtm#7": SnoozeRecord(wake: .merged(PullRequestRef(repo: "Acme/infra", number: 3631)),
+            "Acme/lgtm#7": SnoozeRecord(wake: .merged([PullRequestRef(repo: "Acme/infra", number: 3631), PullRequestRef(repo: "Acme/lgtm", number: 9)]),
                                              note: "waiting on Juan's deploy", at: now, pr: Self.pr(updatedAt: now)),
             "trial-a": SnoozeRecord(wake: .until(now.addingTimeInterval(3 * 3600)), note: nil, at: now, pr: nil),
         ]
@@ -200,8 +204,13 @@ struct SnoozeTests {
         #expect(Self.label("2026-12-12T09:00:00-05:00", now: now) == "until tomorrow 9 AM")
         #expect(Self.label("2026-12-14T09:00:00-05:00", now: now) == "until Mon 9 AM")
         #expect(Self.label("2026-12-18T10:00:00-05:00", now: now) == "until Dec 18")
-        let blocked = SnoozeRecord(wake: .merged(PullRequestRef(repo: "o/infra", number: 3631)), note: nil, at: now, pr: nil)
+        let blocked = SnoozeRecord(wake: .merged([PullRequestRef(repo: "o/infra", number: 3631)]), note: nil, at: now, pr: nil)
         #expect(SnoozeFormat.wakeLabel(blocked, now: now) == "until infra#3631 merges")
+        let two = SnoozeRecord(wake: .merged(PullRequestRef.parseList("o/infra#1, o/web#2") ?? []), note: nil, at: now, pr: nil)
+        #expect(SnoozeFormat.wakeLabel(two, now: now) == "until infra#1 and web#2 merge")
+        let three = SnoozeRecord(wake: .merged(PullRequestRef.parseList("o/a#1 o/b#2 o/c#3") ?? []), note: nil, at: now, pr: nil)
+        #expect(SnoozeFormat.wakeLabel(three, now: now) == "until 3 PRs merge")
+        #expect(PullRequestRef.parseList("o/a#1, nope") == nil && PullRequestRef.parseList(" , ") == nil)
         #expect(Self.plain(SnoozeFormat.detail(Self.date("2026-12-18T10:00:00-05:00"), now: now, calendar: Self.toronto))
             == "Fri, Dec 18 at 10 AM")
     }

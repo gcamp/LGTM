@@ -87,7 +87,7 @@ struct SnoozePicker: View {
             }
             Divider().padding(.vertical, 3)
             SnoozeOptionRow(title: "Pick a Date…", systemImage: "calendar") { mode = .date }
-            SnoozeOptionRow(title: "Until a PR Merges…", systemImage: "arrow.triangle.merge") { mode = .blocker }
+            SnoozeOptionRow(title: "Until PRs Merge…", systemImage: "arrow.triangle.merge") { mode = .blocker }
         }
     }
 
@@ -103,13 +103,13 @@ struct SnoozePicker: View {
 
     private var blockerField: some View {
         VStack(alignment: .leading, spacing: 6) {
-            TextField("owner/repo#123, repo#123 or a PR link", text: $blockerText)
+            TextField("owner/repo#123, repo#124 or PR links", text: $blockerText)
                 .textFieldStyle(.roundedBorder)
                 .focused($focusesBlocker)
                 .onAppear { focusesBlocker = true }
                 .onSubmit(snoozeUntilMerged)
                 .onChange(of: blockerText) { showsBlockerError = false }
-            Text(showsBlockerError ? "Not a PR reference." : "Wakes when that PR is merged or closed.")
+            Text(showsBlockerError ? "Not a list of PR references." : "Wakes once all of them are merged or closed.")
                 .font(.caption)
                 .foregroundStyle(showsBlockerError ? .red : .secondary)
             footer(confirm: "Snooze", disabled: blockerText.trimmingCharacters(in: .whitespaces).isEmpty, action: snoozeUntilMerged)
@@ -128,13 +128,12 @@ struct SnoozePicker: View {
     }
 
     private func snoozeUntilMerged() {
-        let parsed = PullRequestRef.parse(blockerText, defaultRepo: store.blockerDefaultRepo(for: targets.first))
-        guard let blocker = parsed, !targets.contains(.pullRequest(blocker))
-        else {
+        let parsed = PullRequestRef.parseList(blockerText, defaultRepo: store.blockerDefaultRepo(for: targets.first))
+        guard let blockers = parsed, !blockers.contains(where: { targets.contains(.pullRequest($0)) }) else {
             showsBlockerError = true
             return
         }
-        snooze(.merged(blocker))
+        snooze(.merged(blockers))
     }
 
     private func snooze(_ wake: SnoozeWake) {
@@ -206,7 +205,7 @@ struct SnoozeMenu: View {
             }
             Divider()
             Button("Pick a Date…") { store.snoozePrompt = SnoozePrompt(targets: targets, mode: .date) }
-            Button("Until a PR Merges…") { store.snoozePrompt = SnoozePrompt(targets: targets, mode: .blocker) }
+            Button("Until PRs Merge…") { store.snoozePrompt = SnoozePrompt(targets: targets, mode: .blocker) }
             Button("With a Note…") { store.snoozePrompt = SnoozePrompt(targets: targets) }
         }
         if targets.contains(where: store.isSnoozed) {
