@@ -253,8 +253,13 @@ struct ReviewDetail: View {
         }
         if model.canSubmitToGitHub {
             ToolbarItem(placement: .primaryAction) {
-                DestinationPicker(model: model).padding(.trailing, 8)
+                DestinationPicker(model: model)
+                    .padding(.vertical, 3)
+                    .padding(.trailing, 3)
+                    .glassEffect(.regular.interactive(), in: .capsule)
+                    .padding(.trailing, 8)
             }
+            .sharedBackgroundVisibility(.hidden)
         }
         ToolbarItemGroup(placement: .primaryAction) {
             Button(model.destination.sendTitle, systemImage: model.destination == .claude ? "paperplane" : "checkmark.bubble") {
