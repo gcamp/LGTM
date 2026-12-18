@@ -160,4 +160,12 @@ extension ReviewTarget {
         case .pullRequest(let ref): "\(ref.repo.replacingOccurrences(of: "/", with: "_"))_\(ref.number)"
         }
     }
+
+    /// The link that opens this review in LGTM.
+    var link: DeepLink {
+        switch self {
+        case .trial(let id): .trial(id)
+        case .pullRequest(let ref): .pullRequest(ref)
+        }
+    }
 }

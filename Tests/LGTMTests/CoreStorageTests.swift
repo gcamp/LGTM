@@ -221,5 +221,11 @@ struct DeepLinkTests {
         #expect(DeepLink(httpRequest: "POST /project/bug-hunt HTTP/1.1") == nil)
         #expect(DeepLink(httpRequest: "GET /project/bug-hunt/x HTTP/1.1") == nil)
         #expect(DeepLink(httpRequest: "GET /favicon.ico HTTP/1.1") == nil)
+        let pr = DeepLink.pullRequest(PullRequestRef(repo: "acme/infra", number: 7))
+        #expect(pr.webURL.absoluteString == "http://127.0.0.1:47817/pr/acme/infra/7")
+        #expect(DeepLink(url: pr.url) == pr && pr.url.absoluteString == "lgtm://pr/acme/infra/7")
+        #expect(DeepLink(httpRequest: "GET /pr/acme/infra/7 HTTP/1.1") == pr)
+        #expect(DeepLink(httpRequest: "GET /pr/acme/infra/x HTTP/1.1") == nil)
+        #expect(DeepLink(httpRequest: "GET /pr/acme/7 HTTP/1.1") == nil)
     }
 }

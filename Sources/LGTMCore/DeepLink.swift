@@ -1,26 +1,29 @@
 import Foundation
 
-/// A link that opens a trial or a project in the app, for agents to hand the user.
+/// A link that opens a trial, a project or a PR's review in the app, for agents to hand the user.
 public enum DeepLink: Hashable, Sendable {
     case trial(TrialID)
     case project(ProjectID)
+    case pullRequest(PullRequestRef)
 
     public static let scheme = "lgtm"
     /// The loopback port the app serves `webURL` on.
     public static let port: UInt16 = 47817
 
-    private var parts: (kind: String, id: String) {
+    /// The kind, then the segments that name it: `pr/<owner>/<name>/<number>` for a PR.
+    private var segments: [String] {
         switch self {
-        case .trial(let id): ("trial", id)
-        case .project(let id): ("project", id)
+        case .trial(let id): ["trial", id]
+        case .project(let id): ["project", id]
+        case .pullRequest(let ref): ["pr"] + ref.repo.split(separator: "/").map(String.init) + [String(ref.number)]
         }
     }
 
     public var url: URL {
         var components = URLComponents()
         components.scheme = Self.scheme
-        components.host = parts.kind
-        components.path = "/" + parts.id
+        components.host = segments[0]
+        components.path = "/" + segments.dropFirst().joined(separator: "/")
         return components.url!
     }
 
@@ -30,15 +33,16 @@ public enum DeepLink: Hashable, Sendable {
         components.scheme = "http"
         components.host = "127.0.0.1"
         components.port = Int(Self.port)
-        components.path = "/\(parts.kind)/\(parts.id)"
+        components.path = "/" + segments.joined(separator: "/")
         return components.url!
     }
 
-    /// Reads `lgtm://trial/<id>` or `lgtm://project/<id>`.
+    /// Reads `lgtm://trial/<id>`, `lgtm://project/<id>` or `lgtm://pr/<owner>/<name>/<number>`.
     public init?(url: URL) {
-        guard url.scheme?.lowercased() == Self.scheme, let components = URLComponents(url: url, resolvingAgainstBaseURL: false)
+        guard url.scheme?.lowercased() == Self.scheme, let components = URLComponents(url: url, resolvingAgainstBaseURL: false),
+              let host = components.host, components.path.hasPrefix("/")
         else { return nil }
-        self.init(kind: components.host, id: String(components.path.drop { $0 == "/" }))
+        self.init(segments: [host] + components.path.dropFirst().split(separator: "/", omittingEmptySubsequences: false).map(String.init))
     }
 
     /// Reads the head of an HTTP request for `webURL`. Navigations another site started are refused.
@@ -52,16 +56,18 @@ public enum DeepLink: Hashable, Sendable {
             return pair[1].drop { $0 == " " }
         }.first
         guard fetchSite == nil || fetchSite == "none" else { return nil }
-        let path = components.path.split(separator: "/", omittingEmptySubsequences: false)
-        guard path.count == 3, path[0].isEmpty else { return nil }
-        self.init(kind: String(path[1]), id: String(path[2]))
+        guard components.path.hasPrefix("/") else { return nil }
+        self.init(segments: components.path.dropFirst().split(separator: "/", omittingEmptySubsequences: false).map(String.init))
     }
 
-    private init?(kind: String?, id: String) {
-        guard !id.isEmpty, !id.contains("/") else { return nil }
-        switch kind?.lowercased() {
-        case "trial": self = .trial(id)
-        case "project": self = .project(id)
+    private init?(segments: [String]) {
+        guard !segments.contains(where: \.isEmpty) else { return nil }
+        switch (segments[0].lowercased(), segments.count) {
+        case ("trial", 2): self = .trial(segments[1])
+        case ("project", 2): self = .project(segments[1])
+        case ("pr", 4):
+            guard let number = Int(segments[3]), number > 0 else { return nil }
+            self = .pullRequest(PullRequestRef(repo: segments[1] + "/" + segments[2], number: number))
         default: return nil
         }
     }

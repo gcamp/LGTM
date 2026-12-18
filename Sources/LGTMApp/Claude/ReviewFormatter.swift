@@ -13,7 +13,7 @@ enum ReviewFormatter {
         // Live delivery arrives as a message from another session, so say whose review this is.
         let ask = access == .edit ? "Please address it." : "Please answer it; don't change any code."
         var sections: [String] = [
-            "\(prefix) of `\(context.branch)` — \(context.title)\n"
+            "\(prefix) of `\(context.branch)` — \(context.title) (\(openLink(for: context)))\n"
                 + "This is \(reviewer)'s own review, sent from their LGTM review app. \(ask)",
         ]
         if let note = projectNote(for: context) { sections.append(note) }
@@ -36,7 +36,7 @@ enum ReviewFormatter {
         for context: ReviewContext, thread: ReviewComment, followUps: [FollowUp], access: ClaudeAccess = .edit
     ) -> String {
         let commentId = thread.shortId ?? "?"
-        var sections = ["\(prefix) — follow-up on [\(commentId)] (`\(thread.location)`) of `\(context.branch)`:"]
+        var sections = ["\(prefix) — follow-up on [\(commentId)] (`\(thread.location)`) of `\(context.branch)` (\(openLink(for: context))):"]
         sections.append(quote(thread.text))
         sections.append(followUps.map { $0.text.trimmingCharacters(in: .whitespacesAndNewlines) }.joined(separator: "\n\n"))
         sections.append(access == .edit
@@ -61,6 +61,11 @@ enum ReviewFormatter {
         let name = context.projectName.map { "“\($0)” " } ?? ""
         return "This branch is part of the LGTM project \(name)(`\(projectId)`). Read its notes at "
             + "`\(LGTMPaths.projectNotes(projectId).path)` first, and update them before you finish as the local-pr skill describes."
+    }
+
+    /// Lets the user click from the agent app back to the review.
+    private static func openLink(for context: ReviewContext) -> String {
+        "[open in LGTM](\(context.target.link.webURL.absoluteString))"
     }
 
     private static var reviewer: String {

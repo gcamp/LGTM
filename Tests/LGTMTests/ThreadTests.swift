@@ -19,7 +19,8 @@ struct ThreadTests {
         let followUp = FollowUp(id: "f", commentId: "c1", text: "And for lists?", createdAt: .now)
         let message = ReviewFormatter.message(
             for: context, overall: "", comments: [pending], followUps: [followUp], threads: [sent, pending])
-        #expect(message.hasPrefix("Review from LGTM of `gcamp/lint`"))
+        #expect(message.hasPrefix(
+            "Review from LGTM of `gcamp/lint` — Lint null compares ([open in LGTM](http://127.0.0.1:47817/trial/repo-branch))\n"))
         #expect(message.contains("[c2] lint.py:12\n```diff\n+x = None\n```\nRename this."))
         #expect(message.contains("Follow-up on [c1] (`lint.py:12`):\n> What does this check in practice?\nAnd for lists?"))
         #expect(message.contains("`lgtm reply trial_repo-branch --comment <id> --body-file - [--commit <sha>…]`"))
@@ -30,7 +31,7 @@ struct ThreadTests {
         let thread = comment("c1", text: "What does this check?\nAnd why here?", sent: true)
         let followUp = FollowUp(id: "f", commentId: "c1", text: "Thanks, and lists?", createdAt: .now)
         let message = ReviewFormatter.followUp(for: context, thread: thread, followUps: [followUp])
-        #expect(message.hasPrefix("Review from LGTM — follow-up on [c1] (`lint.py:12`) of `gcamp/lint`:"))
+        #expect(message.hasPrefix("Review from LGTM — follow-up on [c1] (`lint.py:12`) of `gcamp/lint` ([open in LGTM](http://127.0.0.1:47817/trial/repo-branch)):"))
         #expect(message.contains("> What does this check?\n> And why here?\n\nThanks, and lists?"))
     }
 

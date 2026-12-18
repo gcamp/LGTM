@@ -79,6 +79,8 @@ struct LGTM: App {
             case .project(let id):
                 projects.scheduleReload()
                 hub.open(.project(id))
+            case .pullRequest(let ref):
+                hub.open(.review(.pullRequest(ref)))
             }
             MainWindowOpener.open()
         }
