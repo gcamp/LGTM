@@ -45,6 +45,22 @@ struct CleanupWorktree: Identifiable, Sendable {
         return (rows.sorted { ($0.bytes ?? 0) > ($1.bytes ?? 0) }, failed)
     }
 
+    @MainActor static func remove(_ rows: [Self], protected: (Self) -> Bool) async -> [String] {
+        var failures: [String] = []
+        for row in rows {
+            do {
+                guard try await row.stillRemovable(), !protected(row) else {
+                    failures.append("\(row.id) changed or is in use.")
+                    continue
+                }
+                try await Worktrees.remove(worktree: row.id, branch: nil, in: row.clone)
+            } catch {
+                failures.append("\(row.id) — \(error)")
+            }
+        }
+        return failures
+    }
+
     func stillRemovable() async throws -> Bool {
         let state = try await Worktrees.read(clone: clone)
         guard Self.managed(entry, clone: clone), state.worktrees.dropFirst().contains(entry) else { return false }
@@ -87,7 +103,7 @@ struct CleanupWindow: View {
     @State private var rows: [CleanupWorktree] = []
     @State private var failed = 0
     @State private var busy = false
-    @State private var pending: CleanupWorktree?
+    @State private var pending: [CleanupWorktree]?
     @State private var error: String?
     @State private var query = ""
 
@@ -144,7 +160,7 @@ struct CleanupWindow: View {
                     ForEach([false, true], id: \.self) { protected in
                         let items = matches.filter { (reason($0) != nil) == protected }
                         if !items.isEmpty {
-                            Section(protected ? "Protected" : "Available for removal") {
+                            Section {
                                 ForEach(items) { row in
                                     HStack {
                                         VStack(alignment: .leading, spacing: 4) {
@@ -160,8 +176,18 @@ struct CleanupWindow: View {
                                         Button("Show in Finder", systemImage: "folder") {
                                             NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: row.id)])
                                         }.labelStyle(.iconOnly).help("Show in Finder")
-                                        if !protected { Button("Remove…") { pending = row } }
+                                        if !protected { Button("Remove…") { pending = [row] } }
                                     }.padding(.vertical, 6).buttonStyle(.bordered)
+                                }
+                            } header: {
+                                HStack {
+                                    Text(protected ? "Protected" : "Available for removal")
+                                    Spacer()
+                                    if !protected && items.count > 1 {
+                                        Button(query.isEmpty ? "Remove All…" : "Remove All Matching…") {
+                                            pending = items
+                                        }.buttonStyle(.bordered)
+                                    }
                                 }
                             }
                         }
@@ -181,27 +207,25 @@ struct CleanupWindow: View {
         }
         .disabled(busy)
         .task { await refresh() }
-        .alert("Remove worktree?", isPresented: Binding(get: { pending != nil }, set: { if !$0 { pending = nil } }),
-               presenting: pending) { row in
-            Button("Remove Worktree", role: .destructive) { Task { await refresh(removing: row) } }
+        .alert(pending?.count == 1 ? "Remove worktree?" : "Remove \(pending?.count ?? 0) worktrees?",
+               isPresented: Binding(get: { pending != nil }, set: { if !$0 { pending = nil } }),
+               presenting: pending) { items in
+            Button(items.count == 1 ? "Remove Worktree" : "Remove All", role: .destructive) {
+                Task { await refresh(removing: items) }
+            }
             Button("Cancel", role: .cancel) {}
-        } message: { row in
-            Text("Delete the checkout at \(row.id)? Make sure no other session is using it. The branch and commits will be kept.")
+        } message: { items in
+            let target = items.count == 1 ? "the checkout at \(items[0].id)" : "all \(items.count) available checkouts shown"
+            Text("Delete \(target)? Make sure no other session is using them. Branches and commits will be kept.")
         }
     }
 
-    private func refresh(removing row: CleanupWorktree? = nil) async {
+    private func refresh(removing items: [CleanupWorktree] = []) async {
         guard !busy else { return }
         busy = true
         defer { busy = false }
-        error = nil
-        if let row {
-            do {
-                if try await row.stillRemovable(), reason(row) == nil {
-                    try await Worktrees.remove(worktree: row.id, branch: nil, in: row.clone)
-                } else { error = "The worktree changed or is in use. Nothing was removed." }
-            } catch { self.error = String(describing: error) }
-        }
+        let failures = await CleanupWorktree.remove(items) { reason($0) != nil }
+        error = failures.isEmpty ? nil : "Skipped \(failures.count) of \(items.count). " + failures[0]
         let paths = Array(RepoLocator.cachedPaths().values) + store.localTrials.map(\.repoPath)
         let clones = Set(paths.map(FilePaths.canonical))
         (branches, branchFailures) = await CleanupBranch.list(clones)

@@ -282,7 +282,14 @@ struct QuickActionTests {
         try await git(["worktree", "lock", own], in: clone)
         #expect(try await !row.stillRemovable())
         try await git(["worktree", "unlock", own], in: clone)
-        try await Worktrees.remove(worktree: own, branch: nil, in: clone)
+        let other = clone + "/.claude/worktrees/lgtm-other"
+        try await git(["worktree", "add", "-qb", "other", other], in: clone)
+        let (batch, _) = await CleanupWorktree.scan([clone])
+        #expect(batch.count == 2)
+        let skipped = await CleanupWorktree.remove(batch) { $0.id == other }
+        #expect(skipped.count == 1)
+        #expect(FileManager.default.fileExists(atPath: other))
+        #expect(!FileManager.default.fileExists(atPath: own))
         try await git(["show-ref", "--verify", "refs/heads/test"], in: clone)
         let (branches, errors) = await CleanupBranch.list([clone])
         #expect(errors == 0)
