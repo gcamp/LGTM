@@ -148,6 +148,8 @@ struct InboxActions: View {
 
     /// Shared with the Review menu, which only takes it while no notification is selected.
     static let openInBrowserShortcut = KeyboardShortcut("o", modifiers: [.command, .shift])
+    /// Shared with the Review menu's Mark Notification as Done, likewise.
+    static let markDoneShortcut = KeyboardShortcut("d", modifiers: [.command, .shift])
 
     @Environment(InboxPoller.self) private var inbox
     let items: [InboxItem]
@@ -169,7 +171,7 @@ struct InboxActions: View {
             .keyboardShortcut(placement == .mainMenu ? KeyboardShortcut("u", modifiers: [.command, .shift]) : nil)
             .disabled(!items.contains(where: \.unread))
         Button { inbox.markDone(items) } label: { title("Mark as Done", icon: "checkmark") }
-            .keyboardShortcut(placement == .mainMenu ? KeyboardShortcut("d", modifiers: [.command, .shift]) : nil)
+            .keyboardShortcut(placement == .mainMenu && !items.isEmpty ? Self.markDoneShortcut : nil)
             .disabled(items.isEmpty)
     }
 

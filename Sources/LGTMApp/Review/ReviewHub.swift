@@ -352,7 +352,16 @@ final class ReviewHub {
         }
     }
 
+    /// Steps through the reviews, or through the inbox and opening each thread when one is selected.
     func selectReview(offset: Int) {
+        let selected = selectedInboxIDs
+        if selected.count == 1 {
+            let order = inboxRowOrder(store.inboxList, selected: Set(selected))
+            guard let index = order.firstIndex(of: selected[0]) else { return }
+            let next = order[min(max(index + offset, 0), order.count - 1)]
+            if next != selected[0] { openInbox(next) }
+            return
+        }
         let list = sidebarOrder
         guard !list.isEmpty else { return }
         guard let selection, let index = list.firstIndex(of: selection) else {

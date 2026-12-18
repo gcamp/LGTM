@@ -159,19 +159,38 @@ struct LGTMCommands: Commands {
         Button("Unsnooze") { if let snoozable { store.unsnooze([snoozable]) } }
             .keyboardShortcut("s", modifiers: [.command, .option, .shift])
             .disabled(snoozable.map { !store.isSnoozed($0) } ?? true)
-        let mergeable = window?.isPresenting == false ? model.flatMap { store.mergeablePR($0.target) } : nil
-        Button("Merge…") { if let mergeable { store.promptMerge(mergeable) } }
+        let mergePrompt = window?.isPresenting == false ? model.flatMap(store.mergePrompt) : nil
+        Button("Merge…") { if let mergePrompt { store.mergePrompt = mergePrompt } }
             .keyboardShortcut("m", modifiers: [.command, .shift])
-            .disabled(mergeable == nil)
+            .disabled(mergePrompt == nil)
         Button("Open in Browser") { if let model { window?.openInBrowser(model) } }
             .keyboardShortcut(selectedInbox.isEmpty ? InboxActions.openInBrowserShortcut : nil)
             .disabled(model?.context?.pullRequest == nil)
-        CopyMenu(
-            items: window?.isPresenting == false ? (model.flatMap { store.sidebarItem($0.target) }).map { [$0] } ?? [] : [],
-            linkShortcut: KeyboardShortcut("c", modifiers: [.command, .shift]))
+        CopyMenu(targets: copyTargets, linkShortcut: KeyboardShortcut("c", modifiers: [.command, .shift]))
+        Button(rowThreads.count > 1 ? "Mark \(rowThreads.count) Notifications as Done" : "Mark Notification as Done") {
+            inbox.markDone(rowThreads)
+        }
+        .keyboardShortcut(selectedInbox.isEmpty ? InboxActions.markDoneShortcut : nil)
+        .disabled(rowThreads.isEmpty)
         Button("Show Project Notes") { if let id = hub.selectedReviewProject?.id { hub.selectedProject = id } }
             .keyboardShortcut("n", modifiers: [.command, .shift])
             .disabled(window == nil || window?.isPresenting == true || hub.selectedReviewProject == nil)
+    }
+
+    /// The review's row, else the open PR's own facts, else the selected notifications.
+    private var copyTargets: [CopyTarget] {
+        guard let window, !window.isPresenting else { return [] }
+        if let model, let item = store.sidebarItem(model.target) { return [item.copyTarget] }
+        guard let model, let ref = model.pullRequestRef else { return selectedInbox.map(\.copyTarget) }
+        return [CopyTarget(
+            link: URL(string: "https://github.com/\(ref.repo)/pull/\(ref.number)"),
+            branch: model.context?.branch ?? model.conversation.conversation?.headRef, reference: ref.description)]
+    }
+
+    /// The notifications folded into the selected review's row, which ⇧⌘D marks done as it does a selected thread.
+    private var rowThreads: [InboxItem] {
+        guard let window, !window.isPresenting, let target = hub.selectedModel?.target else { return [] }
+        return store.rowNotifications(target)
     }
 
     @ViewBuilder private var navigation: some View {

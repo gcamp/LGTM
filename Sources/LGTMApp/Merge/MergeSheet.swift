@@ -15,6 +15,15 @@ extension AppStore {
         listedPR(target).flatMap { !$0.isDraft && !$0.hasConflicts ? $0 : nil }
     }
 
+    /// Merge… for a review: a listed PR, else an open PR its conversation says the viewer can merge, e.g. from the inbox.
+    func mergePrompt(for model: ReviewModel) -> MergePrompt? {
+        if let pr = mergeablePR(model.target) { return MergePrompt(repo: pr.repo, number: pr.number, title: pr.title) }
+        guard listedPR(model.target) == nil, let ref = model.pullRequestRef, let conversation = model.conversation.conversation,
+              conversation.can.merge, conversation.state == "OPEN", !conversation.isDraft, conversation.mergeable != "CONFLICTING"
+        else { return nil }
+        return MergePrompt(repo: ref.repo, number: ref.number, title: conversation.title)
+    }
+
     func promptMerge(_ pr: RemotePR) {
         mergePrompt = MergePrompt(repo: pr.repo, number: pr.number, title: pr.title)
     }

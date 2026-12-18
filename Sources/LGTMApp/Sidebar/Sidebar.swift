@@ -180,6 +180,8 @@ struct Sidebar: View {
         let inboxIds = items.compactMap(Self.inboxId)
         if !inboxIds.isEmpty, inboxIds.count == items.count {
             InboxActions(items: store.inboxItems(inboxIds), open: hub.openInbox)
+            Divider()
+            CopyMenu(targets: store.inboxItems(inboxIds).map(\.copyTarget))
         }
         let handleable = reviews.compactMap(store.handleablePR)
         if !handleable.isEmpty, handleable.count == items.count {
