@@ -1,4 +1,4 @@
-import Foundation
+import AppKit
 import Network
 
 /// Serves `DeepLink.webURL` on loopback, so a click in a chat app that only opens web links still reaches the app.
@@ -31,7 +31,12 @@ final class LinkServer: Sendable {
                 return
             }
             let link = String(data: buffer[..<end.lowerBound], encoding: .utf8).flatMap(DeepLink.init(httpRequest:))
-            if let link { Task { @MainActor in onOpen(link) } }
+            if let link {
+                Task { @MainActor in
+                    onOpen(link)
+                    BrowserFocus.reclaim()
+                }
+            }
             respond(on: connection, opened: link != nil)
         }
     }
@@ -47,5 +52,17 @@ final class LinkServer: Sendable {
         let head = "HTTP/1.1 \(status)\r\nContent-Type: text/html; charset=utf-8\r\nContent-Length: \(body.utf8.count)\r\n"
             + "Cache-Control: no-store\r\nConnection: close\r\n\r\n"
         connection.send(content: Data((head + body).utf8), completion: .contentProcessed { _ in connection.cancel() })
+    }
+}
+
+/// The browser takes the front as it loads the link, so the app takes it back. Cooperative `activate()` loses to it.
+@MainActor private enum BrowserFocus {
+    static func reclaim() {
+        for delay in [0.0, 0.3, 0.8] {
+            DispatchQueue.main.asyncAfter(deadline: .now() + delay) {
+                guard NSWorkspace.shared.frontmostApplication != .current else { return }
+                NSApp.activate(ignoringOtherApps: true)
+            }
+        }
     }
 }
