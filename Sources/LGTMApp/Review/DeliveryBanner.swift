@@ -158,32 +158,33 @@ struct DeliveryBanner: View {
     }
 }
 
-/// Borderless buttons on glass can lose their native tooltip.
+/// Register the compact controls directly with AppKit so it handles tooltip timing and placement.
 private struct ReplyHint: ViewModifier {
     let text: String
     var compact = true
-    @State private var hovered = false
 
     func body(content: Content) -> some View {
         if compact {
             content
-                .contentShape(.rect)
-                .onHover { hovered = $0 }
                 .accessibilityHint(Text(text))
-                .overlay(alignment: .bottom) {
-                    if hovered {
-                        Text(text)
-                            .font(.caption)
-                            .padding(.horizontal, 8)
-                            .padding(.vertical, 5)
-                            .background(.regularMaterial, in: .rect(cornerRadius: 6))
-                            .fixedSize()
-                            .allowsHitTesting(false)
-                            .alignmentGuide(.bottom) { _ in -10 }
-                    }
-                }
+                .overlay { TooltipRegion(text: text) }
         } else {
             content.help(text)
         }
+    }
+}
+
+private struct TooltipRegion: NSViewRepresentable {
+    let text: String
+
+    final class Region: NSView {
+        // Let clicks reach the SwiftUI button underneath the tooltip region.
+        override func hitTest(_ point: NSPoint) -> NSView? { nil }
+    }
+
+    func makeNSView(context: Context) -> Region { Region() }
+
+    func updateNSView(_ view: Region, context: Context) {
+        if view.toolTip != text { view.toolTip = text }
     }
 }
