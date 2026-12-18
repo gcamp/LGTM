@@ -176,6 +176,12 @@ struct CheckEntry: Encodable, Hashable, Sendable {
     var name: String
     var state: CheckState
     var url: String?
+    var event: String?          // what triggered a workflow run: pull_request, push…
+    var required = false
+    var startedAt: Date?
+    var completedAt: Date?
+    var description: String?    // a commit status's own line
+    var logo: String?           // the app's logo, or the status's avatar
 }
 
 /// A reviewer and where they stand: their latest review's state, or REQUESTED while a review is asked of them.

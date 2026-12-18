@@ -183,6 +183,13 @@ body:not(.view-conversation) #pr-header .readiness { display: none; }
 .rd-glyph.neutral, .rd-verdict.neutral { color: var(--muted); }
 .rd-verdict { display: inline-flex; align-items: center; gap: 4px; font-size: 12px; }
 .rd-empty { color: var(--muted); font-size: 14px; padding: 4px 0; }
+.rd-group { gap: 4px; padding: 8px 0 4px; border: 0; background: none; box-shadow: none; color: var(--muted); font-weight: 600; }
+.rd-group:hover { background: none; color: var(--fg); }
+.rd-check { padding-left: 4px; }
+.rd-logo { width: 20px; height: 20px; flex: none; border-radius: 5px; }
+.rd-event, .rd-meta { color: var(--muted); }
+.rd-meta { margin-left: 6px; font-size: 12px; }
+.rd-required { flex: none; padding: 0 7px; border: 1px solid var(--border); border-radius: 9999px; font-size: 12px; line-height: 18px; }
 
 .kw { color: var(--kw); } .str { color: var(--str); } .com { color: var(--com); font-style: italic; }
 .nu { color: var(--num); } .ty { color: var(--type); }

@@ -30,8 +30,9 @@ enum ConversationClient {
               latestOpinionatedReviews(first: 30) { nodes { state } }
               commits(last: 1) { nodes { commit { statusCheckRollup { state contexts(first: 50) { nodes {
                 __typename
-                ... on CheckRun { name status conclusion detailsUrl checkSuite { workflowRun { workflow { name } } } }
-                ... on StatusContext { context state targetUrl }
+                ... on CheckRun { name status conclusion detailsUrl startedAt completedAt isRequired(pullRequestNumber: $number)
+                  checkSuite { app { logoUrl(size: 40) } workflowRun { event workflow { name } } } }
+                ... on StatusContext { context state targetUrl description avatarUrl(size: 40) isRequired(pullRequestNumber: $number) }
               } } } } } }
               reviewThreads(first: $threads) { totalCount nodes {
                 id isResolved resolvedBy { login } isOutdated path line originalLine startLine originalStartLine viewerCanReply viewerCanResolve viewerCanUnresolve

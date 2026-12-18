@@ -16,7 +16,8 @@ struct ConversationTests {
             {"__typename": "CheckRun", "name": "build", "status": "COMPLETED", "conclusion": "SUCCESS", "detailsUrl": null,
              "checkSuite": {"workflowRun": {"workflow": {"name": "CI"}}}},
             {"__typename": "CheckRun", "name": "test", "status": "COMPLETED", "conclusion": "FAILURE", "detailsUrl": null,
-             "checkSuite": null},
+             "startedAt": "2026-12-02T10:00:00Z", "completedAt": "2026-12-02T10:01:30Z", "isRequired": true,
+             "checkSuite": {"app": {"logoUrl": "logo"}, "workflowRun": {"event": "pull_request", "workflow": {"name": "Tests"}}}},
             {"__typename": "StatusContext", "context": "deploy", "state": "PENDING", "targetUrl": null}]}}}}]},
           "reviewThreads": {"nodes": [
             {"id": "T1", "isResolved": false, "isOutdated": false, "path": "a.swift", "line": 12, "originalLine": 12,
@@ -173,6 +174,9 @@ struct ConversationTests {
         let conversation = try parse()
         #expect(conversation.checks.map(\.state) == [.failed, .pending, .passed])
         #expect(conversation.checks.last?.name == "CI / build")
+        let failed = try #require(conversation.checks.first)
+        #expect(failed.name == "Tests / test" && failed.event == "pull_request" && failed.required && failed.logo == "logo")
+        #expect(failed.completedAt?.timeIntervalSince(try #require(failed.startedAt)) == 90)
         #expect(conversation.checksFailing && conversation.hasChangesRequested)
         #expect(conversation.unresolvedThreads == 1)
         #expect(conversation.reviewers.map(\.verdict) == ["REQUESTED", "CHANGES_REQUESTED", "COMMENTED"])

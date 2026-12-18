@@ -2,7 +2,8 @@
 
 // MARK: - Readiness summary, at the top of the Overview
 
-const readiness = { panel: null };   // the expanded cell: "checks" or "approvals"
+// The expanded cell, "checks" or "approvals", and the check groups the user folded.
+const readiness = { panel: null, folded: new Set() };
 
 // GitHub's compact merge box: what blocks the merge and the next action, over checks, comments and approvals.
 function readinessHTML() {
@@ -35,8 +36,11 @@ function stackOpenBelow(conv) {
 }
 
 function checkCounts(conv) {
-  const counts = { failed: 0, pending: 0, passed: 0, skipped: 0 };
-  for (const check of conv.checks || []) counts[check.state]++;
+  const counts = { failed: 0, pending: 0, passed: 0, skipped: 0, requiredFailed: 0 };
+  for (const check of conv.checks || []) {
+    counts[check.state]++;
+    if (check.state === "failed" && check.required) counts.requiredFailed++;
+  }
   return counts;
 }
 
@@ -68,6 +72,7 @@ function readinessStatus(conv) {
   if (conv.mergeStateStatus === "CLEAN" || conv.mergeStateStatus === "HAS_HOOKS") return ["success", "check", "Ready to merge", "No action needed."];
   if (conv.mergeStateStatus === "UNSTABLE") return ["success", "check", "Ready to merge", "Some optional checks failed, but nothing blocks merging."];
   if (conv.reviewDecision === "CHANGES_REQUESTED") return ["danger", "x", "Changes requested", "Address the requested changes before merging."];
+  if (checks.requiredFailed) return ["danger", "x", "Checks failing", "Fix the failing required checks."];
   if (checks.failed) return ["danger", "x", "Checks failing", `${plural(checks.failed, "check")} failed.`];
   if (conv.mergeStateStatus === "BEHIND") return ["attention", "clock", "Required to update", "Update your branch with the base branch before merging."];
   if (conv.reviewDecision === "REVIEW_REQUIRED") return ["attention", "clock", "Approval required", "Request an approving review before this can merge."];
@@ -86,7 +91,7 @@ function cellHTML(key, action, title, detail, segments, trailing) {
 
 function checksCellHTML(conv) {
   const c = checkCounts(conv);
-  const detail = c.failed ? `${c.failed} failing` : c.pending ? `${c.pending} in progress` : (conv.checks || []).length ? "" : "None";
+  const detail = c.requiredFailed ? `${c.requiredFailed} required failing` : c.failed ? `${c.failed} failing` : c.pending ? `${c.pending} in progress` : (conv.checks || []).length ? "" : "None";
   return cellHTML("checks", "rd-toggle", "Checks", detail,
     [[c.passed, "success"], [c.failed, "danger"], [c.pending, "attention"], [c.skipped, "neutral"]],
     readiness.panel === "checks" ? "chevron-down" : "chevron-right");
@@ -114,16 +119,55 @@ function approvalsCellHTML(conv) {
     readiness.panel === "approvals" ? "chevron-down" : "chevron-right");
 }
 
-const CHECK_ICONS = { failed: ["x-circle-fill", "danger"], pending: ["dot-fill", "attention"], passed: ["check-circle-fill", "success"], skipped: ["skip", "neutral"] };
+const CHECK_GROUPS = {
+  failed: ["x-circle-fill", "danger", "failing"], pending: ["dot-fill", "attention", "in progress"],
+  passed: ["check", "success", "successful"], skipped: ["skip", "neutral", "skipped"],
+};
 
+// GitHub's checks list: one foldable group per outcome, each row with its trigger, timing and whether it's required.
 function checksPanelHTML(conv) {
-  const rows = (conv.checks || []).map((check) => {
-    const [icon, tone] = CHECK_ICONS[check.state] || CHECK_ICONS.pending;
-    const link = check.url && safeURL(check.url) ? `<a class="gh" href="${escapeHTML(check.url)}">Details</a>` : "";
-    return `<div class="rd-row"><span class="rd-glyph ${tone}">${octicon(icon)}</span><span class="name" title="${escapeHTML(check.name)}">` +
-      `${escapeHTML(check.name)}</span>${link}</div>`;
+  const checks = conv.checks || [];
+  if (!checks.length) return `<div class="rd-panel"><div class="rd-empty">No checks ran on this pull request.</div></div>`;
+  const groups = Object.keys(CHECK_GROUPS).map((state) => {
+    const members = checks.filter((check) => check.state === state);
+    if (!members.length) return "";
+    const folded = readiness.folded.has(state);
+    const head = `<button class="rd-group" data-action="rd-fold" data-state="${state}" aria-expanded="${!folded}">` +
+      `${members.length} ${CHECK_GROUPS[state][2]} ${members.length === 1 ? "check" : "checks"}${octicon(folded ? "chevron-right" : "chevron-down", 12)}</button>`;
+    return head + (folded ? "" : members.map(checkRowHTML).join(""));
   }).join("");
-  return `<div class="rd-panel">${rows || `<div class="rd-empty">No checks ran on this pull request.</div>`}</div>`;
+  return `<div class="rd-panel">${groups}</div>`;
+}
+
+function checkRowHTML(check) {
+  const [icon, tone] = CHECK_GROUPS[check.state] || CHECK_GROUPS.pending;
+  const logo = check.logo && safeURL(check.logo) ? `<img class="rd-logo" src="${escapeHTML(check.logo)}" alt="">` : `<span class="rd-logo"></span>`;
+  const event = check.event ? ` <span class="rd-event">(${escapeHTML(check.event)})</span>` : "";
+  const meta = checkMeta(check);
+  const required = check.required ? `<span class="rd-required">Required</span>` : "";
+  const link = check.url && safeURL(check.url) ? `<a class="gh" href="${escapeHTML(check.url)}">Details</a>` : "";
+  return `<div class="rd-row rd-check"><span class="rd-glyph ${tone}">${octicon(icon)}</span>${logo}` +
+    `<span class="name" title="${escapeHTML(check.name)}">${escapeHTML(check.name)}${event}` +
+    `${meta ? ` <span class="rd-meta">${escapeHTML(meta)}</span>` : ""}</span>${required}${link}</div>`;
+}
+
+// "Failing after 1m", "Successful in 7s", or a commit status's own description.
+function checkMeta(check) {
+  if (check.description) return check.description;
+  const ran = check.startedAt && check.completedAt ? checkDuration(check.completedAt - check.startedAt) : "";
+  switch (check.state) {
+    case "failed": return ran ? `Failing after ${ran}` : "Failing";
+    case "passed": return ran ? `Successful in ${ran}` : "Successful";
+    case "skipped": return "Skipped";
+    default: return check.startedAt ? `Started ${relativeTime(check.startedAt)}` : "Queued";
+  }
+}
+
+function checkDuration(ms) {
+  const seconds = Math.max(Math.round(ms / 1000), 0);
+  if (seconds < 60) return `${seconds}s`;
+  const minutes = Math.floor(seconds / 60);
+  return minutes < 60 ? `${minutes}m` : `${Math.floor(minutes / 60)}h ${minutes % 60}m`;
 }
 
 const VERDICT_ROWS = {

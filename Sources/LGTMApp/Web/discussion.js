@@ -426,6 +426,12 @@ function handleDiscussionAction(element) {
       readiness.panel = readiness.panel === element.dataset.panel ? null : element.dataset.panel;
       if (!state.editingHeader) renderHeader();
       return true;
+    case "rd-fold": {
+      const fold = element.dataset.state;
+      if (!readiness.folded.delete(fold)) readiness.folded.add(fold);
+      if (!state.editingHeader) renderHeader();
+      return true;
+    }
     case "rd-comments": showUnresolved(); return true;
     case "rd-review":
       discussion.mode = "review";
