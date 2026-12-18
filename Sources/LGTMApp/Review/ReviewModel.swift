@@ -9,6 +9,7 @@ enum DeliveryPhase: Equatable {
     case replied(count: Int)
     case failed(String)
 
+    var isReply: Bool { if case .replied = self { true } else { false } }
     var isSending: Bool { if case .sending = self { true } else { false } }
 }
 

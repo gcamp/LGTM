@@ -11,13 +11,13 @@ struct DeliveryBanner: View {
     @Environment(ClaudeHealthMonitor.self) private var health: ClaudeHealthMonitor?
 
     var body: some View {
-        if case .replied = phase, health?.report?.warning == nil {
+        if case .replied = phase {
             HStack(spacing: 8) {
                 HStack(spacing: 8) {
                     icon
                     Text(title).font(.callout.weight(.medium))
                 }
-                .modifier(ReplyHint(text: "Replies are on the review comments."))
+                .modifier(BannerHint(text: "Replies are on the review comments."))
                 if model.backgroundState == .working {
                     ProgressView().controlSize(.mini).accessibilityLabel("Claude is still working")
                         .help("Claude is still working")
@@ -25,9 +25,7 @@ struct DeliveryBanner: View {
                 Divider().frame(height: 14)
                 actions(compact: true).buttonStyle(.borderless)
             }
-            .padding(.horizontal, 12)
-            .padding(.vertical, 6)
-            .glassEffect(.regular, in: .rect(cornerRadius: 14))
+            .compactBanner()
         } else {
             statusBanner
         }
@@ -114,18 +112,18 @@ struct DeliveryBanner: View {
             } else if !phase.isSending {
                 if model.canShowInAgentApp {
                     Button(model.deliveryApp.openTitle) { Task { await model.showInAgentApp() } }
-                        .modifier(ReplyHint(text: "\(model.deliveryApp.openHelp) (\(Self.openShortcutHint))", compact: compact))
+                        .modifier(BannerHint(text: "\(model.deliveryApp.openHelp) (\(Self.openShortcutHint))", compact: compact))
                 }
                 if model.deliverySessionId != nil {
                     Button("Show Log", action: showLog)
-                        .modifier(ReplyHint(text: "What Claude has been doing in the session", compact: compact))
+                        .modifier(BannerHint(text: "What Claude has been doing in the session", compact: compact))
                 }
             }
             if !phase.isSending {
                 Button("Dismiss", systemImage: "xmark") { model.dismissDelivery() }
                     .labelStyle(.iconOnly)
                     .buttonStyle(.borderless)
-                    .modifier(ReplyHint(text: "Dismiss", compact: compact))
+                    .modifier(BannerHint(text: "Dismiss", compact: compact))
             }
         }
         .controlSize(.small)
@@ -155,36 +153,5 @@ struct DeliveryBanner: View {
         case .replied: .green
         case .failed: .red
         }
-    }
-}
-
-/// Register the compact controls directly with AppKit so it handles tooltip timing and placement.
-private struct ReplyHint: ViewModifier {
-    let text: String
-    var compact = true
-
-    func body(content: Content) -> some View {
-        if compact {
-            content
-                .accessibilityHint(Text(text))
-                .overlay { TooltipRegion(text: text) }
-        } else {
-            content.help(text)
-        }
-    }
-}
-
-private struct TooltipRegion: NSViewRepresentable {
-    let text: String
-
-    final class Region: NSView {
-        // Let clicks reach the SwiftUI button underneath the tooltip region.
-        override func hitTest(_ point: NSPoint) -> NSView? { nil }
-    }
-
-    func makeNSView(context: Context) -> Region { Region() }
-
-    func updateNSView(_ view: Region, context: Context) {
-        if view.toolTip != text { view.toolTip = text }
     }
 }

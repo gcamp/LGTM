@@ -88,26 +88,30 @@ struct ReviewDetail: View {
 
     /// Completed replies travel with the title. Keep actionable banners above the sticky file header.
     private func banners(_ pane: ReviewPane) -> some View {
-        let scrollsReply = if case .replied = model.deliveryPhase { health?.report?.warning == nil } else { false }
+        let phase = model.deliveryPhase
+        let scrollsReply = phase?.isReply == true
         let scroll = window.page.replyScroll
         return VStack(spacing: 0) {
             GlassEffectContainer(spacing: 6) {
                 VStack(spacing: 6) {
                     if model.isPublishing { PublishingBanner(opensPR: model.context?.trial != nil) }
-                    if let phase = model.deliveryPhase, !scrollsReply {
+                    if let phase, !scrollsReply {
                         DeliveryBanner(model: model, phase: phase) { window.sheet = .log }
+                    }
+                    if scrollsReply, let warning = health?.report?.warning {
+                        Label(warning, systemImage: "exclamationmark.triangle.fill")
+                            .font(.callout)
+                            .foregroundStyle(.orange)
+                            .help("See Settings › Claude Code")
+                            .compactBanner()
                     }
                     if let launch = quickActions.launches[model.target] {
                         QuickActionLaunchBanner(target: model.target, launch: launch)
                     } else if let run = quickActions.latestRun(for: model.target) {
                         QuickActionBanner(run: run) { window.sheet = .runLog }
                     }
-                    if pane == .conversation {
-                        ConversationActionBar(model: model)
-                        ConversationErrorBanner(model: model.conversation)
-                    } else if let pr = store.handleablePR(model.target) {
-                        HandledBanner(pr: pr)
-                    }
+                    ReviewActionBar(model: model)
+                    if pane == .conversation { ConversationErrorBanner(model: model.conversation) }
                     if let pr = store.listedPR(model.target), pr.myTurn { MyTurnBanner(pr: pr) }
                 }
             }
@@ -115,7 +119,7 @@ struct ReviewDetail: View {
                 window.page.pinnedInset = height > 0 ? height + 16 : 0
             }
             .padding(.vertical, scroll.hasPinnedBanners ? 8 : 0)
-            if scrollsReply, let phase = model.deliveryPhase {
+            if scrollsReply, let phase {
                 DeliveryBanner(model: model, phase: phase) { window.sheet = .log }
                     .padding(.vertical, 8)
                     .offset(y: -scroll.offset)

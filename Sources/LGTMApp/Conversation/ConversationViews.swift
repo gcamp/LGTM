@@ -1,13 +1,13 @@
 import SwiftUI
 
-/// Above the conversation: what is waiting on the user (review feedback, failing CI) and the Claude actions for it.
-struct ConversationActionBar: View {
+/// Review status and suggested actions shared by Conversation and Changes.
+struct ReviewActionBar: View {
     @Environment(AppStore.self) private var store
     @Environment(QuickActionRunner.self) private var quickActions
     @Environment(\.openWindow) private var openWindow
     let model: ReviewModel
 
-    /// Runs the first suggested action, the one the bar shows this hint beside.
+    /// Runs the first suggested action, whose tooltip shows this shortcut.
     static let shortcut = KeyboardShortcut("k", modifiers: [.command, .shift])
     static let shortcutHint = "⇧⌘K"
 
@@ -27,39 +27,41 @@ struct ConversationActionBar: View {
         let work = ReviewWork(conversation: conversation, handleable: handleable != nil)
         // Merging lives in the conversation's status box, so the bar only reports work to do.
         if work.isShown {
-            HStack(spacing: 10) {
+            let run = quickActions.activeRun(for: model.target)
+            let busy = quickActions.isBusy(model.target)
+            let canSuggest = store.quickActionSubject(for: model.target) != nil
+            HStack(spacing: 8) {
                 Image(systemName: icon(work, handled: handled))
                     .foregroundStyle(tint(work, handled: handled))
-                    .bannerIcon()
                 Text(summary(work, handled: handled))
-                    .font(.callout.weight(.semibold))
-                    .lineLimit(1)
-                Spacer(minLength: 8)
-                if let run = quickActions.activeRun(for: model.target) {
+                    .font(.callout.weight(.medium))
+                if run != nil || busy || canSuggest || handleable != nil {
+                    Divider().frame(height: 14)
+                }
+                if let run {
                     ProgressView().controlSize(.small)
                     Text(run.action.runningLabel).foregroundStyle(.secondary)
-                } else if quickActions.isBusy(model.target) {
+                } else if busy {
                     ProgressView().controlSize(.small)
                     Text("Starting…").foregroundStyle(.secondary)
-                } else {
+                } else if canSuggest {
                     ForEach(work.suggestions) { quickActionButton($0, showsShortcut: $0 == work.suggestions.first) }
                 }
                 if let handleable { HandledButton(pr: handleable) }
             }
             .controlSize(.small)
-            .bannerStrip(tint(work, handled: handled), dense: true)
+            .buttonStyle(.borderless)
+            .compactBanner()
         }
     }
 
-    @ViewBuilder private func quickActionButton(_ action: QuickAction, showsShortcut: Bool) -> some View {
-        if store.quickActionSubject(for: model.target) != nil {
-            Button(action.suggestionTitle, systemImage: action.symbol) {
-                let editsPrompt = NSEvent.modifierFlags.contains(.option)
-                quickActions.trigger(action, on: model.target, store: store, editsPrompt: editsPrompt, openWindow: openWindow)
-            }
-            .help("Start a background Claude session (\(showsShortcut ? Self.shortcutHint + "; " : "")Option-click to edit the prompt first)")
-            if showsShortcut { Text(Self.shortcutHint).font(.callout).foregroundStyle(.secondary) }
+    private func quickActionButton(_ action: QuickAction, showsShortcut: Bool) -> some View {
+        let shortcut = showsShortcut ? " (\(Self.shortcutHint))" : ""
+        return Button(action == .addressReviews ? "Address with Claude" : action.suggestionTitle) {
+            let editsPrompt = NSEvent.modifierFlags.contains(.option)
+            quickActions.trigger(action, on: model.target, store: store, editsPrompt: editsPrompt, openWindow: openWindow)
         }
+        .modifier(BannerHint(text: "\(action.suggestionTitle)\(shortcut). Option-click to edit the prompt first."))
     }
 
     private func summary(_ work: ReviewWork, handled: Bool) -> String {

@@ -3,6 +3,8 @@ html, body { margin: 0; height: 100%; background: var(--bg); color: var(--fg);
   font: 14px/1.5 -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; }
 body { overflow: hidden; }
 #main { height: 100%; overflow: auto; padding: 0 24px 48px;
+  /* Keep scrolling content out of the native warning bar's space. */
+  clip-path: inset(var(--pinned-inset, 0px) 0 0);
   scroll-padding-top: var(--pinned-inset, 0px); }
 /* WebKit adds scroll container padding to the sticky header's top offset. */
 #main::before { content: ""; display: block; height: var(--banner-inset, 0px); }
