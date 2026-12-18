@@ -2,8 +2,10 @@
 html, body { margin: 0; height: 100%; background: var(--bg); color: var(--fg);
   font: 14px/1.5 -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; }
 body { overflow: hidden; }
-#main { height: 100%; overflow: auto; padding: var(--banner-inset, 0px) 24px 48px;
+#main { height: 100%; overflow: auto; padding: 0 24px 48px;
   scroll-padding-top: var(--banner-inset, 0px); }
+/* WebKit adds scroll container padding to the sticky header's top offset. */
+#main::before { content: ""; display: block; height: var(--banner-inset, 0px); }
 a { color: var(--accent); text-decoration: none; } a:hover { text-decoration: underline; }
 .octicon { display: inline-block; flex: none; vertical-align: text-bottom; overflow: visible; }
 .muted { color: var(--muted); font-size: 12px; }
