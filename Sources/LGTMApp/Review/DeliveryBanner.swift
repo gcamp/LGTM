@@ -13,14 +13,17 @@ struct DeliveryBanner: View {
     var body: some View {
         if case .replied = phase, health?.report?.warning == nil {
             HStack(spacing: 8) {
-                icon
-                Text(title).font(.callout.weight(.medium))
+                HStack(spacing: 8) {
+                    icon
+                    Text(title).font(.callout.weight(.medium))
+                }
+                .modifier(ReplyHint(text: "Replies are on the review comments."))
                 if model.backgroundState == .working {
                     ProgressView().controlSize(.mini).accessibilityLabel("Claude is still working")
                         .help("Claude is still working")
                 }
                 Divider().frame(height: 14)
-                actions.buttonStyle(.borderless)
+                actions(compact: true).buttonStyle(.borderless)
             }
             .padding(.horizontal, 12)
             .padding(.vertical, 6)
@@ -45,7 +48,7 @@ struct DeliveryBanner: View {
                 }
             }
             Spacer(minLength: 8)
-            actions
+            actions()
         }
         .bannerStrip(tint)
     }
@@ -103,7 +106,7 @@ struct DeliveryBanner: View {
         }
     }
 
-    @ViewBuilder private var actions: some View {
+    private func actions(compact: Bool = false) -> some View {
         HStack(spacing: 8) {
             if case .failed = phase {
                 Button("Try Again") { Task { await model.sendReview() } }
@@ -111,17 +114,18 @@ struct DeliveryBanner: View {
             } else if !phase.isSending {
                 if model.canShowInAgentApp {
                     Button(model.deliveryApp.openTitle) { Task { await model.showInAgentApp() } }
-                        .help("\(model.deliveryApp.openHelp) (\(Self.openShortcutHint))")
+                        .modifier(ReplyHint(text: "\(model.deliveryApp.openHelp) (\(Self.openShortcutHint))", compact: compact))
                 }
                 if model.deliverySessionId != nil {
                     Button("Show Log", action: showLog)
-                        .help("What Claude has been doing in the session")
+                        .modifier(ReplyHint(text: "What Claude has been doing in the session", compact: compact))
                 }
             }
             if !phase.isSending {
                 Button("Dismiss", systemImage: "xmark") { model.dismissDelivery() }
                     .labelStyle(.iconOnly)
                     .buttonStyle(.borderless)
+                    .modifier(ReplyHint(text: "Dismiss", compact: compact))
             }
         }
         .controlSize(.small)
@@ -150,6 +154,36 @@ struct DeliveryBanner: View {
         case .background(let state): state == .blocked ? .orange : .accentColor
         case .replied: .green
         case .failed: .red
+        }
+    }
+}
+
+/// Borderless buttons on glass can lose their native tooltip.
+private struct ReplyHint: ViewModifier {
+    let text: String
+    var compact = true
+    @State private var hovered = false
+
+    func body(content: Content) -> some View {
+        if compact {
+            content
+                .contentShape(.rect)
+                .onHover { hovered = $0 }
+                .accessibilityHint(Text(text))
+                .overlay(alignment: .bottom) {
+                    if hovered {
+                        Text(text)
+                            .font(.caption)
+                            .padding(.horizontal, 8)
+                            .padding(.vertical, 5)
+                            .background(.regularMaterial, in: .rect(cornerRadius: 6))
+                            .fixedSize()
+                            .allowsHitTesting(false)
+                            .alignmentGuide(.bottom) { _ in -10 }
+                    }
+                }
+        } else {
+            content.help(text)
         }
     }
 }
