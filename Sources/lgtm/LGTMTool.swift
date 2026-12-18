@@ -368,7 +368,7 @@ struct Tool {
             try project.encode(to: encoder)
             var container = encoder.container(keyedBy: CodingKeys.self)
             try container.encode(notesPath, forKey: .notesPath)
-            try container.encode(DeepLink.project(project.id).url.absoluteString, forKey: .url)
+            try container.encode(DeepLink.project(project.id).webURL.absoluteString, forKey: .url)
         }
     }
 
@@ -383,7 +383,7 @@ struct Tool {
         func encode(to encoder: Encoder) throws {
             try trial.encode(to: encoder)
             var container = encoder.container(keyedBy: CodingKeys.self)
-            try container.encode(DeepLink.trial(trial.id).url.absoluteString, forKey: .url)
+            try container.encode(DeepLink.trial(trial.id).webURL.absoluteString, forKey: .url)
         }
     }
 

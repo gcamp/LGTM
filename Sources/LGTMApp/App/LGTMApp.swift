@@ -16,6 +16,7 @@ struct LGTM: App {
     private let trialStore: TrialStore
     private let snoozeWaker: SnoozeWaker
     private let storeChanges: StoreChangeObserver
+    private var linkServer: LinkServer?
     /// Debug runs render offscreen and must not open the real window.
     private let isDebugRun: Bool
 
@@ -70,7 +71,7 @@ struct LGTM: App {
             MainWindowOpener.open()
             return true
         }
-        AppDelegate.onOpenLink = { link in
+        let openLink: @MainActor @Sendable (DeepLink) -> Void = { link in
             switch link {
             case .trial(let id):
                 trialStore.scheduleReload()
@@ -81,6 +82,9 @@ struct LGTM: App {
             }
             MainWindowOpener.open()
         }
+        AppDelegate.onOpenLink = openLink
+        linkServer = LinkServer(onOpen: openLink)
+        linkServer?.start()
         store.onPullRequestsClosed = inbox.markDone(aboutPullRequests:)
         AppDelegate.dockMenu = { DockMenu.make(store: store, hub: hub, poller: poller, inbox: inbox) }
         Notifier.onReviewOpened = { key in

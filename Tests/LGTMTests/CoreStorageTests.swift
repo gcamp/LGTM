@@ -210,4 +210,16 @@ struct DeepLinkTests {
         #expect(DeepLink(url: try #require(URL(string: "lgtm://inbox/1"))) == nil)
         #expect(DeepLink(url: try #require(URL(string: "lgtm://trial/"))) == nil)
     }
+
+    @Test func readsWebRequests() {
+        let link = DeepLink.trial("my repo-gcamp-fix")
+        #expect(link.webURL.absoluteString == "http://127.0.0.1:47817/trial/my%20repo-gcamp-fix")
+        let request = "GET \(link.webURL.path(percentEncoded: true)) HTTP/1.1\r\nHost: 127.0.0.1:47817"
+        #expect(DeepLink(httpRequest: request) == link)
+        #expect(DeepLink(httpRequest: request + "\r\nSec-Fetch-Site: none") == link)
+        #expect(DeepLink(httpRequest: request + "\r\nsec-fetch-site: cross-site") == nil)
+        #expect(DeepLink(httpRequest: "POST /project/bug-hunt HTTP/1.1") == nil)
+        #expect(DeepLink(httpRequest: "GET /project/bug-hunt/x HTTP/1.1") == nil)
+        #expect(DeepLink(httpRequest: "GET /favicon.ico HTTP/1.1") == nil)
+    }
 }

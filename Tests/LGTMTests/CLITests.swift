@@ -123,9 +123,9 @@ struct ToolTests {
     @Test func createsJoinsAndFindsProjects() async throws {
         let created = await run(["project", "create", "--name", "Bug hunt"])
         #expect(created.status == 0 && created.output.contains(#""notesPath" : ""#))
-        #expect(created.output.contains(#""url" : "lgtm://project/bug-hunt""#))
+        #expect(created.output.contains(#""url" : "http://127.0.0.1:47817/project/bug-hunt""#))
         let registered = await run(["trial", "register", "--title", "T"])
-        #expect(registered.output.contains(#""url" : "lgtm://trial/myrepo-gcamp-fix""#))
+        #expect(registered.output.contains(#""url" : "http://127.0.0.1:47817/trial/myrepo-gcamp-fix""#))
         let joined = await run(["project", "join", "bug-hunt", "--trial", "myrepo-gcamp-fix", "--pr", "o/r#1", "O/R#2"])
         let project = try StateCoding.decoder().decode(Project.self, from: Data(joined.output.utf8))
         #expect(project.sessionIds == ["s1"] && project.trialIds == ["myrepo-gcamp-fix"] && project.pullRequests == ["o/r#1", "o/r#2"])

@@ -115,7 +115,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     @MainActor static var onLaunch: (() -> Void)?
     @MainActor static var dockMenu: (() -> NSMenu)?
     /// Set by the app before launch: opens an `lgtm://` link.
-    @MainActor static var onOpenLink: ((DeepLink) -> Void)?
+    @MainActor static var onOpenLink: (@MainActor (DeepLink) -> Void)?
 
     @MainActor func applicationDockMenu(_ sender: NSApplication) -> NSMenu? {
         Self.dockMenu?()
