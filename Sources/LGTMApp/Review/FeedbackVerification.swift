@@ -7,6 +7,7 @@ struct FeedbackSnapshot: Codable, Hashable, Sendable {
         var path: String?
         var body: String
         var url: String?
+        var line: Int?
     }
 
     var head: String?
@@ -19,7 +20,7 @@ struct FeedbackSnapshot: Codable, Hashable, Sendable {
             let location = thread.path + (thread.line.map { ":\($0)" } ?? "")
             return Item(title: location + (thread.isOutdated ? " (outdated)" : ""), path: thread.path,
                         body: thread.comments.map { "@\($0.author)  \($0.body)" }.joined(separator: "\n\n"),
-                        url: thread.comments.first?.url)
+                        url: thread.comments.first?.url, line: thread.isOutdated ? nil : thread.line)
         }
         for review in feedback.reviews {
             items.append(Item(title: "Review by @\(review.comment.author)", body: review.comment.body, url: review.comment.url))
@@ -37,7 +38,6 @@ struct FeedbackSnapshot: Codable, Hashable, Sendable {
 
 struct FeedbackVerification: View {
     @Environment(QuickActionRunner.self) private var runner
-    @Environment(\.dismiss) private var dismiss
     let model: ReviewModel
 
     private var run: QuickActionRun? {
@@ -55,7 +55,6 @@ struct FeedbackVerification: View {
                 Text("Verify Feedback").font(.title2.bold())
                 Spacer()
                 Text("\(done) of \(count) verified").foregroundStyle(.secondary)
-                Button("Done") { dismiss() }.keyboardShortcut(.defaultAction)
             }
             ProgressView(value: Double(done), total: Double(max(count, 1)))
             List {
@@ -72,7 +71,7 @@ struct FeedbackVerification: View {
                         if messages[comment.id]?.last?.author != "claude" {
                             Text("Awaiting reply").foregroundStyle(.secondary)
                         }
-                        changes(from: comment.sentHead, path: comment.path)
+                        changes(from: comment.sentHead, path: comment.path, start: comment.newStart, end: comment.newEnd)
                     }
                 }
                 if let run, let snapshot {
@@ -89,7 +88,7 @@ struct FeedbackVerification: View {
                                 if let raw = item.url, let url = URL(string: raw), url.scheme == "https" {
                                     Link("Open discussion on GitHub", destination: url)
                                 }
-                                changes(from: snapshot.head, path: item.path)
+                                changes(from: snapshot.head, path: item.path, start: item.line)
                             }
                         }
                     }
@@ -97,8 +96,10 @@ struct FeedbackVerification: View {
             }
             .textSelection(.enabled)
         }
+        .foregroundStyle(.primary)
         .padding(20)
-        .frame(minWidth: 650, idealWidth: 800, minHeight: 450, idealHeight: 600)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background(.background)
         .task { await model.loadOrRefresh() }
     }
 
@@ -123,13 +124,67 @@ struct FeedbackVerification: View {
         }.padding(.vertical, 8)
     }
 
-    @ViewBuilder private func changes(from head: String?, path: String?) -> some View {
+    @ViewBuilder private func changes(from head: String?, path: String?, start: Int?, end: Int? = nil) -> some View {
         if let tip = model.diff?.tip, let directory = model.context?.repoPath ?? model.context?.workingDirectory,
            let base = head ?? model.diff?.from {
-            VerificationPatch(directory: directory, base: base, tip: tip, path: path, fallback: head == nil)
+            VerificationPatch(directory: directory, base: base, tip: tip, path: path, fallback: head == nil,
+                              lines: start.map { $0...max($0, end ?? $0) })
                 .id([directory, base, tip, path])
         } else {
             Text("A local checkout and both commits are needed to compare changes.").foregroundStyle(.secondary)
+        }
+    }
+}
+
+/// With zero context each hunk is a single edit. The old side is the revision the reviewer saw.
+struct FeedbackDiff {
+    let rows: [String]
+    let summary: String
+    let filtered: Bool
+
+    init(_ patch: String, lines: ClosedRange<Int>?) {
+        let all = patch.split(separator: "\n").map(String.init)
+        guard let lines, !all.isEmpty else {
+            rows = all
+            summary = all.isEmpty ? "No changes" : "Changes"
+            filtered = false
+            return
+        }
+
+        var direct: [String] = []
+        var adjacent: [String] = []
+        var destination: Bool?
+        var foundHunk = false
+        for row in all {
+            if let match = row.firstMatch(of: /^@@ -(\d+)(?:,(\d+))? \+\d+(?:,\d+)? @@/),
+               let first = Int(match.1) {
+                foundHunk = true
+                destination = nil
+                let count = match.2.flatMap { Int($0) } ?? 1
+                if count == 0 {
+                    // A pure insertion is anchored after the preceding old line.
+                    if (lines.lowerBound - 1...lines.upperBound).contains(first) { destination = false }
+                } else if lines.overlaps(first...(first + count - 1)) {
+                    destination = true
+                }
+            }
+            if let destination {
+                if destination { direct.append(row) } else { adjacent.append(row) }
+            }
+        }
+        filtered = foundHunk
+        if !foundHunk {
+            rows = all
+            summary = "File changes"
+        } else if !direct.isEmpty {
+            rows = direct
+            summary = "Changed at your comment"
+        } else if !adjacent.isEmpty {
+            rows = adjacent
+            summary = "Added beside your comment"
+        } else {
+            rows = []
+            summary = "Commented lines unchanged · Other edits in this file"
         }
     }
 }
@@ -140,27 +195,60 @@ private struct VerificationPatch: View {
     let tip: String
     let path: String?
     let fallback: Bool
-    @State private var expanded = false
+    let lines: ClosedRange<Int>?
+    @State private var showAll = false
     @State private var patch: String?
+    @State private var failure: String?
 
     var body: some View {
-        DisclosureGroup(isExpanded: $expanded) {
-            if let patch {
-                ScrollView([.horizontal, .vertical]) {
-                    Text(patch).font(.system(.callout, design: .monospaced)).fixedSize()
-                }.frame(height: 220)
-            } else if expanded {
-                ProgressView().controlSize(.small).task {
-                    do {
-                        let output = try await Shell.run(
-                            ["git", "--literal-pathspecs", "diff", "--no-color", "--no-ext-diff", "--no-textconv",
-                             "--end-of-options", base, tip, "--"] + (path.map { [$0] } ?? []), in: directory)
-                        patch = output.isEmpty ? "No changes in this comparison." : output
-                    } catch { patch = error.localizedDescription }
+        VStack(alignment: .leading, spacing: 6) {
+            if let failure {
+                Text("Couldn’t load changes. \(failure)").foregroundStyle(.orange)
+            } else if let patch {
+                let diff = FeedbackDiff(patch, lines: fallback ? nil : lines)
+                HStack {
+                    Text(fallback ? "Current diff" : diff.summary).font(.headline)
+                    Spacer()
+                    Text("\(base.prefix(8))…\(tip.prefix(8))").monospaced().foregroundStyle(.secondary)
                 }
+                if patch.isEmpty {
+                    Text(path == nil ? "No commits changed the code." : "No changes to this file.")
+                } else {
+                    let rows = showAll ? patch.split(separator: "\n").map(String.init) : Array(diff.rows.prefix(40))
+                    if !rows.isEmpty {
+                        ScrollView(.horizontal) {
+                            LazyVStack(alignment: .leading, spacing: 0) {
+                                ForEach(rows.indices, id: \.self) { i in
+                                    let row = rows[i]
+                                    let tint: Color = row.hasPrefix("+") ? .green : row.hasPrefix("-") ? .red : .secondary
+                                    Text(verbatim: row)
+                                        .font(.system(.callout, design: .monospaced))
+                                        .fixedSize()
+                                        .padding(.horizontal, 8).padding(.vertical, 3)
+                                        .frame(maxWidth: .infinity, alignment: .leading)
+                                        .background(tint.opacity(0.16))
+                                }
+                            }
+                            .frame(minWidth: 550, alignment: .leading)
+                        }
+                        .clipShape(RoundedRectangle(cornerRadius: 6))
+                    }
+                    if diff.filtered || diff.rows.count > 40 {
+                        Button(showAll ? "Show less" : "Show full diff") { showAll.toggle() }
+                            .buttonStyle(.link)
+                    }
+                }
+            } else {
+                ProgressView("Loading changes…").controlSize(.small)
             }
-        } label: {
-            Text("\(fallback ? "Current diff" : "Changes since feedback") · \(path == nil ? "All files" : "This file") · \(base.prefix(8))…\(tip.prefix(8))")
+        }
+        .task {
+            do {
+                patch = try await Shell.run(
+                    ["git", "--literal-pathspecs", "diff", "--no-color", "--no-ext-diff", "--no-textconv",
+                     lines == nil || fallback ? "-U3" : "-U0", "--inter-hunk-context=0",
+                     "--end-of-options", base, tip, "--"] + (path.map { [$0] } ?? []), in: directory)
+            } catch { failure = error.localizedDescription }
         }
     }
 }

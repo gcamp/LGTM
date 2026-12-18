@@ -82,6 +82,14 @@ struct ReviewDetail: View {
                 .overlay { placeholder(pane) }
                 .findable(window.page.webView, finder: window.finder)
                 .overlay(alignment: .top) { banners(pane) }
+                .opacity(isVerifying ? 0 : 1)
+                .allowsHitTesting(!isVerifying)
+                .accessibilityHidden(isVerifying)
+                .overlay {
+                    if isVerifying {
+                        FeedbackVerification(model: model).id(model.target)
+                    }
+                }
         }
     }
 
@@ -209,7 +217,15 @@ struct ReviewDetail: View {
         }
     }
 
-    @State private var verifying = false
+    @State private var verificationTarget: ReviewTarget?
+
+    private var canVerify: Bool {
+        window.pane(for: model) == .changes && !window.isShowingWebPage(of: model)
+            && (model.comments.contains(where: \.isSent)
+                || quickActions.runs.contains { $0.target == model.target && $0.verification != nil })
+    }
+
+    private var isVerifying: Bool { verificationTarget == model.target && canVerify }
 
     private var statusBar: some View {
         HStack {
@@ -218,16 +234,16 @@ struct ReviewDetail: View {
             if model.isBusy || (model.isLoading && model.diff != nil) || model.conversation.isLoading {
                 ProgressView().controlSize(.small)
             }
-            if model.canToggleSinceLastReview && window.pane(for: model) == .changes {
+            if !isVerifying && model.canToggleSinceLastReview && window.pane(for: model) == .changes {
                 Toggle("Since last review", isOn: sinceLastReviewBinding)
                     .toggleStyle(.checkbox)
                     .help("Show only what changed since the review you last sent (⇧⌘L)")
             }
-            if quickActions.runs.contains(where: { $0.target == model.target && $0.verification != nil }) || model.comments.contains(where: \.isSent) {
-                Button("Verify Feedback", systemImage: "checklist") { verifying = true }
-                    .sheet(isPresented: $verifying) {
-                        FeedbackVerification(model: model).id(model.target)
-                    }
+            if canVerify {
+                Toggle("Verify Feedback", systemImage: "checklist", isOn: Binding(
+                    get: { isVerifying }, set: { verificationTarget = $0 ? model.target : nil }))
+                    .toggleStyle(.button)
+                    .help("Compare each comment with the edits made since it was sent")
             }
             Text(model.pendingLabel)
         }
