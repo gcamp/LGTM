@@ -130,7 +130,10 @@ final class ReviewHub {
         if let model = models[target] { return model }
         let model = ReviewModel(
             target: target, tipWatcher: store.tipWatcher, replyStore: store.replyStore, runTracker: store.runTracker)
-        model.conversation.onUpdate = { [store] in store.noteConversation($0, for: target) }
+        model.conversation.onUpdate = { [store, weak model] in
+            store.noteConversation($0, for: target)
+            model?.adoptTitleAndBody(from: $0)
+        }
         models[target] = model
         return model
     }
@@ -180,6 +183,11 @@ final class ReviewHub {
 
     func showProject(of target: ReviewTarget) {
         if let id = store.project(for: target)?.id { selectedProject = id }
+    }
+
+    /// Picks up title/body edits Claude made to trial records through the CLI.
+    func trialsChanged() {
+        for model in models.values { model.refreshTrial(from: store.localTrials) }
     }
 
     /// Call when trials or drafts change: drops models of reviews that are gone and picks up record edits.

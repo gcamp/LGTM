@@ -253,6 +253,17 @@ final class ReviewModel {
         context = ReviewContext.forTrial(trial)
     }
 
+    /// Takes GitHub's title and body from a fresh conversation, unless an edit kept here waits for publish.
+    func adoptTitleAndBody(from github: PRConversation) {
+        guard var context, let pullRequest = context.pullRequest, !github.isIssue, !github.title.isEmpty,
+              github.title != context.title || github.body != context.body else { return }
+        let state = PullRequestState.load(repo: pullRequest.repo, number: pullRequest.number)
+        guard state.title == nil, state.body == nil else { return }
+        context.title = github.title
+        context.body = github.body
+        self.context = context
+    }
+
     /// Takes the page's comment list, keeping the ids, send state and resolution only Swift tracks.
     func updateComments(_ incoming: [ReviewComment]) {
         let existing = Dictionary(draft.comments.map { ($0.id, $0) }) { first, _ in first }

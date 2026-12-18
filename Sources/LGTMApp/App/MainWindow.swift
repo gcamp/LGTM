@@ -44,6 +44,7 @@ struct MainWindow: View {
         }
         .onChange(of: hub.targets) { hub.reviewsChanged() }
         .onChange(of: store.projects) { hub.reviewsChanged() }
+        .onChange(of: store.localTrials) { hub.trialsChanged() }
         .onChange(of: store.inboxList.map(\.id)) { hub.reviewsChanged() }
         .onChange(of: hub.inboxOpening, initial: true) { _, opening in show(opening) }
         .onChange(of: hub.selectedInboxIDs, initial: true) { _, ids in inbox.hold(Set(ids)) }
