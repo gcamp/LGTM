@@ -170,13 +170,27 @@ function revealCommentLines(file, start, end) {
   if (gap) revealLines(file, gap, start, end);
 }
 
-function collapseLargeFiles() {
+// Lock files GitHub folds as generated, besides any `*.lock`; the repo's linguist-generated wins either way.
+const LOCK_FILES = new Set([
+  "package-lock.json", "npm-shrinkwrap.json", "pnpm-lock.yaml", "packages.lock.json", "Package.resolved",
+  "Cartfile.resolved", "go.sum", "gradle.lockfile",
+]);
+
+function isGenerated(path) {
+  if (Object.hasOwn(state.generated, path)) return state.generated[path];
+  const name = path.slice(path.lastIndexOf("/") + 1);
+  return LOCK_FILES.has(name) || /\.lockb?$/.test(name);
+}
+
+// Generated files start folded, as on GitHub; big ones show, and only a huge diff folds what comes past its budget.
+function collapseDefaultFiles() {
   let total = 0;
   for (const file of state.files) {
-    total += file.lines.length;
+    const generated = isGenerated(file.path);
+    if (!generated) total += file.lines.length;
     if (state.seenPaths.has(file.path)) continue;
     state.seenPaths.add(file.path);
-    if (file.lines.length > BIG_FILE_LINES || total > BIG_TOTAL_LINES) state.collapsed.add(file.path);
+    if (generated || total > BIG_TOTAL_LINES) state.collapsed.add(file.path);
   }
 }
 
@@ -330,7 +344,8 @@ function fileHTML(file, index) {
   const collapsed = state.collapsed.has(file.path);
   const commentCount = state.comments.filter((c) => c.path === file.path).length;
   const renamed = file.status === "R" && file.oldPath ? `<span class="muted">${escapeHTML(file.oldPath)} →</span> ` : "";
-  const badge = commentCount ? `<span class="badge">${plural(commentCount, "comment")}</span>` : "";
+  const badge = (isGenerated(file.path) ? `<span class="badge" title="Folded by default, as GitHub does">Generated</span>` : "") +
+    (commentCount ? `<span class="badge">${plural(commentCount, "comment")}</span>` : "");
   return `<section class="file${collapsed ? " collapsed" : ""}" id="file-${index}">
     <div class="file-header" data-action="toggle-file" data-f="${index}">
       <span class="chevron">${octicon("triangle-down")}</span><span class="status-${file.status}">${file.status}</span>

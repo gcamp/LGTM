@@ -153,7 +153,7 @@ final class ReviewModel {
         diff.map {
             DiffDocument(
                 key: target.storageKey, version: diffVersion, patch: $0.patch, comments: comments, threads: threads,
-                viewState: pageState)
+                viewState: pageState, generated: $0.generated)
         }
     }
 

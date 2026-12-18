@@ -12,6 +12,7 @@ struct LoadedDiff: Hashable, Sendable {
     var from: String?               // merge-base, or reviewedHead in since-last-review mode
     var canShowSinceLastReview: Bool
     var source: String              // short description of where the diff came from
+    var generated: [String: Bool] = [:]   // linguist-generated, where the repo's .gitattributes sets or unsets it
 }
 
 enum DiffLoader {
@@ -43,7 +44,33 @@ enum DiffLoader {
         let description = from == mergeBase ? "\(base)…\(short(tip))" : "\(short(from))..\(short(tip)) since last review"
         return LoadedDiff(
             patch: patch, mode: from == mergeBase ? .full : .sinceLastReview, tip: tip, from: from,
-            canShowSinceLastReview: canShowSince, source: description)
+            canShowSinceLastReview: canShowSince, source: description,
+            generated: await generatedAttributes(in: directory, from: from, tip: tip))
+    }
+
+    /// The changed paths' linguist-generated, read from `.gitattributes` as of `tip` like GitHub does.
+    private static func generatedAttributes(in directory: String, from: String, tip: String) async -> [String: Bool] {
+        guard let names = try? await Shell.run(["git", "diff", "--name-only", "-z", "-M", "\(from)..\(tip)"], in: directory)
+        else { return [:] }
+        let paths = names.split(separator: "\0").map(String.init)
+        guard !paths.isEmpty, let output = try? await Shell.run(
+            ["git", "check-attr", "-z", "--source=\(tip)", "linguist-generated", "--"] + paths, in: directory)
+        else { return [:] }
+        return generatedValues(checkAttr: output)
+    }
+
+    /// `git check-attr -z` prints path, attribute and value, each NUL-terminated; unspecified paths are left out.
+    static func generatedValues(checkAttr output: String) -> [String: Bool] {
+        let fields = output.split(separator: "\0", omittingEmptySubsequences: false)
+        var values: [String: Bool] = [:]
+        for start in stride(from: 0, to: fields.count - 2, by: 3) {
+            switch fields[start + 2] {
+            case "set", "true": values[String(fields[start])] = true
+            case "unset", "false": values[String(fields[start])] = false
+            default: break
+            }
+        }
+        return values
     }
 
     /// Fetches the PR head and base into the clone and returns the head commit.
