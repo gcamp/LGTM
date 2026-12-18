@@ -9,7 +9,6 @@ struct MainWindow: View {
     @Environment(InboxPoller.self) private var inbox
     @Environment(\.controlActiveState) private var controlActiveState
     @State private var window: MainWindowState
-    @State private var inspectorHeld = false
 
     init(state: MainWindowState = MainWindowState()) {
         _window = State(initialValue: state)
@@ -26,7 +25,6 @@ struct MainWindow: View {
                     inspector
                         .inspectorColumnWidth(min: 220, ideal: 290, max: 460)
                 }
-                .task(id: isInspectable) { await holdInspector(isInspectable) }
         }
         .navigationTitle(AppName.display)
         .frame(minWidth: 1000, minHeight: 560)
@@ -147,32 +145,15 @@ struct MainWindow: View {
         } else if let item = inspectedInboxItem {
             InboxInspector(item: item, threads: window.inboxThreads)
         } else {
-            ContentUnavailableView("No files", systemImage: "doc.on.doc")
+            ContentUnavailableView(
+                "Nothing to Inspect", systemImage: "sidebar.trailing",
+                description: Text("Select a PR or trial to see its files and details."))
         }
     }
 
-    /// Only a review, or a PR or issue in the inbox, has a summary; a project page gets the full width.
-    private var isInspectable: Bool { shownReview != nil || inspectedInboxItem != nil }
-
+    /// Only the user opens or closes it: collapsing it as the selection changed crashed AppKit's split view.
     private var inspectorBinding: Binding<Bool> {
-        let inspectable = isInspectable
-        return Binding(get: { window.showsInspector && inspectorHeld }, set: { shown in
-            if inspectable { window.showsInspector = shown }
-        })
-    }
-
-    /// Opens the inspector at once but closes it only once nothing inspectable stayed selected for a moment, unanimated:
-    /// marking inbox threads done quickly flipped it within one collapse animation, which crashed AppKit's split view.
-    private func holdInspector(_ inspectable: Bool) async {
-        if inspectable {
-            inspectorHeld = true
-            return
-        }
-        try? await Task.sleep(for: .milliseconds(400))
-        guard !Task.isCancelled else { return }
-        var transaction = Transaction()
-        transaction.disablesAnimations = true
-        withTransaction(transaction) { inspectorHeld = false }
+        Binding(get: { window.showsInspector }, set: { window.showsInspector = $0 })
     }
 
     private var mergePromptBinding: Binding<MergePrompt?> {
