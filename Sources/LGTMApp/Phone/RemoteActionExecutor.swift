@@ -1,0 +1,61 @@
+import Foundation
+
+/// What runs phone actions for real; the app's is `AppActionPerformer`, tests stand in their own.
+@MainActor
+protocol RemoteActionPerforming {
+    /// The branch's head as GitHub (or the trial's checkout) has it now; nil when it can't be told.
+    func currentHead(of target: RemoteTarget) async -> String?
+    func perform(_ action: RemoteAction) async -> RemoteActionResult
+}
+
+/// Runs each phone action at most once, refusing a merge whose branch moved since the phone saw it.
+@MainActor
+final class RemoteActionExecutor {
+    private let log: RemoteActionLog
+    private let performer: any RemoteActionPerforming
+
+    init(log: RemoteActionLog, performer: any RemoteActionPerforming) {
+        self.log = log
+        self.performer = performer
+    }
+
+    /// The result to post, and whether the action ran now: false for one seen before, which gets its first result again.
+    func run(_ action: RemoteAction) async -> (result: RemoteActionResult, ranNow: Bool) {
+        let claim: RemoteActionLog.Claim
+        do {
+            claim = try log.claim(action.id)
+        } catch {
+            // Without the record, running it could run it twice later.
+            let message = "The Mac couldn't record it: \(error.userMessage)"
+            return (RemoteActionResult(id: action.id, outcome: .failed, message: message), false)
+        }
+        if case .seen(let result) = claim {
+            let stopped = RemoteActionResult(
+                id: action.id, outcome: .failed, message: "The Mac stopped while running it; check before trying again.")
+            return (result ?? stopped, false)
+        }
+        let result: RemoteActionResult
+        if let refusal = await refusal(for: action) {
+            result = RemoteActionResult(id: action.id, outcome: .refused, message: refusal)
+        } else {
+            result = await performer.perform(action)
+        }
+        try? log.finish(result)
+        return (result, true)
+    }
+
+    /// Why a merge can't go ahead: the phone saw no head, or the branch moved since. Other actions run as asked.
+    func refusal(for action: RemoteAction) async -> String? {
+        guard case .merge = action.kind else { return nil }
+        guard let target = action.target, case .pullRequest = target else { return "Only a pull request can be merged." }
+        guard let expected = action.headSha else { return "The phone didn't know the branch's head, so it wasn't merged." }
+        guard let head = await performer.currentHead(of: target) else { return "GitHub didn't say where the branch is now." }
+        return Self.moved(from: expected, to: head)
+    }
+
+    /// "The branch moved…" when `head` isn't `expected`.
+    static func moved(from expected: String, to head: String) -> String? {
+        guard head.lowercased() != expected.lowercased() else { return nil }
+        return "The branch moved since you looked (\(expected.prefix(7)) → \(head.prefix(7))), so it wasn't merged."
+    }
+}

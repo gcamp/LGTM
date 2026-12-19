@@ -38,7 +38,7 @@ struct LGTM: App {
         storeChanges = StoreChangeObserver(
             reloads: [trialStore.scheduleReload, projects.scheduleReload, store.replyStore.scheduleReload, store.reloadSnoozes])
         _quickActions = State(initialValue: quickActions)
-        let phoneSync = PhoneSync(store: store, hub: hub, quickActions: quickActions)
+        let phoneSync = PhoneSync(store: store, hub: hub, poller: poller, inbox: inbox, quickActions: quickActions)
         _phoneSync = State(initialValue: phoneSync)
         _store = State(initialValue: store)
         _poller = State(initialValue: poller)

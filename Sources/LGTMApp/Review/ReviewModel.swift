@@ -422,7 +422,8 @@ final class ReviewModel {
     static var keepsPicksInMemory = false
 
     /// Posts the pending line comments and the overall note as a GitHub review; Claude's threads stay as they are.
-    func submitGitHubReview(event: ConversationMutation.ReviewEvent) async -> Bool {
+    /// `commit` pins it to a head the user saw elsewhere, e.g. on the phone.
+    func submitGitHubReview(event: ConversationMutation.ReviewEvent, commit: String? = nil) async -> Bool {
         guard let ref = pullRequestRef, !isSending else { return false }
         if conversation.conversation == nil { await conversation.load(ref) }
         guard let github = conversation.conversation, !github.id.isEmpty else {
@@ -439,8 +440,8 @@ final class ReviewModel {
         sendingTo = .github
         defer { sendingTo = nil }
         let mutation: ConversationMutation = threads.isEmpty
-            ? .review(pullRequestId: github.id, event: event, body: body)
-            : .submitReview(pullRequestId: github.id, event: event, body: body, threads: threads)
+            ? .review(pullRequestId: github.id, event: event, body: body, commit: commit)
+            : .submitReview(pullRequestId: github.id, event: event, body: body, threads: threads, commit: commit)
         guard await conversation.perform([mutation]) else {
             errorMessage = conversation.actionError
             conversation.actionError = nil

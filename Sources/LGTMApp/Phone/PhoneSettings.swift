@@ -75,6 +75,7 @@ struct PhoneSettingsPane: View {
 
     private var status: String {
         if let publishError = sync.publishError { return "Can't reach the relay: \(publishError)" }
+        if let actionsError = sync.actionsError { return "Can't read the phone's actions: \(actionsError)" }
         guard let lastPublished = sync.lastPublished else { return "Publishing…" }
         return "Published \(lastPublished.formatted(.relative(presentation: .named)))"
     }

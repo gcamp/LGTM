@@ -34,9 +34,10 @@ enum ConversationMutation: Hashable, Sendable {
     case reopenPullRequest(id: String)
     case closeIssue(id: String, reason: CloseReason)
     case reopenIssue(id: String)
-    case review(pullRequestId: String, event: ReviewEvent, body: String)
+    /// `commit` pins the review to the head the user saw; GitHub shows it as outdated once the branch moves.
+    case review(pullRequestId: String, event: ReviewEvent, body: String, commit: String? = nil)
     /// A review with line comments, whose threads go as JSON on stdin since `-f` can't send a list of objects.
-    case submitReview(pullRequestId: String, event: ReviewEvent, body: String, threads: [DraftReviewThread])
+    case submitReview(pullRequestId: String, event: ReviewEvent, body: String, threads: [DraftReviewThread], commit: String? = nil)
     case addLabel(subjectId: String, label: PRLabel)
     case removeLabel(subjectId: String, label: PRLabel)
     case addAssignee(subjectId: String, user: GitHubActor)
@@ -74,8 +75,10 @@ enum ConversationMutation: Hashable, Sendable {
             GraphQL.arguments(Self.closeIssueMutation, ["issue": id, "reason": reason.rawValue])
         case .reopenIssue(let id):
             GraphQL.arguments(Self.reopenIssueMutation, ["issue": id])
-        case .review(let id, let event, let body):
+        case .review(let id, let event, let body, nil):
             GraphQL.arguments(Self.addReview, ["pr": id, "event": event.rawValue, "body": body])
+        case .review(let id, let event, let body, let commit?):
+            GraphQL.arguments(Self.addReviewAtCommit, ["pr": id, "event": event.rawValue, "body": body, "commit": commit])
         case .submitReview:
             ["gh", "api", "graphql", "--input", "-"]
         case .addLabel(let subjectId, let label):
@@ -95,10 +98,10 @@ enum ConversationMutation: Hashable, Sendable {
 
     /// The request body `--input -` reads; nil for the mutations that pass their variables as fields.
     var input: String? {
-        guard case .submitReview(let id, let event, let body, let threads) = self else { return nil }
+        guard case .submitReview(let id, let event, let body, let threads, let commit) = self else { return nil }
         let request = ReviewRequestBody(
-            query: Self.addReviewWithThreads,
-            variables: .init(pr: id, event: event.rawValue, body: body, threads: threads))
+            query: commit == nil ? Self.addReviewWithThreads : Self.addReviewWithThreadsAtCommit,
+            variables: .init(pr: id, event: event.rawValue, body: body, threads: threads, commit: commit))
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.sortedKeys, .withoutEscapingSlashes]
         return (try? encoder.encode(request)).map { String(decoding: $0, as: UTF8.self) }
@@ -110,6 +113,7 @@ enum ConversationMutation: Hashable, Sendable {
             var event: String
             var body: String
             var threads: [DraftReviewThread]
+            var commit: String?
         }
         var query: String
         var variables: Variables
@@ -189,6 +193,18 @@ enum ConversationMutation: Hashable, Sendable {
     static let addReview = """
         mutation($pr: ID!, $event: PullRequestReviewEvent!, $body: String!) {
           addPullRequestReview(input: {pullRequestId: $pr, event: $event, body: $body}) { clientMutationId }
+        }
+        """
+    static let addReviewAtCommit = """
+        mutation($pr: ID!, $event: PullRequestReviewEvent!, $body: String!, $commit: GitObjectID!) {
+          addPullRequestReview(input: {pullRequestId: $pr, event: $event, body: $body, commitOID: $commit}) { clientMutationId }
+        }
+        """
+    static let addReviewWithThreadsAtCommit = """
+        mutation($pr: ID!, $event: PullRequestReviewEvent!, $body: String!, $threads: [DraftPullRequestReviewThread!]!, $commit: GitObjectID!) {
+          addPullRequestReview(input: {pullRequestId: $pr, event: $event, body: $body, threads: $threads, commitOID: $commit}) {
+            clientMutationId
+          }
         }
         """
     static let addReviewWithThreads = """
@@ -374,7 +390,7 @@ extension PRConversation {
             var item = TimelineItem(id: "pending-\(UUID().uuidString)", kind: .comment, at: now, actor: viewerActor, body: body)
             item.pending = true
             copy.items.insert(item, at: 0)
-        case .review(_, let event, let body), .submitReview(_, let event, let body, _):
+        case .review(_, let event, let body, _), .submitReview(_, let event, let body, _, _):
             let verdict = event == .approve ? "APPROVED" : event == .requestChanges ? "CHANGES_REQUESTED" : "COMMENTED"
             var item = TimelineItem(
                 id: "pending-\(UUID().uuidString)", kind: .review, at: now, actor: viewerActor, body: body, verdict: verdict)

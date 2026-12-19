@@ -1,13 +1,16 @@
 import AppKit
 import Observation
 
-/// Keeps the phone's copy current while the Mac is awake. Does nothing until the user pairs a phone.
+/// Keeps the phone's copy current and runs the phone's actions while the Mac is awake: a long poll on the relay
+/// lands them in seconds, and waking drains what queued during sleep. Does nothing until the user pairs a phone.
 @MainActor
 @Observable
 final class PhoneSync {
     private(set) var pairing: Pairing?
     private(set) var lastPublished: Date?
     private(set) var publishError: String?
+    /// Why the last read of the action queue failed; nil while it works.
+    private(set) var actionsError: String?
 
     /// The least time between two publishes, however often something asks for one.
     static let minimumInterval: Duration = .seconds(15)
@@ -16,7 +19,10 @@ final class PhoneSync {
 
     @ObservationIgnored private let pairingStore: PhonePairingStore
     @ObservationIgnored private let publisher: RemotePublisher
+    @ObservationIgnored private let executor: RemoteActionExecutor
+    @ObservationIgnored private let log: RemoteActionLog
     @ObservationIgnored private var publishLoop: Task<Void, Never>?
+    @ObservationIgnored private var actionLoop: Task<Void, Never>?
     @ObservationIgnored private var pause: Task<Void, Never>?
     @ObservationIgnored private var observers: [NSObjectProtocol] = []
     @ObservationIgnored private var asleep = false
@@ -27,9 +33,20 @@ final class PhoneSync {
         return URLSession(configuration: configuration)
     }()
 
-    init(store: AppStore, hub: ReviewHub, quickActions: QuickActionRunner, pairingStore: PhonePairingStore = .live) {
+    /// How long a long poll holds; the relay caps it at 60 s.
+    static let longPoll = 50
+    /// Executed ids are kept past the relay's 30 days, after which nothing can replay them.
+    static let actionMemory: TimeInterval = 45 * 86400
+
+    init(
+        store: AppStore, hub: ReviewHub, poller: PRPoller, inbox: InboxPoller, quickActions: QuickActionRunner,
+        pairingStore: PhonePairingStore = .live, db: Database = .shared
+    ) {
         self.pairingStore = pairingStore
         publisher = RemotePublisher(store: store, hub: hub, quickActions: quickActions)
+        log = RemoteActionLog(db: db)
+        executor = RemoteActionExecutor(
+            log: log, performer: AppActionPerformer(store: store, hub: hub, poller: poller, inbox: inbox, quickActions: quickActions))
     }
 
     var channel: SyncChannel? { pairing.map { SyncChannel(pairing: $0, session: session) } }
@@ -48,6 +65,7 @@ final class PhoneSync {
         ]
         guard pairingStore.isPaired else { return }
         pairing = pairingStore.load()
+        try? log.prune(before: .now.addingTimeInterval(-Self.actionMemory))
         resume()
     }
 
@@ -58,6 +76,7 @@ final class PhoneSync {
         publisher.reset()
         lastPublished = nil
         publishError = nil
+        actionsError = nil
         resume()
     }
 
@@ -67,6 +86,7 @@ final class PhoneSync {
         pairing = nil
         lastPublished = nil
         publishError = nil
+        actionsError = nil
     }
 
     /// Something the phone shows changed; publishes once the minimum interval allows.
@@ -86,13 +106,16 @@ final class PhoneSync {
     }
 
     private func resume() {
-        guard pairing != nil, !asleep, publishLoop == nil else { return }
-        publishLoop = Task { await self.runPublishing() }
+        guard pairing != nil, !asleep else { return }
+        if publishLoop == nil { publishLoop = Task { await self.runPublishing() } }
+        if actionLoop == nil { actionLoop = Task { await self.runActions() } }
     }
 
     private func suspend() {
         publishLoop?.cancel()
         publishLoop = nil
+        actionLoop?.cancel()
+        actionLoop = nil
         pause?.cancel()
     }
 
@@ -115,5 +138,46 @@ final class PhoneSync {
             self.pause = pause
             await pause.value
         }
+    }
+
+    // MARK: - Actions
+
+    /// The first read after launch or wake drains what queued meanwhile; later ones long-poll for what comes next.
+    private func runActions() async {
+        var draining = true
+        var failures = 0
+        while !Task.isCancelled, let channel {
+            do {
+                let pending = try await channel.pendingActions(wait: draining ? 0 : Self.longPoll)
+                actionsError = nil
+                failures = 0
+                let ran = await run(pending, on: channel)
+                if ran > 0 { publishSoon() }
+                draining = false
+            } catch {
+                guard !Task.isCancelled else { return }
+                actionsError = error.userMessage
+                failures += 1
+                try? await Task.sleep(for: .seconds(min(5 * failures, 60)))
+            }
+        }
+    }
+
+    /// Runs each in order and posts its result; returns how many ran for the first time.
+    private func run(_ pending: [(id: String, action: Result<RemoteAction, SealingError>)], on channel: SyncChannel) async -> Int {
+        var ran = 0
+        for (id, opened) in pending {
+            guard case .success(let action) = opened else {
+                // Not sealed with the key: never run, and answered so it leaves the queue.
+                NSLog("LGTM: refused a phone action that isn't authentic (\(id))")
+                try? await channel.reject(id)
+                continue
+            }
+            let (result, ranNow) = await executor.run(action)
+            if ranNow { ran += 1 }
+            // A result that fails to post leaves the action pending; the next read posts the remembered one.
+            try? await channel.post(result)
+        }
+        return ran
     }
 }
