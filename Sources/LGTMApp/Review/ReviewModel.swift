@@ -676,6 +676,13 @@ final class ReviewModel {
         return patch
     }
 
+    /// Frees the diff of a review not shown lately; showing it again reloads it.
+    func dropDiff() {
+        guard diff != nil, !isLoading, !isBusy else { return }
+        diff = nil
+        filteredPatch = nil
+    }
+
     private func bumpDiffVersion() {
         Self.nextDiffVersion += 1
         diffVersion = Self.nextDiffVersion

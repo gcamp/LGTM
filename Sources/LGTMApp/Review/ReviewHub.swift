@@ -31,7 +31,11 @@ struct InboxOpening: Equatable {
 @MainActor
 @Observable
 final class ReviewHub {
-    var selectedItems: Set<SidebarSelection> = []
+    var selectedItems: Set<SidebarSelection> = [] {
+        didSet { shownTargets.forEach(used) }
+    }
+    /// How many reviews keep their diff in memory; the others reload theirs when shown again.
+    static let loadedDiffLimit = 40
     /// Latest known branch tip per review, for the status badges.
     private(set) var tips: [ReviewTarget: String] = [:]
     private(set) var liveSessions: [LiveSession] = []
@@ -54,6 +58,8 @@ final class ReviewHub {
     @ObservationIgnored var sidebarOrder: [ReviewTarget] = []
 
     @ObservationIgnored private var models: [ReviewTarget: ReviewModel] = [:]
+    /// Reviews shown or prefetched, most recent last, deciding whose diffs stay loaded.
+    @ObservationIgnored private var recentlyUsed: [ReviewTarget] = []
     @ObservationIgnored private var isRefreshing = false
     /// The inbox as `reviewsChanged` last saw it, to select a removed notification's neighbour.
     @ObservationIgnored private var lastInbox: [InboxItem] = []
@@ -139,10 +145,29 @@ final class ReviewHub {
         return model
     }
 
-    /// The review's model when something already loaded it, without creating one.
+    /// The review's model when its diff is loaded, without creating one.
     func loadedModel(for target: ReviewTarget) -> ReviewModel? {
-        guard let model = models[target], model.diff != nil || model.conversation.conversation != nil else { return nil }
+        guard let model = models[target], model.diff != nil else { return nil }
         return model
+    }
+
+    /// The reviews on screen: the selected row's, or the selected inbox threads' PRs.
+    private var shownTargets: [ReviewTarget] {
+        if let selection { return [selection] }
+        let ids = Set(selectedInboxIDs)
+        return store.inbox.filter { ids.contains($0.id) }.compactMap { InboxSubject($0).reviewTarget }
+    }
+
+    /// Marks the review as just used, then drops the diffs of those used longest ago past the limit.
+    private func used(_ target: ReviewTarget) {
+        recentlyUsed.removeAll { $0 == target }
+        recentlyUsed.append(target)
+        recentlyUsed = Array(recentlyUsed.suffix(Self.loadedDiffLimit))
+        let keep = Set(recentlyUsed).union(shownTargets)
+        for (target, model) in models where model.diff != nil && !keep.contains(target) {
+            noteTip(model.diff?.tip, for: target)
+            model.dropDiff()
+        }
     }
 
     /// The review a page event names by its key.
@@ -306,6 +331,7 @@ final class ReviewHub {
         let below = order[index...].compactMap { pullRequests[$0] }.prefix(3)
         let above = order[..<index].reversed().compactMap { pullRequests[$0] }.prefix(1)
         for target in below + above {
+            used(target)
             let model = model(for: target)
             if model.diff == nil, model.errorMessage == nil, !model.isLoading {
                 Task { await GitHubWork.$purpose.withValue(.prefetch) { await model.loadOrRefresh() } }
@@ -406,6 +432,7 @@ final class ReviewHub {
         let list = sidebarOrder
         guard let selection, let index = list.firstIndex(of: selection) else { return }
         for neighbour in [index + 1, index - 1] where list.indices.contains(neighbour) {
+            used(list[neighbour])
             let model = self.model(for: list[neighbour])
             if model.diff == nil, model.errorMessage == nil {
                 Task { await GitHubWork.$purpose.withValue(.prefetch) { await model.loadOrRefresh() } }
