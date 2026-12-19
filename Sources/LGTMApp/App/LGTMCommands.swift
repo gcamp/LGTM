@@ -14,6 +14,7 @@ struct LGTMCommands: Commands {
     let quickActions: QuickActionRunner
     @FocusedValue(\.mainWindow) private var window
     @AppStorage(SidebarFilter.storageKey) private var filter = SidebarFilter()
+    @AppStorage(Preferences.hidesWhitespaceKey) private var hidesWhitespace = Preferences.defaultHidesWhitespace
     @Environment(\.openWindow) private var openWindow
 
     /// The selected review, or the inbox PR open as one, when the main window is focused and nothing modal covers it.
@@ -162,6 +163,7 @@ struct LGTMCommands: Commands {
         Toggle("Show Changes Since Last Review", isOn: sinceLastReviewBinding)
             .keyboardShortcut("l", modifiers: [.command, .shift])
             .disabled(model?.canToggleSinceLastReview != true || model?.isLoading == true)
+        Toggle("Hide Whitespace Changes", isOn: $hidesWhitespace)
         let handleable = window?.isPresenting == false ? model.flatMap { store.handleablePR($0.target) } : nil
         Button(handleable.map { HandledAction(prs: [$0]).title } ?? "Mark as Handled") {
             if let handleable { store.toggleHandled([handleable]) }

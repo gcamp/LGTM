@@ -19,8 +19,11 @@ enum Preferences {
     static let claudeAccessKey = "reviewClaudeAccess"
     /// The app new agent runs start in: "claude" (default) or "t3".
     static let agentAppKey = "agentApp"
+    /// Whether diffs leave out whitespace-only changes, like GitHub's "Hide whitespace".
+    static let hidesWhitespaceKey = "hidesWhitespace"
 
     static let defaultShowsInbox = true
+    static let defaultHidesWhitespace = true
     static let defaultInboxInBadge = true
     static let defaultBadgesDock = true
     static let defaultShowsMenuBar = false

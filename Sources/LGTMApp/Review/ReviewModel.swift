@@ -19,6 +19,7 @@ final class ReviewModel {
     private(set) var context: ReviewContext?
     private(set) var diff: LoadedDiff?
     private(set) var diffVersion = 0
+    @ObservationIgnored private var filteredPatch: (version: Int, patch: String)?
     private(set) var draft: ReviewDraft
     private(set) var isLoading = false
     /// Who started the running load, and who loaded the diff shown, for the wait telemetry.
@@ -167,17 +168,15 @@ final class ReviewModel {
         }
     }
 
-    var document: DiffDocument? {
-        diff.map {
-            DiffDocument(
-                key: target.storageKey, version: diffVersion, patch: $0.patch, comments: comments, threads: threads,
-                viewState: pageState, generated: $0.generated)
-        }
-    }
-
     /// The Conversation view needs no diff: before it loads, the page gets a document without a patch.
-    func document(for pane: ReviewPane) -> DiffDocument? {
-        if let document { return document }
+    func document(for pane: ReviewPane, hidingWhitespace: Bool) -> DiffDocument? {
+        if let diff {
+            // Versions stay unique per key: each diff gets one for each whitespace setting.
+            return DiffDocument(
+                key: target.storageKey, version: diffVersion * 2 + (hidingWhitespace ? 1 : 0),
+                patch: patch(of: diff, hidingWhitespace: hidingWhitespace), comments: comments, threads: threads,
+                viewState: pageState, generated: diff.generated)
+        }
         guard pane == .conversation, context != nil else { return nil }
         return DiffDocument(
             key: target.storageKey, version: 0, patch: nil, comments: comments, threads: threads, viewState: pageState)
@@ -657,6 +656,15 @@ final class ReviewModel {
             try state.save(repo: pullRequest.repo, number: pullRequest.number)
             self.context?.reviewedHead = tip
         }
+    }
+
+    /// The patch the page shows, filtered once per diff while whitespace-only changes are hidden.
+    private func patch(of diff: LoadedDiff, hidingWhitespace: Bool) -> String {
+        guard hidingWhitespace else { return diff.patch }
+        if let filteredPatch, filteredPatch.version == diffVersion { return filteredPatch.patch }
+        let patch = HiddenWhitespace.filter(diff.patch)
+        filteredPatch = (diffVersion, patch)
+        return patch
     }
 
     private func bumpDiffVersion() {

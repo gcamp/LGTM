@@ -11,6 +11,7 @@ struct ReviewDetail: View {
     @Environment(PRPoller.self) private var poller
     @Environment(\.controlActiveState) private var controlActiveState
     @Environment(\.openURL) private var openURL
+    @AppStorage(Preferences.hidesWhitespaceKey) private var hidesWhitespace = Preferences.defaultHidesWhitespace
     let model: ReviewModel
     @Bindable var window: MainWindowState
     var inboxItem: InboxItem? = nil
@@ -80,7 +81,7 @@ struct ReviewDetail: View {
                 .findable(window.reviewBrowser.webView, finder: window.finder)
         } else {
             DiffWebView(
-                page: window.page, document: model.document(for: pane), header: header,
+                page: window.page, document: model.document(for: pane, hidingWhitespace: hidesWhitespace), header: header,
                 timeline: model.pullRequestRef == nil ? nil : model.conversation.document(key: model.target.storageKey), pane: pane)
                 .overlay { placeholder(pane) }
                 .findable(window.page.webView, finder: window.finder)
@@ -229,6 +230,11 @@ struct ReviewDetail: View {
                     .toggleStyle(.checkbox)
                     .help("Show only what changed since the review you last sent (⇧⌘L)")
             }
+            if model.diff != nil && window.pane(for: model) == .changes {
+                Toggle("Hide whitespace", isOn: $hidesWhitespace)
+                    .toggleStyle(.checkbox)
+                    .help("Leave out changes that only touch whitespace, like GitHub's Hide whitespace")
+            }
             Text(model.pendingLabel)
         }
         .font(.callout)
@@ -292,6 +298,7 @@ struct ReviewDetail: View {
                 Button(window.pane(for: model) == .conversation ? "Reload Conversation" : "Reload Diff") { window.reload(model) }
                 Toggle("Show Changes Since Last Review", isOn: sinceLastReviewBinding)
                     .disabled(!model.canToggleSinceLastReview)
+                Toggle("Hide Whitespace Changes", isOn: $hidesWhitespace)
                 if model.context?.pullRequest != nil {
                     Button("Open in Browser") { window.openInBrowser(model) }
                 }
