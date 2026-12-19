@@ -500,9 +500,10 @@ function messageHTML(message) {
   </div>`;
 }
 
-function replyBoxHTML(id) {
+// `lead` replaces Cancel, for the conversation's box that stays open as GitHub's does.
+function replyBoxHTML(id, lead = `<button data-action="cancel-reply" data-id="${id}">Cancel</button>`) {
   return `<textarea id="reply-${id}" class="reply-text" placeholder="Reply to Claude (⌘↩ sends immediately)">${escapeHTML(state.replyDrafts[id] || "")}</textarea>
-    <div class="actions"><button data-action="cancel-reply" data-id="${id}">Cancel</button>
+    <div class="actions">${lead}
       <button data-action="queue-reply" data-id="${id}" title="Include this reply the next time you send a review to Claude">Add to Review</button>
       <button class="primary" data-action="send-reply-now" data-id="${id}">Send Reply Immediately</button></div>`;
 }
@@ -517,9 +518,16 @@ function renderConversation() {
     return;
   }
   const sendQueued = state.overall.some((message) => message.pending) ? threadLink("send-reply", "Send Queued Replies", OVERALL) : "";
-  const reply = state.replyOpen.has(OVERALL) ? replyBoxHTML(OVERALL)
-    : `<div class="actions">${sendQueued}${threadLink("reply", "Reply", OVERALL)}</div>`;
-  element.innerHTML = `<div class="conv-title">Conversation</div>${state.overall.map(messageHTML).join("")}${reply}`;
+  const focused = document.activeElement && document.activeElement.id === "reply-" + OVERALL ? document.activeElement : null;
+  const caret = focused ? [focused.selectionStart, focused.selectionEnd] : null;
+  element.innerHTML = `<div class="conv-title">Conversation</div>${state.overall.map(messageHTML).join("")}` +
+    replyBoxHTML(OVERALL, `${sendQueued}<span class="spacer"></span>`);
+  // Claude's replies re-render the box; keep the user typing where they were.
+  if (caret) {
+    const box = document.getElementById("reply-" + OVERALL);
+    box.focus();
+    box.setSelectionRange(...caret);
+  }
 }
 
 function newCommentHTML() {
