@@ -491,11 +491,24 @@ struct MergeSheet: View {
                     Button("Merge When Ready") { Task { await model.merge(auto: true, store: store, poller: poller) } }
                         .disabled(model.isConfirming)
                 }
-                Button("Merge") { Task { await model.merge(auto: false, store: store, poller: poller) } }
+                Button("Merge", action: merge)
                     .buttonStyle(.borderedProminent)
                     .keyboardShortcut(model.canMerge ? .defaultAction : nil)
+                    .background {
+                        Button("", action: merge)
+                            .keyboardShortcut(.return, modifiers: .command)
+                            .opacity(0)
+                            .accessibilityHidden(true)
+                    }
                     .disabled(!model.canMerge || model.isConfirming)
             }
+        }
+    }
+
+    private func merge() {
+        Task {
+            guard model.canMerge, !model.isConfirming else { return }
+            await model.merge(auto: false, store: store, poller: poller)
         }
     }
 }
