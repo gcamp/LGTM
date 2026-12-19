@@ -73,6 +73,7 @@ final class PRPoller {
             guard previousSections[pr.id] != pr.section || wasReopened,
                   let kind = Self.notificationKind(for: pr.section) else { continue }
             Notifier.post(title: "\(kind.label): \(pr.repo)#\(pr.number)", body: pr.title, url: pr.url, kind: kind)
+            if kind == .ciFailed { PhoneAlerts.post(.ciFailed(on: pr.ref.label, review: pr.target.storageKey)) }
         }
     }
 

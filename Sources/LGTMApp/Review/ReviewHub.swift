@@ -435,8 +435,10 @@ final class ReviewHub {
         let body = String(first.body.prefix(200))
         if let trial = store.localTrials.first(where: { ReviewTarget.trial($0.id).storageKey == storageKey }) {
             Notifier.post(title: "Claude replied on \(trial.branch)", body: body, url: nil, kind: .claudeReplied)
+            PhoneAlerts.post(.claudeReplied(on: trial.branch, review: storageKey))
         } else if let pr = store.remotePRs.first(where: { $0.target.storageKey == storageKey }) {
             Notifier.post(title: "Claude replied on \(pr.headRef)", body: body, url: pr.url, kind: .claudeReplied)
+            PhoneAlerts.post(.claudeReplied(on: pr.ref.label, review: storageKey))
         } else if let target = models.keys.first(where: { $0.storageKey == storageKey }),
             case .pullRequest(let ref) = target
         {
@@ -444,6 +446,7 @@ final class ReviewHub {
             Notifier.post(
                 title: "Claude replied on \(ref)", body: body,
                 url: URL(string: "https://github.com/\(ref.repo)/pull/\(ref.number)"), kind: .claudeReplied)
+            PhoneAlerts.post(.claudeReplied(on: ref.label, review: storageKey))
         }
     }
 

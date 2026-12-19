@@ -68,6 +68,8 @@ final class BranchTipWatcher {
                 Notifier.post(
                     title: "Claude pushed new commits on \(watch.context.branch)", body: watch.context.title,
                     url: watch.context.pullRequest?.url, kind: .claudeReplied)
+                let label = watch.context.pullRequest.map { PullRequestRef(repo: $0.repo, number: $0.number).label } ?? watch.context.branch
+                PhoneAlerts.post(.claudePushed(on: label, review: target.storageKey))
             }
         }
         return true

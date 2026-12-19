@@ -116,3 +116,21 @@ struct PhonePreferencesTests {
         #expect(topic != PhonePreferences.newTopic())
     }
 }
+
+struct PhoneAlertsTests {
+    @Test func alertsNameTheReviewAndOpenItOnThePhone() throws {
+        let message = PhoneAlerts.Message.claudeReplied(on: "repo#12", review: "owner_repo_12")
+        #expect(message.text == "Claude replied on repo#12")
+        #expect(message.click.absoluteString == "lgtm://review/owner_repo_12")
+        let request = PhoneAlerts.request(for: message, topic: URL(string: "https://ntfy.example/lgtm-abc")!)
+        #expect(request.httpMethod == "POST")
+        #expect(request.url?.absoluteString == "https://ntfy.example/lgtm-abc")
+        #expect(request.value(forHTTPHeaderField: "Click") == "lgtm://review/owner_repo_12")
+        #expect(request.httpBody.map { String(decoding: $0, as: UTF8.self) } == "Claude replied on repo#12")
+    }
+
+    @Test func aDrainCountsWhatRan() {
+        #expect(PhoneAlerts.Message.queuedActionsRan(1).text == "Your queued action ran")
+        #expect(PhoneAlerts.Message.queuedActionsRan(3).text == "Your 3 queued actions ran")
+    }
+}

@@ -153,6 +153,8 @@ final class PhoneSync {
                 failures = 0
                 let ran = await run(pending, on: channel)
                 if ran > 0 { publishSoon() }
+                // Live actions run while the phone watches; ones that waited for the Mac to wake are worth a ping.
+                if draining, ran > 0 { PhoneAlerts.post(.queuedActionsRan(ran)) }
                 draining = false
             } catch {
                 guard !Task.isCancelled else { return }
