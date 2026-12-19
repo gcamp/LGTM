@@ -39,7 +39,7 @@ extension Glyph {
         case .unread: self.init(symbol: "bell.fill", color: .accentColor)
         case .notReviewed: self.init(symbol: "circle.dashed", color: .secondary)
         case .waitingOnClaude: self.init(symbol: "hourglass", color: .blue)
-        case .claudeReplied: self.init(symbol: "text.bubble", color: .purple)
+        case .claudeReplied: self.init(symbol: "text.bubble", color: .green)
         case .newCommits: self.init(symbol: "arrow.triangle.branch", color: .green)
         case .quickActionRunning: self.init(symbol: "gearshape.2", color: .blue)
         case .draft: self.init(section: .draft)
