@@ -139,6 +139,12 @@ final class ReviewHub {
         return model
     }
 
+    /// The review's model when something already loaded it, without creating one.
+    func loadedModel(for target: ReviewTarget) -> ReviewModel? {
+        guard let model = models[target], model.diff != nil || model.conversation.conversation != nil else { return nil }
+        return model
+    }
+
     /// The review a page event names by its key.
     func model(key: String?) -> ReviewModel? {
         guard let key else { return nil }

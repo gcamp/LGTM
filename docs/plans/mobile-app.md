@@ -90,7 +90,8 @@ After living with it a couple of weeks: decide on the $99 account, which would a
 
 - **What gets published**: the index lists every sidebar row and the newest 30 inbox threads. Review documents go
   for the unsnoozed sidebar rows, those needing the user first, then the unread inbox's PRs, 250 at most. A patch over
-  5 MB is left out; the conversation still goes.
+  5 MB is left out; the conversation still goes. A review the user hasn't opened on the Mac is loaded only to upload it,
+  then dropped; it reloads when its head, conversation, replies or draft change.
 - **Retention**: the relay drops results, and the actions they answer, after 14 days, and unanswered actions and
   documents nobody refreshed after 30 (`LGTM_RELAY_RESULT_DAYS`, `LGTM_RELAY_STALE_DAYS`). The Mac remembers executed
   ids for 45 days, past anything the relay could replay.

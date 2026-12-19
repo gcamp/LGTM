@@ -11,6 +11,28 @@ final class RemotePublisher {
     private let quickActions: QuickActionRunner
     /// The hash of each document on the relay, by id; nil until read back from the relay after launch or pairing.
     private var uploaded: [String: String]?
+    /// What the phone got for each review the Mac hasn't loaded itself, kept in place of its diff.
+    private var rendered: [ReviewTarget: Rendered] = [:]
+
+    /// A review rendered from a model that was dropped after upload: enough to skip it, and to fill its index row.
+    struct Rendered {
+        var inputs: RenderInputs
+        var document: DocumentRef
+        var head: String?
+        var can: RemoteIndex.Abilities
+    }
+
+    /// What a review's document depends on that can be read without loading it.
+    struct RenderInputs: Equatable {
+        var head: String?
+        var updatedAt: Date?
+        var trial: LocalTrial?
+        var replies: [ClaudeReply]
+        var draft: ReviewDraft
+        var snooze: SnoozeRecord?
+        var project: String?
+        var hidingWhitespace: Bool
+    }
 
     init(store: AppStore, hub: ReviewHub, quickActions: QuickActionRunner) {
         self.store = store
@@ -21,6 +43,7 @@ final class RemotePublisher {
     /// Forgets what was uploaded, e.g. after pairing again, so the next publish compares with the relay afresh.
     func reset() {
         uploaded = nil
+        rendered = [:]
     }
 
     /// Loads what changed since the last publish, then uploads changed documents, drops gone ones and writes the index.
@@ -32,16 +55,13 @@ final class RemotePublisher {
             uploaded = Dictionary(try await channel.client.documents().map { ($0.id, $0.hash) }, uniquingKeysWith: { first, _ in first })
         }
         var published: [String: DocumentRef] = [:]
-        for target in targetsToPublish() {
-            guard let review = await reviewDocument(for: target) else { continue }
-            let id = DocumentID.review(review.key)
-            let (plaintext, hash) = try channel.encode(review)
-            if uploaded[id] != hash {
-                try await channel.putDocument(id, plaintext: plaintext, hash: hash)
-                uploaded[id] = hash
-            }
-            published[review.key] = DocumentRef(id: id, hash: hash)
+        let targets = targetsToPublish()
+        for target in targets {
+            guard let document = try await publishReview(target, to: channel, uploaded: &uploaded) else { continue }
+            published[target.storageKey] = document
         }
+        let publishing = Set(targets)
+        rendered = rendered.filter { publishing.contains($0.key) }
         let kept = Set(published.values.map(\.id)).union([DocumentID.index])
         for id in uploaded.keys where !kept.contains(id) {
             try await channel.client.deleteDocument(id)
@@ -74,14 +94,62 @@ final class RemotePublisher {
 
     // MARK: - Review documents
 
-    /// Brings the review's diff and conversation up to date the way prefetching does, then renders what the page would get.
-    private func reviewDocument(for target: ReviewTarget) async -> RemoteReview? {
-        let model = hub.model(for: target)
+    /// Uploads the review if it changed. One the Mac hasn't loaded goes through a throwaway model, so the Mac holds no
+    /// more diffs than the user opened, and is skipped while nothing it depends on moved.
+    private func publishReview(
+        _ target: ReviewTarget, to channel: SyncChannel, uploaded: inout [String: String]
+    ) async throws -> DocumentRef? {
+        let model: ReviewModel
+        var inputs: RenderInputs?
+        if let loaded = hub.loadedModel(for: target) {
+            model = loaded
+            rendered[target] = nil
+        } else {
+            let current = await renderInputs(for: target)
+            if let previous = rendered[target], previous.inputs == current, uploaded[previous.document.id] == previous.document.hash {
+                return previous.document
+            }
+            model = ReviewModel(target: target, replyStore: store.replyStore)
+            inputs = current
+        }
         await GitHubWork.$purpose.withValue(.prefetch) { await refresh(model) }
-        return Self.document(
-            model: model, header: ReviewHeader(model: model, store: store, hub: hub, inboxItem: inboxItem(for: target)).header,
-            hidingWhitespace: UserDefaults.standard.object(forKey: Preferences.hidesWhitespaceKey) as? Bool
-                ?? Preferences.defaultHidesWhitespace)
+        guard let review = reviewDocument(model) else { return nil }
+        let id = DocumentID.review(review.key)
+        let (plaintext, hash) = try channel.encode(review)
+        if uploaded[id] != hash {
+            try await channel.putDocument(id, plaintext: plaintext, hash: hash)
+            uploaded[id] = hash
+        }
+        let document = DocumentRef(id: id, hash: hash)
+        if let inputs {
+            rendered[target] = Rendered(inputs: inputs, document: document, head: model.diff?.tip, can: reviewAbilities(of: model))
+        }
+        return document
+    }
+
+    private func renderInputs(for target: ReviewTarget) async -> RenderInputs {
+        let listed = store.listedPR(target)
+        var head = listed?.headOid
+        var trial: LocalTrial?
+        if case .trial(let id) = target, let found = store.localTrials.first(where: { $0.id == id }) {
+            trial = found
+            head = await DiffLoader.currentTip(of: ReviewContext.forTrial(found))
+        }
+        return RenderInputs(
+            head: head, updatedAt: listed?.updatedAt ?? inboxItem(for: target)?.updatedAt, trial: trial,
+            replies: store.replyStore.replies(for: target), draft: ReviewDraft.load(for: target), snooze: store.snooze(for: target),
+            project: store.project(for: target)?.id, hidingWhitespace: hidingWhitespace)
+    }
+
+    private var hidingWhitespace: Bool {
+        UserDefaults.standard.object(forKey: Preferences.hidesWhitespaceKey) as? Bool ?? Preferences.defaultHidesWhitespace
+    }
+
+    /// What the page would get for the review, from a model brought up to date.
+    private func reviewDocument(_ model: ReviewModel) -> RemoteReview? {
+        Self.document(
+            model: model, header: ReviewHeader(model: model, store: store, hub: hub, inboxItem: inboxItem(for: model.target)).header,
+            hidingWhitespace: hidingWhitespace)
     }
 
     private func refresh(_ model: ReviewModel) async {
@@ -167,7 +235,7 @@ final class RemotePublisher {
 
     /// The diff the phone will see is the one the Mac loaded; before that, the head the poll reported.
     private func head(of target: ReviewTarget, pullRequest: RemotePR?) -> String? {
-        hub.model(for: target).diff?.tip ?? pullRequest?.headOid ?? hub.tips[target]
+        hub.loadedModel(for: target)?.diff?.tip ?? rendered[target]?.head ?? pullRequest?.headOid ?? hub.tips[target]
     }
 
     private func status(of target: ReviewTarget, pullRequest: RemotePR?) -> String? {
@@ -182,22 +250,28 @@ final class RemotePublisher {
     }
 
     private func abilities(for target: ReviewTarget) -> RemoteIndex.Abilities {
-        var can = RemoteIndex.Abilities()
-        let model = hub.model(for: target)
-        if let conversation = model.conversation.conversation, conversation.state == "OPEN", !conversation.isIssue {
-            can.approve = conversation.can.review && !conversation.viewerDidAuthor
-        }
-        if store.mergePrompt(for: model) != nil {
-            can.merge = true
-            can.autoMerge = store.listedPR(target)?.section != .readyToMerge
-        }
+        var can = hub.loadedModel(for: target).map(reviewAbilities) ?? rendered[target]?.can
+            ?? reviewAbilities(of: hub.model(for: target))
         can.handled = store.handleablePR(target)?.handled
-        can.sendToGitHub = model.canSubmitToGitHub
         if let subject = store.quickActionSubject(for: target), !quickActions.isBusy(target) {
             let inProject = store.project(for: target) != nil
             can.quickActions = Self.phoneQuickActions.filter { $0.isAvailable(for: subject, inProject: inProject) }
                 .map { RemoteIndex.QuickActionOption(id: $0.rawValue, title: $0.title) }
         }
+        return can
+    }
+
+    /// What the review's own state allows; the index adds what the store decides.
+    private func reviewAbilities(of model: ReviewModel) -> RemoteIndex.Abilities {
+        var can = RemoteIndex.Abilities()
+        if let conversation = model.conversation.conversation, conversation.state == "OPEN", !conversation.isIssue {
+            can.approve = conversation.can.review && !conversation.viewerDidAuthor
+        }
+        if store.mergePrompt(for: model) != nil {
+            can.merge = true
+            can.autoMerge = store.listedPR(model.target)?.section != .readyToMerge
+        }
+        can.sendToGitHub = model.canSubmitToGitHub
         return can
     }
 
