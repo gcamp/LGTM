@@ -349,19 +349,23 @@ function fileHTML(file, index) {
   return `<section class="file${collapsed ? " collapsed" : ""}" id="file-${index}">
     <div class="file-header" data-action="toggle-file" data-f="${index}">
       <span class="chevron">${octicon("triangle-down")}</span><span class="status-${file.status}">${file.status}</span>
-      <span class="path">${renamed}${escapeHTML(file.path)}</span>${badge}
-      <span class="file-tools">${fileToolsHTML(file, index)}</span>${generated}
+      <span class="path">${renamed}${escapeHTML(file.path)}</span>${copyPathHTML(file)}${badge}<span class="spacer"></span>
+      ${openFileHTML(file, index)}${generated}
       <span class="add-count">+${file.adds}</span><span class="del-count">−${file.dels}</span>${diffstatHTML(file.adds, file.dels)}
     </div>
     ${collapsed ? "" : fileBodyHTML(file, index)}
   </section>`;
 }
 
-// Shown on hover: copy the path, and open the file where the comment selection is, else at its first change.
-function fileToolsHTML(file, index) {
-  const copy = `<button class="icon-btn copy" data-action="copy" data-copy="${escapeHTML(file.path)}" title="Copy path">${octicon("copy")}</button>`;
-  if (file.status === "D" || state.diffless) return copy;
-  return copy + `<button class="icon-btn" data-action="open-file" data-f="${index}" title="Open in editor">${octicon("code")}</button>`;
+// Shown on hover, right after the path as GitHub does.
+function copyPathHTML(file) {
+  return `<span class="file-tools"><button class="icon-btn copy" data-action="copy" data-copy="${escapeHTML(file.path)}" title="Copy path">${octicon("copy")}</button></span>`;
+}
+
+// Shown on hover: opens the file where the comment selection is, else at its first change.
+function openFileHTML(file, index) {
+  if (file.status === "D" || state.diffless) return "";
+  return `<span class="file-tools"><button class="icon-btn" data-action="open-file" data-f="${index}" title="Open in editor">${octicon("code")}</button></span>`;
 }
 
 function editorLine(file, fileIndex) {

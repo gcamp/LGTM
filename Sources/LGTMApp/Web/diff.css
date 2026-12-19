@@ -47,7 +47,9 @@ button.primary:disabled { opacity: .5; }
 .diffstat { display: inline-flex; gap: 1px; margin-left: 2px; }
 .diffstat span { width: 8px; height: 8px; border-radius: 2px; background: var(--chip-bg); outline: 1px solid var(--border-muted); outline-offset: -1px; }
 .diffstat span.a { background: var(--success-em); outline: none; } .diffstat span.d { background: var(--danger-em); outline: none; }
-.file-header .path { flex: 1; overflow-wrap: anywhere; font-weight: 600; color: var(--fg); }
+.file-header .path { min-width: 0; overflow-wrap: anywhere; font-weight: 600; color: var(--fg); }
+.file-header .path + .file-tools { margin-left: -4px; }
+.file-header .spacer { flex: 1; }
 .file-tools { display: inline-flex; gap: 2px; visibility: hidden; }
 .file-header:hover .file-tools { visibility: visible; }
 .add-count { color: var(--added); font-weight: 600; } .del-count { color: var(--danger); font-weight: 600; }
