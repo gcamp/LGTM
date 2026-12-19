@@ -138,6 +138,7 @@ function setExpanded(id, expanded) {
 }
 
 function rerenderCommentFile(id) {
+  if (id === OVERALL) return renderConversation();
   const comment = state.comments.find((c) => c.id === id);
   const fileIndex = comment ? fileIndexOf(comment) : -1;
   if (fileIndex >= 0) rerenderFile(fileIndex);

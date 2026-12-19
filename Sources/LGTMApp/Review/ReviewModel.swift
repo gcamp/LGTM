@@ -322,16 +322,21 @@ final class ReviewModel {
         persistDraft()
     }
 
+    /// The thread id the page gives the main conversation, whose replies are on no comment.
+    static let overallThreadID = "overall"
+
     /// Saves the reply before attempting immediate delivery so it survives a failed send.
     func addFollowUp(to id: String, text: String, sendNow: Bool) {
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmed.isEmpty, let index = draft.comments.firstIndex(where: { $0.id == id }),
-              let shortId = draft.comments[index].shortId else {
-            return
+        guard !trimmed.isEmpty else { return }
+        var commentId: String?
+        if id != Self.overallThreadID {
+            guard let index = draft.comments.firstIndex(where: { $0.id == id }), let shortId = draft.comments[index].shortId else { return }
+            commentId = shortId
+            draft.comments[index].resolved = nil
         }
-        let reply = FollowUp(id: UUID().uuidString, commentId: shortId, text: trimmed, createdAt: .now)
+        let reply = FollowUp(id: UUID().uuidString, commentId: commentId, text: trimmed, createdAt: .now)
         draft.followUps.append(reply)
-        draft.comments[index].resolved = nil
         persistDraft()
         if sendNow { Task { await sendFollowUps(on: id, ids: [reply.id]) } }
     }
@@ -364,7 +369,14 @@ final class ReviewModel {
         let commentIds = Set(draft.pendingComments.map(\.id))
         let followUpIds = Set(draft.pendingFollowUps.map(\.id))
         let overall = draft.overallComment.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard await deliver(message, comments: commentIds, followUps: followUps(followUpIds, overall: overall)) else { return false }
+        let note = overall.isEmpty ? nil : FollowUp(id: UUID().uuidString, commentId: nil, text: overall, createdAt: .now)
+        // The overall note becomes a follow-up only once sent; until then it stays in the draft's note.
+        if let note { draft.followUps.append(note) }
+        guard await deliver(message, comments: commentIds, followUps: followUpIds.union(note.map { [$0.id] } ?? [])) else {
+            draft.followUps.removeAll { $0.id == note?.id }
+            persistDraft()
+            return false
+        }
         draft.overallComment = ""
         persistDraft()
         return true
@@ -446,23 +458,18 @@ final class ReviewModel {
 
     /// Sends just the queued replies on one thread.
     func sendFollowUps(on id: String, ids: Set<String>? = nil) async {
-        guard let context, let thread = draft.comments.first(where: { $0.id == id }), let shortId = thread.shortId else { return }
-        let queued = draft.pendingFollowUps.filter { $0.commentId == shortId && (ids?.contains($0.id) ?? true) }
+        guard let context else { return }
+        let thread = draft.comments.first { $0.id == id }
+        guard thread?.shortId != nil || id == Self.overallThreadID else { return }
+        let queued = draft.pendingFollowUps.filter { $0.commentId == thread?.shortId && (ids?.contains($0.id) ?? true) }
         guard !queued.isEmpty else { return }
         guard !isSending else {
             errorMessage = "A review is already sending. Your reply is queued."
             return
         }
-        let message = ReviewFormatter.followUp(for: context, thread: thread, followUps: queued, access: claudeAccess)
+        let message = thread.map { ReviewFormatter.followUp(for: context, thread: $0, followUps: queued, access: claudeAccess) }
+            ?? ReviewFormatter.overallReply(for: context, followUps: queued, access: claudeAccess)
         _ = await deliver(message, comments: [], followUps: Set(queued.map(\.id)), replyThreadID: id)
-    }
-
-    /// The user's own messages: the pending follow-ups plus the overall note, which becomes an untargeted follow-up.
-    private func followUps(_ ids: Set<String>, overall: String) -> Set<String> {
-        guard !overall.isEmpty else { return ids }
-        let note = FollowUp(id: UUID().uuidString, commentId: nil, text: overall, createdAt: .now)
-        draft.followUps.append(note)
-        return ids.union([note.id])
     }
 
     /// Sends `message`, then marks what it carried as sent and records the reviewed head; failures keep it all pending.
@@ -488,7 +495,6 @@ final class ReviewModel {
                 delivery.run = draft.delivery?.run
             }
             draft.delivery = delivery
-            draft.followUps.removeAll { followUpIds.contains($0.id) && $0.commentId == nil }
             persistDraft()
             return false
         }
@@ -552,7 +558,6 @@ final class ReviewModel {
             persistDraft()
             return
         }
-        draft.followUps.removeAll { $0.sentAt == nil && $0.commentId == nil }
         let overall = draft.overallComment.trimmingCharacters(in: .whitespacesAndNewlines)
         if !overall.isEmpty {
             draft.followUps.append(FollowUp(id: UUID().uuidString, commentId: nil, text: overall, createdAt: .now))

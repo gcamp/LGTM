@@ -19,6 +19,7 @@ enum ReviewFormatter {
         if let note = projectNote(for: context) { sections.append(note) }
         let overallText = overall.trimmingCharacters(in: .whitespacesAndNewlines)
         if !overallText.isEmpty { sections.append(overallText) }
+        sections += followUps.filter { $0.commentId == nil }.map { $0.text.trimmingCharacters(in: .whitespacesAndNewlines) }
         for comment in comments {
             sections.append(format(comment))
         }
@@ -43,6 +44,18 @@ enum ReviewFormatter {
             ? "If it asks for a change, make it with new commits on `\(context.branch)` (never amend, rebase or force-push)."
             : readOnlyInstructions)
         sections.append(replyInstructions(for: context, ids: [commentId]))
+        return sections.joined(separator: "\n\n")
+    }
+
+    /// Replies in the review's main conversation, on no comment, sent on their own.
+    static func overallReply(for context: ReviewContext, followUps: [FollowUp], access: ClaudeAccess = .edit) -> String {
+        var sections = ["\(prefix) — reply in the conversation on `\(context.branch)` (\(openLink(for: context))):"]
+        sections.append(followUps.map { $0.text.trimmingCharacters(in: .whitespacesAndNewlines) }.joined(separator: "\n\n"))
+        sections.append(access == .edit
+            ? "If it asks for a change, make it with new commits on `\(context.branch)` (never amend, rebase or force-push)."
+            : readOnlyInstructions)
+        sections.append("Then answer as the local-pr skill shows: "
+            + "`lgtm reply \(context.target.storageKey) --overall --body-file - [--commit <sha>…]`.")
         return sections.joined(separator: "\n\n")
     }
 

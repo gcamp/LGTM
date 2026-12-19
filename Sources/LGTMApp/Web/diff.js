@@ -507,10 +507,19 @@ function replyBoxHTML(id) {
       <button class="primary" data-action="send-reply-now" data-id="${id}">Send Reply Immediately</button></div>`;
 }
 
+// The thread id of the main conversation, whose replies are on no comment; ReviewModel.overallThreadID.
+const OVERALL = "overall";
+
 function renderConversation() {
   const element = document.getElementById("conversation");
-  element.innerHTML = state.key && state.overall.length
-    ? `<div class="conv-title">Conversation</div>${state.overall.map(messageHTML).join("")}` : "";
+  if (!state.key || !state.overall.length) {
+    element.innerHTML = "";
+    return;
+  }
+  const sendQueued = state.overall.some((message) => message.pending) ? threadLink("send-reply", "Send Queued Replies", OVERALL) : "";
+  const reply = state.replyOpen.has(OVERALL) ? replyBoxHTML(OVERALL)
+    : `<div class="actions">${sendQueued}${threadLink("reply", "Reply", OVERALL)}</div>`;
+  element.innerHTML = `<div class="conv-title">Conversation</div>${state.overall.map(messageHTML).join("")}${reply}`;
 }
 
 function newCommentHTML() {

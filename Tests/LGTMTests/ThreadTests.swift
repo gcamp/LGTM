@@ -35,6 +35,16 @@ struct ThreadTests {
         #expect(message.contains("> What does this check?\n> And why here?\n\nThanks, and lists?"))
     }
 
+    @Test func formatsConversationReplies() {
+        let reply = FollowUp(id: "f", commentId: nil, text: "Put it in the lib instead.", createdAt: .now)
+        let alone = ReviewFormatter.overallReply(for: context, followUps: [reply])
+        #expect(alone.hasPrefix("Review from LGTM — reply in the conversation on `gcamp/lint`"))
+        #expect(alone.contains("\n\nPut it in the lib instead.\n\n"))
+        #expect(alone.contains("`lgtm reply trial_repo-branch --overall --body-file - [--commit <sha>…]`"))
+        let review = ReviewFormatter.message(for: context, overall: "Looks close.", comments: [], followUps: [reply], threads: [])
+        #expect(review.contains("Looks close.\n\nPut it in the lib instead."))
+    }
+
     @Test func readOnlyReviewsAskForAnswersWithoutChanges() {
         let pending = comment("c2", text: "Why not a set?")
         let message = ReviewFormatter.message(
