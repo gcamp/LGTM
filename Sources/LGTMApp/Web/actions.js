@@ -311,7 +311,7 @@ document.addEventListener("keydown", (event) => {
     const commentId = id.slice("reply-".length);
     if (event.key === "Enter" && event.metaKey) {
       event.preventDefault();
-      submitReply(commentId, false);
+      submitReply(commentId, true);
     } else if (event.key === "Escape") {
       event.preventDefault();
       closeReply(commentId);

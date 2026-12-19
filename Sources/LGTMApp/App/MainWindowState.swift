@@ -15,8 +15,6 @@ final class MainWindowState {
     let inboxPage = DiffPage()
     let inboxThreads = InboxThreadModel()
     let finder = PageFinder()
-    /// The inbox thread open in the window.
-    private(set) var openedThreadId: InboxItem.ID?
     /// GitHub pages opened from a review's links, shown in place of that review until Back to Review.
     let reviewBrowser = GitHubBrowser()
     private(set) var webPageTarget: ReviewTarget?
@@ -236,11 +234,10 @@ final class MainWindowState {
 
     // MARK: - Inbox
 
-    /// The selected thread when it is the one opened; others wait for a click or Return.
+    /// The selected thread, when it is the only one selected.
     func shownInboxItem(hub: ReviewHub, store: AppStore) -> InboxItem? {
         let ids = hub.selectedInboxIDs
-        guard ids.count == 1, ids.first == openedThreadId else { return nil }
-        return store.inboxItems(ids).first
+        return ids.count == 1 ? store.inboxItems(ids).first : nil
     }
 
     /// The review an inbox PR opens in, which the Review menu and the inspector act on.
@@ -251,10 +248,6 @@ final class MainWindowState {
     /// The selected review, else the open inbox PR's.
     func shownReview(hub: ReviewHub, store: AppStore) -> ReviewModel? {
         hub.selectedModel ?? inboxReview(hub: hub, store: store)
-    }
-
-    func openThread(_ id: InboxItem.ID) {
-        openedThreadId = id
     }
 
     /// The GitHub page shown over the review, else the PR.

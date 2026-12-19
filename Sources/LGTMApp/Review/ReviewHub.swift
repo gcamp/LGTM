@@ -214,7 +214,6 @@ final class ReviewHub {
         // The neighbour as the sidebar showed it, where the selected thread sat on top; else in the inbox's own order.
         let nextInbox = InboxRows.successor(of: gone, in: inboxRowOrder(lastInbox, selected: selectedInbox), listed: inbox)
             ?? InboxRows.successor(of: gone, in: lastInbox.map(\.id), listed: inbox)
-        let openedGone = inboxOpening.map { gone.contains($0.id) } ?? false
         defer { lastInbox = list }
         // A selected thread whose PR got a row hands the selection to that row.
         selectedItems = Set(selectedItems.compactMap { item in
@@ -246,8 +245,7 @@ final class ReviewHub {
         guard selectedItems.isEmpty else { return }
         // A notification marked done hands the selection to the next one, so ⇧⌘D can work down the inbox.
         if let next = nextInbox {
-            // Done with the open page: show the next one.
-            if openedGone { openInbox(next) } else { selectedItems = [.inbox(next)] }
+            selectedItems = [.inbox(next)]
         } else {
             selection = targets.first
         }

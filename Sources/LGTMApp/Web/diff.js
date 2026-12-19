@@ -497,7 +497,7 @@ function messageHTML(message) {
 }
 
 function replyBoxHTML(id) {
-  return `<textarea id="reply-${id}" class="reply-text" placeholder="Reply to Claude (⌘↩ adds it to the next send)">${escapeHTML(state.replyDrafts[id] || "")}</textarea>
+  return `<textarea id="reply-${id}" class="reply-text" placeholder="Reply to Claude (⌘↩ sends immediately)">${escapeHTML(state.replyDrafts[id] || "")}</textarea>
     <div class="actions"><button data-action="cancel-reply" data-id="${id}">Cancel</button>
       <button data-action="queue-reply" data-id="${id}" title="Include this reply the next time you send a review to Claude">Add to Review</button>
       <button class="primary" data-action="send-reply-now" data-id="${id}">Send Reply Immediately</button></div>`;

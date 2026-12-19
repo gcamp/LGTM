@@ -319,30 +319,16 @@ struct InboxSidebarRow: View {
         // Faded white on the accent highlight looks washed out, so a selected row keeps full strength.
         .opacity(isClaudeActive || isSelected ? 1 : item.rowOpacity)
         .onHover { isHovered = $0 }
-        .simultaneousGesture(TapGesture().onEnded(openUnlessExtendingSelection))
-    }
-
-    private func openUnlessExtendingSelection() {
-        guard NSEvent.modifierFlags.isDisjoint(with: [.command, .shift]) else { return }
-        hub.openInbox(item.id)
     }
 }
 
-/// The main window's detail when notifications are selected but none is open.
+/// The main window's detail when several notifications are selected, or the selected one left the inbox.
 struct InboxDetail: View {
     @Environment(ReviewHub.self) private var hub
     let items: [InboxItem]
 
     var body: some View {
-        if items.count == 1, let item = items.first {
-            ContentUnavailableView {
-                Label { Text(item.title) } icon: { GlyphImage(item.glyph.symbol) }
-            } description: {
-                Text(summary(of: item))
-            } actions: {
-                actions
-            }
-        } else if items.isEmpty {
+        if items.isEmpty {
             ContentUnavailableView("Not in the inbox anymore", systemImage: "tray")
         } else {
             ContentUnavailableView {
@@ -353,18 +339,11 @@ struct InboxDetail: View {
         }
     }
 
+    /// Fixed size, or the buttons truncate their titles to fit the placeholder's width.
     private var actions: some View {
         HStack {
             InboxActions(items: items, open: hub.openInbox, placement: .detail)
         }
-    }
-
-    private func summary(of item: InboxItem) -> String {
-        var parts = ["\(item.repo)\(item.number.map { "#\($0)" } ?? "")", item.reasonLabel]
-        if item.doneOnGitHub { parts.append("Done on GitHub") }
-        if let author = item.details?.author { parts.append("by \(author)") }
-        if let state = item.details?.state { parts.append(state.label) }
-        if let ci = item.visibleCI { parts.append(ci.label) }
-        return parts.joined(separator: " · ")
+        .fixedSize()
     }
 }

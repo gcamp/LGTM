@@ -46,8 +46,11 @@ struct MainWindow: View {
         .onChange(of: store.projects) { hub.reviewsChanged() }
         .onChange(of: store.localTrials) { hub.trialsChanged() }
         .onChange(of: store.inboxList.map(\.id)) { hub.reviewsChanged() }
-        .onChange(of: hub.inboxOpening, initial: true) { _, opening in show(opening) }
-        .onChange(of: hub.selectedInboxIDs, initial: true) { _, ids in inbox.hold(Set(ids)) }
+        .onChange(of: hub.inboxOpening, initial: true) { _, opening in if let opening { show(opening.id) } }
+        .onChange(of: hub.selectedInboxIDs, initial: true) { _, ids in
+            inbox.hold(Set(ids))
+            if ids.count == 1 { show(ids[0]) }
+        }
         .onChange(of: hub.selection, initial: true) { _, target in
             markRowRead(target)
             hub.prefetchNeighbors()
@@ -118,10 +121,9 @@ struct MainWindow: View {
         shownInboxItem.flatMap { InboxSubject($0) == .summary ? nil : $0 }
     }
 
-    /// Opening marks the thread read through the API, as its GitHub page would.
-    private func show(_ opening: InboxOpening?) {
-        guard let opening, let item = inbox.item(opening.id) else { return }
-        window.openThread(item.id)
+    /// Showing a thread marks it read through the API, as its GitHub page would.
+    private func show(_ id: InboxItem.ID) {
+        guard let item = inbox.item(id) else { return }
         if item.unread { inbox.markRead([item]) }
         inbox.refreshAllSoon()
     }

@@ -167,7 +167,6 @@ enum InboxDebug {
         let subject = InboxSubject(pr)
         app.hub.openInbox(pr.id)
         var state = MainWindowState()
-        state.openThread(pr.id)
         var window = DebugSnapshot.window(app.mainWindow(state))
         try await Task.sleep(for: .milliseconds(500))
         try await DebugSnapshot.wait(seconds: 30) { state.inboxThreads.conversation(for: subject) != nil }
@@ -200,7 +199,6 @@ enum InboxDebug {
             window.orderOut(nil)
             app.hub.openInbox(reviewable.id)
             state = MainWindowState()
-            state.openThread(reviewable.id)
             window = DebugSnapshot.window(app.mainWindow(state))
             try await DebugSnapshot.wait(seconds: 30) { state.inboxThreads.conversation(for: InboxSubject(reviewable)) != nil }
             try await Task.sleep(for: .seconds(1.5))
@@ -214,7 +212,6 @@ enum InboxDebug {
         window.orderOut(nil)
         app.hub.openInbox(issue.id)
         state = MainWindowState()
-        state.openThread(issue.id)
         window = DebugSnapshot.window(app.mainWindow(state))
         try await Task.sleep(for: .milliseconds(500))
         try await DebugSnapshot.wait(seconds: 30) { state.inboxThreads.conversation(for: InboxSubject(issue)) != nil }
