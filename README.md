@@ -19,6 +19,10 @@ that share notes across sessions.
 - **Merge**: merge or enable auto-merge with the repo's settings, then remove the worktrees LGTM made for the PR.
 - **Stacks**: a stacked PR shows its place in the stack ("2/3") in the sidebar and its header, whose menu opens the
   stack's other PRs. Merging one merges the open PRs below it too, all or none, through GitHub's stack merge.
+- **iPhone**: Settings › iPhone pairs an iPhone by QR code. The Mac publishes the sidebar and its reviews, sealed with
+  the pairing key, to a relay (`Relay/`); the phone shows them in the same page and queues actions (comments, replies,
+  approve, merge, snooze, quick actions) that the Mac runs when it is awake, refusing a merge if the branch moved.
+  Notifications go through ntfy. See `docs/plans/mobile-app.md`.
 - **Snooze**, a "handled" mark for changes-requested PRs, a "my turn" mark for PRs awaiting review that actually wait on you, a menu bar list and a Dock badge for what needs you.
 
 ## How it talks to Claude Code
@@ -50,6 +54,16 @@ scripts/install-skill.sh  # links ~/.claude/skills/local-pr to claude/local-pr
 
 The app is signed with your Apple Development certificate (or `$LGTM_SIGN_IDENTITY`) so macOS keeps its notification
 and badge permissions across rebuilds; without one it falls back to ad-hoc signing, which resets them.
+
+## iPhone app and relay
+
+```sh
+LGTM_TEAM_ID=<team id> scripts/build-ios.sh   # builds iOS/ with free provisioning and installs it with devicectl
+scripts/build-ios.sh --simulator              # only checks it builds
+(cd Relay && swift run lgtm-relay)            # the relay; LGTM_RELAY_PORT, LGTM_RELAY_DB and others configure it
+```
+
+Free provisioning lasts 7 days, so rerun `build-ios.sh` at least weekly. It needs `brew install xcodegen`.
 
 ## Tests and debug runs
 
