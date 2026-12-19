@@ -260,6 +260,7 @@ struct ReviewDetail: View {
                 Button("No Reviewer", systemImage: "exclamationmark.triangle.fill") {
                     window.show(.conversation, for: model)
                     window.showsInspector = true
+                    model.reviewers.pickerRequested = true
                 }
                 .foregroundStyle(.status(.orange))
                 .help("\(NoReviewerIcon.explanation). Click to pick one.")

@@ -194,6 +194,8 @@ final class ReviewersModel {
     private(set) var repo: String?
     private(set) var isLoadingSuggestions = false
     var errorMessage: String?
+    /// Set by the toolbar's No Reviewer button; the inspector's Reviewers section opens its picker and clears it.
+    var pickerRequested = false
     /// Runs a `gh` command; tests replace it.
     @ObservationIgnored var runCommand: @Sendable ([String]) async throws -> Void = { _ = try await Shell.run($0) }
     @ObservationIgnored private var suggestionsLoaded = false

@@ -80,6 +80,12 @@ struct ReviewersSection: View {
                 InspectorPickerButton(title: "Add Reviewer", systemImage: "plus", isOpen: $showsPicker)
             }
         }
+        // Initial too: the request can come before this section shows, as when the button switches to Conversation.
+        .onChange(of: reviewers.pickerRequested, initial: true) { _, requested in
+            guard requested else { return }
+            reviewers.pickerRequested = false
+            if canAdd { showsPicker = true }
+        }
         // Keyed on the whole context: a PR's trial is always nil, and its context can arrive after this section shows.
         .task(id: context) {
             if let context { reviewers.prepare(context) }
