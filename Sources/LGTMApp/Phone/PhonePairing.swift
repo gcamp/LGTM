@@ -8,7 +8,7 @@ enum PhonePreferences {
     static let ntfyServerKey = "phoneNtfyServer"
     static let ntfyTopicKey = "phoneNtfyTopic"
     /// How many reviews get a document on the relay; the index still lists every sidebar row.
-    static let publishedReviewLimit = 40
+    static let publishedReviewLimit = 250
 
     static var relayURL: URL? {
         relayURL(UserDefaults.standard.string(forKey: relayURLKey) ?? "")

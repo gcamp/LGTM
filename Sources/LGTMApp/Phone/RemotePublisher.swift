@@ -4,7 +4,7 @@ import Foundation
 @MainActor
 final class RemotePublisher {
     /// A diff bigger than this goes without its patch; the phone still shows the conversation.
-    static let maxPatchBytes = 3_000_000
+    static let maxPatchBytes = 5_000_000
 
     private let store: AppStore
     private let hub: ReviewHub
