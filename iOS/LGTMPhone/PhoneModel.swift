@@ -1,0 +1,245 @@
+import Foundation
+import LGTMSync
+import Observation
+
+/// Everything the app shows: the pairing, the Mac's index and reviews, and the actions the user queued.
+@MainActor
+@Observable
+final class PhoneModel {
+    private(set) var pairing: Pairing?
+    private(set) var index: RemoteIndex?
+    private(set) var refreshError: String?
+    private(set) var isRefreshing = false
+    private(set) var lastRefreshed: Date?
+    /// The navigation stack's review keys; a deep link replaces it.
+    var path: [String] = []
+    var showsActivity = false
+    private var state = PhoneState.load()
+    private var reviews: [String: RemoteReview] = [:]
+    @ObservationIgnored private let cache = DocumentCache.shared
+    @ObservationIgnored private var loop: Task<Void, Never>?
+
+    init() {
+        pairing = PairingKeychain.load()
+        if let pairing { index = open(RemoteIndex.self, id: DocumentID.index, pairing: pairing) }
+    }
+
+    private var channel: SyncChannel? { pairing.map { SyncChannel(pairing: $0) } }
+
+    var actions: [QueuedAction] { state.actions }
+
+    func actions(for key: String) -> [QueuedAction] {
+        state.actions.filter { $0.action.review == key }
+    }
+
+    var waitingCount: Int { state.actions.count { !$0.state.isFinished } }
+
+    // MARK: - Pairing
+
+    func pair(_ pairing: Pairing) throws {
+        try PairingKeychain.save(pairing)
+        if pairing != self.pairing {
+            cache.clear()
+            index = nil
+            reviews = [:]
+        }
+        self.pairing = pairing
+        Task { await refresh() }
+    }
+
+    func unpair() {
+        PairingKeychain.delete()
+        cache.clear()
+        pairing = nil
+        index = nil
+        reviews = [:]
+        path = []
+    }
+
+    // MARK: - Links
+
+    /// `lgtm://pair?…` pairs; `lgtm://review/<key>` opens a review; `lgtm://actions` shows the activity.
+    func open(_ url: URL) {
+        if let pairing = Pairing(url: url) {
+            try? pair(pairing)
+            return
+        }
+        guard url.scheme == "lgtm" else { return }
+        switch url.host() {
+        case "review":
+            let key = String(url.path().dropFirst())
+            if !key.isEmpty { path = [key] }
+        case "actions":
+            showsActivity = true
+        default:
+            break
+        }
+    }
+
+    /// Debug builds open `LGTM_PAIRING` then `LGTM_OPEN` at launch, so a simulator run needs no taps.
+    func openDebugLinks() {
+        #if DEBUG
+        let environment = ProcessInfo.processInfo.environment
+        for name in ["LGTM_PAIRING", "LGTM_OPEN"] {
+            if let url = environment[name].flatMap(URL.init(string:)) { open(url) }
+        }
+        #endif
+    }
+
+    // MARK: - Refreshing
+
+    /// While the app is in front: results every few seconds while actions wait, the index every half minute.
+    func startRefreshing() {
+        guard loop == nil else { return }
+        loop = Task {
+            var tick = 0
+            while !Task.isCancelled {
+                if tick % 6 == 0 { await refresh() } else if waitingCount > 0 { await refreshActions() }
+                tick += 1
+                try? await Task.sleep(for: .seconds(5))
+            }
+        }
+    }
+
+    func stopRefreshing() {
+        loop?.cancel()
+        loop = nil
+    }
+
+    func refresh() async {
+        guard let pairing, let channel, !isRefreshing else { return }
+        isRefreshing = true
+        defer { isRefreshing = false }
+        await refreshActions()
+        do {
+            if try await fetch(DocumentID.index, on: channel, knownHash: cache.hash(of: DocumentID.index)) || index == nil {
+                index = open(RemoteIndex.self, id: DocumentID.index, pairing: pairing)
+            }
+            refreshError = nil
+            lastRefreshed = .now
+        } catch {
+            refreshError = error.localizedDescription
+        }
+    }
+
+    /// The review as last fetched, from memory or the cache, without the network.
+    func cachedReview(_ key: String) -> RemoteReview? {
+        if let review = reviews[key] { return review }
+        guard let pairing else { return nil }
+        let review = open(RemoteReview.self, id: DocumentID.review(key), pairing: pairing)
+        reviews[key] = review
+        return review
+    }
+
+    /// Fetches the review when the index says it changed, or when nothing is cached; nil when the Mac didn't publish it.
+    func loadReview(_ key: String) async throws -> RemoteReview? {
+        guard let pairing, let channel else { return nil }
+        let id = DocumentID.review(key)
+        let wanted = index?.item(key: key)?.document?.hash
+        let cached = cache.hash(of: id)
+        if cached == nil || wanted == nil || wanted != cached {
+            _ = try await fetch(id, on: channel, knownHash: cached)
+        }
+        let review = open(RemoteReview.self, id: id, pairing: pairing)
+        reviews[key] = review
+        return review
+    }
+
+    /// Stores what the relay has if it differs from `knownHash`; true when something new came.
+    private func fetch(_ id: String, on channel: SyncChannel, knownHash: String?) async throws -> Bool {
+        guard let (sealed, hash) = try await channel.client.document(id, knownHash: knownHash) else { return false }
+        cache.store(id, sealed: sealed, hash: hash)
+        return true
+    }
+
+    private func open<T: Decodable>(_ type: T.Type, id: String, pairing: Pairing) -> T? {
+        guard let sealed = cache.sealed(id) else { return nil }
+        return try? Sealer(key: pairing.key).open(type, from: sealed, as: .document(id))
+    }
+
+    // MARK: - Actions
+
+    /// Queues an action on the review `key`, at the head the phone shows for it.
+    func queue(_ kind: RemoteAction.Kind, on key: String, title: String) {
+        let item = index?.item(key: key)
+        let target = item?.target ?? index?.inboxEntry(reviewKey: key)?.target
+        let head = reviews[key]?.headSha ?? item?.headSha
+        let action = RemoteAction(review: key, target: target, headSha: head, kind: kind)
+        add(QueuedAction(action: action, reviewTitle: title, state: .unsent, updatedAt: .now))
+    }
+
+    /// Marks an inbox thread done; it names no review.
+    func markDone(_ entry: RemoteIndex.InboxEntry) {
+        let action = RemoteAction(review: "", target: nil, headSha: nil, kind: .markDone(thread: entry.id))
+        add(QueuedAction(action: action, reviewTitle: entry.title, state: .unsent, updatedAt: .now))
+    }
+
+    private func add(_ queued: QueuedAction) {
+        state.actions.insert(queued, at: 0)
+        state.actions = Array(state.actions.prefix(PhoneState.keptActions))
+        state.save()
+        Task { await sendUnsent() }
+    }
+
+    /// Sends what couldn't reach the relay before, oldest first, then reads the results that came in.
+    func refreshActions() async {
+        await sendUnsent()
+        guard let channel else { return }
+        let waiting = state.actions.filter { $0.state == .queued }.map(\.id)
+        guard !waiting.isEmpty, let results = try? await channel.results(for: waiting) else { return }
+        for result in results {
+            update(result.id) { queued in
+                queued.state = switch result.outcome {
+                case .done: .done
+                case .failed: .failed
+                case .refused: .refused
+                }
+                queued.message = result.message
+                queued.updatedAt = result.finishedAt
+            }
+        }
+        if !results.isEmpty {
+            state.save()
+            await refresh()
+        }
+    }
+
+    private func sendUnsent() async {
+        guard let channel else { return }
+        for queued in state.actions.reversed() where queued.state == .unsent {
+            do {
+                try await channel.send(queued.action)
+                update(queued.id) { $0.state = .queued; $0.updatedAt = .now }
+            } catch {
+                update(queued.id) { $0.message = "Not sent yet: \(error.localizedDescription)" }
+            }
+        }
+        state.save()
+    }
+
+    private func update(_ id: UUID, _ change: (inout QueuedAction) -> Void) {
+        guard let index = state.actions.firstIndex(where: { $0.id == id }) else { return }
+        change(&state.actions[index])
+    }
+
+    func clearFinished() {
+        state.actions.removeAll { $0.state.isFinished }
+        state.save()
+    }
+
+    // MARK: - Page state
+
+    func draftComments(_ key: String) -> [JSONValue] { state.draftComments[key] ?? [] }
+
+    func setDraftComments(_ comments: [JSONValue], for key: String) {
+        state.draftComments[key] = comments.isEmpty ? nil : comments
+        state.save()
+    }
+
+    func viewState(_ key: String) -> String? { state.viewStates[key] }
+
+    func setViewState(_ viewState: String?, for key: String) {
+        state.viewStates[key] = viewState
+        state.save()
+    }
+}

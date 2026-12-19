@@ -131,10 +131,14 @@ final class RemotePublisher {
             sections.append(RemoteIndex.Section(title: "Reviews", items: sidebar.loose.map { item(for: $0, documents: documents) }))
         }
         let inbox = store.inboxList.prefix(30).map { thread in
-            let key = InboxSubject(thread).reviewTarget?.storageKey
+            let review = InboxSubject(thread).reviewTarget
+            let key = review?.storageKey
+            var target: RemoteTarget?
+            if case .pullRequest(let ref)? = review { target = .pullRequest(repo: ref.repo, number: ref.number) }
             return RemoteIndex.InboxEntry(
                 id: thread.id, title: thread.title, subtitle: "\(thread.location) · \(thread.reasonLabel)", unread: thread.unread,
-                url: thread.url, updatedAt: thread.updatedAt, reviewKey: key.flatMap { documents[$0] != nil ? $0 : nil })
+                url: thread.url, updatedAt: thread.updatedAt, reviewKey: key.flatMap { documents[$0] != nil ? $0 : nil },
+                target: target)
         }
         return RemoteIndex(generatedAt: now, macName: PhonePairingStore.macName, sections: sections, inbox: Array(inbox))
     }

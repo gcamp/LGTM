@@ -119,8 +119,12 @@ public struct RemoteIndex: Codable, Hashable, Sendable {
         public var url: URL?
         public var updatedAt: Date
         public var reviewKey: String?   // the review it opens, when the Mac published one
+        public var target: RemoteTarget?    // the PR it is about, for actions taken on that review
 
-        public init(id: String, title: String, subtitle: String, unread: Bool, url: URL?, updatedAt: Date, reviewKey: String?) {
+        public init(
+            id: String, title: String, subtitle: String, unread: Bool, url: URL?, updatedAt: Date, reviewKey: String?,
+            target: RemoteTarget? = nil
+        ) {
             self.id = id
             self.title = title
             self.subtitle = subtitle
@@ -128,6 +132,7 @@ public struct RemoteIndex: Codable, Hashable, Sendable {
             self.url = url
             self.updatedAt = updatedAt
             self.reviewKey = reviewKey
+            self.target = target
         }
     }
 
@@ -145,6 +150,11 @@ public struct RemoteIndex: Codable, Hashable, Sendable {
 
     public func item(key: String) -> Item? {
         sections.lazy.flatMap(\.items).first { $0.key == key }
+    }
+
+    /// The inbox thread that opens the review `key`, for reviews that have no row of their own.
+    public func inboxEntry(reviewKey key: String) -> InboxEntry? {
+        inbox.first { $0.reviewKey == key }
     }
 }
 

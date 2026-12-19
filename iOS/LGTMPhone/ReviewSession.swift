@@ -1,0 +1,156 @@
+import LGTMSync
+import Observation
+import UIKit
+
+/// One open review: feeds the page and turns what the user does there into queued actions, the way the Mac's
+/// window turns them into GitHub calls and sends.
+@MainActor
+@Observable
+final class ReviewSession {
+    let key: String
+    let page = ReviewPage()
+    private(set) var review: RemoteReview?
+    private(set) var loadError: String?
+    private(set) var isLoading = false
+    var pane = "changes" {
+        didSet { page.setPane(pane) }
+    }
+    /// The page's comments not yet sent, the Mac's and the phone's.
+    private(set) var pendingComments: [JSONValue] = []
+    var confirmingMerge = false
+    var choosingSnooze = false
+    @ObservationIgnored private let model: PhoneModel
+    @ObservationIgnored private var rendered: RemoteReview?
+
+    init(key: String, model: PhoneModel) {
+        self.key = key
+        self.model = model
+        page.onEvent = { [weak self] event in self?.handle(event) }
+        if let cached = model.cachedReview(key) { show(cached) }
+    }
+
+    var item: RemoteIndex.Item? { model.index?.item(key: key) }
+    var title: String { item?.title ?? model.index?.inboxEntry(reviewKey: key)?.title ?? review?.header?["title"]?.stringValue ?? "Review" }
+    var hasConversation: Bool { review?.timeline != nil }
+
+    func load() async {
+        isLoading = true
+        defer { isLoading = false }
+        do {
+            guard let review = try await model.loadReview(key) else {
+                loadError = "The Mac hasn't published this review. It sends the sidebar's reviews, up to 40."
+                return
+            }
+            loadError = nil
+            show(review)
+        } catch {
+            loadError = error.localizedDescription
+        }
+    }
+
+    private func show(_ review: RemoteReview) {
+        self.review = review
+        guard review != rendered else { return }
+        rendered = review
+        if review.diff?["patch"] == nil || review.diff?["patch"] == .null, review.timeline != nil { pane = "conversation" }
+        page.show(diff: diff(of: review), header: review.header.map(Self.readOnly), timeline: review.timeline, pane: pane)
+    }
+
+    /// Titles and descriptions are edited on the Mac; the page hides Edit when the header says so.
+    static func readOnly(_ header: JSONValue) -> JSONValue {
+        guard case .object(var fields) = header else { return header }
+        fields["editable"] = .bool(false)
+        return .object(fields)
+    }
+
+    /// The Mac's document, with the comments typed here still unsent and the page's saved scroll and folds.
+    private func diff(of review: RemoteReview) -> JSONValue {
+        guard case .object(var diff)? = review.diff else { return Self.emptyDiff(key) }
+        let published = diff["comments"]?.arrayValue ?? []
+        let sent = Set(published.filter { !Self.isPending($0) }.compactMap { $0["id"]?.stringValue })
+        let drafts = model.draftComments(key).filter { !sent.contains($0["id"]?.stringValue ?? "") }
+        let draftIds = Set(drafts.compactMap { $0["id"]?.stringValue })
+        let comments = published.filter { !draftIds.contains($0["id"]?.stringValue ?? "") } + drafts
+        diff["comments"] = .array(comments)
+        diff["viewState"] = model.viewState(key).map(JSONValue.string) ?? .null
+        pendingComments = comments.filter(Self.isPending)
+        return .object(diff)
+    }
+
+    /// What the page needs to show a conversation with no diff.
+    static func emptyDiff(_ key: String) -> JSONValue {
+        .object([
+            "key": .string(key), "version": .int(0), "patch": .null, "comments": .array([]),
+            "threads": .object(["key": .string(key), "comments": .array([]), "threads": .object([:]), "overall": .array([])]),
+        ])
+    }
+
+    static func isPending(_ comment: JSONValue) -> Bool {
+        comment["sentAt"] == nil || comment["sentAt"] == .null
+    }
+
+    // MARK: - Page events
+
+    private func handle(_ event: JSONValue) {
+        switch event["type"]?.stringValue {
+        case "comments":
+            let comments = event["comments"]?.arrayValue ?? []
+            pendingComments = comments.filter(Self.isPending)
+            model.setDraftComments(pendingComments, for: key)
+        case "viewState":
+            model.setViewState(event["state"]?.stringValue, for: key)
+        case "view":
+            if let view = event["view"]?.stringValue { pane = view }
+        case "reply":
+            guard let thread = event["id"]?.stringValue, let text = event["text"]?.stringValue else { return }
+            model.queue(.reply(thread: thread, text: text), on: key, title: title)
+        case "conversation":
+            conversation(event["request"])
+        case "snooze":
+            choosingSnooze = true
+        case "merge":
+            confirmingMerge = true
+        case "copy":
+            UIPasteboard.general.string = event["text"]?.stringValue
+        case "openPullRequest":
+            if let url = event["text"]?.stringValue.flatMap(URL.init(string:)) { UIApplication.shared.open(url) }
+        case "source":
+            page.call("sourceDone", ["key": key, "path": event["text"]?.stringValue ?? "", "id": event["id"]?.stringValue ?? ""])
+        case "upload":
+            page.call("uploadDone", ["id": event["id"]?.stringValue ?? "", "error": "Attachments need the Mac."])
+        case "preview":
+            page.call("previewDone", ["id": event["id"]?.stringValue ?? "", "error": "Previews need the Mac."])
+        case "suggest":
+            page.call("suggestDone", [
+                "id": event["id"]?.stringValue ?? "", "kind": event["kind"]?.stringValue ?? "",
+                "query": event["text"]?.stringValue ?? "", "items": [Any](),
+            ] as [String: Any])
+        default:
+            break
+        }
+    }
+
+    /// Queues the page's request on the GitHub conversation; the form clears, and the change shows once the Mac ran it.
+    private func conversation(_ request: JSONValue?) {
+        guard let request, let action = request["action"]?.stringValue else { return }
+        let queued = RemoteAction.ConversationRequest(
+            action: action, id: request["id"]?.stringValue, kind: request["kind"]?.stringValue,
+            body: request["body"]?.stringValue, content: request["content"]?.stringValue, event: request["event"]?.stringValue,
+            reason: request["reason"]?.stringValue)
+        model.queue(.conversation(queued), on: key, title: title)
+        if let token = request["token"]?.stringValue { page.call("actionDone", ["token": token, "ok": true] as [String: Any]) }
+    }
+
+    // MARK: - Toolbar actions
+
+    func sendReview(overall: String, toGitHub: Bool) {
+        model.queue(.sendReview(comments: pendingComments, overall: overall, toGitHub: toGitHub), on: key, title: title)
+        model.setDraftComments([], for: key)
+        rendered = nil
+        if let review { show(review) }
+    }
+
+    func queue(_ kind: RemoteAction.Kind) {
+        model.queue(kind, on: key, title: title)
+    }
+}

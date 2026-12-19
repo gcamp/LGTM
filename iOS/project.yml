@@ -1,0 +1,52 @@
+# The iPhone app. Generate the Xcode project with `xcodegen generate` (scripts/build-ios.sh does); it isn't checked in.
+name: LGTMPhone
+options:
+  bundleIdPrefix: me.gcamp
+  deploymentTarget:
+    iOS: "27.0"
+  createIntermediateGroups: true
+settings:
+  base:
+    SWIFT_VERSION: "6.0"
+packages:
+  LGTM:
+    path: ..
+targets:
+  LGTMPhone:
+    type: application
+    platform: iOS
+    sources:
+      - path: LGTMPhone
+        excludes:
+          - Info.plist
+      # The Mac's review page, rendered the same way on the phone.
+      - path: ../Sources/LGTMApp/Web
+        type: folder
+        buildPhase: resources
+    dependencies:
+      - package: LGTM
+        product: LGTMSync
+    info:
+      path: LGTMPhone/Info.plist
+      properties:
+        CFBundleDisplayName: LGTM
+        CFBundleShortVersionString: "1.0"
+        CFBundleVersion: "1"
+        CFBundleURLTypes:
+          - CFBundleURLName: me.gcamp.lgtm.phone
+            CFBundleURLSchemes: [lgtm]
+        NSCameraUsageDescription: LGTM scans the pairing code your Mac shows in Settings › iPhone.
+        # The relay is reached over the tailnet, usually by plain HTTP; everything it carries is sealed.
+        NSAppTransportSecurity:
+          NSAllowsArbitraryLoads: true
+        UILaunchScreen: {}
+        UIApplicationSupportsIndirectInputEvents: true
+        UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait, UIInterfaceOrientationLandscapeLeft, UIInterfaceOrientationLandscapeRight]
+    settings:
+      base:
+        # A free Apple ID needs an id nobody else registered; scripts/build-ios.sh can override it and sets the team.
+        PRODUCT_BUNDLE_IDENTIFIER: me.gcamp.lgtm.phone
+        PRODUCT_NAME: LGTM
+        TARGETED_DEVICE_FAMILY: "1"
+        CODE_SIGN_STYLE: Automatic
+        ENABLE_PREVIEWS: NO

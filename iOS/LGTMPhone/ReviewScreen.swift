@@ -1,0 +1,169 @@
+import LGTMSync
+import SwiftUI
+
+/// A review: the Mac's page for its diff and conversation, the actions the Mac allows, and what was queued here.
+struct ReviewScreen: View {
+    @Environment(PhoneModel.self) private var model
+    @State private var session: ReviewSession
+    @State private var composing = false
+    @State private var confirmingApprove = false
+    @State private var confirmingAutoMerge = false
+
+    init(key: String, model: PhoneModel) {
+        _session = State(initialValue: ReviewSession(key: key, model: model))
+    }
+
+    var body: some View {
+        ReviewWebView(page: session.page)
+            .ignoresSafeArea(edges: .bottom)
+            .overlay {
+                if session.review == nil {
+                    if let error = session.loadError {
+                        ContentUnavailableView("Not on the Phone", systemImage: "iphone.slash", description: Text(error))
+                    } else {
+                        ProgressView()
+                    }
+                }
+            }
+            .safeAreaInset(edge: .bottom) { bottomBar }
+            .navigationTitle(session.title)
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar { toolbar }
+            .task { await session.load() }
+            .onChange(of: model.index?.item(key: session.key)?.document?.hash) { Task { await session.load() } }
+            .sheet(isPresented: $composing) {
+                SendReviewSheet(count: session.pendingComments.count, canSendToGitHub: session.item?.can.sendToGitHub == true) {
+                    session.sendReview(overall: $0, toGitHub: $1)
+                }
+            }
+            .confirmationDialog("Merge \(session.title)?", isPresented: $session.confirmingMerge, titleVisibility: .visible) {
+                Button("Merge") { session.queue(.merge(auto: false)) }
+            } message: {
+                Text("The Mac merges it with the repo's settings, only if the branch hasn't moved since this copy.")
+            }
+            .confirmationDialog("Enable auto-merge?", isPresented: $confirmingAutoMerge, titleVisibility: .visible) {
+                Button("Enable Auto-Merge") { session.queue(.merge(auto: true)) }
+            }
+            .confirmationDialog("Approve \(session.title)?", isPresented: $confirmingApprove, titleVisibility: .visible) {
+                Button("Approve") { session.queue(.approve(body: "")) }
+            } message: {
+                Text("The approval is pinned to the commit shown here.")
+            }
+            .confirmationDialog("Snooze until…", isPresented: $session.choosingSnooze, titleVisibility: .visible) {
+                ForEach(SnoozePreset.allCases) { preset in
+                    Button(preset.title(from: .now)) { session.queue(.snooze(until: preset.date(from: .now))) }
+                }
+            }
+    }
+
+    @ToolbarContentBuilder private var toolbar: some ToolbarContent {
+        if session.hasConversation {
+            ToolbarItem(placement: .principal) {
+                Picker("View", selection: $session.pane) {
+                    Text("Conversation").tag("conversation")
+                    Text("Changes").tag("changes")
+                }
+                .pickerStyle(.segmented)
+                .fixedSize()
+            }
+        }
+        ToolbarItem(placement: .primaryAction) { actionsMenu }
+    }
+
+    private var actionsMenu: some View {
+        Menu("Actions", systemImage: "ellipsis.circle") {
+            let can = session.item?.can ?? RemoteIndex.Abilities()
+            if can.approve { Button("Approve…", systemImage: "checkmark.circle") { confirmingApprove = true } }
+            if can.merge {
+                Button("Merge…", systemImage: "arrow.triangle.merge") { session.confirmingMerge = true }
+                if can.autoMerge { Button("Enable Auto-Merge…", systemImage: "clock.arrow.circlepath") { confirmingAutoMerge = true } }
+            }
+            if let handled = can.handled {
+                Button(handled ? "Unmark as Handled" : "Mark as Handled", systemImage: "checkmark.seal") {
+                    session.queue(.setHandled(!handled))
+                }
+            }
+            if !can.quickActions.isEmpty {
+                Section("Quick Actions") {
+                    ForEach(can.quickActions) { option in
+                        Button(option.title) { session.queue(.quickAction(option.id)) }
+                    }
+                }
+            }
+            Section {
+                if session.item?.isSnoozed == true {
+                    Button("Unsnooze", systemImage: "bell") { session.queue(.unsnooze) }
+                } else if session.item != nil {
+                    Button("Snooze…", systemImage: "moon.zzz") { session.choosingSnooze = true }
+                }
+                if let url = session.item?.url { Link(destination: url) { Label("Open on GitHub", systemImage: "safari") } }
+            }
+        }
+    }
+
+    @ViewBuilder private var bottomBar: some View {
+        let recent = Array(model.actions(for: session.key).prefix(3))
+        if !recent.isEmpty || !session.pendingComments.isEmpty {
+            VStack(alignment: .leading, spacing: 6) {
+                ForEach(recent) { ActionRow(action: $0, showsReview: false) }
+                if !session.pendingComments.isEmpty {
+                    Button {
+                        composing = true
+                    } label: {
+                        Label(sendTitle, systemImage: "paperplane.fill").frame(maxWidth: .infinity)
+                    }
+                    .buttonStyle(.borderedProminent)
+                }
+            }
+            .padding(12)
+            .background(.bar)
+        }
+    }
+
+    private var sendTitle: String {
+        let count = session.pendingComments.count
+        return count == 1 ? "Send 1 Comment" : "Send \(count) Comments"
+    }
+}
+
+/// The pending comments' destination and an overall note.
+struct SendReviewSheet: View {
+    let count: Int
+    let canSendToGitHub: Bool
+    let send: (String, Bool) -> Void
+    @Environment(\.dismiss) private var dismiss
+    @State private var overall = ""
+    @State private var toGitHub = false
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                Section {
+                    TextField("Overall comment", text: $overall, axis: .vertical)
+                        .lineLimit(3...8)
+                } footer: {
+                    Text(count == 1 ? "1 comment goes with it." : "\(count) comments go with it.")
+                }
+                if canSendToGitHub {
+                    Picker("Send to", selection: $toGitHub) {
+                        Text("Claude").tag(false)
+                        Text("GitHub").tag(true)
+                    }
+                    .pickerStyle(.segmented)
+                }
+            }
+            .navigationTitle("Send Review")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Send") {
+                        send(overall, toGitHub)
+                        dismiss()
+                    }
+                }
+            }
+        }
+        .presentationDetents([.medium])
+    }
+}
