@@ -9,6 +9,8 @@ struct SidebarFilterTests {
             createdAt: .now))
         #expect(SidebarStatus.of(trial, review: .unreviewed, quickActionRunning: false) == [.notReviewed])
         #expect(SidebarStatus.of(trial, review: .waiting, quickActionRunning: true) == [.waitingOnClaude, .quickActionRunning])
+        let replied = SidebarStatus.of(trial, review: .replied, quickActionRunning: false)
+        #expect(replied == [.claudeReplied] && !SidebarTail.isWaiting(replied) && !replied.isDisjoint(with: SidebarStatus.needsMe))
         #expect(SidebarStatus.of(.pullRequest(pr(.draft)), review: .newCommits, quickActionRunning: false) == [.draft, .newCommits])
         #expect(SidebarStatus.of(.pullRequest(pr(.ciFailing)), review: .unreviewed, quickActionRunning: false) == [.ciFailing])
         var handled = pr(.changesRequested)

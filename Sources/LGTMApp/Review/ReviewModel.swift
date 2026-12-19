@@ -85,6 +85,9 @@ final class ReviewModel {
         return record.route != .clipboard && replies.count > record.replyCountAtSend
     }
 
+    /// Claude replied to the last send and its run has stopped: the next move is the user's.
+    var claudeAnswered: Bool { hasDeliveryReplies && backgroundState?.isActive != true }
+
     var deliveryPhase: DeliveryPhase? {
         if let sendingTo { return .sending(sendingTo) }
         guard let record = draft.delivery, record.dismissed != true else { return nil }

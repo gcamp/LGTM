@@ -4,7 +4,8 @@ import Observation
 /// Where a review stands between the user and Claude.
 enum ReviewStatus: Equatable {
     case unreviewed     // no review sent yet
-    case waiting        // review sent, branch unchanged since
+    case waiting        // review sent, branch unchanged since, Claude still on it
+    case replied        // Claude answered the last review without committing
     case newCommits     // Claude committed after the last review
 }
 
@@ -424,7 +425,8 @@ final class ReviewHub {
     func status(for target: ReviewTarget) -> ReviewStatus {
         guard let reviewed = reviewedHead(for: target) else { return .unreviewed }
         guard let tip = tips[target] ?? models[target]?.diff?.tip else { return .waiting }
-        return tip == reviewed ? .waiting : .newCommits
+        guard tip == reviewed else { return .newCommits }
+        return model(for: target).claudeAnswered ? .replied : .waiting
     }
 
     /// Notifies about replies Claude added to a review.

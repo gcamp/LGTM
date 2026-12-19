@@ -377,6 +377,7 @@ struct ItemRow: View {
             switch hub.status(for: item.target) {
             case .unreviewed: Text("Not reviewed").foregroundStyle(.secondary)
             case .waiting: Text("Waiting on Claude").foregroundStyle(.status(.blue))
+            case .replied: Text("Claude replied").foregroundStyle(.status(.purple))
             case .newCommits: Text("New commits").foregroundStyle(.status(.green))
             }
         }

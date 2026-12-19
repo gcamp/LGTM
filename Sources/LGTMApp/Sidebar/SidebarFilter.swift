@@ -2,7 +2,7 @@ import SwiftUI
 
 /// A status the sidebar can filter reviews and PRs by.
 enum SidebarStatus: String, CaseIterable, Hashable {
-    case unread, notReviewed, waitingOnClaude, newCommits, quickActionRunning, draft, ciFailing, changesRequested, handled,
+    case unread, notReviewed, waitingOnClaude, claudeReplied, newCommits, quickActionRunning, draft, ciFailing, changesRequested, handled,
          awaitingReview, myTurn, readyToMerge, snoozed
 
     var title: String {
@@ -10,6 +10,7 @@ enum SidebarStatus: String, CaseIterable, Hashable {
         case .unread: "Unread"
         case .notReviewed: "Not Reviewed"
         case .waitingOnClaude: "Waiting on Claude"
+        case .claudeReplied: "Claude Replied"
         case .newCommits: "New Commits"
         case .quickActionRunning: "Quick Action Running"
         case .draft: "Draft"
@@ -24,7 +25,7 @@ enum SidebarStatus: String, CaseIterable, Hashable {
     }
 
     /// The Needs Me preset: reviews to do and PRs waiting on the user.
-    static let needsMe: Set<SidebarStatus> = [.notReviewed, .newCommits, .ciFailing, .changesRequested, .myTurn, .readyToMerge]
+    static let needsMe: Set<SidebarStatus> = [.notReviewed, .claudeReplied, .newCommits, .ciFailing, .changesRequested, .myTurn, .readyToMerge]
 
     /// Every status an item has; a draft PR carries both `.draft` and its review status. A snoozed item is only snoozed,
     /// and `.unread` (a GitHub notification or Claude reply) goes with any of them.
@@ -52,6 +53,7 @@ enum SidebarStatus: String, CaseIterable, Hashable {
         switch review {
         case .unreviewed: statuses.insert(.notReviewed)
         case .waiting: statuses.insert(.waitingOnClaude)
+        case .replied: statuses.insert(.claudeReplied)
         case .newCommits: statuses.insert(.newCommits)
         }
         return statuses
@@ -71,8 +73,8 @@ struct SidebarFilter: RawRepresentable, Equatable {
 
     init(rawValue: String) {
         statuses = Set(rawValue.split(separator: ",").compactMap { SidebarStatus(rawValue: String($0)) })
-        // The preset was stored as its statuses before My Turn joined it.
-        if rawValue == Self.needsMeRawValue || statuses == SidebarStatus.needsMe.subtracting([.myTurn]) {
+        // The preset was stored as its statuses before My Turn and Claude Replied joined it.
+        if rawValue == Self.needsMeRawValue || statuses == SidebarStatus.needsMe.subtracting([.myTurn, .claudeReplied]) {
             statuses = SidebarStatus.needsMe
         }
     }
@@ -287,7 +289,7 @@ struct SidebarFilterPopover: View {
     let counts: SidebarStatusCounts
 
     private static let clusters: [(title: String, statuses: [SidebarStatus])] = [
-        ("You", [.unread, .notReviewed, .newCommits, .ciFailing, .changesRequested, .myTurn, .readyToMerge]),
+        ("You", [.unread, .notReviewed, .claudeReplied, .newCommits, .ciFailing, .changesRequested, .myTurn, .readyToMerge]),
         ("Claude", [.waitingOnClaude, .quickActionRunning]),
         ("Others", [.draft, .awaitingReview, .handled, .snoozed]),
     ]
