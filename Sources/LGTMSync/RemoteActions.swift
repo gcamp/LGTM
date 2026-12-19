@@ -1,0 +1,118 @@
+import Foundation
+
+/// Something the user did on the phone, for the Mac to run. Sealed, so the relay can neither read nor forge one.
+public struct RemoteAction: Codable, Hashable, Sendable, Identifiable {
+    /// The page's request on the GitHub conversation, as `ConversationRequest` reads it on the Mac.
+    public struct ConversationRequest: Codable, Hashable, Sendable {
+        public var action: String
+        public var id: String?
+        public var kind: String?
+        public var body: String?
+        public var content: String?
+        public var event: String?
+        public var reason: String?
+
+        public init(
+            action: String, id: String? = nil, kind: String? = nil, body: String? = nil, content: String? = nil,
+            event: String? = nil, reason: String? = nil
+        ) {
+            self.action = action
+            self.id = id
+            self.kind = kind
+            self.body = body
+            self.content = content
+            self.event = event
+            self.reason = reason
+        }
+    }
+
+    public enum Kind: Codable, Hashable, Sendable {
+        /// Approves at the head the phone saw.
+        case approve(body: String)
+        /// Merges, or turns auto-merge on, only if the head is still the one the phone saw.
+        case merge(auto: Bool)
+        case conversation(ConversationRequest)
+        /// The page's comments (pending ones go out) and an overall note, to Claude or as a GitHub review.
+        case sendReview(comments: [JSONValue], overall: String, toGitHub: Bool)
+        /// A reply in one of Claude's threads, or "overall" for the review's main conversation.
+        case reply(thread: String, text: String)
+        case snooze(until: Date)
+        case unsnooze
+        case setHandled(Bool)
+        /// Marks a GitHub notification thread done.
+        case markDone(thread: String)
+        /// A `QuickAction` raw value, e.g. "fixCI".
+        case quickAction(String)
+    }
+
+    public var id: UUID
+    public var createdAt: Date
+    /// The review's key on the Mac; empty for an inbox thread.
+    public var review: String
+    public var target: RemoteTarget?
+    /// The head the phone saw when the user acted.
+    public var headSha: String?
+    public var kind: Kind
+
+    public init(
+        id: UUID = UUID(), createdAt: Date = .now, review: String, target: RemoteTarget?, headSha: String?, kind: Kind
+    ) {
+        self.id = id
+        self.createdAt = createdAt
+        self.review = review
+        self.target = target
+        self.headSha = headSha
+        self.kind = kind
+    }
+
+    /// How the phone lists it while it waits: "Approve", "Merge", "Reply"…
+    public var title: String {
+        switch kind {
+        case .approve: "Approve"
+        case .merge(let auto): auto ? "Enable auto-merge" : "Merge"
+        case .conversation(let request):
+            switch request.action {
+            case "comment": "Comment"
+            case "reply": "Reply"
+            case "resolve": "Resolve conversation"
+            case "unresolve": "Unresolve conversation"
+            case "react": "React"
+            case "review": request.event == "APPROVE" ? "Approve" : "Review"
+            case "close": "Close"
+            case "reopen": "Reopen"
+            case "ready": "Mark ready for review"
+            case "draft": "Convert to draft"
+            default: request.action.capitalized
+            }
+        case .sendReview(_, _, let toGitHub): toGitHub ? "Submit review on GitHub" : "Send review to Claude"
+        case .reply: "Reply to Claude"
+        case .snooze: "Snooze"
+        case .unsnooze: "Unsnooze"
+        case .setHandled(let handled): handled ? "Mark as handled" : "Unmark as handled"
+        case .markDone: "Mark as done"
+        case .quickAction(let action): action
+        }
+    }
+}
+
+/// What came of an action on the Mac.
+public struct RemoteActionResult: Codable, Hashable, Sendable {
+    public enum Outcome: String, Codable, Sendable {
+        case done
+        case failed
+        /// Not run: the branch moved, or the action no longer applies.
+        case refused
+    }
+
+    public var id: UUID
+    public var outcome: Outcome
+    public var message: String
+    public var finishedAt: Date
+
+    public init(id: UUID, outcome: Outcome, message: String, finishedAt: Date = .now) {
+        self.id = id
+        self.outcome = outcome
+        self.message = message
+        self.finishedAt = finishedAt
+    }
+}

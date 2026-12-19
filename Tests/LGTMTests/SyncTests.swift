@@ -1,0 +1,100 @@
+import Foundation
+import Testing
+import LGTMSync
+
+struct SyncTests {
+    static let key = PairingKey(data: Data(repeating: 7, count: 32))!
+    static let relay = URL(string: "http://lgtm-relay.tailnet.ts.net:8787")!
+
+    // MARK: - Pairing
+
+    @Test func aPairingRoundTripsThroughItsQRCodeURL() throws {
+        let pairing = Pairing(key: PairingKey.generate(), relay: Self.relay, macName: "Guillaume’s MacBook")
+        #expect(pairing.url.scheme == "lgtm")
+        #expect(Pairing(url: pairing.url) == pairing)
+        let decoded = try JSONDecoder().decode(Pairing.self, from: JSONEncoder().encode(pairing))
+        #expect(decoded == pairing)
+    }
+
+    @Test func aPairingURLNeedsAKeyAndAWebRelay() {
+        #expect(Pairing(url: URL(string: "lgtm://pair?v=1&relay=http://r&key=short")!) == nil)
+        let key = Self.key.encoded
+        #expect(Pairing(url: URL(string: "lgtm://pair?v=1&relay=file:///tmp&key=\(key)")!) == nil)
+        #expect(Pairing(url: URL(string: "lgtm://pair?v=2&relay=http://r&key=\(key)")!) == nil)
+        #expect(Pairing(url: URL(string: "lgtm://pair?v=1&relay=http://r&key=\(key)")!)?.macName == "Mac")
+    }
+
+    @Test func theChannelIsDerivedHexTheRelayAccepts() {
+        let channel = Self.key.channel
+        #expect(channel.count == 32)
+        #expect(channel.allSatisfy { $0.isHexDigit && !$0.isUppercase })
+        #expect(channel == PairingKey(data: Data(repeating: 7, count: 32))!.channel)
+        #expect(channel != PairingKey.generate().channel)
+        #expect(!channel.contains(Self.key.data.map { String(format: "%02x", $0) }.joined().prefix(8)))
+    }
+
+    // MARK: - Sealing
+
+    @Test func sealedDocumentsOpenOnlyAsWhatTheyWereSealedFor() throws {
+        let sealer = Sealer(key: Self.key)
+        let plaintext = Data(String(repeating: "diff --git a/x b/x\n", count: 200).utf8)
+        let sealed = try sealer.seal(plaintext, as: .document("review.a"))
+        #expect(sealed.count < plaintext.count)
+        #expect(try sealer.open(sealed, as: .document("review.a")) == plaintext)
+        #expect(throws: SealingError.unauthentic) { try sealer.open(sealed, as: .document("review.b")) }
+        #expect(throws: SealingError.unauthentic) { try sealer.open(sealed, as: .action("review.a")) }
+        #expect(throws: SealingError.unauthentic) { try Sealer(key: PairingKey.generate()).open(sealed, as: .document("review.a")) }
+        var tampered = sealed
+        tampered[tampered.count / 2] ^= 1
+        #expect(throws: SealingError.unauthentic) { try sealer.open(tampered, as: .document("review.a")) }
+    }
+
+    @Test func sealingTheSameContentTwiceDiffersButHashesTheSame() throws {
+        let sealer = Sealer(key: Self.key)
+        let plaintext = Data("same".utf8)
+        #expect(try sealer.seal(plaintext, as: .document("index")) != sealer.seal(plaintext, as: .document("index")))
+        #expect(sealer.hash(plaintext) == sealer.hash(plaintext))
+        #expect(sealer.hash(plaintext) != Sealer(key: PairingKey.generate()).hash(plaintext))
+        #expect(sealer.hash(plaintext).count == 32)
+    }
+
+    // MARK: - Protocol
+
+    @Test func actionsRoundTripSealed() throws {
+        let sealer = Sealer(key: Self.key)
+        let action = RemoteAction(
+            review: "owner_repo_12", target: .pullRequest(repo: "owner/repo", number: 12), headSha: "abc123",
+            kind: .sendReview(comments: [.object(["id": .string("c1"), "text": .string("Why?")])], overall: "", toGitHub: true))
+        let id = action.id.uuidString
+        let sealed = try sealer.seal(action, as: .action(id))
+        #expect(try sealer.open(RemoteAction.self, from: sealed, as: .action(id)) == action)
+        let result = RemoteActionResult(id: action.id, outcome: .refused, message: "The branch moved.")
+        let sealedResult = try sealer.seal(result, as: .result(id))
+        #expect(try sealer.open(RemoteActionResult.self, from: sealedResult, as: .result(id)) == result)
+    }
+
+    @Test func jsonValuesKeepIntegersAndNesting() throws {
+        let json = Data(#"{"at":1734567890123,"ratio":0.5,"items":[true,null,"x"],"nested":{"k":"v"}}"#.utf8)
+        let value = try JSONDecoder().decode(JSONValue.self, from: json)
+        #expect(value["at"] == .int(1_734_567_890_123))
+        #expect(value["ratio"] == .double(0.5))
+        #expect(value["items"]?.arrayValue?.count == 3)
+        let reencoded = try JSONDecoder().decode(JSONValue.self, from: SyncCoding.encoder.encode(value))
+        #expect(reencoded == value)
+        #expect(JSONValue(foundationObject: value.foundationObject) == value)
+    }
+
+    @Test func reviewDocumentIdsAreSafeForTheRelay() {
+        #expect(DocumentID.review("owner_repo_12") == "review.owner_repo_12")
+        #expect(DocumentID.review("trial_a/b c") == "review.trial_a-b-c")
+    }
+
+    @Test func pagesInlineTheirStylesAndScripts() {
+        let files = [
+            "page.html": #"<link rel="stylesheet" href="a.css"><script src="b.js"></script>"#,
+            "a.css": "body{}", "b.js": "go()",
+        ]
+        let page = WebPage.assemble("page.html") { files[$0] }
+        #expect(page == "<style>\nbody{}</style><script>\ngo()</script>")
+    }
+}

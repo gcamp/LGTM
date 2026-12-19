@@ -1,6 +1,7 @@
 import Foundation
-// The models and storage the app shares with the `lgtm` CLI, visible in every file of the app.
+// The models and storage the app shares with the `lgtm` CLI and the iPhone app, visible in every file of the app.
 @_exported import LGTMCore
+@_exported import LGTMSync
 
 enum PRSection: String, Codable, CaseIterable {
     case draft, ciFailing, changesRequested, awaitingReview, readyToMerge
