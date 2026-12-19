@@ -10,6 +10,7 @@ struct LGTM: App {
     @State private var quickActions: QuickActionRunner
     @State private var dockPresence: DockPresence
     @State private var claudeHealth = ClaudeHealthMonitor()
+    @State private var phoneSync: PhoneSync
     @NSApplicationDelegateAdaptor(AppDelegate.self) private var appDelegate
     @AppStorage(Preferences.showsMenuBarKey) private var showsMenuBar = Preferences.defaultShowsMenuBar
     @AppStorage(Preferences.dockModeKey) private var dockMode = Preferences.defaultDockMode
@@ -37,6 +38,8 @@ struct LGTM: App {
         storeChanges = StoreChangeObserver(
             reloads: [trialStore.scheduleReload, projects.scheduleReload, store.replyStore.scheduleReload, store.reloadSnoozes])
         _quickActions = State(initialValue: quickActions)
+        let phoneSync = PhoneSync(store: store, hub: hub, quickActions: quickActions)
+        _phoneSync = State(initialValue: phoneSync)
         _store = State(initialValue: store)
         _poller = State(initialValue: poller)
         _hub = State(initialValue: hub)
@@ -112,13 +115,18 @@ struct LGTM: App {
         poller.onRefreshed = {
             Task { await projects.refreshIndex() }
             Task { await snoozeWaker.pullRequestsRefreshed() }
+            phoneSync.publishSoon()
         }
         snoozeWaker.start()
         claudeHealth.start()
         quickActions.resumeTracking()
-        store.replyStore.onNewReplies = hub.repliesArrived
+        store.replyStore.onNewReplies = { key, replies in
+            hub.repliesArrived(key, replies)
+            phoneSync.publishSoon()
+        }
         store.replyStore.start()
         storeChanges.start()
+        phoneSync.start()
     }
 
     var body: some Scene {
@@ -210,6 +218,7 @@ struct LGTM: App {
         Settings {
             SettingsView()
                 .environment(claudeHealth)
+                .environment(phoneSync)
                 .onAppear { dockPresence.windowOpened("settings") }
                 .onDisappear { dockPresence.windowClosed("settings") }
         }

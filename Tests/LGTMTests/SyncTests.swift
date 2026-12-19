@@ -1,6 +1,7 @@
 import Foundation
 import Testing
 import LGTMSync
+@testable import LGTMApp
 
 struct SyncTests {
     static let key = PairingKey(data: Data(repeating: 7, count: 32))!
@@ -63,12 +64,13 @@ struct SyncTests {
     @Test func actionsRoundTripSealed() throws {
         let sealer = Sealer(key: Self.key)
         let action = RemoteAction(
-            review: "owner_repo_12", target: .pullRequest(repo: "owner/repo", number: 12), headSha: "abc123",
+            createdAt: Date(timeIntervalSince1970: 1_800_000_000), review: "owner_repo_12", target: .pullRequest(repo: "owner/repo", number: 12), headSha: "abc123",
             kind: .sendReview(comments: [.object(["id": .string("c1"), "text": .string("Why?")])], overall: "", toGitHub: true))
         let id = action.id.uuidString
         let sealed = try sealer.seal(action, as: .action(id))
         #expect(try sealer.open(RemoteAction.self, from: sealed, as: .action(id)) == action)
-        let result = RemoteActionResult(id: action.id, outcome: .refused, message: "The branch moved.")
+        let result = RemoteActionResult(
+            id: action.id, outcome: .refused, message: "The branch moved.", finishedAt: Date(timeIntervalSince1970: 1_800_000_060))
         let sealedResult = try sealer.seal(result, as: .result(id))
         #expect(try sealer.open(RemoteActionResult.self, from: sealedResult, as: .result(id)) == result)
     }
@@ -96,5 +98,21 @@ struct SyncTests {
         ]
         let page = WebPage.assemble("page.html") { files[$0] }
         #expect(page == "<style>\nbody{}</style><script>\ngo()</script>")
+    }
+}
+
+struct PhonePreferencesTests {
+    @Test func theRelayIsAWebURLWithAHost() {
+        #expect(PhonePreferences.relayURL(" http://relay.tailnet.ts.net:8787 ")?.port == 8787)
+        #expect(PhonePreferences.relayURL("relay.tailnet.ts.net") == nil)
+        #expect(PhonePreferences.relayURL("ftp://relay") == nil)
+        #expect(PhonePreferences.relayURL("") == nil)
+    }
+
+    @Test func newTopicsAreUnguessable() {
+        let topic = PhonePreferences.newTopic()
+        #expect(topic.hasPrefix("lgtm-"))
+        #expect(topic.count == 21)
+        #expect(topic != PhonePreferences.newTopic())
     }
 }

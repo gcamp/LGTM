@@ -16,7 +16,7 @@ struct SettingsView: View {
 }
 
 enum SettingsPane: String, CaseIterable {
-    case general, github, notifications, agents
+    case general, github, notifications, agents, phone
 
     var title: String {
         switch self {
@@ -24,6 +24,7 @@ enum SettingsPane: String, CaseIterable {
         case .github: "GitHub"
         case .notifications: "Notifications"
         case .agents: "Agents"
+        case .phone: "iPhone"
         }
     }
 
@@ -33,6 +34,7 @@ enum SettingsPane: String, CaseIterable {
         case .github: Image(nsImage: GitHubMark.image)
         case .notifications: Image(systemName: "bell.badge")
         case .agents: Image(systemName: "sparkles")
+        case .phone: Image(systemName: "iphone")
         }
     }
 }
@@ -66,6 +68,7 @@ struct SettingsPaneView: View {
         case .github: GitHubSettingsPane()
         case .notifications: NotificationSettingsPane()
         case .agents: AgentSettingsPane()
+        case .phone: PhoneSettingsPane()
         }
     }
 }
