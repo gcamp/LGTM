@@ -55,7 +55,7 @@ struct DeliveryBanner: View {
             case .idle?: "Claude finished in the background"
             case .gone?: "The background session ended"
             }
-        case .failed: "Couldn't deliver the review to Claude"
+        case .failed: model.draft.delivery?.failedReplyIDs == nil ? "Couldn't deliver the review to Claude" : "Couldn't deliver the reply to Claude"
         }
     }
 
@@ -64,7 +64,7 @@ struct DeliveryBanner: View {
         case .sending:
             return nil
         case .failed(let reason):
-            return "\(reason). The review is on the clipboard: paste it into a Claude session, then Mark as Sent."
+            return "\(reason). Paste the message from the clipboard into a Claude session, then click Mark as Sent."
         case .background(let state):
             let origin = origin(resumed: model.draft.delivery?.run?.resumed == true)
             if let problem = model.backgroundProblem { return "\(origin). \(problem)" }
@@ -82,7 +82,7 @@ struct DeliveryBanner: View {
     private func actions() -> some View {
         HStack(spacing: 8) {
             if case .failed = phase {
-                Button("Try Again") { Task { await model.sendReview() } }
+                Button("Try Again") { Task { await model.retryFailedDelivery() } }
                 Button("Mark as Sent") { model.markFailedReviewSent() }
             } else if !phase.isSending {
                 if model.canShowInAgentApp {

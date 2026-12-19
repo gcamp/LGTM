@@ -241,8 +241,8 @@ function handleAction(element) {
     case "delete-reply": post({ type: "deleteReply", id }); break;
     case "resolve": setResolved(id, true); break;
     case "unresolve": setResolved(id, false); break;
-    case "expand": setExpanded(id, true); break;
-    case "collapse": setExpanded(id, false); break;
+    case "expand-thread": setExpanded(id, true); break;
+    case "collapse-thread": setExpanded(id, false); break;
     case "show-path": showPath(element.dataset.path); break;
     case "timeline-toggle": toggleTimelineOpen(id); break;
     case "copy": copyText(element); break;

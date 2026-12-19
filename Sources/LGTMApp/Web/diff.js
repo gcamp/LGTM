@@ -462,24 +462,23 @@ function threadHTML(comment) {
   const id = comment.id;
   const messages = state.threads[id] || [];
   const location = `${idLabel(comment)}${escapeHTML(commentLocation(comment))}`;
+  const resolve = resolveThreadButton(comment.resolved, comment.resolved ? "unresolve" : "resolve", id);
   if (comment.resolved && !state.expanded.has(id)) {
     const count = messages.length ? ` · ${messages.length} repl${messages.length > 1 ? "ies" : "y"}` : "";
     return `<div class="comment thread resolved" id="c-${id}">
       <div class="meta"><span>${location}<span class="tag resolved">resolved</span>${count}</span>
-        <span>${threadLink("expand", "Show", id)}${threadLink("unresolve", "Unresolve", id)}</span></div>
+        <span class="tools">${threadLink("expand-thread", "Show", id)}${resolve}</span></div>
       <div class="summary">${escapeHTML(comment.text.split("\n")[0])}</div>
     </div>`;
   }
-  const actions = [];
-  if (!state.replyOpen.has(id)) actions.push(threadLink("reply", "Reply", id));
-  if (messages.some((message) => message.pending)) actions.push(threadLink("send-reply", "Send Reply", id));
-  if (comment.resolved) actions.push(threadLink("collapse", "Hide", id), threadLink("unresolve", "Unresolve", id));
-  else actions.push(threadLink("resolve", "Resolve", id));
+  const hide = comment.resolved ? threadLink("collapse-thread", "Hide", id) : "";
+  const sendQueued = messages.some((message) => message.pending)
+    ? threadLink("send-reply", "Send Queued Replies", id) : "";
   return `<div class="comment thread${comment.resolved ? " resolved" : ""}" id="c-${id}">
-    <div class="meta"><span>${location}</span><span>${actions.join("")}</span></div>
+    <div class="meta"><span>${location}</span><span class="tools">${hide}${resolve}</span></div>
     <div class="text">${escapeHTML(comment.text)}</div>
     ${messages.length ? `<div class="msgs">${messages.map(messageHTML).join("")}</div>` : ""}
-    ${state.replyOpen.has(id) ? replyBoxHTML(id) : ""}
+    ${state.replyOpen.has(id) ? replyBoxHTML(id) : `<div class="actions">${sendQueued}${threadLink("reply", "Reply", id)}</div>`}
   </div>`;
 }
 
@@ -500,8 +499,8 @@ function messageHTML(message) {
 function replyBoxHTML(id) {
   return `<textarea id="reply-${id}" class="reply-text" placeholder="Reply to Claude (⌘↩ adds it to the next send)">${escapeHTML(state.replyDrafts[id] || "")}</textarea>
     <div class="actions"><button data-action="cancel-reply" data-id="${id}">Cancel</button>
-      <button data-action="queue-reply" data-id="${id}">Add to Review</button>
-      <button class="primary" data-action="send-reply-now" data-id="${id}">Send Reply</button></div>`;
+      <button data-action="queue-reply" data-id="${id}" title="Include this reply the next time you send a review to Claude">Add to Review</button>
+      <button class="primary" data-action="send-reply-now" data-id="${id}">Send Reply Immediately</button></div>`;
 }
 
 function renderConversation() {

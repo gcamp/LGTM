@@ -69,6 +69,8 @@ struct DeliveryRecord: Codable, Hashable, Sendable {
     var failure: String?
     var replyCountAtSend: Int
     var dismissed: Bool?
+    var failedReplyThreadID: String?
+    var failedReplyIDs: Set<String>?
 }
 
 /// The review for a target, a row of `reviews`: pending and sent comments (threads), follow-ups and delivery.

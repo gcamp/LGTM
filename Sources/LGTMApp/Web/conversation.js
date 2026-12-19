@@ -325,6 +325,12 @@ function reviewHTML(item) {
   return commentCardHTML(item, verb, tone, item.threads.map(timelineThreadHTML).join(""));
 }
 
+function resolveThreadButton(resolved, action, id) {
+  const label = resolved ? "Unresolve conversation" : "Resolve conversation";
+  return `<button class="icon-btn resolve-thread${resolved ? " on" : ""}" data-action="${action}" data-id="${escapeHTML(id)}"
+    title="${label}" aria-label="${label}">${octicon(resolved ? "check-circle-fill" : "check-circle")}</button>`;
+}
+
 // A review thread as the Overview draws it: a collapsible box with the file, the hunk, the comments and a reply bar.
 function timelineThreadHTML(thread) {
   const collapsed = thread.isResolved !== state.timelineOpen.has(thread.id);
@@ -334,9 +340,8 @@ function timelineThreadHTML(thread) {
   const line = thread.line != null ? `<span class="th-line">Line ${thread.line}</span>` : "";
   const show = state.diffless ? "" : `<button class="icon-btn" data-action="show-path" data-path="${escapeHTML(thread.path)}" ` +
     `title="Show in Changes">${octicon("file-symlink-file")}</button>`;
-  const resolve = thread.isResolved
-    ? (can.unresolve ? `<button class="icon-btn on" data-action="th-unresolve" data-id="${escapeHTML(thread.threadId)}" title="Unresolve conversation">${octicon("check-circle-fill")}</button>` : "")
-    : (can.resolve ? `<button class="icon-btn" data-action="th-resolve" data-id="${escapeHTML(thread.threadId)}" title="Resolve conversation">${octicon("check-circle")}</button>` : "");
+  const resolve = (thread.isResolved ? can.unresolve : can.resolve)
+    ? resolveThreadButton(thread.isResolved, thread.isResolved ? "th-unresolve" : "th-resolve", thread.threadId) : "";
   const head = `<div class="th-head"><button class="icon-btn chevron" data-action="timeline-toggle" data-id="${escapeHTML(thread.id)}" ` +
     `title="${collapsed ? "Expand" : "Collapse"}">${octicon(collapsed ? "chevron-right" : "chevron-down")}</button>` +
     `<span class="th-file"><a class="th-loc" data-action="show-path" data-path="${escapeHTML(thread.path)}">${escapeHTML(thread.path)}</a>${line}</span>` +

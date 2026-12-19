@@ -77,6 +77,8 @@ tr.comment-row > td { padding: 8px 16px 8px 110px; background: var(--side);
   max-width: 900px; font: 14px/1.5 -apple-system, sans-serif; white-space: normal; }
 .comment + .comment { margin-top: 8px; }
 .comment .meta { display: flex; justify-content: space-between; color: var(--muted); font-size: 12px; margin-bottom: 4px; }
+.comment.thread > .meta { align-items: center; gap: 8px; }
+.comment.thread > .meta > span:first-child { overflow-wrap: anywhere; }
 .comment .text { white-space: pre-wrap; overflow-wrap: anywhere; }
 textarea { width: 100%; min-height: 70px; resize: vertical; font: 14px/1.5 -apple-system, sans-serif; padding: 8px 12px;
   border: 1px solid var(--border); border-radius: 6px; background: var(--bg); color: var(--fg); }
@@ -315,8 +317,8 @@ a.commit-msg:hover { color: var(--accent); }
 .th-head { display: flex; align-items: center; gap: 4px; min-height: 44px; padding: 8px 16px; background: var(--side); }
 .thread:not(.collapsed) > .th-head { border-bottom: 1px solid var(--border); }
 .th-head .chevron { margin-left: -8px; }
-.th-head .icon-btn { width: 28px; height: 28px; justify-content: center; }
-.th-head .icon-btn.on { color: var(--added); }
+.th-head .icon-btn, .icon-btn.resolve-thread { width: 28px; height: 28px; justify-content: center; }
+.icon-btn.resolve-thread.on { color: var(--added); }
 .th-file { display: inline-flex; align-items: baseline; min-width: 0; margin: 0 8px 0 4px; }
 .th-loc { font: 500 12px ui-monospace, SFMono-Regular, Menlo, monospace; color: var(--fg); cursor: pointer; overflow-wrap: anywhere; }
 .th-loc:hover { color: var(--accent); text-decoration: underline; }
