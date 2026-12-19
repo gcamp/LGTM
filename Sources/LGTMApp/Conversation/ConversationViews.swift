@@ -32,7 +32,7 @@ struct ReviewActionBar: View {
             let busy = quickActions.isBusy(model.target)
             let canSuggest = store.quickActionSubject(for: model.target) != nil
             HStack(spacing: 8) {
-                Image(systemName: icon(work, handled: handled))
+                GlyphImage(icon(work, handled: handled))
                     .foregroundStyle(tint(work, handled: handled))
                 Text(summary(work, handled: handled))
                     .font(.callout.weight(.medium))
@@ -76,16 +76,19 @@ struct ReviewActionBar: View {
         let unresolved = work.unresolvedThreads
         if unresolved > 0 { parts.append(unresolved == 1 ? "1 unresolved thread" : "\(unresolved) unresolved threads") }
         if work.ciFailing { parts.append("CI failing") }
+        if work.conflicts { parts.append("Conflicts with the base branch") }
         return parts.joined(separator: " · ")
     }
 
     private func icon(_ work: ReviewWork, handled: Bool) -> String {
+        if work.conflicts { return Octicon.gitMerge.symbol }
         if work.ciFailing { return Glyph(section: .ciFailing).symbol }
         if !work.needsReviewWork { return "checkmark.seal.fill" }
         return handled ? "checkmark.circle.fill" : Glyph(section: .changesRequested).symbol
     }
 
     private func tint(_ work: ReviewWork, handled: Bool) -> Color {
+        if work.conflicts { return .orange }
         if work.ciFailing { return Glyph(section: .ciFailing).color }
         if !work.needsReviewWork { return .statusGreen }
         return handled ? .secondary : Glyph(section: .changesRequested).color

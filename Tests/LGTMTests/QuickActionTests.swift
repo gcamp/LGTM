@@ -26,7 +26,7 @@ struct QuickActionTests {
         conflicted.hasConflicts = true
         conflicted.hasReviewFeedback = true
         let other = QuickAction.allCases.filter { $0.isAvailable(for: .pullRequest(conflicted), inProject: true) }
-        #expect(other == [.addressReviews, .updateBase, .continueProject, .custom])
+        #expect(other == [.addressReviews, .updateBase, .rebase, .continueProject, .custom])
 
         let trialActions = QuickAction.allCases.filter { $0.isAvailable(for: .trial(trial), inProject: false) }
         #expect(trialActions == [.custom])
@@ -254,6 +254,18 @@ struct QuickActionTests {
         #expect(!prompt.text().contains("HEAD:"))
     }
 
+    @Test func rebasePromptAllowsOnlyALeasedForcePush() {
+        var prompt = QuickActionPrompt(action: .rebase, subject: .pullRequest(pr))
+        var text = prompt.text()
+        #expect(text.contains("git rebase origin/main"))
+        #expect(text.contains("gh pr list -R Acme/widgetLib --base gcamp/get-only --state open"))
+        #expect(text.contains("Push with `git push --force-with-lease`"))
+        #expect(!text.contains("never amend, rebase, squash or force-push"))
+        prompt.localBranch = "lgtm/gcamp/get-only"
+        text = prompt.text()
+        #expect(text.contains("`git push --force-with-lease=gcamp/get-only:origin/gcamp/get-only origin HEAD:gcamp/get-only`"))
+    }
+
     /// On a throwaway repo: a foreign dirty worktree on the PR branch gets an lgtm/ worktree tracking origin.
     @Test func automaticCleanupRequiresConfirmedClosureAndExclusiveBranch() {
         func head(_ state: String, branch: String = "fix", fork: Bool = false, open: Int = 0) -> String? {
@@ -427,5 +439,12 @@ struct QuickActionTests {
 
         conversation.unresolvedThreads = 0
         #expect(!ReviewWork(conversation: conversation, handleable: false).isShown)
+    }
+
+    @Test func conflictsSuggestRebasingFirstAndHoldDeploy() {
+        var conversation = PRConversation(url: "u", updatedAt: .now, viewer: "me", state: "OPEN", isDraft: false, mergeable: "CONFLICTING")
+        conversation.reviewDecision = "APPROVED"
+        conversation.checksState = "FAILURE"
+        #expect(ReviewWork(conversation: conversation, handleable: false).suggestions == [.rebase, .fixCI])
     }
 }

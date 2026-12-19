@@ -7,15 +7,17 @@ struct ReviewWork: Equatable {
     var handleable = false
     var ciFailing = false
     var approved = false
+    var conflicts = false
 
     var needsReviewWork: Bool { unresolvedThreads > 0 || changesRequested || handleable }
-    /// Deploying waits for CI to pass.
-    var canDeploy: Bool { approved && !ciFailing }
-    var isShown: Bool { needsReviewWork || ciFailing || canDeploy }
+    /// Deploying waits for CI to pass and the conflicts to be fixed.
+    var canDeploy: Bool { approved && !ciFailing && !conflicts }
+    var isShown: Bool { needsReviewWork || ciFailing || conflicts || canDeploy }
 
-    /// In the bar's order, most pressing first.
+    /// In the bar's order, most pressing first: CI doesn't run on a conflicted branch, so its conflicts come first.
     var suggestions: [QuickAction] {
         var actions: [QuickAction] = []
+        if conflicts { actions.append(.rebase) }
         if needsReviewWork { actions.append(.addressReviews) }
         if ciFailing { actions.append(.fixCI) }
         if canDeploy { actions.append(.deploy) }
@@ -27,7 +29,8 @@ extension ReviewWork {
     init(conversation: PRConversation?, handleable: Bool) {
         self.init(
             unresolvedThreads: conversation?.unresolvedThreads ?? 0, changesRequested: conversation?.hasChangesRequested == true,
-            handleable: handleable, ciFailing: conversation?.checksFailing == true, approved: conversation?.isApprovedAndOpen == true)
+            handleable: handleable, ciFailing: conversation?.checksFailing == true, approved: conversation?.isApprovedAndOpen == true,
+            conflicts: conversation.map { !$0.isIssue && $0.state == "OPEN" && $0.mergeable == "CONFLICTING" } ?? false)
     }
 }
 

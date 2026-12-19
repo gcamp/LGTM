@@ -2,7 +2,7 @@ import Foundation
 
 /// A one-click job that starts a new background Claude session on a PR or trial.
 enum QuickAction: String, Codable, CaseIterable, Identifiable, Sendable {
-    case fixCI, addressReviews, updateBase, deploy, continueProject, custom
+    case fixCI, addressReviews, updateBase, rebase, deploy, continueProject, custom
     /// Publishes several trials or drafts, then links their PRs to each other; started from the sidebar, never this menu.
     case smartPublish
 
@@ -13,6 +13,7 @@ enum QuickAction: String, Codable, CaseIterable, Identifiable, Sendable {
         case .fixCI: "Fix CI"
         case .addressReviews: "Address Review Comments"
         case .updateBase: "Update with Base Branch"
+        case .rebase: "Rebase and Fix Conflicts"
         case .deploy: "Deploy"
         case .continueProject: "Continue Project"
         case .custom: "Custom Prompt"
@@ -28,6 +29,7 @@ enum QuickAction: String, Codable, CaseIterable, Identifiable, Sendable {
         case .fixCI: "wrench.and.screwdriver"
         case .addressReviews: "text.bubble"
         case .updateBase: "arrow.triangle.merge"
+        case .rebase: "arrow.triangle.branch"
         case .deploy: "paperplane"
         case .continueProject: "folder"
         case .custom: "text.cursor"
@@ -40,6 +42,7 @@ enum QuickAction: String, Codable, CaseIterable, Identifiable, Sendable {
         case .fixCI: "Fixing CI…"
         case .addressReviews: "Addressing comments…"
         case .updateBase: "Merging the base branch…"
+        case .rebase: "Rebasing on the base branch…"
         case .deploy: "Deploying…"
         case .continueProject: "Continuing the project…"
         case .custom: "Running a custom prompt…"
@@ -55,6 +58,7 @@ enum QuickAction: String, Codable, CaseIterable, Identifiable, Sendable {
         case .fixCI: subject.pullRequest.map { $0.section == .ciFailing || $0.checksFailed } ?? false
         case .addressReviews: subject.pullRequest.map { $0.section == .changesRequested || $0.hasReviewFeedback } ?? false
         case .updateBase: subject.pullRequest.map { $0.hasConflicts || $0.isBehind } ?? false
+        case .rebase: subject.pullRequest?.hasConflicts ?? false
         case .deploy: subject.pullRequest.map { !$0.isDraft } ?? false
         case .continueProject: inProject
         case .custom: true
@@ -220,7 +224,15 @@ struct QuickActionPrompt: Hashable, Sendable {
         return pushesToOtherBranch ? "git push origin HEAD:\(pr.headRef)" : "git push"
     }
 
+    /// Rebasing rewrites the PR's branch, so its push replaces the remote one, and only as last fetched.
+    var forcePushCommand: String? {
+        guard let pr = subject.pullRequest else { return nil }
+        return pushesToOtherBranch
+            ? "git push --force-with-lease=\(pr.headRef):origin/\(pr.headRef) origin HEAD:\(pr.headRef)" : "git push --force-with-lease"
+    }
+
     private var rules: String {
+        if action == .rebase, case .pullRequest(let pr) = subject { return rebaseRules(pr) }
         var text = "The local-pr skill applies: add new commits on this branch only; never amend, rebase, squash or force-push."
         switch subject {
         case .pullRequest(let pr):
@@ -235,6 +247,20 @@ struct QuickActionPrompt: Hashable, Sendable {
             }
         case .trial:
             text += " This is a local trial: don't push and don't open a PR."
+        }
+        return text + " End with a short summary of what you changed and the commits."
+    }
+
+    /// The one action that rewrites the branch: everything else only adds commits.
+    private func rebaseRules(_ pr: RemotePR) -> String {
+        var text = "The local-pr skill applies, except that this action rebases the branch and force-pushes it; never amend or "
+            + "squash its commits. Start by bringing the branch up to date: `git fetch origin && git merge --ff-only origin/\(pr.headRef)`."
+        if pushesToOtherBranch, let localBranch {
+            text += " This worktree is on `\(localBranch)`, \(AppName.display)'s own branch tracking `origin/\(pr.headRef)`."
+        }
+        if let forcePushCommand {
+            text += " Push with `\(forcePushCommand)`, never a bare `--force`: if the lease is refused, someone else pushed; "
+                + "stop and say so instead of overwriting their commits."
         }
         return text + " End with a short summary of what you changed and the commits."
     }
@@ -265,6 +291,18 @@ struct QuickActionPrompt: Hashable, Sendable {
                 `git fetch origin && git merge origin/\(subject.base)`. Resolve conflicts keeping the intent of both \
                 sides, build and run the tests around the conflicted code, commit the merge, and push as described \
                 above. Never force-push.
+                """
+        case .rebase:
+            let repo = subject.pullRequest?.repo ?? ""
+            return """
+                This PR conflicts with `\(subject.base)`. First check whether other PRs are stacked on it: \
+                `gh pr list -R \(repo) --base \(subject.branch) --state open`. If any are, don't rebase, since that would \
+                make their branches conflict too: merge instead (`git merge origin/\(subject.base)`), resolve, commit the \
+                merge and push without force.
+
+                Otherwise rebase it: `git fetch origin && git rebase origin/\(subject.base)`. Resolve each conflict keeping \
+                the intent of both sides; never drop a commit of this branch to make a conflict go away. When the rebase \
+                is done, build and run the tests around the conflicted code, then force-push as described above.
                 """
         case .deploy:
             let repo = subject.pullRequest?.repo ?? ""
