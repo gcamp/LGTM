@@ -131,7 +131,7 @@ private struct FileRow: View {
                     .foregroundStyle(.orange)
                     .help(commentCount == 1 ? "1 comment" : "\(commentCount) comments")
             }
-            Text("+\(file.adds)").foregroundStyle(.green)
+            Text("+\(file.adds)").foregroundStyle(.statusGreen)
             Text("−\(file.dels)").foregroundStyle(.red)
         }
         .font(.caption.monospacedDigit())
@@ -140,7 +140,7 @@ private struct FileRow: View {
 
     private var statusColor: Color {
         switch file.status {
-        case "A": .green
+        case "A": .statusGreen
         case "D": .red
         case "R": .purple
         default: .blue
@@ -174,7 +174,7 @@ private struct CommentRow: View {
                 status
                 let claudeReplies = messages.filter { $0.author == "claude" }.count
                 if claudeReplies > 0 {
-                    Label("\(claudeReplies)", systemImage: "text.bubble.fill").foregroundStyle(.green)
+                    Label("\(claudeReplies)", systemImage: "text.bubble.fill").foregroundStyle(.statusGreen)
                         .help(claudeReplies == 1 ? "1 reply from Claude" : "\(claudeReplies) replies from Claude")
                 }
             }
@@ -232,7 +232,7 @@ private struct CommentRow: View {
             VStack(alignment: .leading, spacing: 1) {
                 Text(message.author == "claude" ? "Claude" : (message.pending ? "You (queued)" : "You"))
                     .font(.caption2.weight(.semibold))
-                    .foregroundStyle(message.author == "claude" ? Color.green : Color.secondary)
+                    .foregroundStyle(message.author == "claude" ? Color.statusGreen : Color.secondary)
                 Text(AttributedString(inlineMarkdown: message.body)).font(.caption)
             }
         }

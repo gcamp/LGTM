@@ -30,7 +30,7 @@ extension InboxItem {
 
     private static func color(of state: InboxSubjectState) -> Color {
         switch state {
-        case .open: .green
+        case .open: .statusGreen
         case .draft: .secondary
         case .merged: .purple
         case .closed: .red
@@ -52,7 +52,7 @@ extension InboxItem {
 extension CIState {
     var glyph: Glyph {
         switch self {
-        case .passing: Glyph(symbol: "checkmark.circle.fill", color: .green)
+        case .passing: Glyph(symbol: "checkmark.circle.fill", color: .statusGreen)
         case .failing: Glyph(symbol: "xmark.circle.fill", color: .red)
         case .pending: Glyph(symbol: "clock.fill", color: .orange)
         }

@@ -303,7 +303,7 @@ struct QuickActionBanner: View {
         switch run.phase {
         case .working: .accentColor
         case .blocked: .orange
-        case .finished: .green
+        case .finished: .statusGreen
         case .ended: .secondary
         }
     }

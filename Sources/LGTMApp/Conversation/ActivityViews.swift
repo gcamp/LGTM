@@ -175,7 +175,7 @@ struct ActivityRow: View {
     private var color: Color {
         switch entry.tone {
         case .plain: .secondary
-        case .success: .green
+        case .success: .statusGreen
         case .danger: .red
         case .done: .purple
         }

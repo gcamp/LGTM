@@ -182,7 +182,7 @@ private struct ReviewerStatusStyle {
         switch status {
         case .requested: (title, symbol, color) = ("Requested", "clock", .orange)
         case .held: (title, symbol, color) = ("On publish", "paperplane", .secondary)
-        case .reviewed("APPROVED"): (title, symbol, color) = ("Approved", "checkmark", .green)
+        case .reviewed("APPROVED"): (title, symbol, color) = ("Approved", "checkmark", .statusGreen)
         case .reviewed("CHANGES_REQUESTED"): (title, symbol, color) = ("Changes requested", "exclamationmark.bubble", .red)
         case .reviewed("DISMISSED"): (title, symbol, color) = ("Dismissed", "minus.circle", .secondary)
         case .reviewed: (title, symbol, color) = ("Commented", "text.bubble", .secondary)

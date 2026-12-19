@@ -133,7 +133,7 @@ struct SidebarCountBadge: View {
     private var isOnAccent: Bool { prominence == .increased }
     private var highlighted: Bool { unread || ready }
     /// Unread wins over ready to merge: it's the more urgent of the two.
-    private var tint: Color { unread ? .accentColor : .green }
+    private var tint: Color { unread ? .accentColor : .statusGreen }
 
     private var foreground: Color {
         switch (highlighted, isOnAccent) {
@@ -377,8 +377,8 @@ struct ItemRow: View {
             switch hub.status(for: item.target) {
             case .unreviewed: Text("Not reviewed").foregroundStyle(.secondary)
             case .waiting: Text("Waiting on Claude").foregroundStyle(.status(.blue))
-            case .replied: Text("Claude replied").foregroundStyle(.status(.green))
-            case .newCommits: Text("New commits").foregroundStyle(.status(.green))
+            case .replied: Text("Claude replied").foregroundStyle(.status(.statusGreen))
+            case .newCommits: Text("New commits").foregroundStyle(.status(.statusGreen))
             }
         }
     }
@@ -450,7 +450,7 @@ private struct UnreadReplyLabel: View {
     var body: some View {
         if count > 0 {
             Label(count == 1 ? "1 new reply" : "\(count) new replies", systemImage: "text.bubble.fill")
-                .foregroundStyle(.status(.green))
+                .foregroundStyle(.status(.statusGreen))
                 .help("Unread replies from Claude")
         }
     }
@@ -488,7 +488,7 @@ struct InboxZeroRow: View {
             Text("Inbox zero").foregroundStyle(.secondary)
         } icon: {
             Image(systemName: "checkmark.seal.fill")
-                .foregroundStyle(.green)
+                .foregroundStyle(.statusGreen)
                 .symbolEffect(.bounce, options: .nonRepeating, value: bounces)
         }
         .font(.callout)

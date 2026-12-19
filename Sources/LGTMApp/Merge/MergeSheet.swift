@@ -343,7 +343,7 @@ struct MergeSheet: View {
                     Text(verbatim: "#\(entry.number) \(entry.title)").lineLimit(1).truncationMode(.tail)
                 } icon: {
                     GlyphImage(entry.isDraft ? Octicon.gitPullRequestDraft.symbol : Octicon.gitPullRequest.symbol)
-                        .foregroundStyle(entry.isDraft ? .secondary : Color.green)
+                        .foregroundStyle(entry.isDraft ? .secondary : Color.statusGreen)
                 }
             }
             Text("GitHub merges them together, bottom first, or none of them.")
@@ -426,7 +426,7 @@ struct MergeSheet: View {
         let assessment = info.assessment
         VStack(alignment: .leading, spacing: 6) {
             if assessment.blockers.isEmpty {
-                row("Checks pass and nothing blocks the merge.", symbol: "checkmark.circle.fill", color: .green)
+                row("Checks pass and nothing blocks the merge.", symbol: "checkmark.circle.fill", color: .statusGreen)
             }
             ForEach(assessment.blockers, id: \.self) { blocker in
                 if blocker.blocking {

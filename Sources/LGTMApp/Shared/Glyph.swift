@@ -1,3 +1,4 @@
+import AppKit
 import SwiftUI
 
 /// A row's leading status symbol.
@@ -15,7 +16,7 @@ struct Glyph {
         case .draft: self.init(symbol: "pencil.circle", color: .secondary)
         case .ciFailing: self.init(symbol: "xmark.circle.fill", color: .red)
         case .changesRequested: self.init(symbol: "exclamationmark.bubble.fill", color: .orange)
-        case .readyToMerge: self.init(symbol: "checkmark.circle.fill", color: .green)
+        case .readyToMerge: self.init(symbol: "checkmark.circle.fill", color: .statusGreen)
         case .awaitingReview: self.init(symbol: "clock", color: .secondary)
         }
     }
@@ -39,8 +40,8 @@ extension Glyph {
         case .unread: self.init(symbol: "bell.fill", color: .accentColor)
         case .notReviewed: self.init(symbol: "circle.dashed", color: .secondary)
         case .waitingOnClaude: self.init(symbol: "hourglass", color: .blue)
-        case .claudeReplied: self.init(symbol: "text.bubble", color: .green)
-        case .newCommits: self.init(symbol: "arrow.triangle.branch", color: .green)
+        case .claudeReplied: self.init(symbol: "text.bubble", color: .statusGreen)
+        case .newCommits: self.init(symbol: "arrow.triangle.branch", color: .statusGreen)
         case .quickActionRunning: self.init(symbol: "gearshape.2", color: .blue)
         case .draft: self.init(section: .draft)
         case .ciFailing: self.init(section: .ciFailing)
@@ -65,4 +66,14 @@ struct StatusStyle: ShapeStyle {
 
 extension ShapeStyle where Self == StatusStyle {
     static func status(_ color: Color) -> StatusStyle { StatusStyle(color: color) }
+}
+
+extension ShapeStyle where Self == Color {
+    /// System green in light mode; in dark, the diff's added-lines green, which is less glaring.
+    static var statusGreen: Color {
+        Color(nsColor: NSColor(name: nil) { appearance in
+            appearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
+                ? NSColor(srgbRed: 0x3f / 255, green: 0xb9 / 255, blue: 0x50 / 255, alpha: 1) : .systemGreen
+        })
+    }
 }

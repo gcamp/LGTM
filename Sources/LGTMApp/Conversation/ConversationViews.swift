@@ -87,7 +87,7 @@ struct ReviewActionBar: View {
 
     private func tint(_ work: ReviewWork, handled: Bool) -> Color {
         if work.ciFailing { return Glyph(section: .ciFailing).color }
-        if !work.needsReviewWork { return .green }
+        if !work.needsReviewWork { return .statusGreen }
         return handled ? .secondary : Glyph(section: .changesRequested).color
     }
 }
@@ -178,7 +178,7 @@ struct ChecksSection: View {
         let skipped = quiet.count - passed
         return HStack(spacing: InspectorMetrics.spacing) {
             GlyphImage(passed > 0 ? "checkmark.circle.fill" : "minus.circle")
-                .foregroundStyle(passed > 0 ? Color.green : Color.secondary)
+                .foregroundStyle(passed > 0 ? Color.statusGreen : Color.secondary)
                 .frame(width: InspectorMetrics.icon)
             Text([passed > 0 ? "\(passed) passed" : nil, skipped > 0 ? "\(skipped) skipped" : nil].compactMap { $0 }.joined(separator: ", "))
             Image(systemName: "chevron.right")
@@ -545,13 +545,13 @@ struct StatusRows: View {
         case "MERGED": .purple
         case "CLOSED" where conversation.isIssue: conversation.stateReason == "NOT_PLANNED" ? .secondary : .purple
         case "CLOSED": .red
-        default: conversation.isDraft ? .secondary : .green
+        default: conversation.isDraft ? .secondary : .statusGreen
         }
     }
 
     private var mergeStatus: (String, String, Color)? {
         switch conversation.mergeStateStatus {
-        case "CLEAN": ("Ready to merge", "checkmark.circle", .green)
+        case "CLEAN": ("Ready to merge", "checkmark.circle", .statusGreen)
         case "BEHIND": ("Behind the base branch", "arrow.down.circle", .orange)
         case "BLOCKED": ("Merging is blocked", "lock", .secondary)
         case "UNSTABLE": ("Some checks are not passing", "exclamationmark.circle", .orange)
@@ -562,7 +562,7 @@ struct StatusRows: View {
 
     private var reviewDecision: (String, String, Color)? {
         switch conversation.reviewDecision {
-        case "APPROVED": ("Approved", "checkmark.seal.fill", .green)
+        case "APPROVED": ("Approved", "checkmark.seal.fill", .statusGreen)
         case "CHANGES_REQUESTED": ("Changes requested", "exclamationmark.bubble.fill", .red)
         case "REVIEW_REQUIRED": ("Review required", "person.badge.clock", .secondary)
         default: nil
@@ -598,7 +598,7 @@ private struct CheckRow: View {
         switch check.state {
         case .failed: .red
         case .pending: .orange
-        case .passed: .green
+        case .passed: .statusGreen
         case .skipped: .secondary
         }
     }

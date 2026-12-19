@@ -136,7 +136,7 @@ struct ProjectPage: View {
         let app: AgentApp = t3Sessions.contains(sessionId) ? .t3 : .claude
         return HStack(spacing: 8) {
             Image(systemName: live == nil ? "bubble.left" : "bubble.left.fill")
-                .foregroundStyle(live == nil ? Color.secondary : .green)
+                .foregroundStyle(live == nil ? Color.secondary : .statusGreen)
             VStack(alignment: .leading, spacing: 2) {
                 Text(store.sessionIndex.titles[sessionId] ?? live?.name ?? "Session \(sessionId.prefix(8))")
                 Text(live.map { "Running\($0.status.map { ", \($0)" } ?? "")" } ?? "Not running")

@@ -43,7 +43,7 @@ struct HealthRow: View {
     var body: some View {
         HStack(alignment: .firstTextBaseline, spacing: 8) {
             Image(systemName: unverified ? "minus.circle" : healthy ? "checkmark.circle.fill" : "exclamationmark.triangle.fill")
-                .foregroundStyle(unverified ? Color.secondary : healthy ? .green : .orange)
+                .foregroundStyle(unverified ? Color.secondary : healthy ? .statusGreen : .orange)
             VStack(alignment: .leading, spacing: 2) {
                 Text(title)
                 Text(detail)
