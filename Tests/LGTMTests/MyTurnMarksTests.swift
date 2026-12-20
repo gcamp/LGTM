@@ -45,6 +45,14 @@ struct MyTurnMarksTests {
         #expect(MyTurnAction(prs: [marked, pr(2, section: .awaitingReview, head: "b")]).title == "Mark as My Turn")
     }
 
+    @Test func aPRWithNoReviewerNeedsTheUser() {
+        var lonely = pr(1, section: .awaitingReview, head: "aaa")
+        lonely.hasNoReviewers = true
+        let statuses = SidebarStatus.of(.pullRequest(lonely), review: .unreviewed, quickActionRunning: false)
+        #expect(statuses == [.awaitingReview, .myTurn])
+        #expect(!SidebarTail.isWaiting(statuses) && !statuses.isDisjoint(with: SidebarStatus.needsMe))
+    }
+
     @MainActor @Test func onlyAwaitingReviewPRsCanBeMarked() throws {
         let store = AppStore(db: try TestDatabase.make())
         store.remotePRs = [pr(1, section: .awaitingReview, head: "a"), pr(2, section: .changesRequested, head: "b")]

@@ -42,7 +42,10 @@ enum SidebarStatus: String, CaseIterable, Hashable {
                 switch pr.section {
                 case .ciFailing: statuses.insert(.ciFailing)
                 case .changesRequested: statuses.insert(.changesRequested)
-                case .awaitingReview: statuses.insert(pr.myTurn ? .myTurn : .awaitingReview)
+                case .awaitingReview:
+                    statuses.insert(pr.myTurn ? .myTurn : .awaitingReview)
+                    // Nobody was asked to review it, so adding reviewers is on the user.
+                    if pr.needsReviewer { statuses.insert(.myTurn) }
                 case .readyToMerge: statuses.insert(.readyToMerge)
                 case .draft: break
                 }
