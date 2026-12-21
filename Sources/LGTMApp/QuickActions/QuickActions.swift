@@ -108,7 +108,7 @@ enum QuickActionSubject: Hashable, Sendable {
 
     var url: URL? { pullRequest?.url }
 
-    /// "widgetLib#16317" or the trial's checkout name, for window titles and rows.
+    /// "widgetLib#123" or the trial's checkout name, for window titles and rows.
     var shortName: String {
         switch self {
         case .pullRequest(let pr): "\(pr.shortRepo)#\(pr.number)"

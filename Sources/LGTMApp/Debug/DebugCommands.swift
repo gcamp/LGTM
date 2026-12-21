@@ -18,8 +18,8 @@ import Foundation
 /// - `dock-menu`: the Dock icon's menu
 /// - `t3-connect`, `t3-connection`, `t3-disconnect`: LGTM's connection to T3 Code for auto mode
 /// - `claude-health`: the Claude Code and T3 Code checks and the Claude Code Settings section
-/// - `live-actions`: with LGTM_DEBUG_LIVE=1, really runs every conversation action on a throwaway PR and issue in
-///   Acme/actions-playground, the only repo it writes to, then closes them and deletes its branches
+/// - `live-actions`: with LGTM_DEBUG_LIVE=<owner/name>, really runs every conversation action on a throwaway PR and
+///   issue in that repo, the only one it writes to, then closes them and deletes its branches
 /// - `inbox-shelf`: GitHub's notification bar forms on a thread page, and Done pressed with GitHub blocked
 /// - `send:<cwd>:<text>`: delivers <text> live to the only Claude session in <cwd>
 /// - `deliver:<session id>:<cwd>:<text>`: delivers <text> as a review to that session goes (T3 thread, live, resumed or

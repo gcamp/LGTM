@@ -1,17 +1,17 @@
 import Foundation
 
-/// `live-actions`: really runs every conversation action on a throwaway PR and issue in the playground repo, through
-/// the app's own mutation layer, then closes them and deletes the scratch branches. Needs LGTM_DEBUG_LIVE=1.
+/// `live-actions`: really runs every conversation action on a throwaway PR and issue in the repo LGTM_DEBUG_LIVE names,
+/// through the app's own mutation layer, then closes them and deletes the scratch branches.
 @MainActor
 enum LiveActionsDebug {
-    /// The only repo this command writes to.
-    static let repo = "Acme/actions-playground"
+    /// The only repo this command writes to; `run` returns before anything reads it when it's unset.
+    static var repo: String { DebugEnvironment.liveActionsRepo ?? "" }
     private static let file = "lgtm-scratch.txt"
 
     static func run(_ command: String, app: DebugApp) async -> Bool {
         guard command == "live-actions" else { return false }
-        guard DebugEnvironment.runsLiveActions else {
-            print("live-actions writes to \(repo); set LGTM_DEBUG_LIVE=1 to run it")
+        guard DebugEnvironment.liveActionsRepo != nil else {
+            print("live-actions writes to a real repo; set LGTM_DEBUG_LIVE=<owner/name> to a throwaway one to run it")
             return true
         }
         GitHubWrites.dryRun = false

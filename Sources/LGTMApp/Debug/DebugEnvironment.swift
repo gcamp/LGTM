@@ -49,8 +49,8 @@ enum DebugEnvironment {
     /// LGTM_DEBUG_FROM=project or review: `bench:selection` times only projects selected after that; both by default.
     static var benchFrom: String { values["LGTM_DEBUG_FROM"] ?? "both" }
 
-    /// LGTM_DEBUG_LIVE=1: lets `live-actions` write to its playground repo.
-    static var runsLiveActions: Bool { flag("LGTM_DEBUG_LIVE") }
+    /// LGTM_DEBUG_LIVE=<owner/name>: the throwaway repo `live-actions` writes to; unset, it writes nowhere.
+    static var liveActionsRepo: String? { values["LGTM_DEBUG_LIVE"].flatMap { $0.contains("/") ? $0 : nil } }
 
     // MARK: - Delivery and quick actions
 
