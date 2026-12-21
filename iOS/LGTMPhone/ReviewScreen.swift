@@ -11,6 +11,7 @@ struct ReviewScreen: View {
     @State private var confirmingApprove = false
     @State private var confirmingAutoMerge = false
     @State private var confirmingDeploy = false
+    @State private var confirmingPublish = false
     @AppStorage(ListFilter.storageKey) private var filter = ListFilter.all
 
     init(key: String, model: PhoneModel) {
@@ -108,6 +109,17 @@ struct ReviewScreen: View {
                     }
             }
         }
+        if can.publish {
+            ToolbarItem(placement: .bottomBar) {
+                Button("Publish") { confirmingPublish = true }
+                    .buttonStyle(.borderedProminent)
+                    .confirmationDialog("Publish \(session.title)?", isPresented: $confirmingPublish, titleVisibility: .visible) {
+                        Button("Publish") { session.queue(.publish) }
+                    } message: {
+                        Text(publishExplanation)
+                    }
+            }
+        }
         if can.approve {
             ToolbarItem(placement: .bottomBar) {
                 Group {
@@ -131,6 +143,15 @@ struct ReviewScreen: View {
                     .modifier(MergeDialog(session: session, isPresented: $session.confirmingMerge))
             }
         }
+    }
+
+    private var publishExplanation: String {
+        let what = if case .trial = session.item?.target {
+            "The Mac pushes this branch and opens a pull request"
+        } else {
+            "The Mac marks this draft ready for review"
+        }
+        return "\(what), only if the branch hasn't moved since this copy."
     }
 
     /// Like Mail: on to the next inbox thread the list shows that opens here, or back to the list after the last.

@@ -114,6 +114,27 @@ struct RemoteActionExecutorTests {
         #expect(performer.performed.isEmpty)
     }
 
+    @Test func aTrialPublishesOnlyAtTheHeadThePhoneSaw() async throws {
+        let trial = RemoteAction(review: "repo-branch", target: .trial("repo-branch"), headSha: "abc1234def", kind: .publish)
+        let moved = RecordingPerformer(head: "fff0000aaa")
+        let refused = await RemoteActionExecutor(log: RemoteActionLog(db: try TestDatabase.make()), performer: moved).run(trial)
+        #expect(refused.result.outcome == .refused)
+        #expect(refused.result.message.hasSuffix("so it wasn't published."))
+        #expect(moved.performed.isEmpty)
+        let same = RecordingPerformer(head: "abc1234def")
+        let ran = await RemoteActionExecutor(log: RemoteActionLog(db: try TestDatabase.make()), performer: same).run(trial)
+        #expect(ran.result.outcome == .done)
+        #expect(same.performed == [trial.id])
+    }
+
+    @Test func aTrialCanNeitherMergeNorDeploy() async throws {
+        let performer = RecordingPerformer(head: "abc1234def")
+        let executor = RemoteActionExecutor(log: RemoteActionLog(db: try TestDatabase.make()), performer: performer)
+        let merge = RemoteAction(review: "repo-branch", target: .trial("repo-branch"), headSha: "abc1234def", kind: .merge(auto: false))
+        #expect(await executor.run(merge).result.message == "Only a pull request can be merged.")
+        #expect(performer.performed.isEmpty)
+    }
+
     @Test func onlyMergesAndDeploysAskWhereTheBranchIs() async throws {
         let performer = RecordingPerformer(head: "moved")
         let executor = RemoteActionExecutor(log: RemoteActionLog(db: try TestDatabase.make()), performer: performer)

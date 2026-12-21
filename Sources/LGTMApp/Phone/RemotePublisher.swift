@@ -340,6 +340,8 @@ final class RemotePublisher {
         var can = hub.loadedModel(for: target).map(reviewAbilities) ?? rendered[target]?.can
             ?? reviewAbilities(of: hub.model(for: target))
         can.handled = store.handleablePR(target)?.handled
+        can.publish = store.isPublishable(target) && !hub.publishing.contains(target)
+            && hub.loadedModel(for: target)?.isPublishing != true
         if let subject = store.quickActionSubject(for: target), !quickActions.isBusy(target) {
             let inProject = store.project(for: target) != nil
             can.quickActions = Self.phoneQuickActions.filter { $0.isAvailable(for: subject, inProject: inProject) }

@@ -45,6 +45,8 @@ public struct RemoteAction: Codable, Hashable, Sendable, Identifiable {
         case quickAction(String)
         /// The phone opened the review: marks it read as opening it on the Mac does.
         case markRead
+        /// Pushes a trial and opens its PR, or marks a draft ready, only if the head is still the one the phone saw.
+        case publish
     }
 
     public var id: UUID
@@ -94,6 +96,7 @@ public struct RemoteAction: Codable, Hashable, Sendable, Identifiable {
         case .markDone: "Mark as done"
         case .quickAction(let action): Self.quickActionTitles[action] ?? action
         case .markRead: "Mark as read"
+        case .publish: "Publish"
         }
     }
 

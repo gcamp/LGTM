@@ -82,6 +82,8 @@ final class AppActionPerformer: RemoteActionPerforming {
             return try await startQuickAction(raw, on: target)
         case .markRead:
             return try markRead(target)
+        case .publish:
+            return try await publish(target)
         case .markDone:
             return ""
         }
@@ -254,6 +256,19 @@ final class AppActionPerformer: RemoteActionPerforming {
         }
         if let error = takeError(of: model) { throw Stop.failed(error) }
         return "Sent to \(model.draft.delivery?.sessionName ?? "Claude")."
+    }
+
+    /// What the window's Publish button does: pushes a trial and opens its PR, or marks a draft ready.
+    private func publish(_ target: ReviewTarget) async throws -> String {
+        guard store.isPublishable(target) else { throw Stop.refused("It's no longer a trial or draft.") }
+        let model = hub.model(for: target)
+        guard !model.isPublishing, !hub.publishing.contains(target) else { throw Stop.refused("It's already publishing.") }
+        guard let (url, warning) = await model.publish(), let context = model.context else {
+            throw Stop.failed(takeError(of: model) ?? "It wasn't published.")
+        }
+        _ = hub.published(target, context: context, at: url)
+        await poller.refresh()
+        return warning ?? "Published \(url.absoluteString)."
     }
 
     // MARK: - Inbox and quick actions

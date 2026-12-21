@@ -44,15 +44,17 @@ final class RemoteActionExecutor {
         return (result, true)
     }
 
-    /// Why a merge or deploy can't go ahead: the phone saw no head, or the branch moved since. Other actions run as asked.
+    /// Why a merge, deploy or publish can't go ahead: the phone saw no head, or the branch moved since. Others run as asked.
     func refusal(for action: RemoteAction) async -> String? {
         let verb: String
         switch action.kind {
         case .merge: verb = "merged"
         case .quickAction(let raw) where raw == QuickAction.deploy.rawValue: verb = "deployed"
+        case .publish: verb = "published"
         default: return nil
         }
-        guard let target = action.target, case .pullRequest = target else { return "Only a pull request can be \(verb)." }
+        guard let target = action.target else { return "It doesn't name a review, so it wasn't \(verb)." }
+        if case .trial = target, verb != "published" { return "Only a pull request can be \(verb)." }
         guard let expected = action.headSha else { return "The phone didn't know the branch's head, so it wasn't \(verb)." }
         guard let head = await performer.currentHead(of: target) else { return "GitHub didn't say where the branch is now." }
         return Self.moved(from: expected, to: head, verb: verb)

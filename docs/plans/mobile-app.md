@@ -36,10 +36,11 @@ there queue up and run when the Mac wakes.
 **Phone → relay → Mac: actions**
 
 - Comment on a line, send a review to its session, reply in the conversation, approve, merge or enable auto-merge,
-  snooze, mark done or handled, and the quick actions (Address review comments, Fix CI, Rebase and Fix Conflicts).
+  publish a trial or draft, snooze, mark done or handled, and the quick actions (Address review comments, Fix CI,
+  Rebase and Fix Conflicts).
 - Each action has a UUID (the Mac remembers executed ids, so retries and replays never run twice) and the head SHA it
   was taken against:
-  - merge passes it as GitHub's expected `sha` and refuses if the branch moved;
+  - merge passes it as GitHub's expected `sha` and refuses if the branch moved; deploy and publish refuse likewise;
   - approve pins `commit_id` to it;
   - line comments on a moved branch land as outdated, as GitHub does.
 
@@ -99,6 +100,6 @@ After living with it a couple of weeks: decide on the $99 account, which would a
 - **Re-pairing and rotation**: Pair Again in Settings › iPhone makes a new key, which also moves the relay channel;
   the old phone stops seeing updates and its channel ages out. Unpair stops everything.
 - **Approve on a moved branch** isn't refused: the approval is pinned to the commit the phone showed, as GitHub records
-  it. Only merge refuses.
+  it. Only merge, deploy and publish refuse.
 - **Transport**: the phone allows plain HTTP (App Transport Security off), since the relay is reached over the tailnet
   and everything it carries is sealed.
