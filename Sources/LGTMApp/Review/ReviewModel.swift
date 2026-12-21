@@ -209,7 +209,8 @@ final class ReviewModel {
         for key in byComment.keys { byComment[key]?.sort(by: DiffThreads.Message.chronological) }
         overall.sort(by: DiffThreads.Message.chronological)
         return DiffThreads(
-            key: target.storageKey, comments: comments, threads: byComment, overall: overall, destination: destination.rawValue)
+            key: target.storageKey, comments: comments, threads: byComment, overall: overall, destination: destination.rawValue,
+            access: claudeAccess.rawValue)
     }
 
     func handle(_ event: DiffWebEvent) {
@@ -230,6 +231,8 @@ final class ReviewModel {
             if let id = event.id, let text = event.text { addFollowUp(to: id, text: text, sendNow: event.send == true) }
         case "sendReply":
             if let id = event.id { Task { await sendFollowUps(on: id) } }
+        case "access":
+            if let access = event.text.flatMap(ClaudeAccess.init(rawValue:)) { setClaudeAccess(access) }
         case "deleteReply":
             if let id = event.id { deleteFollowUp(id) }
         case "deleteComment":

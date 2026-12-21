@@ -115,6 +115,12 @@ function closeReply(id) {
   saveDraftsSoon();
 }
 
+function setAccess(access) {
+  state.access = access;
+  document.querySelectorAll(".access-toggle").forEach((box) => { box.checked = access === "edit"; });
+  post({ type: "access", text: access });
+}
+
 function submitReply(id, sendNow) {
   const box = document.getElementById("reply-" + id);
   const text = box ? box.value.trim() : "";
@@ -331,6 +337,7 @@ document.addEventListener("keydown", (event) => {
 
 document.addEventListener("input", (event) => {
   handleDiscussionInput(event);
+  if (event.target.classList.contains("access-toggle")) setAccess(event.target.checked ? "edit" : "readOnly");
   if (event.target.id === "new-text") state.draftText = event.target.value;
   if (event.target.id.startsWith("reply-")) state.replyDrafts[event.target.id.slice("reply-".length)] = event.target.value;
   if (event.target.id === "new-text" || event.target.id.startsWith("reply-")) saveDraftsSoon();

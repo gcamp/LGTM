@@ -278,6 +278,9 @@ function applyThreads(payload) {
   state.threads = payload.threads || {};
   state.overall = payload.overall || [];
   state.destination = payload.destination || "claude";
+  state.access = payload.access || null;
+  // The review sheet may have flipped it; open reply boxes in the diff don't re-render for that.
+  document.querySelectorAll(".access-toggle").forEach((box) => { box.checked = state.access === "edit"; });
 }
 
 // What a file's comment rows show, to re-render only the files a thread update touched.
@@ -520,11 +523,18 @@ function messageHTML(message) {
 }
 
 // `lead` replaces Cancel, for the conversation's box that stays open as GitHub's does.
-function replyBoxHTML(id, lead = `<button data-action="cancel-reply" data-id="${id}">Cancel</button>`) {
+function replyBoxHTML(id, lead = `<span class="spacer"></span><button data-action="cancel-reply" data-id="${id}">Cancel</button>`) {
   return `<textarea id="reply-${id}" class="reply-text" placeholder="Reply to Claude${PHONE ? "" : " (⌘↩ sends immediately)"}">${escapeHTML(state.replyDrafts[id] || "")}</textarea>
-    <div class="actions">${lead}
+    <div class="actions">${accessToggleHTML()}${lead}
       <button data-action="queue-reply" data-id="${id}" title="Include this reply the next time you send a review to Claude">Add to Review</button>
       <button class="primary" data-action="send-reply-now" data-id="${id}">Send Reply Immediately</button></div>`;
+}
+
+// The review sheet's "Let Claude make changes", shared by every reply box of the review.
+function accessToggleHTML() {
+  if (!state.access) return "";
+  return `<label class="access" title="On: Claude fixes what the reply asks with new commits. Off: Claude only answers, without touching the code.">
+    <input type="checkbox" class="access-toggle"${state.access === "edit" ? " checked" : ""}> Let Claude make changes</label>`;
 }
 
 // The thread id of the main conversation, whose replies are on no comment; ReviewModel.overallThreadID.

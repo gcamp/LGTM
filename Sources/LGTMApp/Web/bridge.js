@@ -32,6 +32,7 @@ const state = {
   timeline: null,         // the PR's GitHub conversation, newest first
   timelineOpen: new Set(), // resolved threads, long bodies and commit lists the user expanded
   destination: "claude",  // where pending comments go: "claude", or "github" as a PR review
+  access: null,           // "edit" or "readOnly": whether Claude may change code for a reply; null hides the toggle
   diffless: false,        // an inbox thread: review threads don't lead to a diff
 };
 

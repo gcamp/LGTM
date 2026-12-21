@@ -69,6 +69,7 @@ struct DiffThreads: Encodable, Equatable {
     var threads: [String: [Message]]    // by ReviewComment.id
     var overall: [Message]
     var destination = ReviewDestination.claude.rawValue    // where pending comments go: "claude" or "github"
+    var access: String?     // ClaudeAccess for replies; nil where the page can't change it, as on the phone
 }
 
 /// The title, description and metadata shown above the diff.
