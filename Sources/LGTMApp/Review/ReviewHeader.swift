@@ -14,9 +14,18 @@ struct ReviewHeader {
         return DiffHeader(
             key: model.target.storageKey, title: context.title, body: context.body, meta: metadata(context),
             editNote: context.trial == nil && !editsGitHub ? "Kept in \(AppName.display) and applied to the PR when you publish." : nil,
-            number: context.pullRequest.map { "#\($0.number)" }, state: headerState(context),
+            number: pullRequestPage(context).map { "#\($0.number)" }, numberURL: pullRequestPage(context)?.url.absoluteString,
+            state: headerState(context),
             editable: model.conversation.conversation.map { inboxItem == nil ? $0.can.update || !editsGitHub : $0.can.update && editsGitHub },
             hasConversation: model.pullRequestRef != nil)
+    }
+
+    /// The PR on GitHub: the review's own, or the draft a trial mirrors.
+    private func pullRequestPage(_ context: ReviewContext) -> (number: Int, url: URL)? {
+        if let pullRequest = context.pullRequest { return (pullRequest.number, pullRequest.url) }
+        guard let draft = context.trial?.draftPullRequest,
+              let url = URL(string: "https://github.com/\(draft.repo)/pull/\(draft.number)") else { return nil }
+        return (draft.number, url)
     }
 
     /// The conversation knows merged and closed; before it loads, the context's draft flag decides.
@@ -32,9 +41,12 @@ struct ReviewHeader {
     private func metadata(_ context: ReviewContext) -> [DiffHeader.Item] {
         var items: [DiffHeader.Item] = []
         if let pullRequest = context.pullRequest {
-            items.append(.init(text: pullRequest.repo, url: pullRequest.url.absoluteString))
+            let repoPage = pullRequest.url.deletingLastPathComponent().deletingLastPathComponent()
+            items.append(.init(text: pullRequest.repo, url: repoPage.absoluteString))
         } else if let repoPath = context.repoPath {
-            items.append(.init(text: URL(fileURLWithPath: repoPath).lastPathComponent))
+            let repo = context.trial?.draftRepo
+            items.append(.init(text: URL(fileURLWithPath: repoPath).lastPathComponent, url: repo.map { "https://github.com/\($0)" },
+                               hover: repo))
         }
         items.append(.init(text: "\(context.branch) → \(context.baseBranch)", copy: context.branch))
         if let author = model.conversation.conversation?.author {

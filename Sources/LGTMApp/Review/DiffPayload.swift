@@ -99,6 +99,7 @@ struct DiffHeader: Encodable, Equatable {
     var meta: [Item]
     var editNote: String?
     var number: String?         // "#16315", muted after the title
+    var numberURL: String?      // the PR's page, which the number links to
     var state: String?          // the pill before the metadata: open, draft, merged, closed or trial
     var editable: Bool?         // false hides Edit, when GitHub won't let the viewer change the title
     var hasConversation: Bool?  // false shows the description in Changes, the only view a trial without a draft has

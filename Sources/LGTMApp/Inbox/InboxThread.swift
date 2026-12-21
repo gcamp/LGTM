@@ -186,7 +186,8 @@ enum InboxThreadHeader {
     static func make(_ item: InboxItem, conversation: PRConversation, key: String) -> DiffHeader {
         DiffHeader(
             key: key, title: conversation.title.isEmpty ? item.title : conversation.title, body: conversation.body,
-            meta: meta(item, conversation: conversation), number: item.number.map { "#\($0)" }, state: state(of: conversation),
+            meta: meta(item, conversation: conversation), number: item.number.map { "#\($0)" },
+            numberURL: item.url.absoluteString, state: state(of: conversation),
             editable: conversation.can.update)
     }
 

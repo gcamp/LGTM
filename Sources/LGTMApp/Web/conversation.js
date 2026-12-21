@@ -479,10 +479,18 @@ function renderHeader() {
   const items = meta.map((item, index) => metaItemHTML(item, index < meta.length - 1)).join("");
   const edit = header.editable === false ? ""
     : `<button class="icon-btn h-edit" data-action="edit-header" title="Edit the title and description">${octicon("pencil")}</button>`;
-  element.innerHTML = `<h1 class="h-title">${escapeHTML(header.title)}${edit}</h1>
+  element.innerHTML = `<h1 class="h-title">${escapeHTML(header.title)}${numberHTML(header)}${edit}</h1>
     <div class="h-meta">${statePillHTML(header)}${stackPillHTML()}${items}</div>${readinessHTML()}${descriptionHTML(header)}`;
   clampBodies(element);
   watchMetaWrapping(element.querySelector(".h-meta"));
+}
+
+// "#123" after the title, as GitHub shows it, linking to the PR.
+function numberHTML(header) {
+  if (!header.number) return "";
+  const text = escapeHTML(header.number);
+  return header.numberURL && safeURL(header.numberURL)
+    ? ` <a class="h-number" href="${escapeHTML(header.numberURL)}" title="Open on GitHub">${text}</a>` : ` <span class="h-number">${text}</span>`;
 }
 
 // The state pill; on an open PR the viewer can change, it opens GitHub's menu for draft and ready.
