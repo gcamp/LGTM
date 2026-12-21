@@ -306,9 +306,11 @@ struct ItemRow: View {
                 .help(item.branch)
                 .font(.caption)
                 .foregroundStyle(.secondary)
-                if let run = quickActions.activeRun(for: item.target) { RunningLabel(run: run) }
+                // Always this one line: the List doesn't re-measure a row whose own observed state grows it.
                 HStack(spacing: 8) {
-                    if let snooze {
+                    if let run = quickActions.activeRun(for: item.target) {
+                        RunningLabel(run: run)
+                    } else if let snooze {
                         SnoozeStatusLabel(
                             record: snooze, hasActivity: store.hasActivityWhileSnoozed(item.target), detail: sectionTitle)
                     } else {
@@ -326,6 +328,7 @@ struct ItemRow: View {
                     }
                 }
                 .font(.caption)
+                .lineLimit(1)
             }
             if let pr = store.handleablePR(item.target) {
                 let action = HandledAction(prs: [pr])
