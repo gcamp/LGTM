@@ -509,6 +509,8 @@ html.phone { -webkit-text-size-adjust: 100%; }
 .phone table.diff td { padding: 0 4px; }
 .phone table.diff td.num { padding: 0 4px 0 0; font-size: 11px; }
 .phone .sign { width: 1em; }
+/* Break code anywhere, so an indented line fills its first row instead of starting on the next. */
+.phone td.code { line-break: anywhere; }
 .phone tr.comment-row > td { padding: 8px; }
 .phone .comment { padding: 8px 10px; }
 .phone .comment .meta { flex-wrap: wrap; gap: 2px 8px; }
