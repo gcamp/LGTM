@@ -43,10 +43,12 @@ final class PhoneSync {
         pairingStore: PhonePairingStore = .live, db: Database = .shared
     ) {
         self.pairingStore = pairingStore
-        publisher = RemotePublisher(store: store, hub: hub, quickActions: quickActions)
+        let issues = IssueConversations()
+        publisher = RemotePublisher(store: store, hub: hub, quickActions: quickActions, issues: issues)
         log = RemoteActionLog(db: db)
-        executor = RemoteActionExecutor(
-            log: log, performer: AppActionPerformer(store: store, hub: hub, poller: poller, inbox: inbox, quickActions: quickActions))
+        let performer = AppActionPerformer(
+            store: store, hub: hub, poller: poller, inbox: inbox, quickActions: quickActions, issues: issues)
+        executor = RemoteActionExecutor(log: log, performer: performer)
     }
 
     var channel: SyncChannel? { pairing.map { SyncChannel(pairing: $0, session: session) } }

@@ -37,6 +37,8 @@ final class ReviewSession {
     var item: RemoteIndex.Item? { model.index?.item(key: key) }
     var title: String { item?.title ?? model.index?.inboxEntry(reviewKey: key)?.title ?? review?.header?["title"]?.stringValue ?? "Review" }
     var hasConversation: Bool { review?.timeline != nil }
+    /// An inbox issue's document says it has no diff to switch to.
+    var hasChanges: Bool { review?.diff?["diffless"] != .bool(true) }
 
     func load() async {
         model.markRead(key)
@@ -44,7 +46,7 @@ final class ReviewSession {
         defer { isLoading = false }
         do {
             guard let review = try await model.loadReview(key) else {
-                loadError = "The Mac hasn't published this review. It sends the sidebar's reviews and unread inbox PRs, up to 250."
+                loadError = "The Mac hasn't published this review. It sends the sidebar's reviews and unread inbox PRs, up to 250, and the inbox's issues."
                 return
             }
             loadError = nil

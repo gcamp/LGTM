@@ -1,7 +1,8 @@
 import Foundation
 
 /// Runs phone actions through the same paths the window's buttons use: the conversation's mutations, the merge
-/// sheet's model, the review's send, snooze, handled marks, the inbox and quick actions.
+/// sheet's model, the review's send, snooze, handled marks, the inbox and quick actions. An inbox issue, which has no
+/// review, takes read marks and conversation requests.
 @MainActor
 final class AppActionPerformer: RemoteActionPerforming {
     private let store: AppStore
@@ -9,13 +10,18 @@ final class AppActionPerformer: RemoteActionPerforming {
     private let poller: PRPoller
     private let inbox: InboxPoller
     private let quickActions: QuickActionRunner
+    private let issues: IssueConversations
 
-    init(store: AppStore, hub: ReviewHub, poller: PRPoller, inbox: InboxPoller, quickActions: QuickActionRunner) {
+    init(
+        store: AppStore, hub: ReviewHub, poller: PRPoller, inbox: InboxPoller, quickActions: QuickActionRunner,
+        issues: IssueConversations
+    ) {
         self.store = store
         self.hub = hub
         self.poller = poller
         self.inbox = inbox
         self.quickActions = quickActions
+        self.issues = issues
     }
 
     /// Why an action didn't run (`refused`) or went wrong (`failed`), for the phone.
@@ -49,6 +55,7 @@ final class AppActionPerformer: RemoteActionPerforming {
 
     private func run(_ action: RemoteAction) async throws -> String {
         if case .markDone(let thread) = action.kind { return await markDone(thread) }
+        if action.target == nil, let issue = InboxSubject.issue(key: action.review) { return try await run(action.kind, on: issue) }
         guard let target = action.target.map(Self.reviewTarget) else { throw Stop.refused("It doesn't name a review.") }
         switch action.kind {
         case .approve(let body):
@@ -80,6 +87,21 @@ final class AppActionPerformer: RemoteActionPerforming {
         }
     }
 
+    private func run(_ kind: RemoteAction.Kind, on issue: PullRequestRef) async throws -> String {
+        switch kind {
+        case .markRead:
+            let unread = store.inbox.filter { $0.unread && InboxSubject($0) == .issue(issue) }
+            if !unread.isEmpty { inbox.markRead(unread) }
+            return "Marked as read."
+        case .conversation(let request):
+            let model = issues.model(for: issue)
+            await model.load(.issue(issue))
+            return try await converse(model, request, at: nil)
+        default:
+            throw Stop.refused("Only a pull request or trial can do that.")
+        }
+    }
+
     /// What showing the review in the window does: Claude's replies, its GitHub notifications and its snooze dot.
     private func markRead(_ target: ReviewTarget) throws -> String {
         try store.replyStore.markRead(target)
@@ -99,20 +121,24 @@ final class AppActionPerformer: RemoteActionPerforming {
     // MARK: - GitHub
 
     /// The review's model with a conversation fetched now, so abilities and state are current.
-    private func freshConversation(_ target: ReviewTarget) async throws -> (ReviewModel, PRConversation) {
+    private func freshConversation(_ target: ReviewTarget) async throws -> (ConversationModel, PRConversation) {
         guard case .pullRequest(let ref) = target else { throw Stop.refused("Only a pull request has a GitHub conversation.") }
-        let model = hub.model(for: target)
-        await model.conversation.load(ref)
-        guard let conversation = model.conversation.conversation, !conversation.id.isEmpty else {
-            throw Stop.failed(model.conversation.errorMessage ?? "Couldn't load the pull request from GitHub.")
-        }
-        return (model, conversation)
+        let model = hub.model(for: target).conversation
+        await model.load(ref)
+        return (model, try loaded(model))
     }
 
-    private func perform(_ mutations: [ConversationMutation], on model: ReviewModel) async throws {
-        guard await model.conversation.perform(mutations) else {
-            let message = model.conversation.actionError ?? "GitHub refused it."
-            model.conversation.actionError = nil
+    private func loaded(_ model: ConversationModel) throws -> PRConversation {
+        guard let conversation = model.conversation, !conversation.id.isEmpty else {
+            throw Stop.failed(model.errorMessage ?? "Couldn't load the conversation from GitHub.")
+        }
+        return conversation
+    }
+
+    private func perform(_ mutations: [ConversationMutation], on model: ConversationModel) async throws {
+        guard await model.perform(mutations) else {
+            let message = model.actionError ?? "GitHub refused it."
+            model.actionError = nil
             throw Stop.failed(message)
         }
     }
@@ -150,7 +176,11 @@ final class AppActionPerformer: RemoteActionPerforming {
     }
 
     private func converse(_ target: ReviewTarget, _ request: RemoteAction.ConversationRequest, at head: String?) async throws -> String {
-        let (model, conversation) = try await freshConversation(target)
+        try await converse(try await freshConversation(target).0, request, at: head)
+    }
+
+    private func converse(_ model: ConversationModel, _ request: RemoteAction.ConversationRequest, at head: String?) async throws -> String {
+        let conversation = try loaded(model)
         let page = ConversationRequest(
             action: request.action, token: nil, id: request.id, kind: request.kind, body: request.body, content: request.content,
             event: request.event, reason: request.reason)

@@ -1,5 +1,6 @@
 import Foundation
 import Testing
+import LGTMSync
 @testable import LGTMApp
 
 struct InboxThreadTests {
@@ -59,6 +60,28 @@ struct InboxThreadTests {
         #expect(header.meta[1].copy == "feature" && header.meta[2].avatar == "https://a")
         let issue = InboxThreadHeader.make(item(.issue), conversation: conversation(state: "OPEN", isIssue: true), key: "k")
         #expect(issue.title == "Thread" && !issue.meta.contains { $0.copy != nil })
+    }
+
+    @Test func anIssuesKeyNamesItsIssue() {
+        let key = InboxSubject(item(.issue)).key ?? ""
+        #expect(InboxSubject.issue(key: key) == PullRequestRef(repo: "o/r", number: 7))
+        #expect(InboxSubject.issue(key: InboxSubject(item(.pullRequest)).key ?? "") == nil)
+        #expect(InboxSubject.issue(key: "inbox:issue:o/r#x") == nil)
+        #expect(InboxSubject.issue(key: "o/r#7") == nil)
+    }
+
+    /// The phone gets the issue's page with no diff, and no age that would change its copy every minute.
+    @MainActor @Test func thePhonesCopyOfAnIssueHasNoDiffOrAge() throws {
+        let model = ConversationModel()
+        var issue = conversation(state: "OPEN", isIssue: true)
+        issue.title = "Crash"
+        model.simulate(issue)
+        let review = try #require(RemotePublisher.issueDocument(item(.issue), model: model, key: "inbox:issue:o/r#7"))
+        #expect(review.diff?["diffless"] == .bool(true) && review.diff?["patch"] == nil)
+        #expect(review.header?["title"]?.stringValue == "Crash")
+        #expect(review.header?["meta"]?.arrayValue?.contains { $0["text"]?.stringValue?.hasPrefix("updated") == true } == false)
+        #expect(review.timeline?["conversation"] != nil)
+        #expect(RemotePublisher.issueDocument(item(.issue), model: ConversationModel(), key: "k") == nil)
     }
 
     @Test func parsesAnIssuesConversation() throws {

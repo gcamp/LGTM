@@ -9,6 +9,7 @@ final class RemotePublisher {
     private let store: AppStore
     private let hub: ReviewHub
     private let quickActions: QuickActionRunner
+    private let issues: IssueConversations
     /// The hash of each document on the relay, by id; nil until read back from the relay after launch or pairing.
     private var uploaded: [String: String]?
     /// What the phone got for each review the Mac hasn't loaded itself, kept in place of its diff.
@@ -34,10 +35,11 @@ final class RemotePublisher {
         var hidingWhitespace: Bool
     }
 
-    init(store: AppStore, hub: ReviewHub, quickActions: QuickActionRunner) {
+    init(store: AppStore, hub: ReviewHub, quickActions: QuickActionRunner, issues: IssueConversations) {
         self.store = store
         self.hub = hub
         self.quickActions = quickActions
+        self.issues = issues
     }
 
     /// Forgets what was uploaded, e.g. after pairing again, so the next publish compares with the relay afresh.
@@ -62,6 +64,14 @@ final class RemotePublisher {
         }
         let publishing = Set(targets)
         rendered = rendered.filter { publishing.contains($0.key) }
+        var issueRefs: Set<PullRequestRef> = []
+        for item in publishedThreads() {
+            guard case .issue(let ref) = InboxSubject(item), let key = InboxSubject(item).key else { continue }
+            issueRefs.insert(ref)
+            guard let document = try await publishIssue(item, ref: ref, key: key, to: channel, uploaded: &uploaded) else { continue }
+            published[key] = document
+        }
+        issues.keep(issueRefs)
         let kept = Set(published.values.map(\.id)).union([DocumentID.index])
         for id in uploaded.keys where !kept.contains(id) {
             try await channel.client.deleteDocument(id)
@@ -114,17 +124,45 @@ final class RemotePublisher {
         }
         await GitHubWork.$purpose.withValue(.prefetch) { await refresh(model) }
         guard let review = reviewDocument(model) else { return nil }
+        let document = try await upload(review, to: channel, uploaded: &uploaded)
+        if let inputs {
+            rendered[target] = Rendered(inputs: inputs, document: document, head: model.diff?.tip, can: reviewAbilities(of: model))
+        }
+        return document
+    }
+
+    private func upload(_ review: RemoteReview, to channel: SyncChannel, uploaded: inout [String: String]) async throws -> DocumentRef {
         let id = DocumentID.review(review.key)
         let (plaintext, hash) = try channel.encode(review)
         if uploaded[id] != hash {
             try await channel.putDocument(id, plaintext: plaintext, hash: hash)
             uploaded[id] = hash
         }
-        let document = DocumentRef(id: id, hash: hash)
-        if let inputs {
-            rendered[target] = Rendered(inputs: inputs, document: document, head: model.diff?.tip, can: reviewAbilities(of: model))
-        }
-        return document
+        return DocumentRef(id: id, hash: hash)
+    }
+
+    /// An inbox issue: its conversation with no diff, fetched again only once the notification is newer than the copy.
+    private func publishIssue(
+        _ item: InboxItem, ref: PullRequestRef, key: String, to channel: SyncChannel, uploaded: inout [String: String]
+    ) async throws -> DocumentRef? {
+        let model = issues.model(for: ref)
+        await GitHubWork.$purpose.withValue(.prefetch) { await model.loadIfStale(.issue(ref), updatedAt: item.updatedAt) }
+        guard let review = Self.issueDocument(item, model: model, key: key) else { return nil }
+        return try await upload(review, to: channel, uploaded: &uploaded)
+    }
+
+    /// What the Mac's inbox page gets for the issue: a diffless document, its header and its timeline.
+    static func issueDocument(_ item: InboxItem, model: ConversationModel, key: String) -> RemoteReview? {
+        guard let conversation = model.conversation else { return nil }
+        let diff = DiffDocument(
+            key: key, version: 0, patch: nil, comments: [], threads: DiffThreads(key: key, comments: [], threads: [:], overall: []),
+            viewState: nil, diffless: true)
+        let header = InboxThreadHeader.make(item, conversation: conversation, key: key, showsAge: false)
+        let timelineEncoder = JSONEncoder()
+        timelineEncoder.dateEncodingStrategy = .millisecondsSince1970
+        return RemoteReview(
+            key: key, headSha: nil, diff: try? JSONValue(encoding: diff), header: try? JSONValue(encoding: header),
+            timeline: try? JSONValue(encoding: model.document(key: key), encoder: timelineEncoder))
     }
 
     private func renderInputs(for target: ReviewTarget) async -> RenderInputs {
@@ -218,10 +256,10 @@ final class RemotePublisher {
             sections.append(RemoteIndex.Section(
                 title: "Reviews", items: sidebar.loose.map { item(for: $0, rows: rows, documents: documents) }))
         }
-        let replies = hub.unreadReplyInbox(store.inboxList)
-        let inbox = Self.publishedInbox(store.inboxList, unread: replies.union(store.unreadInbox.map(\.id))).map { thread in
-            let review = InboxSubject(thread).reviewTarget
-            let key = review?.storageKey
+        let inbox = publishedThreads().map { thread in
+            let subject = InboxSubject(thread)
+            let review = subject.reviewTarget
+            let key = review?.storageKey ?? subject.key
             var target: RemoteTarget?
             if case .pullRequest(let ref)? = review { target = .pullRequest(repo: ref.repo, number: ref.number) }
             return RemoteIndex.InboxEntry(
@@ -230,6 +268,11 @@ final class RemotePublisher {
                 target: target, unreadReplies: review.map(store.replyStore.unreadCount) ?? 0, reason: thread.activityLabel)
         }
         return RemoteIndex(generatedAt: now, macName: PhonePairingStore.macName, sections: sections, inbox: inbox)
+    }
+
+    private func publishedThreads() -> [InboxItem] {
+        let replies = hub.unreadReplyInbox(store.inboxList)
+        return Self.publishedInbox(store.inboxList, unread: replies.union(store.unreadInbox.map(\.id)))
     }
 
     /// The unread threads, so the phone's Unread filter misses none, and read ones up to `inboxLimit`, in inbox order.

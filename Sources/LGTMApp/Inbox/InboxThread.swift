@@ -45,9 +45,19 @@ enum InboxSubject: Hashable, Sendable {
     var key: String? {
         switch self {
         case .pullRequest(let ref): "inbox:pr:\(ref.repo)#\(ref.number)"
-        case .issue(let ref): "inbox:issue:\(ref.repo)#\(ref.number)"
+        case .issue(let ref): "\(Self.issuePrefix)\(ref.repo)#\(ref.number)"
         case .summary: nil
         }
+    }
+
+    private static let issuePrefix = "inbox:issue:"
+
+    /// The issue an issue's `key` names, e.g. the review key of a phone action on it.
+    static func issue(key: String) -> PullRequestRef? {
+        guard key.hasPrefix(issuePrefix), let hash = key.lastIndex(of: "#"),
+              let number = Int(key[key.index(after: hash)...]) else { return nil }
+        let repo = String(key[key.index(key.startIndex, offsetBy: issuePrefix.count)..<hash])
+        return repo.contains("/") ? PullRequestRef(repo: repo, number: number) : nil
     }
 }
 
@@ -183,10 +193,11 @@ final class InboxThreadModel {
 
 /// The page header of a thread's conversation: the PR's or issue's title, state and description, with why it's here.
 enum InboxThreadHeader {
-    static func make(_ item: InboxItem, conversation: PRConversation, key: String) -> DiffHeader {
+    /// `showsAge` off leaves out "updated 5 minutes ago", which would change the phone's copy every minute.
+    static func make(_ item: InboxItem, conversation: PRConversation, key: String, showsAge: Bool = true) -> DiffHeader {
         DiffHeader(
             key: key, title: conversation.title.isEmpty ? item.title : conversation.title, body: conversation.body,
-            meta: meta(item, conversation: conversation), number: item.number.map { "#\($0)" },
+            meta: meta(item, conversation: conversation, showsAge: showsAge), number: item.number.map { "#\($0)" },
             numberURL: item.url.absoluteString, state: state(of: conversation),
             editable: conversation.can.update)
     }
@@ -201,7 +212,7 @@ enum InboxThreadHeader {
         }
     }
 
-    static func meta(_ item: InboxItem, conversation: PRConversation) -> [DiffHeader.Item] {
+    static func meta(_ item: InboxItem, conversation: PRConversation, showsAge: Bool = true) -> [DiffHeader.Item] {
         var items: [DiffHeader.Item] = [.init(text: item.repo, url: "https://github.com/\(item.repo)")]
         if let head = conversation.headRef, let base = conversation.baseRef {
             items.append(.init(text: "\(head) → \(base)", copy: head))
@@ -210,7 +221,7 @@ enum InboxThreadHeader {
             items.append(.init(text: author.login, avatar: author.avatarURL))
         }
         items.append(.init(text: item.reasonLabel))
-        items.append(.init(text: "updated \(item.updatedAt.formatted(.relative(presentation: .named)))", minor: true))
+        if showsAge { items.append(.init(text: "updated \(item.updatedAt.formatted(.relative(presentation: .named)))", minor: true)) }
         return items
     }
 }

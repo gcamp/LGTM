@@ -53,7 +53,7 @@ struct ReviewScreen: View {
     }
 
     @ToolbarContentBuilder private var toolbar: some ToolbarContent {
-        if session.hasConversation {
+        if session.hasConversation && session.hasChanges {
             ToolbarItem(placement: .principal) {
                 Picker("View", selection: $session.pane) {
                     Text("Conversation").tag("conversation")
