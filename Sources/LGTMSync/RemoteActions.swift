@@ -92,10 +92,16 @@ public struct RemoteAction: Codable, Hashable, Sendable, Identifiable {
         case .unsnooze: "Unsnooze"
         case .setHandled(let handled): handled ? "Mark as handled" : "Unmark as handled"
         case .markDone: "Mark as done"
-        case .quickAction(let action): action
+        case .quickAction(let action): Self.quickActionTitles[action] ?? action
         case .markRead: "Mark as read"
         }
     }
+
+    /// The Mac's titles for the quick actions the phone can start, by raw value.
+    public static let quickActionTitles = [
+        "fixCI": "Fix CI", "addressReviews": "Address Review Comments", "updateBase": "Update with Base Branch",
+        "rebase": "Rebase and Fix Conflicts", "deploy": "Deploy",
+    ]
 
     /// Bookkeeping the phone sends on its own, kept out of its action list and the Mac's "actions ran" ping.
     public var isReadMark: Bool {

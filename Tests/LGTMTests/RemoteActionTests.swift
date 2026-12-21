@@ -93,6 +93,18 @@ struct RemoteActionExecutorTests {
         #expect(performer.performed.isEmpty && unknown.performed.isEmpty)
     }
 
+    @Test func thePhoneNamesQuickActionsAsTheMacDoes() {
+        for action in RemotePublisher.phoneQuickActions + [.deploy] {
+            #expect(RemoteAction.quickActionTitles[action.rawValue] == action.title)
+        }
+    }
+
+    @Test func deployNamesWhatBlocksIt() {
+        #expect(AppActionPerformer.notDeployable(ReviewWork(approved: true)) == nil)
+        #expect(AppActionPerformer.notDeployable(ReviewWork(ciFailing: true, approved: true)) == "CI is failing")
+        #expect(AppActionPerformer.notDeployable(ReviewWork(approved: false))?.contains("approved") == true)
+    }
+
     @Test func aDeployIsRefusedWhenTheBranchMovedLikeAMerge() async throws {
         let performer = RecordingPerformer(head: "fff0000aaa")
         let executor = RemoteActionExecutor(log: RemoteActionLog(db: try TestDatabase.make()), performer: performer)
