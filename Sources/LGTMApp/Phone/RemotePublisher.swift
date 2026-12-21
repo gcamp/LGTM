@@ -190,15 +190,36 @@ final class RemotePublisher {
 
     // MARK: - Index
 
+    /// Inbox threads the index lists when few are unread.
+    nonisolated static let inboxLimit = 30
+    /// Unread threads it lists at most, so a flooded inbox can't bloat the index.
+    nonisolated static let unreadInboxLimit = 100
+
+    /// What each row shows the sidebar's filter and tail, worked out once per index.
+    private struct RowState {
+        var statuses: [ReviewTarget: Set<SidebarStatus>]
+        var needsUser: Set<ReviewTarget>
+        var notified: Set<ReviewTarget>
+        var attention: Set<ReviewTarget>
+    }
+
     func index(documents: [String: DocumentRef], now: Date = .now) -> RemoteIndex {
         let sidebar = store.sidebar
+        // The same inputs the sidebar filters and folds its rows with.
+        let notified = store.inboxFolding.unreadRows
+        let statuses = hub.sidebarStatuses(sidebar, quickActions: quickActions, snoozed: store.snoozedTargets, unread: notified)
+        let rows = RowState(
+            statuses: statuses, needsUser: hub.needsUser(statuses, quickActions: quickActions).union(notified), notified: notified,
+            attention: Set(store.attentionTargets))
         var sections = sidebar.groups.map { group in
-            RemoteIndex.Section(title: group.project.name, items: group.items.map { item(for: $0, documents: documents) })
+            RemoteIndex.Section(title: group.project.name, items: group.items.map { item(for: $0, rows: rows, documents: documents) })
         }
         if !sidebar.loose.isEmpty {
-            sections.append(RemoteIndex.Section(title: "Reviews", items: sidebar.loose.map { item(for: $0, documents: documents) }))
+            sections.append(RemoteIndex.Section(
+                title: "Reviews", items: sidebar.loose.map { item(for: $0, rows: rows, documents: documents) }))
         }
-        let inbox = store.inboxList.prefix(30).map { thread in
+        let replies = hub.unreadReplyInbox(store.inboxList)
+        let inbox = Self.publishedInbox(store.inboxList, unread: replies.union(store.unreadInbox.map(\.id))).map { thread in
             let review = InboxSubject(thread).reviewTarget
             let key = review?.storageKey
             var target: RemoteTarget?
@@ -206,31 +227,53 @@ final class RemotePublisher {
             return RemoteIndex.InboxEntry(
                 id: thread.id, title: thread.title, subtitle: "\(thread.location) · \(thread.reasonLabel)", unread: thread.unread,
                 url: thread.url, updatedAt: thread.updatedAt, reviewKey: key.flatMap { documents[$0] != nil ? $0 : nil },
-                target: target)
+                target: target, unreadReplies: review.map(store.replyStore.unreadCount) ?? 0)
         }
-        return RemoteIndex(generatedAt: now, macName: PhonePairingStore.macName, sections: sections, inbox: Array(inbox))
+        return RemoteIndex(generatedAt: now, macName: PhonePairingStore.macName, sections: sections, inbox: inbox)
     }
 
-    private func item(for item: ProjectItem, documents: [String: DocumentRef]) -> RemoteIndex.Item {
+    /// The unread threads, so the phone's Unread filter misses none, and read ones up to `inboxLimit`, in inbox order.
+    nonisolated static func publishedInbox<Thread: Identifiable>(_ threads: [Thread], unread: Set<Thread.ID>) -> [Thread] {
+        var unreadRoom = unreadInboxLimit
+        var readRoom = max(0, inboxLimit - min(unread.count, unreadInboxLimit))
+        return threads.filter { thread in
+            if unread.contains(thread.id) {
+                unreadRoom -= 1
+                return unreadRoom >= 0
+            }
+            readRoom -= 1
+            return readRoom >= 0
+        }
+    }
+
+    private func item(for item: ProjectItem, rows: RowState, documents: [String: DocumentRef]) -> RemoteIndex.Item {
         let target = item.target
         let key = target.storageKey
         let snooze = store.snooze(for: target)
+        let statuses = rows.statuses[target] ?? []
+        var result: RemoteIndex.Item
         switch item {
         case .trial(let trial):
-            return RemoteIndex.Item(
+            result = RemoteIndex.Item(
                 key: key, target: .trial(trial.id), title: trial.title,
                 subtitle: "\(URL(fileURLWithPath: trial.repoPath).lastPathComponent) · \(trial.branch)",
-                status: status(of: target, pullRequest: nil), needsAttention: store.attentionTargets.contains(target),
+                status: status(of: target, pullRequest: nil), needsAttention: rows.attention.contains(target),
                 isSnoozed: snooze != nil, snoozedUntil: snooze?.until, headSha: head(of: target, pullRequest: nil),
                 url: nil, updatedAt: trial.createdAt, document: documents[key], can: abilities(for: target))
         case .pullRequest(let pr):
-            return RemoteIndex.Item(
+            result = RemoteIndex.Item(
                 key: key, target: .pullRequest(repo: pr.repo, number: pr.number), title: pr.title,
                 subtitle: "\(pr.repo)#\(pr.number)", status: status(of: target, pullRequest: pr),
-                needsAttention: store.attentionTargets.contains(target), isSnoozed: snooze != nil, snoozedUntil: snooze?.until,
+                needsAttention: rows.attention.contains(target), isSnoozed: snooze != nil, snoozedUntil: snooze?.until,
                 headSha: head(of: target, pullRequest: pr), url: pr.url, updatedAt: pr.updatedAt, document: documents[key],
                 can: abilities(for: target))
         }
+        result.statuses = statuses
+        result.unreadReplies = store.replyStore.unreadCount(for: target)
+        result.notified = rows.notified.contains(target)
+        result.backFromSnooze = store.isBackFromSnooze(target)
+        result.isWaiting = SidebarTail.isFolded(statuses, needsUser: rows.needsUser.contains(target))
+        return result
     }
 
     /// The diff the phone will see is the one the Mac loaded; before that, the head the poll reported.

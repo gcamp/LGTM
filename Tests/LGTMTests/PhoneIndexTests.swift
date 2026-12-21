@@ -1,0 +1,83 @@
+import Foundation
+import Testing
+import LGTMSync
+@testable import LGTMApp
+
+struct PhoneIndexTests {
+    private static let date = Date(timeIntervalSince1970: 1_800_000_000)
+
+    private static func row(_ number: Int, _ statuses: Set<SidebarStatus>, notified: Bool = false) -> RemoteIndex.Item {
+        RemoteIndex.Item(
+            key: "r\(number)", target: .pullRequest(repo: "o/r", number: number), title: "PR \(number)", subtitle: "o/r#\(number)",
+            status: nil, needsAttention: false, headSha: nil, url: nil, updatedAt: date, statuses: statuses, notified: notified)
+    }
+
+    private static func thread(_ id: String, unread: Bool, replies: Int = 0) -> RemoteIndex.InboxEntry {
+        RemoteIndex.InboxEntry(
+            id: id, title: id, subtitle: "o/r · Mention", unread: unread, url: nil, updatedAt: date, reviewKey: nil, unreadReplies: replies)
+    }
+
+    private static let index = RemoteIndex(
+        generatedAt: date, macName: "Mac",
+        sections: [
+            .init(title: "A", items: [row(1, [.ciFailing]), row(2, [.awaitingReview], notified: true), row(3, [.unread, .myTurn])]),
+            .init(title: "B", items: [row(4, [.snoozed])]),
+        ],
+        inbox: [thread("read", unread: false), thread("unread", unread: true), thread("replied", unread: false, replies: 2)])
+
+    @Test func anOlderMacsIndexReadsWithNoStatusesOrUnreadReplies() throws {
+        let json = """
+            {"generatedAt": 0, "macName": "Mac", "sections": [{"title": "A", "items": [{"key": "k",
+              "target": {"trial": {"_0": "t"}}, "title": "T", "subtitle": "s", "needsAttention": true, "isSnoozed": false,
+              "updatedAt": 0, "can": {"approve": false, "merge": false, "autoMerge": false, "sendToGitHub": false, "quickActions": []}}]}],
+             "inbox": [{"id": "1", "title": "T", "subtitle": "s", "unread": true, "updatedAt": 0}]}
+            """
+        let index = try JSONDecoder().decode(RemoteIndex.self, from: Data(json.utf8))
+        let item = try #require(index.item(key: "k"))
+        #expect(item.statuses.isEmpty && item.unreadReplies == 0 && !item.notified && !item.isWaiting && !item.backFromSnooze)
+        #expect(index.inbox[0].unreadReplies == 0 && index.inbox[0].isUnread)
+    }
+
+    @Test func statusesRoundTripAndUnknownOnesAreSkipped() throws {
+        var item = Self.row(1, [.unread, .claudeReplied])
+        item.unreadReplies = 2
+        item.isWaiting = true
+        let decoded = try JSONDecoder().decode(RemoteIndex.Item.self, from: JSONEncoder().encode(item))
+        #expect(decoded == item && decoded.isUnread)
+        item.statusNames.append("fromANewerMac")
+        let newer = try JSONDecoder().decode(RemoteIndex.Item.self, from: JSONEncoder().encode(item))
+        #expect(newer.statuses == [.unread, .claudeReplied])
+    }
+
+    @Test func aFilterKeepsMatchingAndNotifiedRowsAndDropsEmptySections() {
+        let needsMe = Self.index.filtered(by: SidebarStatus.needsMe)
+        #expect(needsMe.sections.map(\.title) == ["A"])
+        #expect(needsMe.sections[0].items.map(\.key) == ["r1", "r2", "r3"])
+        // Only Unread narrows the inbox, keeping threads with unread replies from Claude.
+        #expect(needsMe.inbox.count == 3)
+        let unread = Self.index.filtered(by: [.unread])
+        #expect(unread.sections[0].items.map(\.key) == ["r2", "r3"])
+        #expect(unread.inbox.map(\.id) == ["unread", "replied"])
+        #expect(Self.index.filtered(by: []) == Self.index)
+    }
+
+    @Test func countsRowsAndUnreadThreads() {
+        #expect(Self.index.count(matching: [.unread]) == 3)
+        #expect(Self.index.count(matching: [.snoozed]) == 1)
+        #expect(Self.index.count(matching: SidebarStatus.needsMe) == 2)
+    }
+
+    private struct Thread: Identifiable, Equatable {
+        var id: Int
+    }
+
+    @Test func theIndexListsEveryUnreadThreadAndFillsUpWithReadOnes() {
+        let threads = (0..<200).map(Thread.init)
+        let few = RemotePublisher.publishedInbox(threads, unread: [150, 3])
+        #expect(few.count == RemotePublisher.inboxLimit && few.contains(Thread(id: 150)))
+        #expect(few.map(\.id) == few.map(\.id).sorted())
+        let many = RemotePublisher.publishedInbox(threads, unread: Set(40..<190))
+        #expect(many.count == RemotePublisher.unreadInboxLimit)
+        #expect(many.first?.id == 40 && many.last?.id == 139)
+    }
+}

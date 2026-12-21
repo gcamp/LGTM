@@ -87,12 +87,29 @@ public struct RemoteIndex: Codable, Hashable, Sendable {
         public var updatedAt: Date
         public var document: DocumentRef?
         public var can: Abilities
+        /// The Mac sidebar's statuses for the row, by `SidebarStatus` raw value; a name this build doesn't know is skipped.
+        public var statusNames: [String]
+        /// Claude replies the user hasn't read on the Mac.
+        public var unreadReplies: Int
+        /// An unread GitHub notification is about it, which no filter hides on the Mac.
+        public var notified: Bool
+        /// It woke from a snooze and the user hasn't looked at it since.
+        public var backFromSnooze: Bool
+        /// Folded into the Mac's "waiting on others" tail: a reviewer or Claude has the next move.
+        public var isWaiting: Bool
         public var id: String { key }
+
+        public var statuses: Set<SidebarStatus> {
+            get { Set(statusNames.compactMap(SidebarStatus.init(rawValue:))) }
+            set { statusNames = Self.names(newValue) }
+        }
+        public var isUnread: Bool { statuses.contains(.unread) }
 
         public init(
             key: String, target: RemoteTarget, title: String, subtitle: String, status: String?, needsAttention: Bool,
             isSnoozed: Bool = false, snoozedUntil: Date? = nil, headSha: String?, url: URL?, updatedAt: Date,
-            document: DocumentRef? = nil, can: Abilities = Abilities()
+            document: DocumentRef? = nil, can: Abilities = Abilities(), statuses: Set<SidebarStatus> = [], unreadReplies: Int = 0,
+            notified: Bool = false, backFromSnooze: Bool = false, isWaiting: Bool = false
         ) {
             self.key = key
             self.target = target
@@ -107,6 +124,43 @@ public struct RemoteIndex: Codable, Hashable, Sendable {
             self.updatedAt = updatedAt
             self.document = document
             self.can = can
+            statusNames = Self.names(statuses)
+            self.unreadReplies = unreadReplies
+            self.notified = notified
+            self.backFromSnooze = backFromSnooze
+            self.isWaiting = isWaiting
+        }
+
+        private static func names(_ statuses: Set<SidebarStatus>) -> [String] {
+            SidebarStatus.allCases.filter(statuses.contains).map(\.rawValue)
+        }
+
+        private enum CodingKeys: String, CodingKey {
+            case key, target, title, subtitle, status, needsAttention, snoozedUntil, isSnoozed, headSha, url, updatedAt, document, can
+            case statusNames = "statuses", unreadReplies, notified, backFromSnooze, isWaiting
+        }
+
+        /// An older Mac's index has none of the unread and status fields; they read as empty.
+        public init(from decoder: Decoder) throws {
+            let container = try decoder.container(keyedBy: CodingKeys.self)
+            key = try container.decode(String.self, forKey: .key)
+            target = try container.decode(RemoteTarget.self, forKey: .target)
+            title = try container.decode(String.self, forKey: .title)
+            subtitle = try container.decode(String.self, forKey: .subtitle)
+            status = try container.decodeIfPresent(String.self, forKey: .status)
+            needsAttention = try container.decode(Bool.self, forKey: .needsAttention)
+            snoozedUntil = try container.decodeIfPresent(Date.self, forKey: .snoozedUntil)
+            isSnoozed = try container.decode(Bool.self, forKey: .isSnoozed)
+            headSha = try container.decodeIfPresent(String.self, forKey: .headSha)
+            url = try container.decodeIfPresent(URL.self, forKey: .url)
+            updatedAt = try container.decode(Date.self, forKey: .updatedAt)
+            document = try container.decodeIfPresent(DocumentRef.self, forKey: .document)
+            can = try container.decode(Abilities.self, forKey: .can)
+            statusNames = try container.decodeIfPresent([String].self, forKey: .statusNames) ?? []
+            unreadReplies = try container.decodeIfPresent(Int.self, forKey: .unreadReplies) ?? 0
+            notified = try container.decodeIfPresent(Bool.self, forKey: .notified) ?? false
+            backFromSnooze = try container.decodeIfPresent(Bool.self, forKey: .backFromSnooze) ?? false
+            isWaiting = try container.decodeIfPresent(Bool.self, forKey: .isWaiting) ?? false
         }
     }
 
@@ -120,10 +174,15 @@ public struct RemoteIndex: Codable, Hashable, Sendable {
         public var updatedAt: Date
         public var reviewKey: String?   // the review it opens, when the Mac published one
         public var target: RemoteTarget?    // the PR it is about, for actions taken on that review
+        /// Claude replies on its PR the user hasn't read, which keep a read thread in the Mac's Unread filter.
+        public var unreadReplies: Int
+
+        /// What the Unread filter keeps: an unread notification, or unread replies from Claude.
+        public var isUnread: Bool { unread || unreadReplies > 0 }
 
         public init(
             id: String, title: String, subtitle: String, unread: Bool, url: URL?, updatedAt: Date, reviewKey: String?,
-            target: RemoteTarget? = nil
+            target: RemoteTarget? = nil, unreadReplies: Int = 0
         ) {
             self.id = id
             self.title = title
@@ -133,6 +192,24 @@ public struct RemoteIndex: Codable, Hashable, Sendable {
             self.updatedAt = updatedAt
             self.reviewKey = reviewKey
             self.target = target
+            self.unreadReplies = unreadReplies
+        }
+
+        private enum CodingKeys: String, CodingKey {
+            case id, title, subtitle, unread, url, updatedAt, reviewKey, target, unreadReplies
+        }
+
+        public init(from decoder: Decoder) throws {
+            let container = try decoder.container(keyedBy: CodingKeys.self)
+            id = try container.decode(String.self, forKey: .id)
+            title = try container.decode(String.self, forKey: .title)
+            subtitle = try container.decode(String.self, forKey: .subtitle)
+            unread = try container.decode(Bool.self, forKey: .unread)
+            url = try container.decodeIfPresent(URL.self, forKey: .url)
+            updatedAt = try container.decode(Date.self, forKey: .updatedAt)
+            reviewKey = try container.decodeIfPresent(String.self, forKey: .reviewKey)
+            target = try container.decodeIfPresent(RemoteTarget.self, forKey: .target)
+            unreadReplies = try container.decodeIfPresent(Int.self, forKey: .unreadReplies) ?? 0
         }
     }
 
@@ -155,6 +232,26 @@ public struct RemoteIndex: Codable, Hashable, Sendable {
     /// The inbox thread that opens the review `key`, for reviews that have no row of their own.
     public func inboxEntry(reviewKey key: String) -> InboxEntry? {
         inbox.first { $0.reviewKey == key }
+    }
+
+    /// What a status filter leaves, as the Mac's sidebar filters: rows with any of `statuses` or an unread notification,
+    /// without the sections left empty; of the statuses only Unread narrows the inbox. Empty keeps everything.
+    public func filtered(by statuses: Set<SidebarStatus>) -> RemoteIndex {
+        guard !statuses.isEmpty else { return self }
+        var index = self
+        index.sections = sections.compactMap { section in
+            var section = section
+            section.items = section.items.filter { $0.notified || !$0.statuses.isDisjoint(with: statuses) }
+            return section.items.isEmpty ? nil : section
+        }
+        if statuses.contains(.unread) { index.inbox = inbox.filter(\.isUnread) }
+        return index
+    }
+
+    /// How many rows `statuses` keeps, counting the unread inbox threads under Unread as the Mac's filter bar does.
+    public func count(matching statuses: Set<SidebarStatus>) -> Int {
+        let rows = sections.lazy.flatMap(\.items).count { !$0.statuses.isDisjoint(with: statuses) }
+        return rows + (statuses.contains(.unread) ? inbox.count(where: \.isUnread) : 0)
     }
 }
 

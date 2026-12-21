@@ -1,0 +1,29 @@
+import Foundation
+
+/// A status the sidebar can filter reviews and PRs by. Shared so the phone filters its copy of the list the same way.
+public enum SidebarStatus: String, CaseIterable, Hashable, Sendable {
+    case unread, notReviewed, waitingOnClaude, claudeReplied, newCommits, quickActionRunning, draft, ciFailing, changesRequested, handled,
+         awaitingReview, myTurn, readyToMerge, snoozed
+
+    public var title: String {
+        switch self {
+        case .unread: "Unread"
+        case .notReviewed: "Not Reviewed"
+        case .waitingOnClaude: "Waiting on Claude"
+        case .claudeReplied: "Claude Replied"
+        case .newCommits: "New Commits"
+        case .quickActionRunning: "Quick Action Running"
+        case .draft: "Draft"
+        case .ciFailing: "CI Failing"
+        case .changesRequested: "Changes Requested"
+        case .handled: "Handled"
+        case .awaitingReview: "Awaiting Review"
+        case .myTurn: "My Turn"
+        case .readyToMerge: "Ready to Merge"
+        case .snoozed: "Snoozed"
+        }
+    }
+
+    /// The Needs Me preset: reviews to do and PRs waiting on the user.
+    public static let needsMe: Set<SidebarStatus> = [.notReviewed, .claudeReplied, .newCommits, .ciFailing, .changesRequested, .myTurn, .readyToMerge]
+}

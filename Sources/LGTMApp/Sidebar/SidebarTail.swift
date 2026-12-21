@@ -23,13 +23,17 @@ struct SidebarTail: Equatable {
             return
         }
         for item in items {
-            let itemStatuses = statuses[item.target] ?? []
-            if itemStatuses.contains(.snoozed) || (!needsUser.contains(item.target) && Self.isWaiting(itemStatuses)) {
+            if Self.isFolded(statuses[item.target] ?? [], needsUser: needsUser.contains(item.target)) {
                 waiting.append(item)
             } else {
                 actionable.append(item)
             }
         }
+    }
+
+    /// Whether an item with `statuses` goes in the tail when nothing filters the group.
+    static func isFolded(_ statuses: Set<SidebarStatus>, needsUser: Bool) -> Bool {
+        statuses.contains(.snoozed) || (!needsUser && isWaiting(statuses))
     }
 
     /// Every waiting item when expanded; collapsed, only the selected ones, so the selection never disappears.

@@ -1,32 +1,6 @@
 import SwiftUI
 
-/// A status the sidebar can filter reviews and PRs by.
-enum SidebarStatus: String, CaseIterable, Hashable {
-    case unread, notReviewed, waitingOnClaude, claudeReplied, newCommits, quickActionRunning, draft, ciFailing, changesRequested, handled,
-         awaitingReview, myTurn, readyToMerge, snoozed
-
-    var title: String {
-        switch self {
-        case .unread: "Unread"
-        case .notReviewed: "Not Reviewed"
-        case .waitingOnClaude: "Waiting on Claude"
-        case .claudeReplied: "Claude Replied"
-        case .newCommits: "New Commits"
-        case .quickActionRunning: "Quick Action Running"
-        case .draft: "Draft"
-        case .ciFailing: "CI Failing"
-        case .changesRequested: "Changes Requested"
-        case .handled: "Handled"
-        case .awaitingReview: "Awaiting Review"
-        case .myTurn: "My Turn"
-        case .readyToMerge: "Ready to Merge"
-        case .snoozed: "Snoozed"
-        }
-    }
-
-    /// The Needs Me preset: reviews to do and PRs waiting on the user.
-    static let needsMe: Set<SidebarStatus> = [.notReviewed, .claudeReplied, .newCommits, .ciFailing, .changesRequested, .myTurn, .readyToMerge]
-
+extension SidebarStatus {
     /// Every status an item has; a draft PR carries both `.draft` and its review status. A snoozed item is only snoozed,
     /// and `.unread` (a GitHub notification or Claude reply) goes with any of them.
     static func of(

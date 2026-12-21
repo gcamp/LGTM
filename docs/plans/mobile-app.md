@@ -88,7 +88,8 @@ After living with it a couple of weeks: decide on the $99 account, which would a
 
 ## Settled while building
 
-- **What gets published**: the index lists every sidebar row and the newest 30 inbox threads. Review documents go
+- **What gets published**: the index lists every sidebar row, with the statuses and unread state the sidebar filters
+  and folds it by, and the inbox's unread threads (100 at most) topped up with read ones to 30. Review documents go
   for the unsnoozed sidebar rows, those needing the user first, then the unread inbox's PRs, 250 at most. A patch over
   5 MB is left out; the conversation still goes. A review the user hasn't opened on the Mac is loaded only to upload it,
   then dropped; it reloads when its head, conversation, replies or draft change.

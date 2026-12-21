@@ -1,18 +1,20 @@
 import LGTMSync
 import SwiftUI
 
-/// The home screen: the Mac's sidebar, grouped the same way, then its inbox.
+/// The home screen: the Mac's sidebar, grouped the same way, then its inbox, narrowed by the status filter.
 struct IndexView: View {
     @Environment(PhoneModel.self) private var model
     @State private var confirmingUnpair = false
+    @AppStorage(ListFilter.storageKey) private var filter = ListFilter.all
 
     var body: some View {
         @Bindable var model = model
         NavigationStack(path: $model.path) {
             List {
-                if let index = model.index {
+                if let full = model.index {
+                    let index = full.filtered(by: filter.statuses)
                     Section {
-                        freshness(index)
+                        freshness(full)
                     }
                     ForEach(index.sections) { section in
                         Section(section.title) {
@@ -27,12 +29,18 @@ struct IndexView: View {
                             ForEach(index.inbox) { entry in inboxRow(entry) }
                         }
                     }
+                    if index.sections.isEmpty && index.inbox.isEmpty {
+                        emptyFilter(full)
+                    }
                 } else if let error = model.refreshError {
                     ContentUnavailableView("Can't Reach the Relay", systemImage: "wifi.exclamationmark", description: Text(error))
                 } else {
                     ContentUnavailableView("Waiting for the Mac", systemImage: "laptopcomputer",
                         description: Text("Nothing published yet. Keep LGTM running on the Mac with this phone paired."))
                 }
+            }
+            .safeAreaBar(edge: .bottom) {
+                if let index = model.index { ListFilterBar(filter: $filter, index: index) }
             }
             .refreshable { await model.refresh() }
             .navigationTitle("LGTM")
@@ -68,6 +76,17 @@ struct IndexView: View {
         }
     }
 
+    private func emptyFilter(_ index: RemoteIndex) -> some View {
+        ContentUnavailableView {
+            Label(filter == .unread ? "All Read" : "Nothing Matches", systemImage: "line.3.horizontal.decrease.circle")
+        } description: {
+            Text(index.sections.isEmpty && index.inbox.isEmpty ? "The Mac has nothing listed." : "No review is \(filter.title).")
+        } actions: {
+            Button("Show All") { filter = .all }
+        }
+        .listRowBackground(Color.clear)
+    }
+
     @ViewBuilder private func swipeActions(_ item: RemoteIndex.Item) -> some View {
         if item.isSnoozed {
             Button("Unsnooze", systemImage: "bell") { model.queue(.unsnooze, on: item.key, title: item.title) }
@@ -98,13 +117,14 @@ struct IndexView: View {
     }
 }
 
+/// A review: blue dot while unread, accent while it needs the user, then what the Mac's row says about Claude and snoozes.
 struct ReviewRow: View {
     let item: RemoteIndex.Item
 
     var body: some View {
         HStack(alignment: .firstTextBaseline, spacing: 8) {
             Circle()
-                .fill(item.needsAttention ? Color.accentColor : .clear)
+                .fill(item.isUnread ? Color.blue : item.needsAttention ? Color.accentColor : .clear)
                 .frame(width: 8, height: 8)
             VStack(alignment: .leading, spacing: 3) {
                 Text(item.title).lineLimit(2)
@@ -115,6 +135,19 @@ struct ReviewRow: View {
                 .font(.caption)
                 .foregroundStyle(.secondary)
                 .lineLimit(1)
+                if item.unreadReplies > 0 || item.backFromSnooze {
+                    HStack(spacing: 10) {
+                        UnreadRepliesLabel(count: item.unreadReplies)
+                        if item.backFromSnooze {
+                            HStack(spacing: 4) {
+                                Circle().frame(width: 6, height: 6)
+                                Text("Back from snooze")
+                            }
+                            .foregroundStyle(.tint)
+                        }
+                    }
+                    .font(.caption)
+                }
             }
             Spacer(minLength: 0)
             if item.isSnoozed { Image(systemName: "moon.zzz").foregroundStyle(.secondary) }
@@ -129,12 +162,28 @@ struct InboxRow: View {
     var body: some View {
         HStack(alignment: .firstTextBaseline, spacing: 8) {
             Circle()
-                .fill(entry.unread ? Color.blue : .clear)
+                .fill(entry.isUnread ? Color.blue : .clear)
                 .frame(width: 8, height: 8)
             VStack(alignment: .leading, spacing: 3) {
                 Text(entry.title).lineLimit(2)
                 Text(entry.subtitle).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                UnreadRepliesLabel(count: entry.unreadReplies).font(.caption)
             }
+        }
+    }
+}
+
+/// Claude's replies not read on the Mac, as its sidebar shows them.
+struct UnreadRepliesLabel: View {
+    let count: Int
+
+    var body: some View {
+        if count > 0 {
+            HStack(spacing: 4) {
+                Image(systemName: "text.bubble.fill")
+                Text(count == 1 ? "1 new reply" : "\(count) new replies")
+            }
+            .foregroundStyle(.green)
         }
     }
 }
