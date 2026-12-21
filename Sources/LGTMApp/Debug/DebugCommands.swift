@@ -23,6 +23,7 @@ import Foundation
 /// - `inbox-shelf`: GitHub's notification bar forms on a thread page, and Done pressed with GitHub blocked
 /// - `phone-inbox`: the inbox threads the phone reads from the relay and the document each opens; run it from a copy
 ///   signed like the installed app, or the pairing key's Keychain prompt blocks it
+/// - `phone-pairing`: the current pairing's link, for a simulator's `LGTM_PAIRING`; signed like `phone-inbox`
 /// - `send:<cwd>:<text>`: delivers <text> live to the only Claude session in <cwd>
 /// - `deliver:<session id>:<cwd>:<text>`: delivers <text> as a review to that session goes (T3 thread, live, resumed or
 ///   new), then follows the run until it settles

@@ -12,6 +12,7 @@ enum InboxDebug {
         case "snapshot:inbox-actions": await snapshotActionsOnly(app)
         case "inbox-shelf": await dumpShelf(app)
         case "phone-inbox": await printPhoneInbox()
+        case "phone-pairing": print(PhonePairingStore.live.load()?.url.absoluteString ?? "not paired")
         default: return false
         }
         return true
