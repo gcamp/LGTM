@@ -163,23 +163,46 @@ struct ReviewScreen: View {
         }
     }
 
-    @ViewBuilder private var bottomBar: some View {
-        let recent = Array(model.actions(for: session.key).prefix(3))
-        if !recent.isEmpty || !session.pendingComments.isEmpty {
-            VStack(alignment: .leading, spacing: 6) {
-                ForEach(recent) { ActionRow(action: $0, showsReview: false) }
-                if !session.pendingComments.isEmpty {
-                    Button {
-                        composing = true
-                    } label: {
-                        Label(sendTitle, systemImage: "paperplane.fill").frame(maxWidth: .infinity)
+    /// What was queued here lately, and Send while comments wait, as a card floating over the page above the bar.
+    private var bottomBar: some View {
+        // Ticks so a finished action leaves the card once it is no longer recent.
+        TimelineView(.periodic(from: .now, by: 15)) { context in
+            let recent = Array(model.actions(for: session.key).filter { Self.isRecent($0, at: context.date) }.prefix(2))
+            if !recent.isEmpty || !session.pendingComments.isEmpty {
+                VStack(alignment: .leading, spacing: 10) {
+                    if !recent.isEmpty {
+                        Button {
+                            model.showsActivity = true
+                        } label: {
+                            VStack(alignment: .leading, spacing: 8) {
+                                ForEach(recent) { ActionRow(action: $0, showsReview: false) }
+                            }
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .contentShape(.rect)
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityHint("Shows every queued action")
                     }
-                    .buttonStyle(.borderedProminent)
+                    if !session.pendingComments.isEmpty {
+                        Button {
+                            composing = true
+                        } label: {
+                            Label(sendTitle, systemImage: "paperplane.fill").frame(maxWidth: .infinity)
+                        }
+                        .buttonStyle(.glassProminent)
+                    }
                 }
+                .padding(14)
+                .glassEffect(.regular, in: .rect(cornerRadius: 22))
+                .padding(.horizontal, 16)
+                .padding(.bottom, 8)
             }
-            .padding(12)
-            .background(.bar)
         }
+    }
+
+    /// Waiting on the Mac, or finished in the last two minutes.
+    private static func isRecent(_ action: QueuedAction, at now: Date) -> Bool {
+        !action.state.isFinished || now.timeIntervalSince(action.updatedAt) < 120
     }
 
     private var sendTitle: String {
