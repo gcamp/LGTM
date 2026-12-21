@@ -177,11 +177,24 @@ final class PhoneModel {
         index = index?.markingRead([key])
     }
 
-    /// The index with the reads the Mac hasn't published yet already applied.
+    /// The index with the reads and done marks the Mac hasn't published yet already applied.
     private func readIndex(_ pairing: Pairing) -> RemoteIndex? {
         guard let index = open(RemoteIndex.self, id: DocumentID.index, pairing: pairing) else { return nil }
         let pending = state.actions.filter { $0.action.isReadMark && !Self.reached($0, index) }
-        return index.markingRead(Set(pending.map(\.action.review)))
+        return withoutPendingDone(index.markingRead(Set(pending.map(\.action.review))))
+    }
+
+    /// Drops inbox threads marked done here until the Mac publishes an index without them, or the mark fails.
+    private func withoutPendingDone(_ index: RemoteIndex) -> RemoteIndex {
+        let done = Set(state.actions.compactMap { queued -> String? in
+            guard case .markDone(let thread) = queued.action.kind, queued.state != .failed, queued.state != .refused,
+                  !Self.reached(queued, index) else { return nil }
+            return thread
+        })
+        guard !done.isEmpty else { return index }
+        var index = index
+        index.inbox.removeAll { done.contains($0.id) }
+        return index
     }
 
     /// Drops read marks the published index already reflects.
@@ -200,6 +213,7 @@ final class PhoneModel {
     func markDone(_ entry: RemoteIndex.InboxEntry) {
         let action = RemoteAction(review: "", target: nil, headSha: nil, kind: .markDone(thread: entry.id))
         add(QueuedAction(action: action, reviewTitle: entry.title, state: .unsent, updatedAt: .now))
+        index = index.map(withoutPendingDone)
     }
 
     private func add(_ queued: QueuedAction) {
@@ -228,6 +242,8 @@ final class PhoneModel {
         }
         if !results.isEmpty {
             state.save()
+            // A failed done mark brings its thread back.
+            if let pairing { index = readIndex(pairing) }
             await refresh()
         }
     }
