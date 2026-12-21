@@ -40,29 +40,16 @@ struct ReviewScreen: View {
                     session.sendReview(overall: $0, toGitHub: $1)
                 }
             }
-            .confirmationDialog("Merge \(session.title)?", isPresented: $session.confirmingMerge, titleVisibility: .visible) {
-                Button("Merge") { session.queue(.merge(auto: false)) }
-            } message: {
-                Text("The Mac merges it with the repo's settings, only if the branch hasn't moved since this copy.")
-            }
-            .confirmationDialog("Deploy \(session.title)?", isPresented: $confirmingDeploy, titleVisibility: .visible) {
-                Button("Deploy") { session.queue(.quickAction("deploy")) }
-            } message: {
-                Text("Claude deploys this branch from the Mac and follows the rollout, only if the branch hasn't moved since this copy.")
-            }
-            .confirmationDialog("Enable auto-merge?", isPresented: $confirmingAutoMerge, titleVisibility: .visible) {
-                Button("Enable Auto-Merge") { session.queue(.merge(auto: true)) }
-            }
-            .confirmationDialog("Approve \(session.title)?", isPresented: $confirmingApprove, titleVisibility: .visible) {
-                Button("Approve") { session.queue(.approve(body: "")) }
-            } message: {
-                Text("The approval is pinned to the commit shown here.")
-            }
-            .confirmationDialog("Snooze until…", isPresented: $session.choosingSnooze, titleVisibility: .visible) {
-                ForEach(SnoozePreset.allCases) { preset in
-                    Button(preset.title(from: .now)) { session.queue(.snooze(until: preset.date(from: .now))) }
-                }
-            }
+            // The page asks too; these serve it only when the bar has no button for the dialog to point at.
+            .modifier(MergeDialog(session: session, isPresented: unanchored($session.confirmingMerge, while: !can.merge)))
+            .modifier(SnoozeDialog(session: session, isPresented: unanchored($session.choosingSnooze, while: session.item == nil)))
+    }
+
+    private var can: RemoteIndex.Abilities { session.item?.can ?? RemoteIndex.Abilities() }
+
+    /// `flag` while `condition` holds, so a dialog anchored on a bar button and this fallback never both show.
+    private func unanchored(_ flag: Binding<Bool>, while condition: Bool) -> Binding<Bool> {
+        Binding(get: { condition && flag.wrappedValue }, set: { flag.wrappedValue = $0 })
     }
 
     @ToolbarContentBuilder private var toolbar: some ToolbarContent {
@@ -82,7 +69,6 @@ struct ReviewScreen: View {
 
     /// The everyday actions, at thumb's reach; the rest stay in the menu.
     @ToolbarContentBuilder private var actionBar: some ToolbarContent {
-        let can = session.item?.can ?? RemoteIndex.Abilities()
         if let entry = model.index?.inboxEntry(reviewKey: session.key) {
             ToolbarItem(placement: .bottomBar) {
                 Button("Done", systemImage: "checkmark") { markDone(entry) }
@@ -97,26 +83,43 @@ struct ReviewScreen: View {
         if session.item?.isSnoozed == true {
             ToolbarItem(placement: .bottomBar) { Button("Unsnooze", systemImage: "bell") { session.queue(.unsnooze) } }
         } else if session.item != nil {
-            ToolbarItem(placement: .bottomBar) { Button("Snooze", systemImage: "moon.zzz") { session.choosingSnooze = true } }
+            ToolbarItem(placement: .bottomBar) {
+                Button("Snooze", systemImage: "moon.zzz") { session.choosingSnooze = true }
+                    .modifier(SnoozeDialog(session: session, isPresented: $session.choosingSnooze))
+            }
         }
         ToolbarSpacer(.flexible, placement: .bottomBar)
         if can.deploy {
             ToolbarItem(placement: .bottomBar) {
                 Button("Deploy") { confirmingDeploy = true }
+                    .confirmationDialog("Deploy \(session.title)?", isPresented: $confirmingDeploy, titleVisibility: .visible) {
+                        Button("Deploy") { session.queue(.quickAction("deploy")) }
+                    } message: {
+                        Text("Claude deploys this branch from the Mac and follows the rollout, only if the branch hasn't moved since this copy.")
+                    }
             }
         }
         if can.approve {
             ToolbarItem(placement: .bottomBar) {
-                if can.merge {
-                    Button("Approve") { confirmingApprove = true }
-                } else {
-                    Button("Approve") { confirmingApprove = true }.buttonStyle(.borderedProminent)
+                Group {
+                    if can.merge {
+                        Button("Approve") { confirmingApprove = true }
+                    } else {
+                        Button("Approve") { confirmingApprove = true }.buttonStyle(.borderedProminent)
+                    }
+                }
+                .confirmationDialog("Approve \(session.title)?", isPresented: $confirmingApprove, titleVisibility: .visible) {
+                    Button("Approve") { session.queue(.approve(body: "")) }
+                } message: {
+                    Text("The approval is pinned to the commit shown here.")
                 }
             }
         }
         if can.merge {
             ToolbarItem(placement: .bottomBar) {
-                Button("Merge") { session.confirmingMerge = true }.buttonStyle(.borderedProminent)
+                Button("Merge") { session.confirmingMerge = true }
+                    .buttonStyle(.borderedProminent)
+                    .modifier(MergeDialog(session: session, isPresented: $session.confirmingMerge))
             }
         }
     }
@@ -138,13 +141,11 @@ struct ReviewScreen: View {
     private var githubURL: URL? { session.item?.url ?? model.index?.inboxEntry(reviewKey: session.key)?.url }
 
     private var hasMenu: Bool {
-        let can = session.item?.can ?? RemoteIndex.Abilities()
         return (can.merge && can.autoMerge) || !can.quickActions.isEmpty || githubURL != nil
     }
 
     private var actionsMenu: some View {
         Menu("Actions", systemImage: "ellipsis.circle") {
-            let can = session.item?.can ?? RemoteIndex.Abilities()
             if can.merge && can.autoMerge { Button("Enable Auto-Merge…", systemImage: "clock.arrow.circlepath") { confirmingAutoMerge = true } }
             if !can.quickActions.isEmpty {
                 Section("Quick Actions") {
@@ -156,6 +157,9 @@ struct ReviewScreen: View {
             if let url = githubURL {
                 Section { Link(destination: url) { Label("Open on GitHub", systemImage: "safari") } }
             }
+        }
+        .confirmationDialog("Enable auto-merge?", isPresented: $confirmingAutoMerge, titleVisibility: .visible) {
+            Button("Enable Auto-Merge") { session.queue(.merge(auto: true)) }
         }
     }
 
@@ -181,6 +185,33 @@ struct ReviewScreen: View {
     private var sendTitle: String {
         let count = session.pendingComments.count
         return count == 1 ? "Send 1 Comment" : "Send \(count) Comments"
+    }
+}
+
+/// Confirms a merge; on the Merge button, so on iOS 27 its popover points at it.
+struct MergeDialog: ViewModifier {
+    let session: ReviewSession
+    @Binding var isPresented: Bool
+
+    func body(content: Content) -> some View {
+        content.confirmationDialog("Merge \(session.title)?", isPresented: $isPresented, titleVisibility: .visible) {
+            Button("Merge") { session.queue(.merge(auto: false)) }
+        } message: {
+            Text("The Mac merges it with the repo's settings, only if the branch hasn't moved since this copy.")
+        }
+    }
+}
+
+struct SnoozeDialog: ViewModifier {
+    let session: ReviewSession
+    @Binding var isPresented: Bool
+
+    func body(content: Content) -> some View {
+        content.confirmationDialog("Snooze until…", isPresented: $isPresented, titleVisibility: .visible) {
+            ForEach(SnoozePreset.allCases) { preset in
+                Button(preset.title(from: .now)) { session.queue(.snooze(until: preset.date(from: .now))) }
+            }
+        }
     }
 }
 
