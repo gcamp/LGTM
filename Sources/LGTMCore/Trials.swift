@@ -173,13 +173,20 @@ public enum TrialRecords {
         return trial
     }
 
-    /// Changes a registered trial's title or body, as Claude does after a review.
+    /// Changes a registered trial's title, body or GitHub draft, as Claude does after a review.
     @discardableResult
-    public static func update(_ id: TrialID, title: String?, body: String?, in db: Database = .shared) throws -> LocalTrial {
+    public static func update(
+        _ id: TrialID, title: String?, body: String?, draftPRNumber: Int? = nil, draftPRRepo: String? = nil,
+        in db: Database = .shared
+    ) throws -> LocalTrial {
         let trial = try db.transaction {
             guard var trial = try record(id, in: db) else { throw TrialError.notFound(id) }
             if let title, !title.isEmpty { trial.title = title }
             if let body { trial.body = body }
+            if let draftPRNumber {
+                trial.draftPRNumber = draftPRNumber
+                trial.draftPRRepo = draftPRRepo ?? trial.draftPRRepo
+            }
             try insertOrUpdate(trial, in: db)
             return trial
         }

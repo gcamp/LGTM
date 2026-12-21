@@ -63,7 +63,7 @@ Whenever you work in a project (you joined one above, or a "Review from LGTM" me
 A message starting with "Review from LGTM" is the user's own review, sent from their LGTM app straight into this session (it shows up as a message from another session), pasted by them, or the first message of a background session LGTM started for the branch. Each line comment is `[c1] path:line`, the quoted diff lines, then the comment; a follow-up quotes the earlier comment it replies to.
 
 - Address every comment with **new commits** on the same branch. Never amend, rebase, squash or force-push.
-- For a local trial, don't push. If the change warrants it, update its title or body with `lgtm trial update <id> --title '…' --body-file -`.
+- For a local trial, don't push. If the change warrants it, update its title or body with `lgtm trial update <id> --title '…' --body-file -`; `--draft-pr <n>` links it to a GitHub draft the branch gained since.
 - For a GitHub PR, push the new commits with a plain `git push` and update the title/body with `gh pr edit` if warranted.
 - If the message names an LGTM project, read and update its notes as **Project notes** says.
 - Then answer **every** comment with the `lgtm reply` command the message names, one call per comment id. Answer questions directly even when no code changes; when you changed code, say what and list the commits. LGTM shows each answer under its comment:

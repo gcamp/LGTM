@@ -5,7 +5,7 @@ enum Help {
 
         Usage:
           lgtm trial register      Register the current branch as a trial for review
-          lgtm trial update <id>   Change a trial's title or body
+          lgtm trial update <id>   Change a trial's title, body or GitHub draft
           lgtm trial list          List registered trials
           lgtm trial delete <id>   Remove a trial from LGTM, e.g. after deleting its branch
           lgtm trial snooze <id>   Hide a trial until PRs or another trial merge, or until a date
@@ -51,9 +51,10 @@ enum Help {
         """
 
     static let trialUpdate = """
-        Usage: lgtm trial update <id> [--title <title>] [--body-file <path|-> | --body <text>]
+        Usage: lgtm trial update <id> [--title <title>] [--body-file <path|-> | --body <text>] [--draft-pr <n|owner/name#n>]
 
-        Changes the trial's title and/or body and prints it.
+        Changes the trial's title, body or linked GitHub draft and prints it.
+          --draft-pr <n|owner/name#n>  The GitHub draft this branch has, to link the trial to it
         """
 
     static let waits = """

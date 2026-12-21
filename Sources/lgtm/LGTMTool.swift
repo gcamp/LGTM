@@ -167,12 +167,16 @@ struct Tool {
 
     private func updateTrial(_ args: [String]) throws -> String {
         let command = "trial update"
-        let arguments = try Arguments(args, command: command, options: ["title", "body", "body-file"])
+        let arguments = try Arguments(args, command: command, options: ["title", "body", "body-file", "draft-pr"])
         let id = try arguments.operand("id", command: command)
         let title = arguments.value("title")
         let body = try body(arguments)
-        guard title != nil || body != nil else { throw UsageError("Nothing to update: pass --title, --body-file or --body") }
-        return try Self.json(TrialRecords.update(id, title: title, body: body, in: openDatabase()))
+        let draft = try arguments.value("draft-pr").map(Self.draftPR)
+        guard title != nil || body != nil || draft != nil else {
+            throw UsageError("Nothing to update: pass --title, --body-file, --body or --draft-pr")
+        }
+        return try Self.json(TrialRecords.update(
+            id, title: title, body: body, draftPRNumber: draft?.number, draftPRRepo: draft?.repo, in: openDatabase()))
     }
 
     /// Removes the record only; the app sees it go as it would a discard, logging it to History and waking snoozes on it.

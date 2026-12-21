@@ -104,6 +104,8 @@ struct ToolTests {
         _ = await run(["trial", "register", "--title", "T"])
         let updated = try decodeTrial(await run(["trial", "update", "myrepo-gcamp-fix", "--body", "New body"]))
         #expect(updated.title == "T" && updated.body == "New body")
+        let linked = try decodeTrial(await run(["trial", "update", "myrepo-gcamp-fix", "--draft-pr", "o/r#9"]))
+        #expect(linked.draftPRNumber == 9 && linked.draftPRRepo == "o/r" && linked.body == "New body")
         #expect(await run(["trial", "update", "myrepo-gcamp-fix"]).status == 2)
         #expect(await run(["trial", "update", "nope", "--title", "X"]).status == 1)
         let listed = try StateCoding.decoder().decode([LocalTrial].self, from: Data(await run(["trial", "list", "--session", "s1", "--loose"]).output.utf8))
