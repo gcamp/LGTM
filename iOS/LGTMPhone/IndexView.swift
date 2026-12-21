@@ -1,7 +1,7 @@
 import LGTMSync
 import SwiftUI
 
-/// The home screen: the Mac's sidebar, grouped the same way, then its inbox, narrowed by the status filter.
+/// The home screen: the Mac's inbox, then its sidebar grouped the same way, narrowed by the status filter.
 struct IndexView: View {
     @Environment(PhoneModel.self) private var model
     @State private var confirmingUnpair = false
@@ -20,17 +20,7 @@ struct IndexView: View {
                     Section {
                         freshness(full)
                     }
-                    ForEach(index.sections) { section in
-                        Section {
-                            if !collapsed.contains(section.id) { rows(section) }
-                        } header: {
-                            SectionHeader(
-                                title: section.title, count: section.actionable.count,
-                                ready: section.actionable.contains { $0.statuses.contains(.readyToMerge) },
-                                unread: section.items.contains(where: \.isUnread), isCollapsed: collapsed.contains(section.id)
-                            ) { toggle(section.id, in: $collapsedList) }
-                        }
-                    }
+                    // First, as in the Mac's sidebar, with a wider gap before the projects and PRs.
                     if !index.inbox.isEmpty {
                         Section {
                             if !collapsed.contains(Self.inboxKey) {
@@ -41,6 +31,18 @@ struct IndexView: View {
                                 title: "Inbox", count: index.inbox.count, ready: false,
                                 unread: index.inbox.contains(where: \.isUnread), isCollapsed: collapsed.contains(Self.inboxKey)
                             ) { toggle(Self.inboxKey, in: $collapsedList) }
+                        }
+                        .listSectionSpacing(40)
+                    }
+                    ForEach(index.sections) { section in
+                        Section {
+                            if !collapsed.contains(section.id) { rows(section) }
+                        } header: {
+                            SectionHeader(
+                                title: section.title, count: section.actionable.count,
+                                ready: section.actionable.contains { $0.statuses.contains(.readyToMerge) },
+                                unread: section.items.contains(where: \.isUnread), isCollapsed: collapsed.contains(section.id)
+                            ) { toggle(section.id, in: $collapsedList) }
                         }
                     }
                     if index.sections.isEmpty && index.inbox.isEmpty {
