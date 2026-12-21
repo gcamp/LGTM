@@ -228,13 +228,11 @@ struct ReviewRow: View {
                 .frame(width: 8, height: 8)
             VStack(alignment: .leading, spacing: 3) {
                 Text(item.title).lineLimit(2)
-                HStack(spacing: 6) {
-                    Text(item.subtitle)
-                    if let status = item.status { Text("· \(status)") }
-                }
-                .font(.caption)
-                .foregroundStyle(.secondary)
-                .lineLimit(1)
+                // One text, so a long repo wraps the status instead of cutting the PR number.
+                Text(item.status.map { "\(item.subtitle) · \($0)" } ?? item.subtitle)
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .lineLimit(2)
                 if item.unreadReplies > 0 || item.backFromSnooze {
                     HStack(spacing: 10) {
                         UnreadRepliesLabel(count: item.unreadReplies)
