@@ -73,9 +73,20 @@ final class AppActionPerformer: RemoteActionPerforming {
             return handled ? "Marked as handled." : "No longer marked as handled."
         case .quickAction(let raw):
             return try await startQuickAction(raw, on: target)
+        case .markRead:
+            return try markRead(target)
         case .markDone:
             return ""
         }
+    }
+
+    /// What showing the review in the window does: Claude's replies, its GitHub notifications and its snooze dot.
+    private func markRead(_ target: ReviewTarget) throws -> String {
+        try store.replyStore.markRead(target)
+        let unread = store.rowNotifications(target).filter(\.unread)
+        if !unread.isEmpty { inbox.markRead(unread) }
+        store.markSnoozeSeen(target)
+        return "Marked as read."
     }
 
     static func reviewTarget(_ target: RemoteTarget) -> ReviewTarget {

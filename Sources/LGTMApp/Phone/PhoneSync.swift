@@ -151,10 +151,10 @@ final class PhoneSync {
                 let pending = try await channel.pendingActions(wait: draining ? 0 : Self.longPoll)
                 actionsError = nil
                 failures = 0
-                let ran = await run(pending, on: channel)
+                let (ran, noted) = await run(pending, on: channel)
                 if ran > 0 { publishSoon() }
                 // Live actions run while the phone watches; ones that waited for the Mac to wake are worth a ping.
-                if draining, ran > 0 { PhoneAlerts.post(.queuedActionsRan(ran)) }
+                if draining, noted > 0 { PhoneAlerts.post(.queuedActionsRan(noted)) }
                 draining = false
             } catch {
                 guard !Task.isCancelled else { return }
@@ -165,9 +165,12 @@ final class PhoneSync {
         }
     }
 
-    /// Runs each in order and posts its result; returns how many ran for the first time.
-    private func run(_ pending: [(id: String, action: Result<RemoteAction, SealingError>)], on channel: SyncChannel) async -> Int {
+    /// Runs each in order and posts its result; returns how many ran for the first time, and of those the user's own.
+    private func run(
+        _ pending: [(id: String, action: Result<RemoteAction, SealingError>)], on channel: SyncChannel
+    ) async -> (ran: Int, noted: Int) {
         var ran = 0
+        var noted = 0
         for (id, opened) in pending {
             guard case .success(let action) = opened else {
                 // Not sealed with the key: never run, and answered so it leaves the queue.
@@ -177,9 +180,10 @@ final class PhoneSync {
             }
             let (result, ranNow) = await executor.run(action)
             if ranNow { ran += 1 }
+            if ranNow, !action.isReadMark { noted += 1 }
             // A result that fails to post leaves the action pending; the next read posts the remembered one.
             try? await channel.post(result)
         }
-        return ran
+        return (ran, noted)
     }
 }

@@ -34,6 +34,7 @@ final class ReviewSession {
     var hasConversation: Bool { review?.timeline != nil }
 
     func load() async {
+        model.markRead(key)
         isLoading = true
         defer { isLoading = false }
         do {

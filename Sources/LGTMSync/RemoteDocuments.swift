@@ -109,6 +109,14 @@ public struct RemoteIndex: Codable, Hashable, Sendable {
         }
         public var isUnread: Bool { statuses.contains(.unread) }
 
+        /// What opening it on the Mac clears: Claude's unread replies, its notifications and the back-from-snooze dot.
+        public mutating func markRead() {
+            unreadReplies = 0
+            notified = false
+            backFromSnooze = false
+            statuses.remove(.unread)
+        }
+
         public init(
             key: String, target: RemoteTarget, title: String, subtitle: String, status: String?, needsAttention: Bool,
             isSnoozed: Bool = false, snoozedUntil: Date? = nil, headSha: String?, url: URL?, updatedAt: Date,
@@ -236,6 +244,30 @@ public struct RemoteIndex: Codable, Hashable, Sendable {
     /// The inbox thread that opens the review `key`, for reviews that have no row of their own.
     public func inboxEntry(reviewKey key: String) -> InboxEntry? {
         inbox.first { $0.reviewKey == key }
+    }
+
+    /// Whether opening the review `key` would mark anything read: its row or an inbox thread that opens it.
+    public func hasUnread(key: String) -> Bool {
+        if let item = item(key: key), item.isUnread || item.unreadReplies > 0 || item.notified || item.backFromSnooze {
+            return true
+        }
+        return inbox.contains { $0.reviewKey == key && $0.isUnread }
+    }
+
+    /// The index as it will read once the Mac marks `keys` read, so the phone clears them before it hears back.
+    public func markingRead(_ keys: Set<String>) -> RemoteIndex {
+        guard !keys.isEmpty else { return self }
+        var index = self
+        for section in index.sections.indices {
+            for row in index.sections[section].items.indices where keys.contains(index.sections[section].items[row].key) {
+                index.sections[section].items[row].markRead()
+            }
+        }
+        for thread in index.inbox.indices where index.inbox[thread].reviewKey.map(keys.contains) == true {
+            index.inbox[thread].unread = false
+            index.inbox[thread].unreadReplies = 0
+        }
+        return index
     }
 
     /// What a status filter leaves, as the Mac's sidebar filters: rows with any of `statuses` or an unread notification,

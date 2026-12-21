@@ -68,6 +68,20 @@ struct PhoneIndexTests {
         #expect(section.actionable.map(\.key) == ["r6"] && section.waiting.map(\.key) == ["r5"])
     }
 
+    @Test func openingAReviewOnThePhoneClearsItsUnreadMarksAndThreads() throws {
+        var index = Self.index
+        index.sections[0].items[2].unreadReplies = 3
+        index.sections[0].items[2].backFromSnooze = true
+        index.inbox[1].reviewKey = "r3"
+        #expect(index.hasUnread(key: "r3") && index.hasUnread(key: "r2") && !index.hasUnread(key: "r1"))
+        let read = index.markingRead(["r3"])
+        let row = try #require(read.item(key: "r3"))
+        #expect(!row.isUnread && row.unreadReplies == 0 && !row.backFromSnooze && row.statuses == [.myTurn])
+        #expect(!read.inbox[1].isUnread && !read.hasUnread(key: "r3"))
+        // Other rows keep theirs.
+        #expect(read.hasUnread(key: "r2") && read.item(key: "r2") == index.item(key: "r2"))
+    }
+
     @Test func countsRowsAndUnreadThreads() {
         #expect(Self.index.count(matching: [.unread]) == 3)
         #expect(Self.index.count(matching: [.snoozed]) == 1)

@@ -43,6 +43,8 @@ public struct RemoteAction: Codable, Hashable, Sendable, Identifiable {
         case markDone(thread: String)
         /// A `QuickAction` raw value, e.g. "fixCI".
         case quickAction(String)
+        /// The phone opened the review: marks it read as opening it on the Mac does.
+        case markRead
     }
 
     public var id: UUID
@@ -91,7 +93,14 @@ public struct RemoteAction: Codable, Hashable, Sendable, Identifiable {
         case .setHandled(let handled): handled ? "Mark as handled" : "Unmark as handled"
         case .markDone: "Mark as done"
         case .quickAction(let action): action
+        case .markRead: "Mark as read"
         }
+    }
+
+    /// Bookkeeping the phone sends on its own, kept out of its action list and the Mac's "actions ran" ping.
+    public var isReadMark: Bool {
+        if case .markRead = kind { return true }
+        return false
     }
 }
 

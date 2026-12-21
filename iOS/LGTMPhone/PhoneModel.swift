@@ -21,18 +21,19 @@ final class PhoneModel {
 
     init() {
         pairing = PairingKeychain.load()
-        if let pairing { index = open(RemoteIndex.self, id: DocumentID.index, pairing: pairing) }
+        if let pairing { index = readIndex(pairing) }
     }
 
     private var channel: SyncChannel? { pairing.map { SyncChannel(pairing: $0) } }
 
-    var actions: [QueuedAction] { state.actions }
+    /// What the user queued, without the read marks opening a review sends.
+    var actions: [QueuedAction] { state.actions.filter { !$0.action.isReadMark } }
 
     func actions(for key: String) -> [QueuedAction] {
-        state.actions.filter { $0.action.review == key }
+        actions.filter { $0.action.review == key }
     }
 
-    var waitingCount: Int { state.actions.count { !$0.state.isFinished } }
+    var waitingCount: Int { actions.count { !$0.state.isFinished } }
 
     // MARK: - Pairing
 
@@ -113,7 +114,8 @@ final class PhoneModel {
         await refreshActions()
         do {
             if try await fetch(DocumentID.index, on: channel, knownHash: cache.hash(of: DocumentID.index)) || index == nil {
-                index = open(RemoteIndex.self, id: DocumentID.index, pairing: pairing)
+                index = readIndex(pairing)
+                forgetAppliedReads()
             }
             refreshError = nil
             lastRefreshed = .now
@@ -166,6 +168,32 @@ final class PhoneModel {
         let head = reviews[key]?.headSha ?? item?.headSha
         let action = RemoteAction(review: key, target: target, headSha: head, kind: kind)
         add(QueuedAction(action: action, reviewTitle: title, state: .unsent, updatedAt: .now))
+    }
+
+    /// Opening a review marks it read on the Mac, as opening it there does; the list clears it now.
+    func markRead(_ key: String) {
+        guard index?.hasUnread(key: key) == true else { return }
+        queue(.markRead, on: key, title: "")
+        index = index?.markingRead([key])
+    }
+
+    /// The index with the reads the Mac hasn't published yet already applied.
+    private func readIndex(_ pairing: Pairing) -> RemoteIndex? {
+        guard let index = open(RemoteIndex.self, id: DocumentID.index, pairing: pairing) else { return nil }
+        let pending = state.actions.filter { $0.action.isReadMark && !Self.reached($0, index) }
+        return index.markingRead(Set(pending.map(\.action.review)))
+    }
+
+    /// Drops read marks the published index already reflects.
+    private func forgetAppliedReads() {
+        guard let index else { return }
+        state.actions.removeAll { $0.action.isReadMark && Self.reached($0, index) }
+        state.save()
+    }
+
+    /// The Mac ran it before it wrote `index`, so the index shows it.
+    private static func reached(_ read: QueuedAction, _ index: RemoteIndex) -> Bool {
+        read.state.isFinished && read.updatedAt <= index.generatedAt
     }
 
     /// Marks an inbox thread done; it names no review.
