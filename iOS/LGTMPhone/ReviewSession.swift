@@ -38,7 +38,7 @@ final class ReviewSession {
         defer { isLoading = false }
         do {
             guard let review = try await model.loadReview(key) else {
-                loadError = "The Mac hasn't published this review. It sends the sidebar's reviews, up to 40."
+                loadError = "The Mac hasn't published this review. It sends the sidebar's reviews and unread inbox PRs, up to 250."
                 return
             }
             loadError = nil
