@@ -2,7 +2,7 @@ import AppKit
 import SwiftUI
 import WebKit
 
-/// `inbox`, `snapshot:inbox` and `inbox-shelf`. Read and done only print their `gh` commands.
+/// `inbox`, `snapshot:inbox`, `inbox-shelf` and `phone-inbox`. Read and done only print their `gh` commands.
 @MainActor
 enum InboxDebug {
     static func run(_ command: String, app: DebugApp) async -> Bool {
@@ -11,9 +11,25 @@ enum InboxDebug {
         case "snapshot:inbox": await snapshot(app)
         case "snapshot:inbox-actions": await snapshotActionsOnly(app)
         case "inbox-shelf": await dumpShelf(app)
+        case "phone-inbox": await printPhoneInbox()
         default: return false
         }
         return true
+    }
+
+    /// The inbox the phone reads from the relay right now, and which document each thread opens.
+    private static func printPhoneInbox() async {
+        guard let pairing = PhonePairingStore.live.load() else { return print("not paired") }
+        let channel = SyncChannel(pairing: pairing)
+        do {
+            guard let (index, _) = try await channel.document(RemoteIndex.self, id: DocumentID.index) else { return print("no index") }
+            print("index of \(index.generatedAt.formatted(date: .omitted, time: .standard)), \(index.inbox.count) threads")
+            for entry in index.inbox {
+                print("  \(entry.unread ? "●" : " ") \(entry.subtitle) · \(entry.title)\n    review: \(entry.reviewKey ?? "-")")
+            }
+        } catch {
+            print("error: \(error)")
+        }
     }
 
     /// The mapped inbox, a second poll, then the `gh` commands read and done would run.
