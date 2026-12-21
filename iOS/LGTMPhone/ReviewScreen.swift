@@ -286,7 +286,7 @@ struct UnreadReasons: View {
                 NotificationsLabel(reasons: notifications, showsAll: true)
                 UnreadRepliesLabel(count: replies)
                 if fromSnooze { BackFromSnoozeLabel() }
-                if let status { Label(status, systemImage: "circle.fill").labelStyle(.tight).foregroundStyle(.blue) }
+                if let status { Label(status, systemImage: "circle.fill").labelStyle(.tight).foregroundStyle(.tint) }
                 Spacer(minLength: 0)
             }
             .font(.subheadline)

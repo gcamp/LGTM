@@ -17,9 +17,6 @@ struct IndexView: View {
             List {
                 if let full = model.index {
                     let index = full.filtered(by: filter.statuses)
-                    Section {
-                        freshness(full)
-                    }
                     // First, as in the Mac's sidebar, with a wider gap before the projects and PRs.
                     if !index.inbox.isEmpty {
                         Section {
@@ -60,6 +57,8 @@ struct IndexView: View {
             }
             .refreshable { await model.refresh() }
             .navigationTitle("LGTM")
+            .toolbarTitleDisplayMode(.inlineLarge)
+            .navigationSubtitle(model.index.map(syncStatus) ?? Text(""))
             .navigationDestination(for: String.self) { key in ReviewScreen(key: key, model: model) }
             .toolbar {
                 ToolbarItem(placement: .primaryAction) {
@@ -82,14 +81,13 @@ struct IndexView: View {
         }
     }
 
-    private func freshness(_ index: RemoteIndex) -> some View {
-        VStack(alignment: .leading, spacing: 2) {
-            Text("\(index.macName), \(index.generatedAt.formatted(.relative(presentation: .named)))")
-                .font(.subheadline)
-            if let error = model.refreshError {
-                Text(error).font(.caption).foregroundStyle(.red)
-            }
+    /// Under the title: the Mac and how old its index is, ticking on its own, or why the relay can't be read.
+    private func syncStatus(_ index: RemoteIndex) -> Text {
+        if let error = model.refreshError {
+            return Text("\(Image(systemName: "exclamationmark.triangle.fill")) \(error)").foregroundStyle(.red)
         }
+        let age = Text(.currentDate, format: .reference(to: index.generatedAt, allowedFields: [.second, .minute, .hour, .day], maxFieldCount: 1))
+        return Text("\(index.macName) · \(age)")
     }
 
     /// As on the Mac, rows waiting on others fold into a tail at the end of the project; a filter shows its matches flat.
@@ -193,7 +191,10 @@ struct SectionHeader: View {
     var body: some View {
         Button(action: toggle) {
             HStack(spacing: 6) {
-                Text(title).lineLimit(1)
+                Text(title)
+                    .font(.title3.weight(.bold))
+                    .foregroundStyle(Color.primary)
+                    .lineLimit(1)
                 Spacer(minLength: 8)
                 HStack(spacing: 3) {
                     if unread {
@@ -220,7 +221,7 @@ struct SectionHeader: View {
     }
 
     private var badgeFill: Color {
-        unread ? .blue : ready ? .green : Color.secondary.opacity(0.2)
+        unread ? .accentColor : ready ? .green : Color.secondary.opacity(0.2)
     }
 }
 
@@ -229,10 +230,8 @@ struct ReviewRow: View {
     let item: RemoteIndex.Item
 
     var body: some View {
-        HStack(alignment: .firstTextBaseline, spacing: 8) {
-            Circle()
-                .fill(item.isUnread ? Color.blue : .clear)
-                .frame(width: 8, height: 8)
+        HStack(alignment: .top, spacing: 12) {
+            RowGlyph(glyph: item.glyph, unread: item.isUnread)
             VStack(alignment: .leading, spacing: 3) {
                 Text(item.title).lineLimit(2)
                 // One text, so a long repo wraps the status instead of cutting the PR number.
@@ -251,13 +250,6 @@ struct ReviewRow: View {
                 }
             }
             Spacer(minLength: 0)
-            if item.isSnoozed {
-                Image(systemName: "moon.zzz").foregroundStyle(.secondary)
-            } else if item.statuses.contains(.readyToMerge) {
-                // The Mac row's glyph, and what turns the project's badge green.
-                Image(systemName: "checkmark.circle.fill").foregroundStyle(.green)
-                    .accessibilityLabel("Ready to merge")
-            }
         }
         .opacity(item.isSnoozed ? 0.6 : 1)
     }
@@ -267,10 +259,8 @@ struct InboxRow: View {
     let entry: RemoteIndex.InboxEntry
 
     var body: some View {
-        HStack(alignment: .firstTextBaseline, spacing: 8) {
-            Circle()
-                .fill(entry.isUnread ? Color.blue : .clear)
-                .frame(width: 8, height: 8)
+        HStack(alignment: .top, spacing: 12) {
+            RowGlyph(glyph: entry.glyph, unread: entry.isUnread)
             VStack(alignment: .leading, spacing: 3) {
                 Text(entry.title).lineLimit(2)
                 Text(entry.subtitle).font(.caption).foregroundStyle(.secondary).lineLimit(1)
@@ -290,7 +280,7 @@ struct NotificationsLabel: View {
             Label(showsAll || reasons.count == 1 ? reasons.joined(separator: ", ") : "\(newest) +\(reasons.count - 1)",
                   systemImage: "bell.fill")
                 .labelStyle(.tight)
-                .foregroundStyle(.blue)
+                .foregroundStyle(.tint)
         }
     }
 }
