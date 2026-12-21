@@ -22,6 +22,9 @@ struct Sidebar: View {
     @State private var newName = ""
     @State private var deleting: Project?
     @FocusState private var searchFocused: Bool
+    /// The selection as of the last run loop turn. Rows kept for being selected stay until it catches up, so the List
+    /// never drops a row while it is still moving the selection off it: that left the dropped row drawn over its neighbor.
+    @State private var keptSelection: Set<SidebarSelection> = []
 
     var body: some View {
         let query = hub.sidebarQuery
@@ -32,14 +35,14 @@ struct Sidebar: View {
         // A search shows every match: nothing it finds stays folded away.
         let layout = SidebarLayout(
             full, statuses: statuses, needsUser: hub.needsUser(statuses, quickActions: quickActions), filter: filter,
-            selection: selection, collapsed: search.isActive ? [] : collapsed,
+            selection: kept, collapsed: search.isActive ? [] : collapsed,
             expandedTails: search.isActive ? Set(full.groups.map(\.id) + [SidebarLayout.looseKey]) : expandedTails,
             collapsedSections: search.isActive ? [] : collapsedSections, notified: notified)
         let sidebar = layout.shown
         let searchedInbox = store.inboxList.filter { !search.isActive || search.matches($0) }
         let replies = hub.unreadReplyInbox(store.inboxList)
         let unreadInbox = showsInbox ? searchedInbox.count { $0.unread || replies.contains($0.id) } : 0
-        let keepVisible = Set(selection.compactMap(Self.inboxId)).union(replies)
+        let keepVisible = Set(kept.compactMap(Self.inboxId)).union(replies)
         let inboxList = filter.inbox(searchedInbox, selected: keepVisible)
         let matchingSelection = filter.matching(selection, statuses: statuses, notified: notified, inbox: store.inboxList, replies: replies)
         List(selection: $selection) {
@@ -135,8 +138,9 @@ struct Sidebar: View {
                 SidebarFilterBar(filter: $filter, counts: SidebarStatusCounts(statuses.values, unreadInbox: unreadInbox))
             }
         }
-        .onChange(of: layout.reviewOrder(selection: selection), initial: true) { _, order in hub.sidebarOrder = order }
+        .onChange(of: layout.reviewOrder(selection: kept), initial: true) { _, order in hub.sidebarOrder = order }
         .sheet(item: snoozePromptBinding) { prompt in SnoozeSheet(prompt: prompt) }
+        .task(id: selection) { keptSelection = selection }
         .onChange(of: selection) { old, new in
             for case .review(let target) in old.union(new) { store.markSnoozeSeen(target) }
         }
@@ -166,16 +170,19 @@ struct Sidebar: View {
                 .padding(.leading, indent).tag(SidebarSelection.review(item.target))
         }
         let expanded = section.isTailExpanded
-        let hidden = tail.hiddenCount(expanded: expanded, selection: selection)
+        let hidden = tail.hiddenCount(expanded: expanded, selection: kept)
         if !tail.waiting.isEmpty && (expanded || hidden > 0) {
             WaitingTailToggle(count: expanded ? tail.waiting.count : hidden, expanded: expanded) { toggleTail(section.id) }
                 .padding(.leading, indent)
         }
-        ForEach(tail.shownWaiting(expanded: expanded, selection: selection)) { item in
+        ForEach(tail.shownWaiting(expanded: expanded, selection: kept)) { item in
             ItemRow(item: item, isSelected: selection.contains(.review(item.target)))
                 .padding(.leading, indent).tag(SidebarSelection.review(item.target))
         }
     }
+
+    /// The rows shown for being selected: the selection, and for one more turn what it just left.
+    private var kept: Set<SidebarSelection> { keptSelection.union(selection) }
 
     // MARK: - Context menus
 
