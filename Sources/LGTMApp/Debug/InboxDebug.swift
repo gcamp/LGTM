@@ -68,7 +68,7 @@ enum InboxDebug {
                 name: "popover")
 
             let state = MainWindowState()
-            let window = DebugSnapshot.window(app.mainWindow(state))
+            let window = DebugSnapshot.window(app.mainWindow(state), size: NSSize(width: DebugEnvironment.width, height: DebugEnvironment.height))
             try await Task.sleep(for: .seconds(1.5))
             try await DebugSnapshot.capture(window, name: "inbox", webView: state.page.webView)
             await simulateMissingKinds(app)
