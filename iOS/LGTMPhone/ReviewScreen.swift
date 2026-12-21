@@ -5,6 +5,7 @@ import SwiftUI
 struct ReviewScreen: View {
     @Environment(PhoneModel.self) private var model
     @Environment(\.dismiss) private var dismiss
+    let key: String
     @State private var session: ReviewSession
     @State private var composing = false
     @State private var confirmingApprove = false
@@ -13,10 +14,31 @@ struct ReviewScreen: View {
     @AppStorage(ListFilter.storageKey) private var filter = ListFilter.all
 
     init(key: String, model: PhoneModel) {
+        self.key = key
         _session = State(initialValue: ReviewSession(key: key, model: model))
     }
 
     var body: some View {
+        // The bars stay put while Done slides the next thread's page up from below, where the list had it.
+        ZStack { page.id(session.key).transition(.push(from: .bottom)) }
+            .navigationTitle(session.title)
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar { toolbar }
+            .task(id: session.key) { await session.load() }
+            .onChange(of: model.index?.item(key: session.key)?.document?.hash) { Task { await session.load() } }
+            // The stack keeps this screen when its path changes under it, as a notification opening another review does.
+            .onChange(of: key) { if key != session.key { session = ReviewSession(key: key, model: model) } }
+            .sheet(isPresented: $composing) {
+                SendReviewSheet(count: session.pendingComments.count, canSendToGitHub: session.item?.can.sendToGitHub == true) {
+                    session.sendReview(overall: $0, toGitHub: $1)
+                }
+            }
+            // The page asks too; these serve it only when the bar has no button for the dialog to point at.
+            .modifier(MergeDialog(session: session, isPresented: unanchored($session.confirmingMerge, while: !can.merge)))
+            .modifier(SnoozeDialog(session: session, isPresented: unanchored($session.choosingSnooze, while: session.item == nil)))
+    }
+
+    private var page: some View {
         ReviewWebView(page: session.page)
             .ignoresSafeArea(edges: .bottom)
             .overlay {
@@ -30,19 +52,6 @@ struct ReviewScreen: View {
             }
             .safeAreaInset(edge: .top) { UnreadReasons(item: session.unreadItem, entry: session.unreadEntry) }
             .safeAreaInset(edge: .bottom) { bottomBar }
-            .navigationTitle(session.title)
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar { toolbar }
-            .task { await session.load() }
-            .onChange(of: model.index?.item(key: session.key)?.document?.hash) { Task { await session.load() } }
-            .sheet(isPresented: $composing) {
-                SendReviewSheet(count: session.pendingComments.count, canSendToGitHub: session.item?.can.sendToGitHub == true) {
-                    session.sendReview(overall: $0, toGitHub: $1)
-                }
-            }
-            // The page asks too; these serve it only when the bar has no button for the dialog to point at.
-            .modifier(MergeDialog(session: session, isPresented: unanchored($session.confirmingMerge, while: !can.merge)))
-            .modifier(SnoozeDialog(session: session, isPresented: unanchored($session.choosingSnooze, while: session.item == nil)))
     }
 
     private var can: RemoteIndex.Abilities { session.item?.can ?? RemoteIndex.Abilities() }
@@ -130,10 +139,14 @@ struct ReviewScreen: View {
         let shown = Set(model.index?.filtered(by: filter.statuses).inbox.map(\.id) ?? [])
         let after = (model.index?.inbox ?? []).drop { $0.id != entry.id }.dropFirst()
         let next = after.lazy.filter { shown.contains($0.id) }.compactMap(\.reviewKey).first { $0 != session.key }
-        model.markDone(entry)
         if let next, !model.path.isEmpty {
+            withAnimation(.smooth) {
+                model.markDone(entry)
+                session = ReviewSession(key: next, model: model)
+            }
             model.path[model.path.count - 1] = next
         } else {
+            withAnimation { model.markDone(entry) }
             dismiss()
         }
     }

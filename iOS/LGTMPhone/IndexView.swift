@@ -60,8 +60,7 @@ struct IndexView: View {
             }
             .refreshable { await model.refresh() }
             .navigationTitle("LGTM")
-            // By key, so Done moving on to the next inbox thread starts a fresh screen.
-            .navigationDestination(for: String.self) { key in ReviewScreen(key: key, model: model).id(key) }
+            .navigationDestination(for: String.self) { key in ReviewScreen(key: key, model: model) }
             .toolbar {
                 ToolbarItem(placement: .primaryAction) {
                     Button {
@@ -169,7 +168,7 @@ struct IndexView: View {
     @ViewBuilder private func inboxRow(_ entry: RemoteIndex.InboxEntry) -> some View {
         let row = InboxRow(entry: entry)
             .swipeActions(edge: .trailing) {
-                Button("Done", systemImage: "checkmark") { model.markDone(entry) }.tint(.purple)
+                Button("Done", systemImage: "checkmark") { withAnimation { model.markDone(entry) } }.tint(.purple)
             }
         if let key = entry.reviewKey {
             NavigationLink(value: key) { row }
