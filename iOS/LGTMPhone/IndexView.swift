@@ -222,7 +222,7 @@ struct SectionHeader: View {
     }
 }
 
-/// A review: a blue dot while unread, as on the Mac, then what the Mac's row says about Claude and snoozes.
+/// A review: a blue dot while unread, as on the Mac, then what the Mac's row says about Claude, merging and snoozes.
 struct ReviewRow: View {
     let item: RemoteIndex.Item
 
@@ -253,7 +253,13 @@ struct ReviewRow: View {
                 }
             }
             Spacer(minLength: 0)
-            if item.isSnoozed { Image(systemName: "moon.zzz").foregroundStyle(.secondary) }
+            if item.isSnoozed {
+                Image(systemName: "moon.zzz").foregroundStyle(.secondary)
+            } else if item.statuses.contains(.readyToMerge) {
+                // The Mac row's glyph, and what turns the project's badge green.
+                Image(systemName: "checkmark.circle.fill").foregroundStyle(.green)
+                    .accessibilityLabel("Ready to merge")
+            }
         }
         .opacity(item.isSnoozed ? 0.6 : 1)
     }
