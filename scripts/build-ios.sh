@@ -17,22 +17,24 @@ if [ "${1:-}" = "--simulator" ]; then
   exit 0
 fi
 LGTM_TEAM_ID="${LGTM_TEAM_ID:-CKR7YSMTB9}"
-xcodebuild -project iOS/LGTMPhone.xcodeproj -scheme LGTMPhone -configuration Release -destination 'generic/platform=iOS' \
-  -derivedDataPath "$DERIVED" -allowProvisioningUpdates -quiet \
+# A build for the phone itself, not a generic one, is what registers it with a free team.
+LIST=$(mktemp)
+trap 'rm -f "$LIST"' EXIT
+xcrun devicectl list devices --quiet --json-output "$LIST" >/dev/null
+read -r DEVICE UDID <<<"$(python3 -I -c '
+import json, sys
+wanted = sys.argv[2]
+for d in json.load(open(sys.argv[1]))["result"]["devices"]:
+    hardware = d.get("hardwareProperties", {})
+    names = {d["identifier"], hardware.get("udid"), d.get("deviceProperties", {}).get("name")}
+    if hardware.get("reality") == "physical" and hardware.get("deviceType") == "iPhone" and (not wanted or wanted in names):
+        print(d["identifier"], hardware["udid"])
+        break
+' "$LIST" "${LGTM_DEVICE:-}")"
+[ -n "${DEVICE:-}" ] || { echo "No paired iPhone found; connect it once by cable, or set LGTM_DEVICE" >&2; exit 1; }
+xcodebuild -project iOS/LGTMPhone.xcodeproj -scheme LGTMPhone -configuration Release -destination "id=$UDID" \
+  -derivedDataPath "$DERIVED" -allowProvisioningUpdates -allowProvisioningDeviceRegistration -quiet \
   DEVELOPMENT_TEAM="$LGTM_TEAM_ID" PRODUCT_BUNDLE_IDENTIFIER="${LGTM_BUNDLE_ID:-me.gcamp.lgtm.phone}" build
 APP="$DERIVED/Build/Products/Release-iphoneos/LGTM.app"
-DEVICE="${LGTM_DEVICE:-}"
-if [ -z "$DEVICE" ]; then
-  LIST=$(mktemp)
-  trap 'rm -f "$LIST"' EXIT
-  xcrun devicectl list devices --quiet --json-output "$LIST" >/dev/null
-  DEVICE=$(python3 -I -c '
-import json, sys
-devices = json.load(open(sys.argv[1]))["result"]["devices"]
-phones = [d for d in devices if d.get("hardwareProperties", {}).get("deviceType") == "iPhone"]
-print(phones[0]["identifier"] if phones else "")
-' "$LIST")
-  [ -n "$DEVICE" ] || { echo "No paired iPhone found; pair it in Xcode › Devices once, or set LGTM_DEVICE" >&2; exit 1; }
-fi
 xcrun devicectl device install app --device "$DEVICE" "$APP"
 echo "Installed LGTM on $DEVICE"
