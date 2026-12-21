@@ -1,7 +1,7 @@
 #!/bin/zsh
 # Builds the iPhone app for a device and installs it over the network with devicectl. Free provisioning expires after
 # 7 days, so run this with every ship, and again after a quiet week.
-#   LGTM_TEAM_ID    your Apple ID's team id (Xcode › Settings › Accounts), required
+#   LGTM_TEAM_ID    the Apple ID team to sign with, default the personal team CKR7YSMTB9
 #   LGTM_BUNDLE_ID  an app id nobody else registered, default me.gcamp.lgtm.phone
 #   LGTM_DEVICE     devicectl's identifier or name for the iPhone, default the first paired iPhone
 #   --simulator     only builds for the iOS Simulator, to check it compiles
@@ -16,7 +16,7 @@ if [ "${1:-}" = "--simulator" ]; then
   echo "Built for the iOS Simulator"
   exit 0
 fi
-: "${LGTM_TEAM_ID:?Set LGTM_TEAM_ID to your Apple ID's team id (Xcode › Settings › Accounts)}"
+LGTM_TEAM_ID="${LGTM_TEAM_ID:-CKR7YSMTB9}"
 xcodebuild -project iOS/LGTMPhone.xcodeproj -scheme LGTMPhone -configuration Release -destination 'generic/platform=iOS' \
   -derivedDataPath "$DERIVED" -allowProvisioningUpdates -quiet \
   DEVELOPMENT_TEAM="$LGTM_TEAM_ID" PRODUCT_BUNDLE_IDENTIFIER="${LGTM_BUNDLE_ID:-me.gcamp.lgtm.phone}" build
