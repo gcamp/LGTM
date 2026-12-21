@@ -1,5 +1,6 @@
 #!/usr/bin/env swift
-// Renders Resources/AppIcon.icns: the Octicon git-merge glyph on a rounded-rect gradient. Run from the repo root.
+// Renders the Octicon git-merge glyph on a gradient: Resources/AppIcon.icns as a rounded rect for the Mac, and a
+// full-bleed square for the iPhone, which masks it itself. Run from the repo root.
 import AppKit
 
 // Octicons' git-merge-24 (MIT, github.com/primer/octicons), filled white.
@@ -10,25 +11,27 @@ let glyph = NSImage(data: Data("""
     <path d="M5.75 16.75A.75.75 0 0 1 5 16V8a.75.75 0 0 1 1.5 0v8a.75.75 0 0 1-.75.75Z"/></svg>
     """.utf8))!
 
-func renderIcon(pixels: Int) -> Data {
+/// `fullBleed` fills the square with no alpha, as iOS wants; otherwise it draws the Mac's rounded body on its grid.
+func renderIcon(pixels: Int, fullBleed: Bool = false) -> Data {
     let size = CGFloat(pixels)
     let bitmap = NSBitmapImageRep(
-        bitmapDataPlanes: nil, pixelsWide: pixels, pixelsHigh: pixels, bitsPerSample: 8, samplesPerPixel: 4,
-        hasAlpha: true, isPlanar: false, colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0)!
+        bitmapDataPlanes: nil, pixelsWide: pixels, pixelsHigh: pixels, bitsPerSample: 8, samplesPerPixel: fullBleed ? 3 : 4,
+        hasAlpha: !fullBleed, isPlanar: false, colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 32)!
     NSGraphicsContext.saveGraphicsState()
     NSGraphicsContext.current = NSGraphicsContext(bitmapImageRep: bitmap)
 
-    // Apple's icon grid: an 824/1024 body with a ~185/1024 corner radius.
-    let inset = size * 100 / 1024
+    // Apple's Mac icon grid: an 824/1024 body with a ~185/1024 corner radius.
+    let inset = fullBleed ? 0 : size * 100 / 1024
     let body = NSRect(x: inset, y: inset, width: size - 2 * inset, height: size - 2 * inset)
-    let shape = NSBezierPath(roundedRect: body, xRadius: size * 185 / 1024, yRadius: size * 185 / 1024)
+    let radius = fullBleed ? 0 : size * 185 / 1024
+    let shape = NSBezierPath(roundedRect: body, xRadius: radius, yRadius: radius)
     let gradient = NSGradient(
         starting: NSColor(srgbRed: 0.33, green: 0.42, blue: 0.98, alpha: 1),
         ending: NSColor(srgbRed: 0.55, green: 0.25, blue: 0.85, alpha: 1))!
     gradient.draw(in: shape, angle: -60)
 
     // The glyph's bounds are centred in its 24pt view box; nudge it right to balance its heavier left column.
-    let glyphSize = size * 0.48, nudge = glyphSize * 0.75 / 24
+    let glyphSize = size * (fullBleed ? 0.6 : 0.48), nudge = glyphSize * 0.75 / 24
     glyph.draw(in: NSRect(x: (size - glyphSize) / 2 + nudge, y: (size - glyphSize) / 2, width: glyphSize, height: glyphSize))
     NSGraphicsContext.restoreGraphicsState()
     return bitmap.representation(using: .png, properties: [:])!
@@ -49,3 +52,17 @@ iconutil.waitUntilExit()
 try? FileManager.default.removeItem(at: iconset)
 guard iconutil.terminationStatus == 0 else { fatalError("iconutil failed") }
 print("Wrote \(output.path)")
+
+let phone = URL(fileURLWithPath: "iOS/LGTMPhone/Assets.xcassets/AppIcon.appiconset")
+try FileManager.default.createDirectory(at: phone, withIntermediateDirectories: true)
+try renderIcon(pixels: 1024, fullBleed: true).write(to: phone.appendingPathComponent("AppIcon.png"))
+try Data("""
+    {
+      "images" : [{ "filename" : "AppIcon.png", "idiom" : "universal", "platform" : "ios", "size" : "1024x1024" }],
+      "info" : { "author" : "make-icon.swift", "version" : 1 }
+    }
+
+    """.utf8).write(to: phone.appendingPathComponent("Contents.json"))
+try Data(#"{ "info" : { "author" : "make-icon.swift", "version" : 1 } }\#n"#.utf8)
+    .write(to: phone.deletingLastPathComponent().appendingPathComponent("Contents.json"))
+print("Wrote \(phone.path)")
