@@ -48,6 +48,10 @@ public struct RemoteIndex: Codable, Hashable, Sendable {
             self.title = title
             self.items = items
         }
+
+        /// The rows the user can act on, then those the Mac folds into the waiting-on-others tail.
+        public var actionable: [Item] { items.filter { !$0.isWaiting } }
+        public var waiting: [Item] { items.filter(\.isWaiting) }
     }
 
     /// What the phone may queue on a review; the Mac checks again when it runs the action.

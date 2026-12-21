@@ -6,6 +6,10 @@ struct IndexView: View {
     @Environment(PhoneModel.self) private var model
     @State private var confirmingUnpair = false
     @AppStorage(ListFilter.storageKey) private var filter = ListFilter.all
+    @AppStorage("collapsedSections") private var collapsedList = ""
+    @AppStorage("expandedWaitingTails") private var expandedTailList = ""
+
+    private static let inboxKey = ":inbox"
 
     var body: some View {
         @Bindable var model = model
@@ -17,16 +21,26 @@ struct IndexView: View {
                         freshness(full)
                     }
                     ForEach(index.sections) { section in
-                        Section(section.title) {
-                            ForEach(section.items) { item in
-                                NavigationLink(value: item.key) { ReviewRow(item: item) }
-                                    .swipeActions(edge: .trailing) { swipeActions(item) }
-                            }
+                        Section {
+                            if !collapsed.contains(section.id) { rows(section) }
+                        } header: {
+                            SectionHeader(
+                                title: section.title, count: section.items.count,
+                                attention: section.items.contains(where: \.needsAttention),
+                                unread: section.items.contains(where: \.isUnread), isCollapsed: collapsed.contains(section.id)
+                            ) { toggle(section.id, in: $collapsedList) }
                         }
                     }
                     if !index.inbox.isEmpty {
-                        Section("Inbox") {
-                            ForEach(index.inbox) { entry in inboxRow(entry) }
+                        Section {
+                            if !collapsed.contains(Self.inboxKey) {
+                                ForEach(index.inbox) { entry in inboxRow(entry) }
+                            }
+                        } header: {
+                            SectionHeader(
+                                title: "Inbox", count: index.inbox.count, attention: false,
+                                unread: index.inbox.contains(where: \.isUnread), isCollapsed: collapsed.contains(Self.inboxKey)
+                            ) { toggle(Self.inboxKey, in: $collapsedList) }
                         }
                     }
                     if index.sections.isEmpty && index.inbox.isEmpty {
@@ -76,6 +90,53 @@ struct IndexView: View {
         }
     }
 
+    /// As on the Mac, rows waiting on others fold into a tail at the end of the project; a filter shows its matches flat.
+    @ViewBuilder private func rows(_ section: RemoteIndex.Section) -> some View {
+        let folding = filter == .all
+        ForEach(folding ? section.actionable : section.items) { reviewRow($0) }
+        let waiting = folding ? section.waiting : []
+        if !waiting.isEmpty {
+            let expanded = expandedTails.contains(section.id)
+            Button {
+                toggle(section.id, in: $expandedTailList)
+            } label: {
+                HStack(spacing: 8) {
+                    Image(systemName: expanded ? "chevron.up" : "chevron.down")
+                        .font(.caption.weight(.semibold))
+                        .frame(width: 8)
+                    Text("\(expanded ? "Hide" : "Show") \(waiting.count) waiting on others")
+                    Spacer(minLength: 0)
+                }
+                .font(.subheadline)
+                .foregroundStyle(.secondary)
+                .contentShape(.rect)
+            }
+            .buttonStyle(.plain)
+            if expanded {
+                ForEach(waiting) { reviewRow($0) }
+            }
+        }
+    }
+
+    private func reviewRow(_ item: RemoteIndex.Item) -> some View {
+        NavigationLink(value: item.key) { ReviewRow(item: item) }
+            .swipeActions(edge: .trailing) { swipeActions(item) }
+    }
+
+    private var collapsed: Set<String> { Self.keys(collapsedList) }
+    private var expandedTails: Set<String> { Self.keys(expandedTailList) }
+
+    private static func keys(_ list: String) -> Set<String> {
+        Set(list.split(separator: "\n").map(String.init))
+    }
+
+    /// Adds `key` to the newline-separated `list`, or takes it out.
+    private func toggle(_ key: String, in list: Binding<String>) {
+        var keys = Self.keys(list.wrappedValue)
+        if keys.remove(key) == nil { keys.insert(key) }
+        list.wrappedValue = keys.sorted().joined(separator: "\n")
+    }
+
     private func emptyFilter(_ index: RemoteIndex) -> some View {
         ContentUnavailableView {
             Label(filter == .unread ? "All Read" : "Nothing Matches", systemImage: "line.3.horizontal.decrease.circle")
@@ -114,6 +175,45 @@ struct IndexView: View {
         } else {
             row
         }
+    }
+}
+
+/// A section's header, which folds it: its count stays, accent while a row needs the user, with a bell while one is unread.
+struct SectionHeader: View {
+    let title: String
+    let count: Int
+    let attention: Bool
+    let unread: Bool
+    let isCollapsed: Bool
+    let toggle: () -> Void
+
+    var body: some View {
+        Button(action: toggle) {
+            HStack(spacing: 6) {
+                Text(title).lineLimit(1)
+                Spacer(minLength: 8)
+                HStack(spacing: 3) {
+                    if unread { Image(systemName: "bell.fill").imageScale(.small) }
+                    Text("\(count)").monospacedDigit()
+                }
+                .font(.caption.weight(.semibold))
+                .foregroundStyle(attention || unread ? Color.white : Color.secondary)
+                .padding(.horizontal, 7)
+                .padding(.vertical, 2)
+                .background(badgeFill, in: .capsule)
+                Image(systemName: "chevron.right")
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(.secondary)
+                    .rotationEffect(.degrees(isCollapsed ? 0 : 90))
+            }
+            .contentShape(.rect)
+        }
+        .buttonStyle(.plain)
+        .accessibilityHint(isCollapsed ? "Shows its rows" : "Hides its rows")
+    }
+
+    private var badgeFill: Color {
+        unread ? .blue : attention ? .accentColor : Color.secondary.opacity(0.2)
     }
 }
 

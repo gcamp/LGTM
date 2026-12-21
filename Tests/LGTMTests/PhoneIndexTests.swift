@@ -61,6 +61,13 @@ struct PhoneIndexTests {
         #expect(Self.index.filtered(by: []) == Self.index)
     }
 
+    @Test func waitingRowsGoAfterTheActionableOnes() {
+        var waiting = Self.row(5, [.awaitingReview])
+        waiting.isWaiting = true
+        let section = RemoteIndex.Section(title: "A", items: [waiting, Self.row(6, [.ciFailing])])
+        #expect(section.actionable.map(\.key) == ["r6"] && section.waiting.map(\.key) == ["r5"])
+    }
+
     @Test func countsRowsAndUnreadThreads() {
         #expect(Self.index.count(matching: [.unread]) == 3)
         #expect(Self.index.count(matching: [.snoozed]) == 1)
