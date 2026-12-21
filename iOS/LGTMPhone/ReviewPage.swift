@@ -52,7 +52,7 @@ final class ReviewPage: NSObject, WKScriptMessageHandler, WKNavigationDelegate {
             source: """
                 const meta = document.createElement("meta");
                 meta.name = "viewport";
-                meta.content = "width=device-width, initial-scale=1";
+                meta.content = "width=device-width, initial-scale=1, viewport-fit=cover";
                 document.head.appendChild(meta);
                 """,
             injectionTime: .atDocumentEnd, forMainFrameOnly: true))
@@ -60,6 +60,8 @@ final class ReviewPage: NSObject, WKScriptMessageHandler, WKNavigationDelegate {
         webView.navigationDelegate = self
         webView.isOpaque = false
         webView.backgroundColor = .clear
+        // The page scrolls inside #main, so an inset scroll view would stop it above the home indicator.
+        webView.scrollView.contentInsetAdjustmentBehavior = .never
         if let folder = Bundle.main.url(forResource: "Web", withExtension: nil),
            let html = WebPage.assemble("diff.html", in: folder) {
             webView.loadHTMLString(html, baseURL: nil)

@@ -500,8 +500,8 @@ button.link.attach:hover { color: var(--accent); }
 /* MARK: iPhone: the app puts `phone` on <html>. One line-number column, comments at full width, no hover tools. */
 
 html.phone { -webkit-text-size-adjust: 100%; }
-/* Room to scroll the last rows above the app's bottom bar. */
-.phone #main { padding: 0 12px 160px; }
+/* Room to scroll the last rows above the app's bottom bar and the home indicator. */
+.phone #main { padding: 0 12px calc(160px + env(safe-area-inset-bottom)); }
 .phone #pr-header { padding-top: 12px; }
 .phone .h-title { font-size: 22px; line-height: 28px; }
 .phone .file-header { padding: 6px 10px 6px 6px; gap: 6px; }
