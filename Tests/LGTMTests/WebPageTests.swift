@@ -24,6 +24,33 @@ struct WebPageTests {
     }
 
     /// bodyHTML's signed attachment URLs expire, so images and videos load by id through the app and links use the upload URL.
+    /// The iPhone app marks the page `phone`: one line-number column and no keyboard hints. The Mac keeps both.
+    @Test func thePhoneGetsOneLineNumberAndNoKeyboardHints() throws {
+        let mac = try Self.page(phone: false)
+        #expect(mac.evaluateScript("numCellsHTML({ old: 4, new: 5 })")?.toString() == #"<td class="num">4</td><td class="num">5</td>"#)
+        #expect(mac.evaluateScript("newCommentHTML()")?.toString().contains("⌘↩ saves; shift-click") == true)
+        let phone = try Self.page(phone: true)
+        #expect(phone.evaluateScript("numCellsHTML({ old: 4, new: 5 })")?.toString() == #"<td class="num">5</td>"#)
+        #expect(phone.evaluateScript("numCellsHTML({ old: 4, new: null })")?.toString() == #"<td class="num">4</td>"#)
+        #expect(phone.evaluateScript("newCommentHTML() + replyBoxHTML('c1')")?.toString().contains("⌘") == false)
+        #expect(phone.evaluateScript("splitPathHTML('a/b/c.swift')")?.toString() == #"<span class="dir">a/<wbr>b/<wbr></span>c.swift"#)
+    }
+
+    /// The page's scripts over a stub document, as the Mac or, with `phone`, the iPhone app loads them.
+    private static func page(phone: Bool) throws -> JSContext {
+        let context = try #require(JSContext())
+        context.evaluateScript("""
+            var document = { documentElement: { classList: { contains(name) { return \(phone) && name === "phone"; } } },
+              addEventListener() {}, getElementById() { return null; } };
+            var window = { addEventListener() {}, webkit: { messageHandlers: {} } }; var ResizeObserver = function () {};
+            """)
+        let html = try #require(WebResources.text("diff.html"))
+        for name in html.matches(of: /<script src="(?<name>[\w.-]+)"><\/script>/).map({ String($0.name) }) {
+            context.evaluateScript(WebResources.text(name))
+        }
+        return context
+    }
+
     @Test func githubAttachmentsLoadByTheirId() throws {
         let context = try #require(JSContext())
         context.evaluateScript(try #require(WebResources.text("markdown.js")))

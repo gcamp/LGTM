@@ -349,12 +349,23 @@ function fileHTML(file, index) {
   return `<section class="file${collapsed ? " collapsed" : ""}" id="file-${index}">
     <div class="file-header" data-action="toggle-file" data-f="${index}">
       <span class="chevron">${octicon("triangle-down")}</span><span class="status-${file.status}">${file.status}</span>
-      <span class="path">${renamed}${escapeHTML(file.path)}</span>${copyPathHTML(file)}${badge}<span class="spacer"></span>
+      <span class="path">${renamed}${PHONE ? splitPathHTML(file.path) : escapeHTML(file.path)}</span>${copyPathHTML(file)}${badge}<span class="spacer"></span>
       ${openFileHTML(file, index)}${generated}
       <span class="add-count">+${file.adds}</span><span class="del-count">−${file.dels}</span>${diffstatHTML(file.adds, file.dels)}
     </div>
     ${collapsed ? "" : fileBodyHTML(file, index)}
   </section>`;
+}
+
+// The phone puts the directory on its own line, so the name doesn't break mid-word beside the counts.
+function splitPathHTML(path) {
+  const slash = path.lastIndexOf("/") + 1;
+  return `<span class="dir">${slashBreaksHTML(path.slice(0, slash))}</span>${escapeHTML(path.slice(slash))}`;
+}
+
+// A path that wraps after its slashes before anywhere else.
+function slashBreaksHTML(path) {
+  return path.split("/").map(escapeHTML).join("/<wbr>");
 }
 
 // Shown on hover, right after the path as GitHub does.
@@ -388,27 +399,35 @@ function fileBodyHTML(file, fileIndex) {
   const rows = [];
   file.lines.forEach((line, lineIndex) => {
     if (line.kind === "hunk") {
-      rows.push(`<tr class="hunk"><td class="expander" colspan="2">${expandersHTML(line, fileIndex, lineIndex)}</td>` +
+      rows.push(`<tr class="hunk"><td class="expander" colspan="${NUM_COLUMNS}">${expandersHTML(line, fileIndex, lineIndex)}</td>` +
         `<td class="code">${escapeHTML(line.text)}</td></tr>`);
       return;
     }
     if (line.kind === "note") {
-      rows.push(`<tr class="${line.kind}"><td class="num"></td><td class="num"></td><td class="code">${escapeHTML(line.text)}</td></tr>`);
+      rows.push(`<tr class="${line.kind}">${numCellsHTML(line)}<td class="code">${escapeHTML(line.text)}</td></tr>`);
       return;
     }
     const selected = selection && lineIndex >= selection.start && lineIndex <= selection.end ? " selected" : "";
     rows.push(`<tr class="line ${line.kind}${selected}" data-f="${fileIndex}" data-l="${lineIndex}">` +
-      `<td class="num">${line.old ?? ""}</td><td class="num">${line.new ?? ""}</td>` +
+      numCellsHTML(line) +
       `<td class="code"><span class="sign">${SIGNS[line.kind]}</span>${highlight(line.text, file.lang)}</td></tr>`);
     const comments = commentsByEnd.get(line.key) || [];
     const showEditor = selection && lineIndex === selection.end;
     if (comments.length || showEditor) {
       const cards = comments.map(commentHTML).join("") + (showEditor ? newCommentHTML() : "");
-      rows.push(`<tr class="comment-row"><td colspan="3">${cards}</td></tr>`);
+      rows.push(`<tr class="comment-row"><td colspan="${NUM_COLUMNS + 1}">${cards}</td></tr>`);
     }
   });
-  return `<table class="diff"><colgroup><col class="c-num"><col class="c-num"><col></colgroup>` +
+  return `<table class="diff"><colgroup>${`<col class="c-num">`.repeat(NUM_COLUMNS)}<col></colgroup>` +
     `<tbody>${rows.join("")}</tbody></table>`;
+}
+
+// The phone has room for one line number: the new side's, or the old side's on a removed line.
+const NUM_COLUMNS = PHONE ? 1 : 2;
+
+function numCellsHTML(line) {
+  if (PHONE) return `<td class="num">${line.new ?? line.old ?? ""}</td>`;
+  return `<td class="num">${line.old ?? ""}</td><td class="num">${line.new ?? ""}</td>`;
 }
 
 // GitHub's buttons: all of a short gap at once, else 20 lines below the hunk above or above the hunk below.
@@ -502,7 +521,7 @@ function messageHTML(message) {
 
 // `lead` replaces Cancel, for the conversation's box that stays open as GitHub's does.
 function replyBoxHTML(id, lead = `<button data-action="cancel-reply" data-id="${id}">Cancel</button>`) {
-  return `<textarea id="reply-${id}" class="reply-text" placeholder="Reply to Claude (⌘↩ sends immediately)">${escapeHTML(state.replyDrafts[id] || "")}</textarea>
+  return `<textarea id="reply-${id}" class="reply-text" placeholder="Reply to Claude${PHONE ? "" : " (⌘↩ sends immediately)"}">${escapeHTML(state.replyDrafts[id] || "")}</textarea>
     <div class="actions">${lead}
       <button data-action="queue-reply" data-id="${id}" title="Include this reply the next time you send a review to Claude">Add to Review</button>
       <button class="primary" data-action="send-reply-now" data-id="${id}">Send Reply Immediately</button></div>`;
@@ -532,7 +551,7 @@ function renderConversation() {
 
 function newCommentHTML() {
   return `<div class="comment">
-    <textarea id="new-text" placeholder="${state.destination === "github" ? "Review comment for GitHub" : "Comment for Claude"} (⌘↩ saves; shift-click another line for a range)">${escapeHTML(state.draftText)}</textarea>
+    <textarea id="new-text" placeholder="${state.destination === "github" ? "Review comment for GitHub" : "Comment for Claude"}${PHONE ? "" : " (⌘↩ saves; shift-click another line for a range)"}">${escapeHTML(state.draftText)}</textarea>
     <div class="actions">${destinationTag()}<span class="spacer"></span><button data-action="cancel-new">Cancel</button>
       <button class="primary" data-action="save-new">${state.destination === "github" ? "Add review comment" : "Comment"}</button></div>
   </div>`;

@@ -344,7 +344,7 @@ function timelineThreadHTML(thread) {
     ? resolveThreadButton(thread.isResolved, thread.isResolved ? "th-unresolve" : "th-resolve", thread.threadId) : "";
   const head = `<div class="th-head"><button class="icon-btn chevron" data-action="timeline-toggle" data-id="${escapeHTML(thread.id)}" ` +
     `title="${collapsed ? "Expand" : "Collapse"}">${octicon(collapsed ? "chevron-right" : "chevron-down")}</button>` +
-    `<span class="th-file"><a class="th-loc" data-action="show-path" data-path="${escapeHTML(thread.path)}">${escapeHTML(thread.path)}</a>${line}</span>` +
+    `<span class="th-file"><a class="th-loc" data-action="show-path" data-path="${escapeHTML(thread.path)}">${PHONE ? slashBreaksHTML(thread.path) : escapeHTML(thread.path)}</a>${line}</span>` +
     `${tags}<span class="spacer"></span>${show}${resolve}</div>`;
   const resolvedBy = thread.isResolved && thread.resolvedBy
     ? `<div class="th-resolved"><b>${escapeHTML(thread.resolvedBy)}</b> marked this conversation as resolved.</div>` : "";

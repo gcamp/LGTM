@@ -3,6 +3,8 @@
 // The page's state and the bridge to Swift: `window.lgtm` is called from DiffPage, `post` answers it.
 
 const BIG_TOTAL_LINES = 12000;
+// The iPhone app marks the page; touch wording and the narrow layout key off it.
+const PHONE = document.documentElement?.classList.contains("phone") === true;
 const SIGNS = { add: "+", del: "-", ctx: " " };
 
 const state = {

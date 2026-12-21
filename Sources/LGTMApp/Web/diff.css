@@ -493,3 +493,30 @@ button.link.attach:hover { color: var(--accent); }
 .suggest-row .glyph img { width: 18px; height: 18px; }
 .suggest-row.on, .suggest-row:hover { background: var(--btn-hover); }
 .suggest-row.on { box-shadow: inset 2px 0 0 var(--accent); }
+
+/* MARK: iPhone: the app puts `phone` on <html>. One line-number column, comments at full width, no hover tools. */
+
+html.phone { -webkit-text-size-adjust: 100%; }
+/* Room to scroll the last rows above the app's bottom bar. */
+.phone #main { padding: 0 12px 160px; }
+.phone #pr-header { padding-top: 12px; }
+.phone .h-title { font-size: 22px; line-height: 28px; }
+.phone .file-header { padding: 6px 10px 6px 6px; gap: 6px; }
+.phone .file-header .path { flex: 1; }
+.phone .file-header .path .dir { display: block; font-weight: 400; color: var(--muted); }
+.phone .file-header .spacer, .phone .file-tools, .phone .file-header .diffstat { display: none; }
+.phone col.c-num { width: 34px; }
+.phone table.diff td { padding: 0 4px; }
+.phone table.diff td.num { padding: 0 4px 0 0; font-size: 11px; }
+.phone .sign { width: 1em; }
+.phone tr.comment-row > td { padding: 8px; }
+.phone .comment { padding: 8px 10px; }
+.phone .comment .meta { flex-wrap: wrap; gap: 2px 8px; }
+.phone .tag { white-space: nowrap; }
+.phone .actions { flex-wrap: wrap; align-items: center; }
+.phone .cm-head { flex-wrap: wrap; }
+.phone .cm-head h2 { flex-basis: 100%; }
+/* Attachments need the Mac. */
+.phone button.attach { display: none; }
+.phone .comment .meta > span { min-width: 0; overflow-wrap: anywhere; }
+.phone .cm-head .spacer { display: none; }

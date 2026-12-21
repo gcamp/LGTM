@@ -44,6 +44,9 @@ final class ReviewPage: NSObject, WKScriptMessageHandler, WKNavigationDelegate {
     private func makeWebView() -> WKWebView {
         let configuration = WKWebViewConfiguration()
         configuration.userContentController.add(WeakScriptHandler(self), name: "lgtm")
+        // Before the page's scripts run, so they and diff.css lay out and word things for a phone.
+        configuration.userContentController.addUserScript(WKUserScript(
+            source: "document.documentElement.classList.add('phone')", injectionTime: .atDocumentStart, forMainFrameOnly: true))
         // The page was made for a window; on the phone it lays out at the screen's width.
         configuration.userContentController.addUserScript(WKUserScript(
             source: """

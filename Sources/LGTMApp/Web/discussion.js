@@ -70,7 +70,7 @@ function composerHTML(conv) {
   }
   const verdicts = reviewing ? verdictsHTML() : "";
   const hint = can.comment ? attachButtonHTML("cmp-text") + `<span class="spacer"></span>` +
-    `<span class="cmp-hint">${octicon("markdown")}Markdown is supported · ⌘↩ to ${reviewing ? "submit" : "comment"}</span>` : "";
+    `<span class="cmp-hint">${octicon("markdown")}Markdown is supported${PHONE ? "" : ` · ⌘↩ to ${reviewing ? "submit" : "comment"}`}</span>` : "";
   const primary = !can.comment ? "" : reviewing
     ? `<button class="primary" data-action="cmp-review"${hasText || discussion.verdict === "APPROVE" ? "" : " disabled"}>Submit review</button>`
     : `<button class="primary" data-action="cmp-comment"${hasText ? "" : " disabled"}>Comment</button>`;
