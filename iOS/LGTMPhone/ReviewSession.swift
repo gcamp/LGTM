@@ -19,12 +19,17 @@ final class ReviewSession {
     private(set) var pendingComments: [JSONValue] = []
     var confirmingMerge = false
     var choosingSnooze = false
+    /// The row and inbox thread as they stood before opening marked them read, to say why it was unread.
+    let unreadItem: RemoteIndex.Item?
+    let unreadEntry: RemoteIndex.InboxEntry?
     @ObservationIgnored private let model: PhoneModel
     @ObservationIgnored private var rendered: RemoteReview?
 
     init(key: String, model: PhoneModel) {
         self.key = key
         self.model = model
+        unreadItem = model.index?.item(key: key)
+        unreadEntry = model.index?.inboxEntry(reviewKey: key)
         page.onEvent = { [weak self] event in self?.handle(event) }
         if let cached = model.cachedReview(key) { show(cached) }
     }

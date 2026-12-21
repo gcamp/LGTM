@@ -97,6 +97,8 @@ public struct RemoteIndex: Codable, Hashable, Sendable {
         public var unreadReplies: Int
         /// An unread GitHub notification is about it, which no filter hides on the Mac.
         public var notified: Bool
+        /// What those notifications say happened, newest first: "Review requested", "New activity", …
+        public var notifications: [String]
         /// It woke from a snooze and the user hasn't looked at it since.
         public var backFromSnooze: Bool
         /// Folded into the Mac's "waiting on others" tail: a reviewer or Claude has the next move.
@@ -113,6 +115,7 @@ public struct RemoteIndex: Codable, Hashable, Sendable {
         public mutating func markRead() {
             unreadReplies = 0
             notified = false
+            notifications = []
             backFromSnooze = false
             statuses.remove(.unread)
         }
@@ -121,7 +124,7 @@ public struct RemoteIndex: Codable, Hashable, Sendable {
             key: String, target: RemoteTarget, title: String, subtitle: String, status: String?, needsAttention: Bool,
             isSnoozed: Bool = false, snoozedUntil: Date? = nil, headSha: String?, url: URL?, updatedAt: Date,
             document: DocumentRef? = nil, can: Abilities = Abilities(), statuses: Set<SidebarStatus> = [], unreadReplies: Int = 0,
-            notified: Bool = false, backFromSnooze: Bool = false, isWaiting: Bool = false
+            notified: Bool = false, notifications: [String] = [], backFromSnooze: Bool = false, isWaiting: Bool = false
         ) {
             self.key = key
             self.target = target
@@ -139,6 +142,7 @@ public struct RemoteIndex: Codable, Hashable, Sendable {
             statusNames = Self.names(statuses)
             self.unreadReplies = unreadReplies
             self.notified = notified
+            self.notifications = notifications
             self.backFromSnooze = backFromSnooze
             self.isWaiting = isWaiting
         }
@@ -149,7 +153,7 @@ public struct RemoteIndex: Codable, Hashable, Sendable {
 
         private enum CodingKeys: String, CodingKey {
             case key, target, title, subtitle, status, needsAttention, snoozedUntil, isSnoozed, headSha, url, updatedAt, document, can
-            case statusNames = "statuses", unreadReplies, notified, backFromSnooze, isWaiting
+            case statusNames = "statuses", unreadReplies, notified, notifications, backFromSnooze, isWaiting
         }
 
         /// An older Mac's index has none of the unread and status fields; they read as empty.
@@ -171,6 +175,7 @@ public struct RemoteIndex: Codable, Hashable, Sendable {
             statusNames = try container.decodeIfPresent([String].self, forKey: .statusNames) ?? []
             unreadReplies = try container.decodeIfPresent(Int.self, forKey: .unreadReplies) ?? 0
             notified = try container.decodeIfPresent(Bool.self, forKey: .notified) ?? false
+            notifications = try container.decodeIfPresent([String].self, forKey: .notifications) ?? []
             backFromSnooze = try container.decodeIfPresent(Bool.self, forKey: .backFromSnooze) ?? false
             isWaiting = try container.decodeIfPresent(Bool.self, forKey: .isWaiting) ?? false
         }
@@ -188,13 +193,15 @@ public struct RemoteIndex: Codable, Hashable, Sendable {
         public var target: RemoteTarget?    // the PR it is about, for actions taken on that review
         /// Claude replies on its PR the user hasn't read, which keep a read thread in the Mac's Unread filter.
         public var unreadReplies: Int
+        /// Why GitHub notified: "Review requested", "Mentioned", "New activity" on the user's own PR, …
+        public var reason: String?
 
         /// What the Unread filter keeps: an unread notification, or unread replies from Claude.
         public var isUnread: Bool { unread || unreadReplies > 0 }
 
         public init(
             id: String, title: String, subtitle: String, unread: Bool, url: URL?, updatedAt: Date, reviewKey: String?,
-            target: RemoteTarget? = nil, unreadReplies: Int = 0
+            target: RemoteTarget? = nil, unreadReplies: Int = 0, reason: String? = nil
         ) {
             self.id = id
             self.title = title
@@ -205,10 +212,11 @@ public struct RemoteIndex: Codable, Hashable, Sendable {
             self.reviewKey = reviewKey
             self.target = target
             self.unreadReplies = unreadReplies
+            self.reason = reason
         }
 
         private enum CodingKeys: String, CodingKey {
-            case id, title, subtitle, unread, url, updatedAt, reviewKey, target, unreadReplies
+            case id, title, subtitle, unread, url, updatedAt, reviewKey, target, unreadReplies, reason
         }
 
         public init(from decoder: Decoder) throws {
@@ -222,6 +230,7 @@ public struct RemoteIndex: Codable, Hashable, Sendable {
             reviewKey = try container.decodeIfPresent(String.self, forKey: .reviewKey)
             target = try container.decodeIfPresent(RemoteTarget.self, forKey: .target)
             unreadReplies = try container.decodeIfPresent(Int.self, forKey: .unreadReplies) ?? 0
+            reason = try container.decodeIfPresent(String.self, forKey: .reason)
         }
     }
 

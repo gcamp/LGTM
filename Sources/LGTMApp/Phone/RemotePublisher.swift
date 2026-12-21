@@ -227,7 +227,7 @@ final class RemotePublisher {
             return RemoteIndex.InboxEntry(
                 id: thread.id, title: thread.title, subtitle: "\(thread.location) · \(thread.reasonLabel)", unread: thread.unread,
                 url: thread.url, updatedAt: thread.updatedAt, reviewKey: key.flatMap { documents[$0] != nil ? $0 : nil },
-                target: target, unreadReplies: review.map(store.replyStore.unreadCount) ?? 0)
+                target: target, unreadReplies: review.map(store.replyStore.unreadCount) ?? 0, reason: thread.activityLabel)
         }
         return RemoteIndex(generatedAt: now, macName: PhonePairingStore.macName, sections: sections, inbox: inbox)
     }
@@ -271,6 +271,7 @@ final class RemotePublisher {
         result.statuses = statuses
         result.unreadReplies = store.replyStore.unreadCount(for: target)
         result.notified = rows.notified.contains(target)
+        result.notifications = store.rowNotifications(target).filter(\.unread).map(\.activityLabel)
         result.backFromSnooze = store.isBackFromSnooze(target)
         result.isWaiting = SidebarTail.isFolded(statuses, needsUser: rows.needsUser.contains(target))
         return result

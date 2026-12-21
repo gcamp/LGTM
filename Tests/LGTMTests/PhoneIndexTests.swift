@@ -35,7 +35,19 @@ struct PhoneIndexTests {
         let index = try JSONDecoder().decode(RemoteIndex.self, from: Data(json.utf8))
         let item = try #require(index.item(key: "k"))
         #expect(item.statuses.isEmpty && item.unreadReplies == 0 && !item.notified && !item.isWaiting && !item.backFromSnooze)
-        #expect(index.inbox[0].unreadReplies == 0 && index.inbox[0].isUnread)
+        #expect(item.notifications.isEmpty)
+        #expect(index.inbox[0].unreadReplies == 0 && index.inbox[0].isUnread && index.inbox[0].reason == nil)
+    }
+
+    @Test func notificationReasonsRoundTripAndOpeningClearsThem() throws {
+        var item = Self.row(1, [.unread], notified: true)
+        item.notifications = ["Review requested", "Mentioned"]
+        #expect(try JSONDecoder().decode(RemoteIndex.Item.self, from: JSONEncoder().encode(item)) == item)
+        item.markRead()
+        #expect(item.notifications.isEmpty && !item.notified)
+        var entry = Self.thread("t", unread: true)
+        entry.reason = "Review requested"
+        #expect(try JSONDecoder().decode(RemoteIndex.InboxEntry.self, from: JSONEncoder().encode(entry)) == entry)
     }
 
     @Test func statusesRoundTripAndUnknownOnesAreSkipped() throws {

@@ -60,7 +60,8 @@ struct IndexView: View {
             }
             .refreshable { await model.refresh() }
             .navigationTitle("LGTM")
-            .navigationDestination(for: String.self) { key in ReviewScreen(key: key, model: model) }
+            // By key, so Done moving on to the next inbox thread starts a fresh screen.
+            .navigationDestination(for: String.self) { key in ReviewScreen(key: key, model: model).id(key) }
             .toolbar {
                 ToolbarItem(placement: .primaryAction) {
                     Button {
@@ -240,18 +241,14 @@ struct ReviewRow: View {
                     .font(.caption)
                     .foregroundStyle(.secondary)
                     .lineLimit(2)
-                if item.unreadReplies > 0 || item.backFromSnooze {
+                if !item.notifications.isEmpty || item.unreadReplies > 0 || item.backFromSnooze {
                     HStack(spacing: 10) {
+                        NotificationsLabel(reasons: item.notifications)
                         UnreadRepliesLabel(count: item.unreadReplies)
-                        if item.backFromSnooze {
-                            HStack(spacing: 4) {
-                                Circle().frame(width: 6, height: 6)
-                                Text("Back from snooze")
-                            }
-                            .foregroundStyle(.tint)
-                        }
+                        if item.backFromSnooze { BackFromSnoozeLabel() }
                     }
                     .font(.caption)
+                    .lineLimit(1)
                 }
             }
             Spacer(minLength: 0)
@@ -282,6 +279,45 @@ struct InboxRow: View {
             }
         }
     }
+}
+
+/// The unread GitHub notifications about a review, as the Mac's row shows them: the newest, then how many more.
+struct NotificationsLabel: View {
+    let reasons: [String]
+    var showsAll = false
+
+    var body: some View {
+        if let newest = reasons.first {
+            Label(showsAll || reasons.count == 1 ? reasons.joined(separator: ", ") : "\(newest) +\(reasons.count - 1)",
+                  systemImage: "bell.fill")
+                .labelStyle(.tight)
+                .foregroundStyle(.blue)
+        }
+    }
+}
+
+struct BackFromSnoozeLabel: View {
+    var body: some View {
+        HStack(spacing: 4) {
+            Circle().frame(width: 6, height: 6)
+            Text("Back from snooze")
+        }
+        .foregroundStyle(.tint)
+    }
+}
+
+/// An icon and title 4 points apart, as the row's other labels are.
+struct TightLabelStyle: LabelStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        HStack(spacing: 4) {
+            configuration.icon
+            configuration.title
+        }
+    }
+}
+
+extension LabelStyle where Self == TightLabelStyle {
+    static var tight: TightLabelStyle { TightLabelStyle() }
 }
 
 /// Claude's replies not read on the Mac, as its sidebar shows them.

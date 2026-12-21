@@ -9,6 +9,7 @@ struct ReviewScreen: View {
     @State private var composing = false
     @State private var confirmingApprove = false
     @State private var confirmingAutoMerge = false
+    @AppStorage(ListFilter.storageKey) private var filter = ListFilter.all
 
     init(key: String, model: PhoneModel) {
         _session = State(initialValue: ReviewSession(key: key, model: model))
@@ -26,6 +27,7 @@ struct ReviewScreen: View {
                     }
                 }
             }
+            .safeAreaInset(edge: .top) { UnreadReasons(item: session.unreadItem, entry: session.unreadEntry) }
             .safeAreaInset(edge: .bottom) { bottomBar }
             .navigationTitle(session.title)
             .navigationBarTitleDisplayMode(.inline)
@@ -77,10 +79,7 @@ struct ReviewScreen: View {
         let can = session.item?.can ?? RemoteIndex.Abilities()
         if let entry = model.index?.inboxEntry(reviewKey: session.key) {
             ToolbarItem(placement: .bottomBar) {
-                Button("Done", systemImage: "checkmark") {
-                    model.markDone(entry)
-                    dismiss()
-                }
+                Button("Done", systemImage: "checkmark") { markDone(entry) }
             }
         } else if let handled = can.handled {
             ToolbarItem(placement: .bottomBar) {
@@ -108,6 +107,20 @@ struct ReviewScreen: View {
             ToolbarItem(placement: .bottomBar) {
                 Button("Merge") { session.confirmingMerge = true }.buttonStyle(.borderedProminent)
             }
+        }
+    }
+
+    /// Like Mail: on to the next inbox thread the list shows that opens here, or back to the list after the last.
+    private func markDone(_ entry: RemoteIndex.InboxEntry) {
+        // Placed in the whole inbox: opening this thread marked it read, so the Unread filter no longer lists it.
+        let shown = Set(model.index?.filtered(by: filter.statuses).inbox.map(\.id) ?? [])
+        let after = (model.index?.inbox ?? []).drop { $0.id != entry.id }.dropFirst()
+        let next = after.lazy.filter { shown.contains($0.id) }.compactMap(\.reviewKey).first { $0 != session.key }
+        model.markDone(entry)
+        if let next, !model.path.isEmpty {
+            model.path[model.path.count - 1] = next
+        } else {
+            dismiss()
         }
     }
 
@@ -157,6 +170,40 @@ struct ReviewScreen: View {
     private var sendTitle: String {
         let count = session.pendingComments.count
         return count == 1 ? "Send 1 Comment" : "Send \(count) Comments"
+    }
+}
+
+/// Why the review was unread when it opened, since opening it clears the list's dot and labels.
+struct UnreadReasons: View {
+    let item: RemoteIndex.Item?
+    let entry: RemoteIndex.InboxEntry?
+
+    var body: some View {
+        let replies = max(item?.unreadReplies ?? 0, entry?.unreadReplies ?? 0)
+        let fromSnooze = item?.backFromSnooze == true
+        let status = item?.isUnread == true && notifications.isEmpty && replies == 0 && !fromSnooze ? item?.status : nil
+        if !notifications.isEmpty || replies > 0 || fromSnooze || status != nil {
+            HStack(spacing: 12) {
+                NotificationsLabel(reasons: notifications, showsAll: true)
+                UnreadRepliesLabel(count: replies)
+                if fromSnooze { BackFromSnoozeLabel() }
+                if let status { Label(status, systemImage: "circle.fill").labelStyle(.tight).foregroundStyle(.blue) }
+                Spacer(minLength: 0)
+            }
+            .font(.subheadline)
+            .lineLimit(2)
+            .padding(.horizontal, 16)
+            .padding(.vertical, 8)
+            .background(.bar)
+        }
+    }
+
+    /// The row's unread notifications, or the inbox thread's reason while it is unread.
+    private var notifications: [String] {
+        if let item, !item.notifications.isEmpty { return item.notifications }
+        if item?.notified == true { return ["New notification"] }
+        if let entry, entry.unread { return [entry.reason ?? "New notification"] }
+        return []
     }
 }
 
