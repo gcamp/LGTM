@@ -25,8 +25,8 @@ struct IndexView: View {
                             if !collapsed.contains(section.id) { rows(section) }
                         } header: {
                             SectionHeader(
-                                title: section.title, count: section.items.count,
-                                attention: section.items.contains(where: \.needsAttention),
+                                title: section.title, count: section.actionable.count,
+                                ready: section.actionable.contains { $0.statuses.contains(.readyToMerge) },
                                 unread: section.items.contains(where: \.isUnread), isCollapsed: collapsed.contains(section.id)
                             ) { toggle(section.id, in: $collapsedList) }
                         }
@@ -38,7 +38,7 @@ struct IndexView: View {
                             }
                         } header: {
                             SectionHeader(
-                                title: "Inbox", count: index.inbox.count, attention: false,
+                                title: "Inbox", count: index.inbox.count, ready: false,
                                 unread: index.inbox.contains(where: \.isUnread), isCollapsed: collapsed.contains(Self.inboxKey)
                             ) { toggle(Self.inboxKey, in: $collapsedList) }
                         }
@@ -178,11 +178,12 @@ struct IndexView: View {
     }
 }
 
-/// A section's header, which folds it: its count stays, accent while a row needs the user, with a bell while one is unread.
+/// A section's header, which folds it. Its count is the Mac's: rows not waiting on others, blue with a bell while one
+/// is unread, green with a checkmark while one is ready to merge, gray otherwise.
 struct SectionHeader: View {
     let title: String
     let count: Int
-    let attention: Bool
+    let ready: Bool
     let unread: Bool
     let isCollapsed: Bool
     let toggle: () -> Void
@@ -193,11 +194,15 @@ struct SectionHeader: View {
                 Text(title).lineLimit(1)
                 Spacer(minLength: 8)
                 HStack(spacing: 3) {
-                    if unread { Image(systemName: "bell.fill").imageScale(.small) }
-                    Text("\(count)").monospacedDigit()
+                    if unread {
+                        Image(systemName: "bell.fill").imageScale(.small)
+                    } else if ready {
+                        Image(systemName: "checkmark").imageScale(.small)
+                    }
+                    if count > 0 || !unread { Text("\(count)").monospacedDigit() }
                 }
                 .font(.caption.weight(.semibold))
-                .foregroundStyle(attention || unread ? Color.white : Color.secondary)
+                .foregroundStyle(unread || ready ? Color.white : Color.secondary)
                 .padding(.horizontal, 7)
                 .padding(.vertical, 2)
                 .background(badgeFill, in: .capsule)
@@ -213,18 +218,18 @@ struct SectionHeader: View {
     }
 
     private var badgeFill: Color {
-        unread ? .blue : attention ? .accentColor : Color.secondary.opacity(0.2)
+        unread ? .blue : ready ? .green : Color.secondary.opacity(0.2)
     }
 }
 
-/// A review: blue dot while unread, accent while it needs the user, then what the Mac's row says about Claude and snoozes.
+/// A review: a blue dot while unread, as on the Mac, then what the Mac's row says about Claude and snoozes.
 struct ReviewRow: View {
     let item: RemoteIndex.Item
 
     var body: some View {
         HStack(alignment: .firstTextBaseline, spacing: 8) {
             Circle()
-                .fill(item.isUnread ? Color.blue : item.needsAttention ? Color.accentColor : .clear)
+                .fill(item.isUnread ? Color.blue : .clear)
                 .frame(width: 8, height: 8)
             VStack(alignment: .leading, spacing: 3) {
                 Text(item.title).lineLimit(2)
