@@ -9,6 +9,7 @@ struct ReviewScreen: View {
     @State private var composing = false
     @State private var confirmingApprove = false
     @State private var confirmingAutoMerge = false
+    @State private var confirmingDeploy = false
     @AppStorage(ListFilter.storageKey) private var filter = ListFilter.all
 
     init(key: String, model: PhoneModel) {
@@ -43,6 +44,11 @@ struct ReviewScreen: View {
                 Button("Merge") { session.queue(.merge(auto: false)) }
             } message: {
                 Text("The Mac merges it with the repo's settings, only if the branch hasn't moved since this copy.")
+            }
+            .confirmationDialog("Deploy \(session.title)?", isPresented: $confirmingDeploy, titleVisibility: .visible) {
+                Button("Deploy") { session.queue(.quickAction("deploy")) }
+            } message: {
+                Text("Claude deploys this branch from the Mac and follows the rollout, only if the branch hasn't moved since this copy.")
             }
             .confirmationDialog("Enable auto-merge?", isPresented: $confirmingAutoMerge, titleVisibility: .visible) {
                 Button("Enable Auto-Merge") { session.queue(.merge(auto: true)) }
@@ -94,6 +100,11 @@ struct ReviewScreen: View {
             ToolbarItem(placement: .bottomBar) { Button("Snooze", systemImage: "moon.zzz") { session.choosingSnooze = true } }
         }
         ToolbarSpacer(.flexible, placement: .bottomBar)
+        if can.deploy {
+            ToolbarItem(placement: .bottomBar) {
+                Button("Deploy") { confirmingDeploy = true }
+            }
+        }
         if can.approve {
             ToolbarItem(placement: .bottomBar) {
                 if can.merge {

@@ -44,18 +44,23 @@ final class RemoteActionExecutor {
         return (result, true)
     }
 
-    /// Why a merge can't go ahead: the phone saw no head, or the branch moved since. Other actions run as asked.
+    /// Why a merge or deploy can't go ahead: the phone saw no head, or the branch moved since. Other actions run as asked.
     func refusal(for action: RemoteAction) async -> String? {
-        guard case .merge = action.kind else { return nil }
-        guard let target = action.target, case .pullRequest = target else { return "Only a pull request can be merged." }
-        guard let expected = action.headSha else { return "The phone didn't know the branch's head, so it wasn't merged." }
+        let verb: String
+        switch action.kind {
+        case .merge: verb = "merged"
+        case .quickAction(let raw) where raw == QuickAction.deploy.rawValue: verb = "deployed"
+        default: return nil
+        }
+        guard let target = action.target, case .pullRequest = target else { return "Only a pull request can be \(verb)." }
+        guard let expected = action.headSha else { return "The phone didn't know the branch's head, so it wasn't \(verb)." }
         guard let head = await performer.currentHead(of: target) else { return "GitHub didn't say where the branch is now." }
-        return Self.moved(from: expected, to: head)
+        return Self.moved(from: expected, to: head, verb: verb)
     }
 
     /// "The branch moved…" when `head` isn't `expected`.
-    static func moved(from expected: String, to head: String) -> String? {
+    static func moved(from expected: String, to head: String, verb: String = "merged") -> String? {
         guard head.lowercased() != expected.lowercased() else { return nil }
-        return "The branch moved since you looked (\(expected.prefix(7)) → \(head.prefix(7))), so it wasn't merged."
+        return "The branch moved since you looked (\(expected.prefix(7)) → \(head.prefix(7))), so it wasn't \(verb)."
     }
 }

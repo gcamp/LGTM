@@ -235,8 +235,11 @@ final class AppActionPerformer: RemoteActionPerforming {
     }
 
     private func startQuickAction(_ raw: String, on target: ReviewTarget) async throws -> String {
-        guard let action = QuickAction(rawValue: raw), RemotePublisher.phoneQuickActions.contains(action) else {
+        guard let action = QuickAction(rawValue: raw), RemotePublisher.phoneQuickActions.contains(action) || action == .deploy else {
             throw Stop.refused("That quick action runs only from the Mac.")
+        }
+        if action == .deploy, !ReviewWork(conversation: hub.model(for: target).conversation.conversation, handleable: false).canDeploy {
+            throw Stop.refused("It's no longer approved with CI passing and no conflicts, so it wasn't deployed.")
         }
         guard let subject = store.quickActionSubject(for: target) else { throw Stop.refused("It's no longer listed.") }
         do {

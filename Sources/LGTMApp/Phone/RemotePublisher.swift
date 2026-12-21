@@ -301,6 +301,9 @@ final class RemotePublisher {
             let inProject = store.project(for: target) != nil
             can.quickActions = Self.phoneQuickActions.filter { $0.isAvailable(for: subject, inProject: inProject) }
                 .map { RemoteIndex.QuickActionOption(id: $0.rawValue, title: $0.title) }
+            can.deploy = can.deploy && QuickAction.deploy.isAvailable(for: subject, inProject: inProject)
+        } else {
+            can.deploy = false
         }
         return can
     }
@@ -316,9 +319,10 @@ final class RemotePublisher {
             can.autoMerge = store.listedPR(model.target)?.section != .readyToMerge
         }
         can.sendToGitHub = model.canSubmitToGitHub
+        can.deploy = ReviewWork(conversation: model.conversation.conversation, handleable: false).canDeploy
         return can
     }
 
-    /// The one-tap quick actions; the ones that take instructions or deploy stay on the Mac.
+    /// The one-tap quick actions; the ones that take instructions stay on the Mac, and Deploy has its own button.
     static let phoneQuickActions: [QuickAction] = [.fixCI, .addressReviews, .rebase, .updateBase]
 }

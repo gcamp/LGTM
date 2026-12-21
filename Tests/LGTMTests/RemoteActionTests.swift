@@ -93,11 +93,21 @@ struct RemoteActionExecutorTests {
         #expect(performer.performed.isEmpty && unknown.performed.isEmpty)
     }
 
-    @Test func onlyMergesAskWhereTheBranchIs() async throws {
+    @Test func aDeployIsRefusedWhenTheBranchMovedLikeAMerge() async throws {
+        let performer = RecordingPerformer(head: "fff0000aaa")
+        let executor = RemoteActionExecutor(log: RemoteActionLog(db: try TestDatabase.make()), performer: performer)
+        let (result, _) = await executor.run(Self.action(.quickAction("deploy")))
+        #expect(result.outcome == .refused)
+        #expect(result.message.hasSuffix("so it wasn't deployed."))
+        #expect(performer.performed.isEmpty)
+    }
+
+    @Test func onlyMergesAndDeploysAskWhereTheBranchIs() async throws {
         let performer = RecordingPerformer(head: "moved")
         let executor = RemoteActionExecutor(log: RemoteActionLog(db: try TestDatabase.make()), performer: performer)
         #expect(await executor.run(Self.action(.approve(body: "LGTM"))).result.outcome == .done)
         #expect(await executor.run(Self.action(.reply(thread: "overall", text: "Thanks"))).result.outcome == .done)
+        #expect(await executor.run(Self.action(.quickAction("fixCI"))).result.outcome == .done)
         #expect(performer.headLookups == 0)
     }
 

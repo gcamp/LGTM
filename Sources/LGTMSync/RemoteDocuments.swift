@@ -63,8 +63,26 @@ public struct RemoteIndex: Codable, Hashable, Sendable {
         public var handled: Bool?
         public var sendToGitHub = false
         public var quickActions: [QuickActionOption] = []
+        /// The Mac's action bar would suggest Deploy: approved, CI passing, no conflicts.
+        public var deploy = false
 
         public init() {}
+
+        private enum CodingKeys: String, CodingKey {
+            case approve, merge, autoMerge, handled, sendToGitHub, quickActions, deploy
+        }
+
+        /// An older Mac's index has no `deploy`; it reads as false.
+        public init(from decoder: Decoder) throws {
+            let container = try decoder.container(keyedBy: CodingKeys.self)
+            approve = try container.decode(Bool.self, forKey: .approve)
+            merge = try container.decode(Bool.self, forKey: .merge)
+            autoMerge = try container.decode(Bool.self, forKey: .autoMerge)
+            handled = try container.decodeIfPresent(Bool.self, forKey: .handled)
+            sendToGitHub = try container.decode(Bool.self, forKey: .sendToGitHub)
+            quickActions = try container.decode([QuickActionOption].self, forKey: .quickActions)
+            deploy = try container.decodeIfPresent(Bool.self, forKey: .deploy) ?? false
+        }
     }
 
     public struct QuickActionOption: Codable, Hashable, Sendable, Identifiable {
