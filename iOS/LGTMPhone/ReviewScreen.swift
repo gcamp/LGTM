@@ -4,6 +4,7 @@ import SwiftUI
 /// A review: the Mac's page for its diff and conversation, the actions the Mac allows, and what was queued here.
 struct ReviewScreen: View {
     @Environment(PhoneModel.self) private var model
+    @Environment(\.dismiss) private var dismiss
     @State private var session: ReviewSession
     @State private var composing = false
     @State private var confirmingApprove = false
@@ -67,22 +68,60 @@ struct ReviewScreen: View {
                 .fixedSize()
             }
         }
-        ToolbarItem(placement: .primaryAction) { actionsMenu }
+        if hasMenu { ToolbarItem(placement: .primaryAction) { actionsMenu } }
+        actionBar
+    }
+
+    /// The everyday actions, at thumb's reach; the rest stay in the menu.
+    @ToolbarContentBuilder private var actionBar: some ToolbarContent {
+        let can = session.item?.can ?? RemoteIndex.Abilities()
+        if let entry = model.index?.inboxEntry(reviewKey: session.key) {
+            ToolbarItem(placement: .bottomBar) {
+                Button("Done", systemImage: "checkmark") {
+                    model.markDone(entry)
+                    dismiss()
+                }
+            }
+        } else if let handled = can.handled {
+            ToolbarItem(placement: .bottomBar) {
+                Button(handled ? "Unmark as Handled" : "Mark as Handled", systemImage: handled ? "checkmark.seal.fill" : "checkmark.seal") {
+                    session.queue(.setHandled(!handled))
+                }
+            }
+        }
+        if session.item?.isSnoozed == true {
+            ToolbarItem(placement: .bottomBar) { Button("Unsnooze", systemImage: "bell") { session.queue(.unsnooze) } }
+        } else if session.item != nil {
+            ToolbarItem(placement: .bottomBar) { Button("Snooze", systemImage: "moon.zzz") { session.choosingSnooze = true } }
+        }
+        ToolbarSpacer(.flexible, placement: .bottomBar)
+        if can.approve {
+            ToolbarItem(placement: .bottomBar) {
+                if can.merge {
+                    Button("Approve") { confirmingApprove = true }
+                } else {
+                    Button("Approve") { confirmingApprove = true }.buttonStyle(.borderedProminent)
+                }
+            }
+        }
+        if can.merge {
+            ToolbarItem(placement: .bottomBar) {
+                Button("Merge") { session.confirmingMerge = true }.buttonStyle(.borderedProminent)
+            }
+        }
+    }
+
+    private var githubURL: URL? { session.item?.url ?? model.index?.inboxEntry(reviewKey: session.key)?.url }
+
+    private var hasMenu: Bool {
+        let can = session.item?.can ?? RemoteIndex.Abilities()
+        return (can.merge && can.autoMerge) || !can.quickActions.isEmpty || githubURL != nil
     }
 
     private var actionsMenu: some View {
         Menu("Actions", systemImage: "ellipsis.circle") {
             let can = session.item?.can ?? RemoteIndex.Abilities()
-            if can.approve { Button("Approve…", systemImage: "checkmark.circle") { confirmingApprove = true } }
-            if can.merge {
-                Button("Merge…", systemImage: "arrow.triangle.merge") { session.confirmingMerge = true }
-                if can.autoMerge { Button("Enable Auto-Merge…", systemImage: "clock.arrow.circlepath") { confirmingAutoMerge = true } }
-            }
-            if let handled = can.handled {
-                Button(handled ? "Unmark as Handled" : "Mark as Handled", systemImage: "checkmark.seal") {
-                    session.queue(.setHandled(!handled))
-                }
-            }
+            if can.merge && can.autoMerge { Button("Enable Auto-Merge…", systemImage: "clock.arrow.circlepath") { confirmingAutoMerge = true } }
             if !can.quickActions.isEmpty {
                 Section("Quick Actions") {
                     ForEach(can.quickActions) { option in
@@ -90,13 +129,8 @@ struct ReviewScreen: View {
                     }
                 }
             }
-            Section {
-                if session.item?.isSnoozed == true {
-                    Button("Unsnooze", systemImage: "bell") { session.queue(.unsnooze) }
-                } else if session.item != nil {
-                    Button("Snooze…", systemImage: "moon.zzz") { session.choosingSnooze = true }
-                }
-                if let url = session.item?.url { Link(destination: url) { Label("Open on GitHub", systemImage: "safari") } }
+            if let url = githubURL {
+                Section { Link(destination: url) { Label("Open on GitHub", systemImage: "safari") } }
             }
         }
     }
