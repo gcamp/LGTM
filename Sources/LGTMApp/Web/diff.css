@@ -81,7 +81,7 @@ tr.comment-row > td { padding: 8px 16px 8px 110px; background: var(--side);
 .comment .meta { display: flex; justify-content: space-between; color: var(--muted); font-size: 12px; margin-bottom: 4px; }
 .comment.thread > .meta { align-items: center; gap: 8px; }
 .comment.thread > .meta > span:first-child { overflow-wrap: anywhere; }
-.comment .text { white-space: pre-wrap; overflow-wrap: anywhere; }
+.comment .text, .msg .text { white-space: pre-wrap; overflow-wrap: anywhere; }
 textarea { width: 100%; min-height: 70px; resize: vertical; font: 14px/1.5 -apple-system, sans-serif; padding: 8px 12px;
   border: 1px solid var(--border); border-radius: 6px; background: var(--bg); color: var(--fg); }
 textarea:focus, input:focus { outline: 2px solid var(--focus); outline-offset: -1px; border-color: transparent; }
@@ -502,6 +502,8 @@ button.link.attach:hover { color: var(--accent); }
 html.phone { -webkit-text-size-adjust: 100%; }
 /* Room to scroll the last rows above the app's bottom bar and the home indicator. */
 .phone #main { padding: 0 12px calc(160px + env(safe-area-inset-bottom)); }
+/* A long URL or identifier breaks instead of widening the page, which would then pan sideways. */
+.phone #main { overflow-wrap: anywhere; }
 .phone #pr-header { padding-top: 12px; }
 .phone .h-title { font-size: 22px; line-height: 28px; }
 .phone .file-header { padding: 6px 10px 6px 6px; gap: 6px; }
