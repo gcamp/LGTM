@@ -40,6 +40,7 @@ struct MainWindow: View {
             window.inboxThreads.pullRequestConversation = { [hub] ref in
                 hub.model(for: .pullRequest(ref)).conversation
             }
+            if DebugEnvironment.command != nil { DebugUI.focusedWindow = window }
             hub.reviewsChanged()
         }
         .onChange(of: hub.targets) { hub.reviewsChanged() }

@@ -142,14 +142,9 @@ struct InboxRowText: View {
 }
 
 /// Open / Open in Browser / Mark as Read / Mark as Done, for context menus, the inbox detail and the Inbox menu.
-/// `open` shows a thread in the main window.
+/// `open` shows a thread in the main window. The Inbox menu has its own Mark as Done, which also acts on a PR's row.
 struct InboxActions: View {
     enum Placement { case contextMenu, detail, mainMenu }
-
-    /// Shared with the Review menu, which only takes it while no notification is selected.
-    static let openInBrowserShortcut = KeyboardShortcut("o", modifiers: [.command, .shift])
-    /// Shared with the Review menu's Mark Notification as Done, likewise.
-    static let markDoneShortcut = KeyboardShortcut("d", modifiers: [.command, .shift])
 
     @Environment(InboxPoller.self) private var inbox
     let items: [InboxItem]
@@ -165,14 +160,14 @@ struct InboxActions: View {
         Button { items.forEach { inbox.openInBrowser($0) } } label: {
             title(items.count > 1 ? "Open All in Browser" : "Open in Browser", icon: "safari")
         }
-        .keyboardShortcut(placement == .mainMenu && !items.isEmpty ? Self.openInBrowserShortcut : nil)
         .disabled(items.isEmpty)
         Button { inbox.markRead(items) } label: { title("Mark as Read", icon: "envelope.open") }
             .keyboardShortcut(placement == .mainMenu ? KeyboardShortcut("u", modifiers: [.command, .shift]) : nil)
             .disabled(!items.contains(where: \.unread))
-        Button { inbox.markDone(items) } label: { title("Mark as Done", icon: "checkmark") }
-            .keyboardShortcut(placement == .mainMenu && !items.isEmpty ? Self.markDoneShortcut : nil)
-            .disabled(items.isEmpty)
+        if placement != .mainMenu {
+            Button { inbox.markDone(items) } label: { title("Mark as Done", icon: "checkmark") }
+                .disabled(items.isEmpty)
+        }
     }
 
     /// Only context menus show icons.

@@ -1,11 +1,15 @@
 import AppKit
 import SwiftUI
 
-/// `bench:selection`: the main window offscreen, then each project and the first reviews selected in turn, timing how
-/// long the main thread stays busy before the sidebar and detail show the new selection.
+/// `bench:inbox-done`, and `bench:selection`: the main window offscreen, then each project and the first reviews
+/// selected in turn, timing how long the main thread stays busy before the sidebar and detail show the new selection.
 @MainActor
 enum SelectionDebug {
     static func run(_ command: String, app: DebugApp) async -> Bool {
+        if command == "bench:inbox-done" {
+            await benchInboxDone(app)
+            return true
+        }
         guard command == "bench:selection" else { return false }
         await app.loadProjectState()
         app.store.replyStore.start()
@@ -40,6 +44,61 @@ enum SelectionDebug {
         return true
     }
 
+    /// Works down the inbox in the real window scene: with ⇧⌘D through the menu bar, 120 ms apart, then marking threads
+    /// done one at a time and timing each. `gh` commands are only printed; the done marks need an LGTM_HOME copy.
+    private static func benchInboxDone(_ app: DebugApp) async {
+        guard DebugEnvironment.usesCopy else { return print("bench:inbox-done needs LGTM_HOME, to keep the real done marks untouched") }
+        GitHubWrites.dryRun = true
+        async let trials = TrialStore.loadLiveTrials()
+        async let pullRequests = GitHubClient.fetchOpenPRs()
+        await app.inbox.refresh()
+        app.store.localTrials = await trials
+        app.store.remotePRs = (try? await pullRequests) ?? []
+        app.projects.reload()
+        app.store.replyStore.start()
+        app.inbox.simulate(unread: Set(app.store.inboxList.map(\.id)), done: [])
+        MainWindowOpener.action?(id: MainWindow.id)
+        try? await Task.sleep(for: .seconds(1))
+        NSApp.windows.first { $0.identifier?.rawValue.hasPrefix(MainWindow.id) == true }?.setFrameOrigin(NSPoint(x: -4000, y: 0))
+        app.hub.openInbox(app.store.inboxList.first?.id ?? "")
+        print("\(app.store.inboxList.count) threads listed, \(app.store.sidebar.loose.count) loose PRs")
+        guard app.store.inboxList.count > 2 else { return print("not enough threads: \(app.inbox.lastError ?? "remove inbox_done rows from the copy")") }
+        fflush(stdout)
+        try? await Task.sleep(for: .seconds(DebugEnvironment.wait ?? 15))
+        var beeps = 0, missed = 0
+        let presses = min(DebugEnvironment.rounds, app.store.inboxList.count / 2)
+        for _ in 0..<presses {
+            let before = app.store.inbox.count
+            if !pressDone() { beeps += 1; describeDoneItems() } else if app.store.inbox.count == before { missed += 1 }
+            try? await Task.sleep(for: .milliseconds(120))
+        }
+        print("done in a row: \(beeps) beeps and \(missed) presses without effect of \(presses)")
+        fflush(stdout)
+        try? await Task.sleep(for: .seconds(2))
+        var samples = Samples()
+        for _ in 0..<min(DebugEnvironment.rounds, app.store.inboxList.count - 1) {
+            let selected = app.store.inboxItems(app.hub.selectedInboxIDs)
+            samples.add(await time { app.inbox.markDone(selected) })
+            try? await Task.sleep(for: .milliseconds(500))
+        }
+        samples.report("done:")
+    }
+
+    /// Sends ⇧⌘D to the main menu as AppKit does; false is what makes it beep.
+    private static func pressDone() -> Bool {
+        let key = CGEvent(keyboardEventSource: nil, virtualKey: 2, keyDown: true)
+        key?.flags = [.maskCommand, .maskShift]
+        guard let event = key.flatMap(NSEvent.init(cgEvent:)) else { return false }
+        return NSApp.mainMenu?.performKeyEquivalent(with: event) ?? false
+    }
+
+    /// The items ⇧⌘D could have reached, after a beep.
+    private static func describeDoneItems() {
+        for item in (NSApp.mainMenu?.items ?? []).compactMap(\.submenu).flatMap(\.items) where item.title.contains("Done") {
+            print("  \(item.menu?.title ?? "") › \(item.title): key “\(item.keyEquivalent)” \(item.keyEquivalentModifierMask.rawValue >> 17), enabled \(item.isEnabled)")
+        }
+    }
+
     /// Wall time to the first update pass and until idle, and the main thread's CPU time over each.
     private struct Timing {
         var firstPass = 0.0
@@ -63,7 +122,8 @@ enum SelectionDebug {
         }
     }
 
-    /// The first gap is the update pass that runs before the run loop sleeps; idle is the last gap over 4 ms before 150 ms of quiet.
+    /// The first gap is the update pass that runs before the run loop sleeps; idle is the last gap over 4 ms
+    /// before 150 ms of quiet, given up on after 5 s.
     private static func time(_ change: () -> Void) async -> Timing {
         let start = ContinuousClock.now
         let startCPU = threadCPU()
@@ -73,7 +133,7 @@ enum SelectionDebug {
         var busyUntil = start
         var busyCPU = startCPU
         var first = true
-        while last - busyUntil < .milliseconds(150) {
+        while last - busyUntil < .milliseconds(150), last - start < .seconds(5) {
             try? await Task.sleep(for: .milliseconds(1))
             let now = ContinuousClock.now
             let cpu = threadCPU()

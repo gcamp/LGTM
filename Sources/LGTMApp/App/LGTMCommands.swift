@@ -12,10 +12,13 @@ struct LGTMCommands: Commands {
     let inbox: InboxPoller
     let projects: ProjectStore
     let quickActions: QuickActionRunner
-    @FocusedValue(\.mainWindow) private var window
+    @FocusedValue(\.mainWindow) private var focusedWindow
     @AppStorage(SidebarFilter.storageKey) private var filter = SidebarFilter()
     @AppStorage(Preferences.hidesWhitespaceKey) private var hidesWhitespace = Preferences.defaultHidesWhitespace
     @Environment(\.openWindow) private var openWindow
+
+    /// The main window's state while it has the keyboard; a debug run stands one in, as it never comes to the front.
+    private var window: MainWindowState? { focusedWindow ?? DebugUI.focusedWindow }
 
     /// The selected review, or the inbox PR open as one, when the main window is focused and nothing modal covers it.
     private var model: ReviewModel? {
@@ -110,6 +113,9 @@ struct LGTMCommands: Commands {
         }
         CommandMenu("Inbox") {
             InboxActions(items: selectedInbox, open: hub.openInbox, placement: .mainMenu).environment(inbox)
+            Button(doneThreads.count > 1 ? "Mark \(doneThreads.count) as Done" : "Mark as Done") { inbox.markDone(doneThreads) }
+                .keyboardShortcut("d", modifiers: [.command, .shift])
+                .disabled(doneThreads.isEmpty)
             Divider()
             Button("Mark All as Done…") { hub.confirmingAllInboxDone = true }
                 .disabled(window == nil || window?.isPresenting == true || store.inboxList.isEmpty)
@@ -187,20 +193,19 @@ struct LGTMCommands: Commands {
         Button("Merge…") { if let mergePrompt { store.mergePrompt = mergePrompt } }
             .keyboardShortcut("m", modifiers: [.command, .shift])
             .disabled(mergePrompt == nil)
-        Button("Open in Browser") { if let model { window?.openInBrowser(model) } }
-            .keyboardShortcut(selectedInbox.isEmpty ? InboxActions.openInBrowserShortcut : nil)
-            .disabled(model?.context?.pullRequest == nil)
+        // The Inbox menu's too: a shortcut that moves between two items beeps, as the menu bar updates after the key.
+        Button("Open in Browser") {
+            let threads = selectedInbox
+            if threads.isEmpty, let model { window?.openInBrowser(model) } else { threads.forEach { inbox.openInBrowser($0) } }
+        }
+        .keyboardShortcut("o", modifiers: [.command, .shift])
+        .disabled(selectedInbox.isEmpty && model?.context?.pullRequest == nil)
         Button(model?.deliveryApp.openTitle ?? AgentApp.preferred.openTitle) {
             if let model { Task { await model.showInAgentApp() } }
         }
         .keyboardShortcut(DeliveryBanner.openShortcut)
         .disabled(model?.canShowInAgentApp != true)
         CopyMenu(targets: copyTargets, linkShortcut: KeyboardShortcut("c", modifiers: [.command, .shift]))
-        Button(rowThreads.count > 1 ? "Mark \(rowThreads.count) Notifications as Done" : "Mark Notification as Done") {
-            inbox.markDone(rowThreads)
-        }
-        .keyboardShortcut(selectedInbox.isEmpty ? InboxActions.markDoneShortcut : nil)
-        .disabled(rowThreads.isEmpty)
         Button("Show Project Notes") { if let id = hub.selectedReviewProject?.id { hub.selectedProject = id } }
             .keyboardShortcut("n", modifiers: [.command, .shift])
             .disabled(window == nil || window?.isPresenting == true || hub.selectedReviewProject == nil)
@@ -216,10 +221,10 @@ struct LGTMCommands: Commands {
             branch: model.context?.branch ?? model.conversation.conversation?.headRef, reference: ref.description)]
     }
 
-    /// The notifications folded into the selected review's row, which ⇧⌘D marks done as it does a selected thread.
-    private var rowThreads: [InboxItem] {
-        guard let window, !window.isPresenting, let target = hub.selectedModel?.target else { return [] }
-        return store.rowNotifications(target)
+    /// What ⇧⌘D marks done: the selected notifications, or those folded into the selected review's row.
+    private var doneThreads: [InboxItem] {
+        guard let window, !window.isPresenting else { return [] }
+        return hub.selection.map(store.rowNotifications) ?? selectedInbox
     }
 
     @ViewBuilder private var navigation: some View {
