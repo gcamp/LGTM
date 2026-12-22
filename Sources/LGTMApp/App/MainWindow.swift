@@ -9,6 +9,7 @@ struct MainWindow: View {
     @Environment(InboxPoller.self) private var inbox
     @Environment(\.controlActiveState) private var controlActiveState
     @State private var window: MainWindowState
+    @State private var shown: ShownPane?
 
     init(state: MainWindowState = MainWindowState()) {
         _window = State(initialValue: state)
@@ -62,6 +63,7 @@ struct MainWindow: View {
             hub.prefetchInboxNeighbors()
         }
         .onChange(of: hub.selectedItems) { _, items in LastSelection.save(items) }
+        .task(id: hub.selectedItems) { await showSelectedPane() }
         .onChange(of: store.tipWatcher.tips) { _, tips in
             for (target, tip) in tips { hub.noteTip(tip, for: target) }
         }
@@ -93,17 +95,13 @@ struct MainWindow: View {
     }
 
     @ViewBuilder private var detail: some View {
-        if let model = hub.selectedModel {
-            ReviewDetail(model: model, window: window)
-        } else if let item = shownInboxItem {
-            InboxPane(item: item, window: window)
-        } else if !hub.selectedInboxIDs.isEmpty {
-            InboxDetail(items: store.inboxItems(hub.selectedInboxIDs))
-        } else if let projectId = hub.selectedProject {
-            ProjectPage(projectId: projectId).id(projectId)
-        } else if hub.selectedItems.count > 1 {
-            SelectionSummary(selection: hub.selectedItems)
-        } else {
+        switch pane {
+        case .review(let model): ReviewDetail(model: model, window: window)
+        case .thread(let item, let review): InboxPane(item: item, review: review, window: window)
+        case .threads(let ids): InboxDetail(items: store.inboxItems(ids))
+        case .project(let id): ProjectPage(projectId: id).id(id)
+        case .several(let items): SelectionSummary(selection: items)
+        case .nothing:
             ContentUnavailableView {
                 Label { Text("Nothing to review") } icon: { GlyphImage(Octicon.gitPullRequest.symbol) }
             } description: {
@@ -112,14 +110,30 @@ struct MainWindow: View {
         }
     }
 
-    private var shownInboxItem: InboxItem? { window.shownInboxItem(hub: hub, store: store) }
+    /// The selection's pane, or the last one for the frame in which the sidebar moves to a new selection.
+    private var pane: MainPane {
+        if let shown, shown.selection != hub.selectedItems { return shown.pane }
+        return selectedPane
+    }
 
-    /// A PR shows as a review, so its inspector is the review's.
-    private var shownReview: ReviewModel? { window.shownReview(hub: hub, store: store) }
+    private var selectedPane: MainPane {
+        if let model = hub.selectedModel { return .review(model) }
+        if let item = window.shownInboxItem(hub: hub, store: store) {
+            return .thread(item, review: InboxSubject(item).reviewTarget.map(hub.model(for:)))
+        }
+        if !hub.selectedInboxIDs.isEmpty { return .threads(hub.selectedInboxIDs) }
+        if let project = hub.selectedProject { return .project(project) }
+        return hub.selectedItems.count > 1 ? .several(hub.selectedItems) : .nothing
+    }
 
-    /// An open issue has a summary for the inspector.
-    private var inspectedInboxItem: InboxItem? {
-        shownInboxItem.flatMap { InboxSubject($0) == .summary ? nil : $0 }
+    /// Drawing a review takes several times as long as the sidebar, so the sidebar's change goes on screen before it.
+    /// Pressing ⇧⌘D again within the frame cancels this, and only the thread the user stops on is drawn.
+    private func showSelectedPane() async {
+        if let shown, shown.selection != hub.selectedItems {
+            try? await Task.sleep(for: .milliseconds(16))
+            if Task.isCancelled { return }
+        }
+        shown = ShownPane(selection: hub.selectedItems, pane: selectedPane)
     }
 
     /// Showing a thread marks it read through the API, as its GitHub page would.
@@ -137,7 +151,7 @@ struct MainWindow: View {
     }
 
     @ViewBuilder private var inspector: some View {
-        if let model = shownReview {
+        if let model = pane.review {
             if window.pane(for: model) == .conversation {
                 ConversationInspector(model: model)
                     .environment(\.openURL, OpenURLAction { url in
@@ -147,7 +161,7 @@ struct MainWindow: View {
             } else {
                 FileInspector(model: model, page: window.page)
             }
-        } else if let item = inspectedInboxItem {
+        } else if case .thread(let item, _) = pane, InboxSubject(item) != .summary {
             InboxInspector(item: item, threads: window.inboxThreads)
         } else {
             ContentUnavailableView(
@@ -168,6 +182,29 @@ struct MainWindow: View {
     private var publishWarningBinding: Binding<Bool> {
         Binding(get: { window.publishWarning != nil }, set: { if !$0 { window.publishWarning = nil } })
     }
+}
+
+/// What the window shows beside the sidebar. It holds the review itself: the hub drops the review of a thread that left.
+private enum MainPane {
+    case review(ReviewModel)
+    case thread(InboxItem, review: ReviewModel?)
+    case threads([InboxItem.ID])
+    case project(ProjectID)
+    case several(Set<SidebarSelection>)
+    case nothing
+
+    var review: ReviewModel? {
+        switch self {
+        case .review(let model): model
+        case .thread(_, let review): review
+        default: nil
+        }
+    }
+}
+
+private struct ShownPane {
+    var selection: Set<SidebarSelection>
+    var pane: MainPane
 }
 
 /// What the inbox prefetch follows: the threads as they last moved, and the selection to fetch around.

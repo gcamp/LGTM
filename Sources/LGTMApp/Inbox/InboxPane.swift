@@ -3,8 +3,9 @@ import SwiftUI
 /// An opened inbox thread: a toolbar above LGTM's rendering of it; its GitHub page is a click away in the browser.
 struct InboxPane: View {
     @Environment(InboxPoller.self) private var inbox
-    @Environment(ReviewHub.self) private var hub
     let item: InboxItem
+    /// A PR opens as a review: its conversation, its changes, and comments for Claude or GitHub.
+    let review: ReviewModel?
     let window: MainWindowState
 
     var body: some View {
@@ -27,11 +28,6 @@ struct InboxPane: View {
                 }
             }
         }
-    }
-
-    /// A PR opens as a review: its conversation, its changes, and comments for Claude or GitHub.
-    private var review: ReviewModel? {
-        InboxSubject(item).reviewTarget.map(hub.model(for:))
     }
 
     private var toolbar: some View {
