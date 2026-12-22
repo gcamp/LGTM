@@ -357,6 +357,8 @@ final class ConversationModel {
     @ObservationIgnored private var waiters: [CheckedContinuation<Void, Never>] = []
     /// When the fetch behind `conversation` started; the copy has every change made before then.
     @ObservationIgnored private var fetchedAt: Date?
+    /// When the last fetch started: one still running needs no second one for an update made before then.
+    @ObservationIgnored private var loadStarted: Date?
 
     func load(_ ref: PullRequestRef) async {
         await load(.pullRequest(ref))
@@ -385,6 +387,7 @@ final class ConversationModel {
             fetchesStarted += 1
             let fetch = fetchesStarted
             let started = Date.now
+            loadStarted = started
             do {
                 let fetched = try await GitHubWork.$surface.withValue(.conversation) { try await subject.fetch() }
                 guard subject == self.subject else { continue }
@@ -411,6 +414,10 @@ final class ConversationModel {
 
     func loadIfStale(_ subject: ConversationSubject, updatedAt: Date?) async {
         if conversation == nil { await restore(subject) }
+        if isLoading, self.subject == subject, let loadStarted, updatedAt.map({ $0 <= loadStarted }) ?? true {
+            await withCheckedContinuation { waiters.append($0) }
+            return
+        }
         // CI can move without the PR's date, so a restored copy is fetched again the first time the user sees it.
         if self.subject == subject, isCurrent(asOf: updatedAt), !isRestored || GitHubWork.purpose != .view { return }
         await load(subject)

@@ -69,30 +69,31 @@ final class InboxThreadModel {
     @ObservationIgnored private var reviewers: [String: ReviewersModel] = [:]
     /// Threads the user unsubscribed from here, until they subscribe again.
     private(set) var unsubscribed: Set<InboxItem.ID> = []
-    /// Threads waiting to be fetched ahead, nearest the selection first.
-    @ObservationIgnored private var prefetchQueue: [InboxItem] = []
-    /// The `detailsKey` of every thread fetched ahead, so a thread is fetched again only once it moves.
-    @ObservationIgnored private var prefetched: Set<String> = []
-    @ObservationIgnored private var prefetching = 0
     /// A PR's conversation is its review model's, so prefetching here fills the review the thread opens in.
-    @ObservationIgnored var pullRequestConversation: ((PullRequestRef) -> ConversationModel)?
+    @ObservationIgnored var pullRequestConversation: ((PullRequestRef) -> ConversationModel?)?
 
     nonisolated static let prefetchLimit = 30
-    static let prefetchConcurrency = 3
+    /// The threads listed the last time, whose conversations are kept once more: the window may still be drawing one.
+    @ObservationIgnored private var listed: Set<String> = []
 
-    /// Fetches the conversations nearest the selection ahead of time, so opening a thread never waits on GitHub, and
-    /// forgets those of threads that left the inbox.
-    func prefetch(_ list: [InboxItem], around selected: InboxItem.ID?) {
-        let keys = Set(list.compactMap { InboxSubject($0).key })
+    /// The conversations to fetch ahead, nearest the selection first, so opening a thread never waits on GitHub.
+    func prefetchRequests(_ list: [InboxItem], around selected: InboxItem.ID?) -> [ConversationPrefetcher.Request] {
+        Self.prefetchOrder(list, around: selected).compactMap { item in
+            let subject = InboxSubject(item)
+            guard let ref = subject.ref else { return nil }
+            return .init(ref, updatedAt: item.updatedAt, isCurrent: model(for: subject)?.isCurrent(asOf: item.updatedAt) == true) {
+                await self.loadIfStale(item)
+            }
+        }
+    }
+
+    /// Forgets the conversations of threads that left the inbox.
+    func keep(_ list: [InboxItem]) {
+        let current = Set(list.compactMap { InboxSubject($0).key })
+        let keys = current.union(listed)
+        listed = current
         if models.keys.contains(where: { !keys.contains($0) }) { models = models.filter { keys.contains($0.key) } }
         reviewers = reviewers.filter { keys.contains($0.key) }
-        let current = Set(list.compactMap(\.detailsKey))
-        prefetched.formIntersection(current)
-        prefetchQueue = Self.prefetchOrder(list, around: selected).filter { item in
-            guard let key = item.detailsKey, !prefetched.contains(key) else { return false }
-            return model(for: InboxSubject(item))?.isCurrent(asOf: item.updatedAt) != true
-        }
-        pumpPrefetch()
     }
 
     /// The PRs and issues to fetch ahead: the selected one, then those below it two for each one above.
@@ -108,19 +109,6 @@ final class InboxThreadModel {
     /// ⇧⌘D works down the list, so threads below the selection count as nearer than those above.
     nonisolated private static func prefetchDistance(_ index: Int, from start: Int) -> Double {
         index >= start ? Double(index - start) : Double(start - index) * 2 - 0.5
-    }
-
-    private func pumpPrefetch() {
-        while prefetching < Self.prefetchConcurrency, !prefetchQueue.isEmpty {
-            let item = prefetchQueue.removeFirst()
-            guard let key = item.detailsKey, prefetched.insert(key).inserted else { continue }
-            prefetching += 1
-            Task {
-                await GitHubWork.$purpose.withValue(.prefetch) { await loadIfStale(item) }
-                prefetching -= 1
-                pumpPrefetch()
-            }
-        }
     }
 
     /// The thread's conversation model once it started loading.

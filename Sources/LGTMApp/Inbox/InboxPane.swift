@@ -3,6 +3,7 @@ import SwiftUI
 /// An opened inbox thread: a toolbar above LGTM's rendering of it; its GitHub page is a click away in the browser.
 struct InboxPane: View {
     @Environment(InboxPoller.self) private var inbox
+    @Environment(ReviewHub.self) private var hub
     let item: InboxItem
     /// A PR opens as a review: its conversation, its changes, and comments for Claude or GitHub.
     let review: ReviewModel?
@@ -66,7 +67,7 @@ struct InboxPane: View {
 
     /// GitHub's Unsubscribe: muted until the user comments or is mentioned again.
     @ViewBuilder private var subscriptionButton: some View {
-        let threads = window.inboxThreads
+        let threads = hub.inboxThreads
         if threads.unsubscribed.contains(item.id) {
             Button("Subscribe", systemImage: "bell") { Task { await threads.setSubscribed(true, item, inbox: inbox) } }
                 .help("Get notified about this thread again")
@@ -79,13 +80,14 @@ struct InboxPane: View {
 
 /// Native mode's stand-in for the browser's reload: fetches the conversation again, or a PR's diff on Changes.
 private struct InboxReloadButton: View {
+    @Environment(ReviewHub.self) private var hub
     let item: InboxItem
     let window: MainWindowState
     let review: ReviewModel?
 
     var body: some View {
         let subject = InboxSubject(item)
-        let threads = window.inboxThreads
+        let threads = hub.inboxThreads
         Group {
             if subject == .summary {
                 EmptyView()
@@ -103,6 +105,6 @@ private struct InboxReloadButton: View {
 
     private func reload(_ subject: InboxSubject) {
         if let review { return window.reload(review) }
-        Task { await window.inboxThreads.load(subject) }
+        Task { await hub.inboxThreads.load(subject) }
     }
 }

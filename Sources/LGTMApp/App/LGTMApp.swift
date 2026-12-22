@@ -109,6 +109,7 @@ struct LGTM: App {
                 }
             }
         }
+        hub.prefetches = true
         poller.start()
         inbox.start()
         trialStore.start()

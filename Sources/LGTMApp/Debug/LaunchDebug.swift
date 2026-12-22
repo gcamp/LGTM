@@ -2,7 +2,8 @@ import AppKit
 import Darwin
 
 /// `launch`: starts the stores as the app does, opens the main window offscreen and prints, in ms since the process
-/// started, when each source first arrives and every time the sidebar's rows change. LGTM_DEBUG_WAIT sets how long (20 s).
+/// started, when each source first arrives, every time the sidebar's rows change, and when the first inbox thread and
+/// the user's PRs could be opened without waiting. LGTM_DEBUG_WAIT sets how long (20 s).
 @MainActor
 enum LaunchDebug {
     static func run(_ command: String, app: DebugApp) async -> Bool {
@@ -25,6 +26,9 @@ enum LaunchDebug {
             let sources = [
                 ("projects", !store.projects.isEmpty), ("trials", !store.localTrials.isEmpty), ("prs", !store.remotePRs.isEmpty),
                 ("inbox", !store.inbox.isEmpty), ("index", store.sessionIndex != SessionIndex()),
+                ("first inbox conversation", store.inboxList.first { $0.kind == .pullRequest || $0.kind == .issue }.map { app.hub.inboxThreads.conversation(for: InboxSubject($0)) != nil } ?? false),
+                ("first PR conversation", isReady(store.remotePRs.first, hub: app.hub)),
+                ("every PR conversation", !store.remotePRs.isEmpty && store.remotePRs.allSatisfy { isReady($0, hub: app.hub) }),
             ]
             for (name, ready) in sources where ready && arrived.insert(name).inserted {
                 print("\(milliseconds(since: start)) \(name) arrived")
@@ -43,6 +47,10 @@ enum LaunchDebug {
         print(String(format: "worst main-thread stall: %.0f ms", worstStall / .milliseconds(1)))
         window.orderOut(nil)
         return true
+    }
+
+    private static func isReady(_ pr: RemotePR?, hub: ReviewHub) -> Bool {
+        pr.map { hub.model(for: $0.target).conversation.conversation != nil } ?? false
     }
 
     /// Which project holds each row, so a regrouping with the same counts still shows.

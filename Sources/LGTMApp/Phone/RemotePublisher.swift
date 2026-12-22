@@ -105,7 +105,7 @@ final class RemotePublisher {
     // MARK: - Review documents
 
     /// Uploads the review if it changed. One the Mac hasn't loaded goes through a throwaway model, so the Mac holds no
-    /// more diffs than the user opened, and is skipped while nothing it depends on moved.
+    /// more diffs than the user opened but keeps the conversation it fetched, and is skipped while nothing it depends on moved.
     private func publishReview(
         _ target: ReviewTarget, to channel: SyncChannel, uploaded: inout [String: String]
     ) async throws -> DocumentRef? {
@@ -119,7 +119,8 @@ final class RemotePublisher {
             if let previous = rendered[target], previous.inputs == current, uploaded[previous.document.id] == previous.document.hash {
                 return previous.document
             }
-            model = ReviewModel(target: target, replyStore: store.replyStore)
+            model = ReviewModel(
+                target: target, replyStore: store.replyStore, conversation: hub.model(for: target).conversation)
             inputs = current
         }
         await GitHubWork.$purpose.withValue(.prefetch) { await refresh(model) }

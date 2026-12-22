@@ -138,12 +138,12 @@ enum InboxDebug {
             app.hub.openInbox(item.id)
             try await Task.sleep(for: .milliseconds(500))
             try await DebugSnapshot.wait(seconds: 30) {
-                subject == .summary || state.inboxThreads.conversation(for: subject) != nil || state.inboxThreads.error(for: subject) != nil
+                subject == .summary || app.hub.inboxThreads.conversation(for: subject) != nil || app.hub.inboxThreads.error(for: subject) != nil
             }
             try await Task.sleep(for: .seconds(2))
-            let loaded = state.inboxThreads.conversation(for: subject)
+            let loaded = app.hub.inboxThreads.conversation(for: subject)
                 .map { "\($0.items.count) timeline items, \($0.state)\($0.isIssue ? " issue" : "")" }
-                ?? state.inboxThreads.error(for: subject).map { "error: \($0)" } ?? "summary card"
+                ?? app.hub.inboxThreads.error(for: subject).map { "error: \($0)" } ?? "summary card"
             print("native \(name): \(item.location) “\(item.title)” (\(item.kind)), \(loaded)")
             try await DebugSnapshot.capture(window, name: "inbox-native-\(name)", webView: subject == .summary ? nil : state.webView(for: subject))
             if let target = subject.reviewTarget { try await snapshotChanges(app.hub.model(for: target), state: state, window: window) }
@@ -186,8 +186,8 @@ enum InboxDebug {
         var state = MainWindowState()
         var window = DebugSnapshot.window(app.mainWindow(state))
         try await Task.sleep(for: .milliseconds(500))
-        try await DebugSnapshot.wait(seconds: 30) { state.inboxThreads.conversation(for: subject) != nil }
-        guard let model = state.inboxThreads.model(for: subject), var conversation = model.conversation else {
+        try await DebugSnapshot.wait(seconds: 30) { app.hub.inboxThreads.conversation(for: subject) != nil }
+        guard let model = app.hub.inboxThreads.model(for: subject), var conversation = model.conversation else {
             return print("actions: \(pr.location) didn't load")
         }
         if !conversation.items.contains(where: { !$0.threads.isEmpty }) {
@@ -217,7 +217,7 @@ enum InboxDebug {
             app.hub.openInbox(reviewable.id)
             state = MainWindowState()
             window = DebugSnapshot.window(app.mainWindow(state))
-            try await DebugSnapshot.wait(seconds: 30) { state.inboxThreads.conversation(for: InboxSubject(reviewable)) != nil }
+            try await DebugSnapshot.wait(seconds: 30) { app.hub.inboxThreads.conversation(for: InboxSubject(reviewable)) != nil }
             try await Task.sleep(for: .seconds(1.5))
             print("actions: reviewing \(reviewable.location)")
             try await run(Self.typeComment, on: state.page, ["text": "Ship it once CI is green.", "mode": "review"])
@@ -231,9 +231,9 @@ enum InboxDebug {
         state = MainWindowState()
         window = DebugSnapshot.window(app.mainWindow(state))
         try await Task.sleep(for: .milliseconds(500))
-        try await DebugSnapshot.wait(seconds: 30) { state.inboxThreads.conversation(for: InboxSubject(issue)) != nil }
+        try await DebugSnapshot.wait(seconds: 30) { app.hub.inboxThreads.conversation(for: InboxSubject(issue)) != nil }
         try await Task.sleep(for: .seconds(1.5))
-        let issueCan = state.inboxThreads.conversation(for: InboxSubject(issue))?.can
+        let issueCan = app.hub.inboxThreads.conversation(for: InboxSubject(issue))?.can
         print("actions: issue \(issue.location), viewer can \(issueCan.map { "\($0)" } ?? "-")")
         try await run(Self.openCloseMenu, on: state.inboxPage, [:])
         try await DebugSnapshot.capture(window, name: "inbox-actions-issue", webView: state.inboxPage.webView)

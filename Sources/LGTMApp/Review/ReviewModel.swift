@@ -40,7 +40,7 @@ final class ReviewModel {
     /// Scroll position, folded files and unsent text the page saved; kept across launches while it has text.
     @ObservationIgnored private(set) var pageState: String?
     /// The PR's GitHub timeline, for the Conversation view.
-    let conversation = ConversationModel()
+    let conversation: ConversationModel
     let reviewers = ReviewersModel()
 
     /// Global so a recreated model never reuses a version the page already rendered for its key.
@@ -52,9 +52,10 @@ final class ReviewModel {
 
     init(
         target: ReviewTarget, tipWatcher: BranchTipWatcher? = nil, replyStore: ReplyStore? = nil,
-        runTracker: BackgroundRunTracker? = nil
+        runTracker: BackgroundRunTracker? = nil, conversation: ConversationModel = ConversationModel()
     ) {
         self.target = target
+        self.conversation = conversation
         self.tipWatcher = tipWatcher
         self.replyStore = replyStore
         self.runTracker = runTracker

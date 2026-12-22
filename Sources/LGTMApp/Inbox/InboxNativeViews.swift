@@ -27,6 +27,7 @@ extension InboxSubjectKind {
 /// Native mode: a PR's or issue's conversation in the Conversation view's page, or a summary card for the rest.
 struct InboxNativeView: View {
     @Environment(InboxPoller.self) private var inbox
+    @Environment(ReviewHub.self) private var hub
     let item: InboxItem
     let window: MainWindowState
 
@@ -39,13 +40,13 @@ struct InboxNativeView: View {
                 InboxSummaryCard(item: item)
             }
         }
-        .task(id: item.detailsKey ?? item.id) { await window.inboxThreads.loadIfStale(item) }
-        .conversationWaitTelemetry(subject, threads: window.inboxThreads)
-        .prefetchesMergeInfo(subject.ref, conversation: window.inboxThreads.conversation(for: subject))
+        .task(id: item.detailsKey ?? item.id) { await hub.inboxThreads.loadIfStale(item) }
+        .conversationWaitTelemetry(subject, threads: hub.inboxThreads)
+        .prefetchesMergeInfo(subject.ref, conversation: hub.inboxThreads.conversation(for: subject))
     }
 
     @ViewBuilder private func conversation(_ subject: InboxSubject, key: String) -> some View {
-        let threads = window.inboxThreads
+        let threads = hub.inboxThreads
         if let conversation = threads.conversation(for: subject) {
             DiffWebView(
                 page: window.inboxPage,

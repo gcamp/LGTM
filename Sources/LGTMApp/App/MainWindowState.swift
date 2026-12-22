@@ -13,7 +13,6 @@ final class MainWindowState {
     let page = DiffPage()
     /// The page an inbox thread's conversation renders in, apart from the review's so neither loses its state.
     let inboxPage = DiffPage()
-    let inboxThreads = InboxThreadModel()
     let finder = PageFinder()
     /// GitHub pages opened from a review's links, shown in place of that review until Back to Review.
     let reviewBrowser = GitHubBrowser()
@@ -99,7 +98,7 @@ final class MainWindowState {
 
     /// The inbox page's events: a thread's conversation is changed in place, its header edited on GitHub directly.
     func handleInbox(_ event: DiffWebEvent, store: AppStore, hub: ReviewHub) {
-        guard let key = event.key, let model = inboxThreads.model(key: key) else {
+        guard let key = event.key, let model = hub.inboxThreads.model(key: key) else {
             if event.type == "copy", let text = event.text { Pasteboard.copy(text) }
             return
         }

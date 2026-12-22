@@ -57,6 +57,16 @@ final class ReviewHub {
     /// The review rows the sidebar shows, in its order, for Next/Previous Review.
     @ObservationIgnored var sidebarOrder: [ReviewTarget] = []
 
+    let inboxThreads = InboxThreadModel()
+    /// Set by the app and by an open window; tests and debug commands that only read lists fetch nothing ahead.
+    @ObservationIgnored var prefetches = false
+    @ObservationIgnored private let prefetcher = ConversationPrefetcher()
+    @ObservationIgnored private let prefetchDebouncer = Debouncer()
+    /// The threads and selection last prefetched around.
+    @ObservationIgnored private var prefetchedInbox: [String]?
+    /// How many of the user's own PRs keep their conversation ready.
+    static let prefetchedReviewLimit = 60
+
     @ObservationIgnored private var models: [ReviewTarget: ReviewModel] = [:]
     /// Reviews shown or prefetched, most recent last, deciding whose diffs stay loaded.
     @ObservationIgnored private var recentlyUsed: [ReviewTarget] = []
@@ -74,7 +84,12 @@ final class ReviewHub {
 
     init(store: AppStore) {
         self.store = store
-        store.onInboxChanged = { [weak self] in self?.leaveGoneThreads() }
+        store.onInboxChanged = { [weak self] in
+            self?.leaveGoneThreads()
+            self?.prefetchSoon()
+        }
+        store.onPullRequestsChanged = { [weak self] in self?.prefetchSoon() }
+        inboxThreads.pullRequestConversation = { [weak self] ref in self?.model(for: .pullRequest(ref)).conversation }
     }
 
     /// The selected review when exactly one row is selected and it is a review.
@@ -329,16 +344,68 @@ final class ReviewHub {
         Set(items.filter(isClaudeActive).map(\.id))
     }
 
-    /// Loads the reviews of the inbox PRs around the selected thread, so working down the inbox never waits on a diff.
-    func prefetchInboxNeighbors() {
+    /// Gets ready what the user is likely to open next, with or without a window: it opens on what just notified them.
+    func prefetchSoon() {
+        guard prefetches else { return }
+        prefetchDebouncer.schedule { [weak self] in self?.prefetch() }
+    }
+
+    private func prefetch() {
+        let list = store.inboxList
+        inboxThreads.keep(list)
+        let selected = selectedInboxIDs.first
+        // In the sidebar's order, so with nothing selected the first row comes first; the read ones it folds away go last.
+        let places = Dictionary(
+            inboxRowOrder(list, selected: Set(selectedInboxIDs)).enumerated().map { ($1, $0) }, uniquingKeysWith: min)
+        let ordered = list.enumerated().sorted {
+            (places[$0.element.id] ?? .max, $0.offset) < (places[$1.element.id] ?? .max, $1.offset)
+        }.map(\.element)
+        let rows = reviewRequests()
+        prefetcher.prefetch(rows.notified + inboxThreads.prefetchRequests(ordered, around: selected) + rows.others)
+        let key = list.compactMap(\.detailsKey) + [selected ?? ""]
+        if prefetchedInbox != key {
+            prefetchedInbox = key
+            prefetchInboxNeighbors()
+        }
+    }
+
+    /// The sidebar's own PRs, and the drafts trials mirror: those with an unread notification, then the rest.
+    private func reviewRequests() -> (notified: [ConversationPrefetcher.Request], others: [ConversationPrefetcher.Request]) {
+        let sidebar = store.sidebar
+        let unread = store.inboxFolding.unreadRows
+        var notified: [ConversationPrefetcher.Request] = []
+        var others: [ConversationPrefetcher.Request] = []
+        for item in sidebar.groups.flatMap(\.items) + sidebar.loose where !store.isSnoozed(item.target) {
+            if notified.count + others.count == Self.prefetchedReviewLimit { break }
+            let ref: PullRequestRef
+            switch item {
+            case .pullRequest(let pr): ref = pr.ref
+            case .trial(let trial):
+                guard let draft = trial.draftPullRequest else { continue }
+                ref = draft
+            }
+            let updatedAt = store.listedPR(.pullRequest(ref))?.updatedAt
+            let conversation = model(for: item.target).conversation
+            let request = ConversationPrefetcher.Request(ref, updatedAt: updatedAt, isCurrent: conversation.isCurrent(asOf: updatedAt)) {
+                await conversation.loadIfStale(ref, updatedAt: updatedAt)
+            }
+            if unread.contains(item.target) { notified.append(request) } else { others.append(request) }
+        }
+        return (notified, others)
+    }
+
+    /// Loads the reviews of the inbox PRs around the selected thread, so working down the inbox never waits on a diff;
+    /// with none selected, the first one's.
+    private func prefetchInboxNeighbors() {
         let selected = Set(selectedInboxIDs)
-        guard selected.count == 1 else { return }
+        guard selected.count <= 1 else { return }
         let list = store.inboxList
         let order = inboxRowOrder(list, selected: selected)
-        guard let index = order.firstIndex(where: selected.contains) else { return }
+        guard !order.isEmpty else { return }
+        let index = order.firstIndex(where: selected.contains) ?? 0
         let pullRequests = Dictionary(
             list.compactMap { item in InboxSubject(item).reviewTarget.map { (item.id, $0) } }, uniquingKeysWith: { first, _ in first })
-        let below = order[index...].compactMap { pullRequests[$0] }.prefix(3)
+        let below = order[index...].compactMap { pullRequests[$0] }.prefix(selected.isEmpty ? 1 : 3)
         let above = order[..<index].reversed().compactMap { pullRequests[$0] }.prefix(1)
         for target in below + above {
             used(target)
@@ -437,7 +504,7 @@ final class ReviewHub {
         self.selection = list[min(max(index + offset, 0), list.count - 1)]
     }
 
-    /// Loads the reviews either side of the selected one ahead of time, so stepping through the sidebar never waits.
+    /// Loads the diffs either side of the selected one ahead of time, so stepping through the sidebar never waits.
     func prefetchNeighbors() {
         let list = sidebarOrder
         guard let selection, let index = list.firstIndex(of: selection) else { return }
@@ -447,9 +514,6 @@ final class ReviewHub {
             if model.diff == nil, model.errorMessage == nil {
                 Task { await GitHubWork.$purpose.withValue(.prefetch) { await model.loadOrRefresh() } }
             }
-            guard let ref = model.pullRequestRef else { continue }
-            let updatedAt = store.listedPR(.pullRequest(ref))?.updatedAt
-            Task { await GitHubWork.$purpose.withValue(.prefetch) { await model.conversation.loadIfStale(ref, updatedAt: updatedAt) } }
         }
     }
 

@@ -14,6 +14,7 @@ final class AppStore {
     var remotePRs: [RemotePR] = [] {
         didSet {
             groupingCache = nil
+            onPullRequestsChanged?()
             let closed = Set(oldValue.map(\.id)).subtracting(remotePRs.map(\.id))
             guard !closed.isEmpty else { return }
             history.record(oldValue.filter { closed.contains($0.id) }.map { HistoryEntry(pullRequest: $0) })
@@ -47,6 +48,7 @@ final class AppStore {
     @ObservationIgnored private var foldingCache: InboxFolding?
     /// PRs that left the open list, merged or closed, by `PullRequestRef.key`.
     @ObservationIgnored var onPullRequestsClosed: (@MainActor (Set<String>) -> Void)?
+    @ObservationIgnored var onPullRequestsChanged: (@MainActor () -> Void)?
     /// Runs before any view sees the new inbox, so the selection can leave a thread in the same update as its row.
     @ObservationIgnored var onInboxChanged: (@MainActor () -> Void)?
     @ObservationIgnored let tipWatcher = BranchTipWatcher()

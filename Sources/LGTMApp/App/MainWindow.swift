@@ -38,10 +38,8 @@ struct MainWindow: View {
             window.inboxPage.onOpenLink = { url, _ in NSWorkspace.shared.open(url) }
             window.inboxPage.onEvent = { [window, store, hub] event in window.handleInbox(event, store: store, hub: hub) }
             window.reviewBrowser.onDone = inbox.doneOnPage
-            window.inboxThreads.pullRequestConversation = { [hub] ref in
-                hub.model(for: .pullRequest(ref)).conversation
-            }
             if DebugEnvironment.command != nil { DebugUI.focusedWindow = window }
+            hub.prefetches = true
             hub.reviewsChanged()
         }
         .onChange(of: hub.targets) { hub.reviewsChanged() }
@@ -57,11 +55,7 @@ struct MainWindow: View {
             markRowRead(target)
             hub.prefetchNeighbors()
         }
-        .onChange(of: InboxPrefetchKey(threads: store.inboxList.compactMap(\.detailsKey), selected: hub.selectedInboxIDs.first), initial: true) {
-            _, key in
-            window.inboxThreads.prefetch(store.inboxList, around: key.selected)
-            hub.prefetchInboxNeighbors()
-        }
+        .onChange(of: hub.selectedInboxIDs.first, initial: true) { hub.prefetchSoon() }
         .onChange(of: hub.selectedItems) { _, items in LastSelection.save(items) }
         .task(id: hub.selectedItems) { await showSelectedPane() }
         .onChange(of: store.tipWatcher.tips) { _, tips in
@@ -162,7 +156,7 @@ struct MainWindow: View {
                 FileInspector(model: model, page: window.page)
             }
         } else if case .thread(let item, _) = pane, InboxSubject(item) != .summary {
-            InboxInspector(item: item, threads: window.inboxThreads)
+            InboxInspector(item: item, threads: hub.inboxThreads)
         } else {
             ContentUnavailableView(
                 "Nothing to Inspect", systemImage: "sidebar.trailing",
@@ -205,12 +199,6 @@ private enum MainPane {
 private struct ShownPane {
     var selection: Set<SidebarSelection>
     var pane: MainPane
-}
-
-/// What the inbox prefetch follows: the threads as they last moved, and the selection to fetch around.
-private struct InboxPrefetchKey: Equatable {
-    var threads: [String]
-    var selected: InboxItem.ID?
 }
 
 /// Several rows selected: offer to group them.
