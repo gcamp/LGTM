@@ -22,7 +22,19 @@ enum LaunchCache {
     static func save(_ value: some Encodable, as name: String) {
         // Dates stay doubles: ISO-8601 would drop the sub-second part the transcript cache compares.
         guard let data = try? JSONEncoder().encode(value) else { return }
-        try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-        try? data.write(to: folder.appendingPathComponent(name), options: .atomic)
+        let file = folder.appendingPathComponent(name)
+        try? FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try? data.write(to: file, options: .atomic)
+    }
+
+    /// Deletes the files of one of the cache's own subfolders last written before `date`.
+    static func prune(_ subfolder: String, olderThan date: Date) {
+        let files = try? FileManager.default.contentsOfDirectory(
+            at: folder.appendingPathComponent(subfolder), includingPropertiesForKeys: [.contentModificationDateKey])
+        for file in files ?? [] {
+            guard let written = try? file.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate,
+                  written < date else { continue }
+            try? FileManager.default.removeItem(at: file)
+        }
     }
 }

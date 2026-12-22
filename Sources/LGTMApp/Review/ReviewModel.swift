@@ -180,7 +180,7 @@ final class ReviewModel {
                 patch: patch(of: diff, hidingWhitespace: hidingWhitespace), comments: comments, threads: threads,
                 viewState: pageState, generated: diff.generated)
         }
-        guard pane == .conversation, context != nil else { return nil }
+        guard pane == .conversation, context != nil || conversation.conversation != nil else { return nil }
         return DiffDocument(
             key: target.storageKey, version: 0, patch: nil, comments: comments, threads: threads, viewState: pageState)
     }

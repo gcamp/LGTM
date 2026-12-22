@@ -9,7 +9,7 @@ struct ReviewHeader {
     var inboxItem: InboxItem? = nil
 
     var header: DiffHeader? {
-        guard let context = model.context else { return nil }
+        guard let context = model.context else { return conversationHeader }
         let editsGitHub = model.editsTitleOnGitHub
         return DiffHeader(
             key: model.target.storageKey, title: context.title, body: context.body, meta: metadata(context),
@@ -18,6 +18,19 @@ struct ReviewHeader {
             state: headerState(context),
             editable: model.conversation.conversation.map { inboxItem == nil ? $0.can.update || !editsGitHub : $0.can.update && editsGitHub },
             hasConversation: model.pullRequestRef != nil)
+    }
+
+    /// Until the context resolves, which takes a request, what the conversation knows; nothing in it can be edited yet.
+    private var conversationHeader: DiffHeader? {
+        guard let conversation = model.conversation.conversation, let ref = model.pullRequestRef else { return nil }
+        var meta: [DiffHeader.Item] = [.init(text: ref.repo, url: "https://github.com/\(ref.repo)")]
+        if let head = conversation.headRef, let base = conversation.baseRef {
+            meta.append(.init(text: "\(head) → \(base)", copy: head))
+        }
+        if let author = conversation.author { meta.append(.init(text: author.login, avatar: author.avatarURL)) }
+        return DiffHeader(
+            key: model.target.storageKey, title: conversation.title, body: conversation.body, meta: meta, number: "#\(ref.number)",
+            numberURL: conversation.url, state: InboxThreadHeader.state(of: conversation), editable: false, hasConversation: true)
     }
 
     /// The PR on GitHub: the review's own, or the draft a trial mirrors.

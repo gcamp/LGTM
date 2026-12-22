@@ -145,9 +145,9 @@ struct ReviewDetail: View {
         return store.listedPR(.pullRequest(ref))
     }
 
-    /// The Conversation view only needs the review's context; the page shows the timeline's own loading state.
+    /// The Conversation view only needs the review's context or its conversation; the page shows the timeline's own loading state.
     @ViewBuilder private func placeholder(_ pane: ReviewPane) -> some View {
-        if pane == .changes ? model.diff == nil : model.context == nil {
+        if pane == .changes ? model.diff == nil : model.context == nil && model.conversation.conversation == nil {
             if model.isLoading {
                 ProgressView(pane == .changes ? "Loading diff…" : "Loading…")
             } else if let errorMessage = model.errorMessage {

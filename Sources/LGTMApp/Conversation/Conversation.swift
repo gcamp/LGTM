@@ -30,7 +30,7 @@ enum ReviewPane: String, CaseIterable, Identifiable, Sendable {
 }
 
 /// Someone on GitHub; bots are drawn more quietly.
-struct GitHubActor: Encodable, Hashable, Sendable {
+struct GitHubActor: Codable, Hashable, Sendable {
     var login: String
     var isBot: Bool
     var avatarURL: String?
@@ -64,7 +64,7 @@ struct EmojiCandidate: Encodable, Hashable, Sendable {
 }
 
 /// One emoji's reactions on a comment or description; only those with a count are kept.
-struct ReactionGroup: Encodable, Hashable, Sendable {
+struct ReactionGroup: Codable, Hashable, Sendable {
     /// GitHub's `ReactionContent` values, in the order its picker shows them.
     static let contents = ["THUMBS_UP", "THUMBS_DOWN", "LAUGH", "HOORAY", "CONFUSED", "HEART", "ROCKET", "EYES"]
 
@@ -75,13 +75,13 @@ struct ReactionGroup: Encodable, Hashable, Sendable {
 }
 
 /// What GitHub lets the viewer do to one comment, review or description, from its `viewerCan*` fields.
-struct CommentAbilities: Encodable, Hashable, Sendable {
+struct CommentAbilities: Codable, Hashable, Sendable {
     var update = false
     var delete = false
     var react = false
 }
 
-struct ConversationComment: Encodable, Hashable, Sendable {
+struct ConversationComment: Codable, Hashable, Sendable {
     var id: String
     var author: GitHubActor
     var body: String
@@ -93,14 +93,14 @@ struct ConversationComment: Encodable, Hashable, Sendable {
 }
 
 /// What GitHub lets the viewer do to a review thread.
-struct ThreadAbilities: Encodable, Hashable, Sendable {
+struct ThreadAbilities: Codable, Hashable, Sendable {
     var reply = false
     var resolve = false
     var unresolve = false
 }
 
 /// An inline review thread, or the part of one a single review added.
-struct ConversationThread: Encodable, Hashable, Sendable {
+struct ConversationThread: Codable, Hashable, Sendable {
     var id: String
     var threadId = ""               // GitHub's id for the whole thread, which replies and resolving take
     var can = ThreadAbilities()
@@ -116,7 +116,7 @@ struct ConversationThread: Encodable, Hashable, Sendable {
     var replyTo: ConversationComment?
 }
 
-struct CommitEntry: Encodable, Hashable, Sendable {
+struct CommitEntry: Codable, Hashable, Sendable {
     var oid: String
     var headline: String
     var url: String?
@@ -124,8 +124,8 @@ struct CommitEntry: Encodable, Hashable, Sendable {
 }
 
 /// One entry of the PR's timeline.
-struct TimelineItem: Encodable, Hashable, Identifiable, Sendable {
-    enum Kind: String, Encodable, Sendable {
+struct TimelineItem: Codable, Hashable, Identifiable, Sendable {
+    enum Kind: String, Codable, Sendable {
         case review, comment, threadComments, commits
         case reviewRequested, readyForReview, convertedToDraft, merged, closed, reopened, forcePushed, labeled
     }
@@ -147,7 +147,7 @@ struct TimelineItem: Encodable, Hashable, Identifiable, Sendable {
     var pending = false                         // added by the viewer and not yet confirmed by a refetch
 }
 
-enum CheckState: String, Encodable, Sendable, Comparable {
+enum CheckState: String, Codable, Sendable, Comparable {
     case failed, pending, passed, skipped
 
     /// Check runs report `conclusion` once completed, status contexts a `state`.
@@ -172,7 +172,7 @@ enum CheckState: String, Encodable, Sendable, Comparable {
     static func < (lhs: CheckState, rhs: CheckState) -> Bool { lhs.order < rhs.order }
 }
 
-struct CheckEntry: Encodable, Hashable, Sendable {
+struct CheckEntry: Codable, Hashable, Sendable {
     var name: String
     var state: CheckState
     var url: String?
@@ -185,12 +185,12 @@ struct CheckEntry: Encodable, Hashable, Sendable {
 }
 
 /// A reviewer and where they stand: their latest review's state, or REQUESTED while a review is asked of them.
-struct ReviewerVerdict: Encodable, Hashable, Sendable {
+struct ReviewerVerdict: Codable, Hashable, Sendable {
     var reviewer: GitHubActor
     var verdict: String
 }
 
-struct PRLabel: Encodable, Hashable, Sendable {
+struct PRLabel: Codable, Hashable, Sendable {
     var name: String
     var color: String
     var id: String? = nil
@@ -198,7 +198,7 @@ struct PRLabel: Encodable, Hashable, Sendable {
 }
 
 /// What GitHub lets the viewer do to the PR or issue itself.
-struct ViewerAbilities: Encodable, Hashable, Sendable {
+struct ViewerAbilities: Codable, Hashable, Sendable {
     var update = false              // title, description, draft state
     var react = false
     var comment = false
@@ -217,7 +217,7 @@ struct ViewerAbilities: Encodable, Hashable, Sendable {
 
 /// What GitHub knows about a PR's discussion: the timeline newest first, plus the summary the inspector shows. An
 /// issue's discussion fills the same shape, with no checks, reviews or merge state.
-struct PRConversation: Encodable, Hashable, Sendable {
+struct PRConversation: Codable, Hashable, Sendable {
     var url: String
     var updatedAt: Date
     var viewer: String
@@ -334,8 +334,10 @@ struct UnconfirmedChanges {
 @Observable
 final class ConversationModel {
     private(set) var conversation: PRConversation? {
-        didSet { if let conversation, conversation != oldValue { onUpdate?(conversation) } }
+        didSet { if let conversation, conversation != oldValue, !isRestored { onUpdate?(conversation) } }
     }
+    /// The copy comes from the launch cache and GitHub hasn't been asked since: older than the PR list, maybe.
+    @ObservationIgnored private var isRestored = false
     /// Each new copy, optimistic ones included, so the PR list can show it before search catches up.
     @ObservationIgnored var onUpdate: (@MainActor (PRConversation) -> Void)?
     private(set) var isLoading = false
@@ -386,8 +388,10 @@ final class ConversationModel {
             do {
                 let fetched = try await GitHubWork.$surface.withValue(.conversation) { try await subject.fetch() }
                 guard subject == self.subject else { continue }
+                isRestored = false
                 conversation = unconfirmed.settle(fetched, fetch: fetch, of: subject)
                 fetchedAt = started
+                Task { await ConversationCache.save(.init(conversation: fetched, fetchedAt: started), for: subject) }
                 loadedBy = purpose
                 errorMessage = nil
             } catch {
@@ -406,8 +410,20 @@ final class ConversationModel {
     }
 
     func loadIfStale(_ subject: ConversationSubject, updatedAt: Date?) async {
-        if self.subject == subject, isCurrent(asOf: updatedAt) { return }
+        if conversation == nil { await restore(subject) }
+        // CI can move without the PR's date, so a restored copy is fetched again the first time the user sees it.
+        if self.subject == subject, isCurrent(asOf: updatedAt), !isRestored || GitHubWork.purpose != .view { return }
         await load(subject)
+    }
+
+    /// Shows the last launch's copy until GitHub answers.
+    private func restore(_ subject: ConversationSubject) async {
+        guard let cached = await ConversationCache.load(subject), conversation == nil,
+              self.subject == nil || self.subject == subject else { return }
+        self.subject = subject
+        isRestored = true
+        fetchedAt = cached.fetchedAt
+        conversation = cached.conversation
     }
 
     /// A notification's `updatedAt` is ~20 s after the PR's own, so a copy fetched since it is current too.
