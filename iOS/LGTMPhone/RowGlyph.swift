@@ -56,7 +56,7 @@ extension RemoteIndex.InboxEntry {
             else { "bell" }
         let color: Color = switch reason {
         case "Review requested", "Approval requested": .orange
-        case "Mentioned", "Team mentioned": .accentColor
+        case "Mentioned", "Team mentioned": .indigo
         case "Assigned": .green
         case "New activity", "Comment": .blue
         case "Security alert": .red
