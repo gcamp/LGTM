@@ -34,7 +34,7 @@ public struct RemoteAction: Codable, Hashable, Sendable, Identifiable {
         case conversation(ConversationRequest)
         /// The page's comments (pending ones go out) and an overall note, to Claude or as a GitHub review.
         case sendReview(comments: [JSONValue], overall: String, toGitHub: Bool)
-        /// A reply in one of Claude's threads, or "overall" for the review's main conversation.
+        /// A reply in one of Claude's threads, or a message in `overallThread`, which needs none before it.
         case reply(thread: String, text: String)
         case snooze(until: Date)
         case unsnooze
@@ -48,6 +48,9 @@ public struct RemoteAction: Codable, Hashable, Sendable, Identifiable {
         /// Pushes a trial and opens its PR, or marks a draft ready, only if the head is still the one the phone saw.
         case publish
     }
+
+    /// The `reply` thread of the review's main conversation; `ReviewModel.overallThreadID` on the Mac.
+    public static let overallThread = "overall"
 
     public var id: UUID
     public var createdAt: Date
@@ -89,7 +92,7 @@ public struct RemoteAction: Codable, Hashable, Sendable, Identifiable {
             default: request.action.capitalized
             }
         case .sendReview(_, _, let toGitHub): toGitHub ? "Submit review on GitHub" : "Send review to Claude"
-        case .reply: "Reply to Claude"
+        case .reply(let thread, _): thread == Self.overallThread ? "Message Claude" : "Reply to Claude"
         case .snooze: "Snooze"
         case .unsnooze: "Unsnooze"
         case .setHandled(let handled): handled ? "Mark as handled" : "Unmark as handled"

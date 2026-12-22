@@ -10,6 +10,7 @@ struct ReviewScreen: View {
     /// The inbox thread Done moves on to, rendered ahead so its page slides in with its content.
     @State private var upcoming: ReviewSession?
     @State private var composing = false
+    @State private var messaging = false
     @State private var confirmingApprove = false
     @State private var confirmingAutoMerge = false
     @State private var confirmingDeploy = false
@@ -37,6 +38,7 @@ struct ReviewScreen: View {
                     session.sendReview(overall: $0, toGitHub: $1)
                 }
             }
+            .sheet(isPresented: $messaging) { MessageSheet(session: session) }
             // The page asks too; these serve it only when the bar has no button for the dialog to point at.
             .modifier(MergeDialog(session: session, isPresented: unanchored($session.confirmingMerge, while: !can.merge)))
             .modifier(SnoozeDialog(session: session, isPresented: unanchored($session.choosingSnooze, while: session.item == nil)))
@@ -80,6 +82,9 @@ struct ReviewScreen: View {
         actionBar
     }
 
+    /// With all three of these, Message Claude goes in the menu, or the bar would hide Merge in its overflow.
+    private var barIsFull: Bool { can.deploy && can.approve && can.merge }
+
     /// The everyday actions, at thumb's reach; the rest stay in the menu.
     @ToolbarContentBuilder private var actionBar: some ToolbarContent {
         if let entry = model.index?.inboxEntry(reviewKey: session.key) {
@@ -99,6 +104,11 @@ struct ReviewScreen: View {
             ToolbarItem(placement: .bottomBar) {
                 Button("Snooze", systemImage: "moon.zzz") { session.choosingSnooze = true }
                     .modifier(SnoozeDialog(session: session, isPresented: $session.choosingSnooze))
+            }
+        }
+        if session.canMessageClaude && !barIsFull {
+            ToolbarItem(placement: .bottomBar) {
+                Button("Message Claude", systemImage: "text.bubble") { messaging = true }
             }
         }
         ToolbarSpacer(.flexible, placement: .bottomBar)
@@ -198,11 +208,12 @@ struct ReviewScreen: View {
     private var githubURL: URL? { session.item?.url ?? model.index?.inboxEntry(reviewKey: session.key)?.url }
 
     private var hasMenu: Bool {
-        return (can.merge && can.autoMerge) || !can.quickActions.isEmpty || githubURL != nil
+        return (session.canMessageClaude && barIsFull) || (can.merge && can.autoMerge) || !can.quickActions.isEmpty || githubURL != nil
     }
 
     private var actionsMenu: some View {
         Menu("Actions", systemImage: "ellipsis.circle") {
+            if session.canMessageClaude && barIsFull { Button("Message Claude", systemImage: "text.bubble") { messaging = true } }
             if can.merge && can.autoMerge { Button("Enable Auto-Merge…", systemImage: "clock.arrow.circlepath") { confirmingAutoMerge = true } }
             if !can.quickActions.isEmpty {
                 Section("Quick Actions") {
@@ -326,6 +337,41 @@ struct UnreadReasons: View {
         if item?.notified == true { return ["New notification"] }
         if let entry, entry.unread { return [entry.reason ?? "New notification"] }
         return []
+    }
+}
+
+/// A message to Claude about the review, on no line and with none of the pending comments.
+struct MessageSheet: View {
+    @Bindable var session: ReviewSession
+    @Environment(\.dismiss) private var dismiss
+    @FocusState private var isFocused: Bool
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                Section {
+                    TextField("Ask a question or request a change", text: $session.message, axis: .vertical)
+                        .lineLimit(5...12)
+                        .focused($isFocused)
+                } footer: {
+                    Text("The Mac delivers it to this branch's Claude session, or starts one.")
+                }
+            }
+            .navigationTitle("Message Claude")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Send") {
+                        session.sendMessage()
+                        dismiss()
+                    }
+                    .disabled(session.message.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                }
+            }
+            .onAppear { isFocused = true }
+        }
+        .presentationDetents([.medium, .large])
     }
 }
 

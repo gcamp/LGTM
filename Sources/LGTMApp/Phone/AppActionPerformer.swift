@@ -212,6 +212,13 @@ final class AppActionPerformer: RemoteActionPerforming {
         return model
     }
 
+    /// Claude may only answer on someone else's PR, which the Mac can't tell until the conversation loaded.
+    private func loadAuthor(of model: ReviewModel) async throws {
+        guard case .pullRequest(let ref) = model.target, model.conversation.conversation == nil else { return }
+        await model.conversation.load(ref)
+        _ = try loaded(model.conversation)
+    }
+
     /// Reads the model's error for the phone and clears it, so it doesn't also come up as an alert on the Mac.
     private func takeError(of model: ReviewModel) -> String? {
         defer { model.errorMessage = nil }
@@ -233,6 +240,7 @@ final class AppActionPerformer: RemoteActionPerforming {
             }
             return model.statusMessage ?? "Submitted your review on GitHub."
         }
+        try await loadAuthor(of: model)
         guard await model.sendReview() else {
             throw Stop.failed(takeError(of: model) ?? model.draft.delivery?.failure ?? "Claude couldn't be reached; it waits on the Mac.")
         }
@@ -247,6 +255,7 @@ final class AppActionPerformer: RemoteActionPerforming {
 
     private func reply(_ target: ReviewTarget, thread: String, text: String) async throws -> String {
         let model = try await loadedReview(target)
+        try await loadAuthor(of: model)
         let before = model.draft.followUps.count
         model.addFollowUp(to: thread, text: text, sendNow: false)
         guard model.draft.followUps.count > before else { throw Stop.refused("That thread is gone.") }

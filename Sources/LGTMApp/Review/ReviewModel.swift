@@ -326,7 +326,7 @@ final class ReviewModel {
     }
 
     /// The thread id the page gives the main conversation, whose replies are on no comment.
-    static let overallThreadID = "overall"
+    static let overallThreadID = RemoteAction.overallThread
 
     /// Saves the reply before attempting immediate delivery so it survives a failed send.
     func addFollowUp(to id: String, text: String, sendNow: Bool) {

@@ -17,6 +17,8 @@ final class ReviewSession {
     }
     /// The page's comments not yet sent, the Mac's and the phone's.
     private(set) var pendingComments: [JSONValue] = []
+    /// A message to Claude being written, kept if its sheet is dismissed.
+    var message = ""
     var confirmingMerge = false
     var choosingSnooze = false
     /// The row and inbox thread as they stood before opening marked them read, to say why it was unread.
@@ -47,6 +49,8 @@ final class ReviewSession {
 
     var item: RemoteIndex.Item? { model.index?.item(key: key) }
     var title: String { item?.title ?? model.index?.inboxEntry(reviewKey: key)?.title ?? review?.header?["title"]?.stringValue ?? "Review" }
+    /// Claude works on a trial's or pull request's branch; an inbox issue has none.
+    var canMessageClaude: Bool { (item?.target ?? model.index?.inboxEntry(reviewKey: key)?.target) != nil }
     var hasConversation: Bool { review?.timeline != nil }
     /// An inbox issue's document says it has no diff to switch to.
     var hasChanges: Bool { review?.diff?["diffless"] != .bool(true) }
@@ -181,6 +185,11 @@ final class ReviewSession {
         model.setDraftComments([], for: key)
         rendered = nil
         if let review { show(review) }
+    }
+
+    func sendMessage() {
+        queue(.reply(thread: RemoteAction.overallThread, text: message.trimmingCharacters(in: .whitespacesAndNewlines)))
+        message = ""
     }
 
     func queue(_ kind: RemoteAction.Kind) {

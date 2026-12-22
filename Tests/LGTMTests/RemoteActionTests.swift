@@ -139,7 +139,7 @@ struct RemoteActionExecutorTests {
         let performer = RecordingPerformer(head: "moved")
         let executor = RemoteActionExecutor(log: RemoteActionLog(db: try TestDatabase.make()), performer: performer)
         #expect(await executor.run(Self.action(.approve(body: "LGTM"))).result.outcome == .done)
-        #expect(await executor.run(Self.action(.reply(thread: "overall", text: "Thanks"))).result.outcome == .done)
+        #expect(await executor.run(Self.action(.reply(thread: RemoteAction.overallThread, text: "Thanks"))).result.outcome == .done)
         #expect(await executor.run(Self.action(.quickAction("fixCI"))).result.outcome == .done)
         #expect(performer.headLookups == 0)
     }
