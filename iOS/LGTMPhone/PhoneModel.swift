@@ -15,7 +15,8 @@ final class PhoneModel {
     var path: [String] = []
     var showsActivity = false
     private var state = PhoneState.load()
-    private var reviews: [String: RemoteReview] = [:]
+    /// Not observed: nothing shows it, and a view update that filled it would invalidate itself forever.
+    @ObservationIgnored private var reviews: [String: RemoteReview] = [:]
     @ObservationIgnored private let cache = DocumentCache.shared
     @ObservationIgnored private var loop: Task<Void, Never>?
 
@@ -125,26 +126,29 @@ final class PhoneModel {
     }
 
     /// The review as last fetched, from memory or the cache, without the network.
-    func cachedReview(_ key: String) -> RemoteReview? {
+    func cachedReview(_ key: String) async -> RemoteReview? {
         if let review = reviews[key] { return review }
+        return await openReview(key)
+    }
+
+    /// Opens the cached document off the main actor, where a big one would freeze the app.
+    private func openReview(_ key: String) async -> RemoteReview? {
         guard let pairing else { return nil }
-        let review = open(RemoteReview.self, id: DocumentID.review(key), pairing: pairing)
-        reviews[key] = review
+        let review = await Self.decode(RemoteReview.self, id: DocumentID.review(key), cache: cache, pairing: pairing)
+        if pairing == self.pairing { reviews[key] = review }
         return review
     }
 
     /// Fetches the review when the index says it changed, or when nothing is cached; nil when the Mac didn't publish it.
     func loadReview(_ key: String) async throws -> RemoteReview? {
-        guard let pairing, let channel else { return nil }
+        guard let channel else { return nil }
         let id = DocumentID.review(key)
         let wanted = index?.item(key: key)?.document?.hash
         let cached = cache.hash(of: id)
-        if cached == nil || wanted == nil || wanted != cached {
-            _ = try await fetch(id, on: channel, knownHash: cached)
+        if cached == nil || wanted == nil || wanted != cached, try await fetch(id, on: channel, knownHash: cached) {
+            return await openReview(key)
         }
-        let review = open(RemoteReview.self, id: id, pairing: pairing)
-        reviews[key] = review
-        return review
+        return await cachedReview(key)
     }
 
     /// Stores what the relay has if it differs from `knownHash`; true when something new came.
@@ -154,7 +158,13 @@ final class PhoneModel {
         return true
     }
 
-    private func open<T: Decodable>(_ type: T.Type, id: String, pairing: Pairing) -> T? {
+    @concurrent private nonisolated static func decode<T: Decodable & Sendable>(
+        _ type: T.Type, id: String, cache: DocumentCache, pairing: Pairing
+    ) async -> T? {
+        open(type, id: id, cache: cache, pairing: pairing)
+    }
+
+    private nonisolated static func open<T: Decodable>(_ type: T.Type, id: String, cache: DocumentCache, pairing: Pairing) -> T? {
         guard let sealed = cache.sealed(id) else { return nil }
         return try? Sealer(key: pairing.key).open(type, from: sealed, as: .document(id))
     }
@@ -179,7 +189,7 @@ final class PhoneModel {
 
     /// The index with the reads and done marks the Mac hasn't published yet already applied.
     private func readIndex(_ pairing: Pairing) -> RemoteIndex? {
-        guard let index = open(RemoteIndex.self, id: DocumentID.index, pairing: pairing) else { return nil }
+        guard let index = Self.open(RemoteIndex.self, id: DocumentID.index, cache: cache, pairing: pairing) else { return nil }
         let pending = state.actions.filter { $0.action.isReadMark && !Self.reached($0, index) }
         return withoutPendingDone(index.markingRead(Set(pending.map(\.action.review))))
     }

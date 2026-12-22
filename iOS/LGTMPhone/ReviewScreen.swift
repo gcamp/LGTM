@@ -7,6 +7,8 @@ struct ReviewScreen: View {
     @Environment(\.dismiss) private var dismiss
     let key: String
     @State private var session: ReviewSession
+    /// The inbox thread Done moves on to, rendered ahead so its page slides in with its content.
+    @State private var upcoming: ReviewSession?
     @State private var composing = false
     @State private var confirmingApprove = false
     @State private var confirmingAutoMerge = false
@@ -26,6 +28,7 @@ struct ReviewScreen: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { toolbar }
             .task(id: session.key) { await session.load() }
+            .task(id: upcomingKey) { await prepareUpcoming() }
             .onChange(of: model.index?.item(key: session.key)?.document?.hash) { Task { await session.load() } }
             // The stack keeps this screen when its path changes under it, as a notification opening another review does.
             .onChange(of: key) { if key != session.key { session = ReviewSession(key: key, model: model) } }
@@ -154,18 +157,38 @@ struct ReviewScreen: View {
         return "\(what), only if the branch hasn't moved since this copy."
     }
 
-    /// Like Mail: on to the next inbox thread the list shows that opens here, or back to the list after the last.
-    private func markDone(_ entry: RemoteIndex.InboxEntry) {
+    /// The next inbox thread the list shows that opens here.
+    private func nextKey(after entry: RemoteIndex.InboxEntry) -> String? {
         // Placed in the whole inbox: opening this thread marked it read, so the Unread filter no longer lists it.
         let shown = Set(model.index?.filtered(by: filter.statuses).inbox.map(\.id) ?? [])
         let after = (model.index?.inbox ?? []).drop { $0.id != entry.id }.dropFirst()
-        let next = after.lazy.filter { shown.contains($0.id) }.compactMap(\.reviewKey).first { $0 != session.key }
-        if let next, !model.path.isEmpty {
+        return after.lazy.filter { shown.contains($0.id) }.compactMap(\.reviewKey).first { $0 != session.key }
+    }
+
+    /// Nil until this review shows, so preparing the next one never delays it.
+    private var upcomingKey: String? {
+        guard session.review != nil, let entry = model.index?.inboxEntry(reviewKey: session.key) else { return nil }
+        return nextKey(after: entry)
+    }
+
+    private func prepareUpcoming() async {
+        guard let key = upcomingKey else { return }
+        let next = ReviewSession(key: key, model: model)
+        upcoming = next
+        await next.prepare(size: session.page.webView.frame.size)
+    }
+
+    /// Like Mail: on to the next inbox thread, or back to the list after the last.
+    private func markDone(_ entry: RemoteIndex.InboxEntry) {
+        if let key = nextKey(after: entry), !model.path.isEmpty {
+            let next = if let upcoming, upcoming.key == key { upcoming } else { ReviewSession(key: key, model: model) }
+            next.noteUnread()
+            upcoming = nil
             withAnimation(.smooth) {
                 model.markDone(entry)
-                session = ReviewSession(key: next, model: model)
+                session = next
             }
-            model.path[model.path.count - 1] = next
+            model.path[model.path.count - 1] = key
         } else {
             withAnimation { model.markDone(entry) }
             dismiss()

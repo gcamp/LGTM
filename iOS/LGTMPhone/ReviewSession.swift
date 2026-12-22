@@ -20,18 +20,23 @@ final class ReviewSession {
     var confirmingMerge = false
     var choosingSnooze = false
     /// The row and inbox thread as they stood before opening marked them read, to say why it was unread.
-    let unreadItem: RemoteIndex.Item?
-    let unreadEntry: RemoteIndex.InboxEntry?
+    private(set) var unreadItem: RemoteIndex.Item?
+    private(set) var unreadEntry: RemoteIndex.InboxEntry?
     @ObservationIgnored private let model: PhoneModel
     @ObservationIgnored private var rendered: RemoteReview?
 
+    /// Cheap and changes nothing: SwiftUI makes one each time it updates the list under the screen, and keeps the first.
     init(key: String, model: PhoneModel) {
         self.key = key
         self.model = model
+        page.onEvent = { [weak self] event in self?.handle(event) }
+        noteUnread()
+    }
+
+    /// Again when a session prepared ahead opens, since the index may have changed meanwhile.
+    func noteUnread() {
         unreadItem = model.index?.item(key: key)
         unreadEntry = model.index?.inboxEntry(reviewKey: key)
-        page.onEvent = { [weak self] event in self?.handle(event) }
-        if let cached = model.cachedReview(key) { show(cached) }
     }
 
     var item: RemoteIndex.Item? { model.index?.item(key: key) }
@@ -40,10 +45,22 @@ final class ReviewSession {
     /// An inbox issue's document says it has no diff to switch to.
     var hasChanges: Bool { review?.diff?["diffless"] != .bool(true) }
 
+    /// The user opened it: marks it read and shows the last copy, then what the relay has.
     func load() async {
         model.markRead(key)
+        await fetch()
+    }
+
+    /// Renders the page at `size` before the screen shows it, without marking the review read.
+    func prepare(size: CGSize) async {
+        page.webView.frame.size = size
+        await fetch()
+    }
+
+    private func fetch() async {
         isLoading = true
         defer { isLoading = false }
+        if review == nil, let cached = await model.cachedReview(key) { show(cached) }
         do {
             guard let review = try await model.loadReview(key) else {
                 loadError = "The Mac hasn't published this review. It sends the sidebar's reviews and unread inbox PRs, up to 250, and the inbox's issues."

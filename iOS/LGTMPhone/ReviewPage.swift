@@ -62,12 +62,11 @@ final class ReviewPage: NSObject, WKScriptMessageHandler, WKNavigationDelegate {
         webView.backgroundColor = .clear
         // The page scrolls inside #main, so an inset scroll view would stop it above the home indicator.
         webView.scrollView.contentInsetAdjustmentBehavior = .never
-        if let folder = Bundle.main.url(forResource: "Web", withExtension: nil),
-           let html = WebPage.assemble("diff.html", in: folder) {
-            webView.loadHTMLString(html, baseURL: nil)
-        }
+        if let html = Self.html { webView.loadHTMLString(html, baseURL: nil) }
         return webView
     }
+
+    private static let html = Bundle.main.url(forResource: "Web", withExtension: nil).flatMap { WebPage.assemble("diff.html", in: $0) }
 
     func userContentController(_ controller: WKUserContentController, didReceive message: WKScriptMessage) {
         guard let json = message.body as? String,
