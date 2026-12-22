@@ -21,7 +21,12 @@ final class AppStore {
         }
     }
     /// GitHub notification threads, read and unread, newest first.
-    var inbox: [InboxItem] = [] { didSet { foldingCache = nil } }
+    var inbox: [InboxItem] = [] {
+        didSet {
+            foldingCache = nil
+            onInboxChanged?()
+        }
+    }
     var projects: [Project] = [] { didSet { groupingCache = nil } }
     var sessionIndex = SessionIndex() { didSet { groupingCache = nil } }
     var showsArchivedProjects = false { didSet { groupingCache = nil } }
@@ -42,6 +47,8 @@ final class AppStore {
     @ObservationIgnored private var foldingCache: InboxFolding?
     /// PRs that left the open list, merged or closed, by `PullRequestRef.key`.
     @ObservationIgnored var onPullRequestsClosed: (@MainActor (Set<String>) -> Void)?
+    /// Runs before any view sees the new inbox, so the selection can leave a thread in the same update as its row.
+    @ObservationIgnored var onInboxChanged: (@MainActor () -> Void)?
     @ObservationIgnored let tipWatcher = BranchTipWatcher()
     @ObservationIgnored let replyStore: ReplyStore
     @ObservationIgnored let runTracker = BackgroundRunTracker()

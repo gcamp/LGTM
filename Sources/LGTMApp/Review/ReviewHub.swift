@@ -74,6 +74,7 @@ final class ReviewHub {
 
     init(store: AppStore) {
         self.store = store
+        store.onInboxChanged = { [weak self] in self?.leaveGoneThreads() }
     }
 
     /// The selected review when exactly one row is selected and it is a review.
@@ -281,6 +282,15 @@ final class ReviewHub {
         } else {
             selection = targets.first
         }
+    }
+
+    /// Moves the selection off threads that left the inbox at once: a view update in between would tear the review pane
+    /// and its toolbar down for "Not in the inbox anymore", then build them again for the next thread.
+    private func leaveGoneThreads() {
+        let selected = selectedInboxIDs
+        guard !selected.isEmpty else { return }
+        let listed = Set(store.inboxList.map(\.id))
+        if !selected.allSatisfy(listed.contains) { reviewsChanged() }
     }
 
     /// The inbox's rows in the order the sidebar lists them.

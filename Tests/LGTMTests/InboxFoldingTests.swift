@@ -77,6 +77,20 @@ struct InboxFoldingTests {
         #expect(InboxRows.successor(of: ["4"], in: ["1", "2", "4"], listed: ["1", "2"]) == "2")
     }
 
+    @MainActor @Test func aThreadLeavingTheInboxHandsOverTheSelectionAtOnce() throws {
+        let store = AppStore(db: try TestDatabase.make())
+        let hub = ReviewHub(store: store)
+        let items = (1...3).map { thread("\($0)", number: $0) }
+        store.inbox = items
+        #expect(hub.selectedItems.isEmpty)
+        hub.selectedItems = [.inbox("2")]
+        hub.reviewsChanged()
+        store.inbox = [items[0], items[2]]
+        #expect(hub.selectedItems == [.inbox("3")])
+        store.inbox = [items[0]]
+        #expect(hub.selectedItems == [.inbox("1")])
+    }
+
     @Test func threadsClaudeWorksOnStayOnTop() {
         var items = (1...4).map { thread("\($0)", number: $0) }
         for index in items.indices where index != 1 { items[index].unread = false }
