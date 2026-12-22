@@ -12,6 +12,8 @@ final class ReviewPage: NSObject, WKScriptMessageHandler, WKNavigationDelegate {
     private var isReady = false
     private var pending: (diff: JSONValue, header: JSONValue?, timeline: JSONValue?)?
     private var pane = "changes"
+    /// What the review's notification is about, for the page to scroll to; handed to it once, with the next document.
+    var event: RemoteIndex.Event?
 
     func show(diff: JSONValue, header: JSONValue?, timeline: JSONValue?, pane: String) {
         pending = (diff, header, timeline)
@@ -37,6 +39,11 @@ final class ReviewPage: NSObject, WKScriptMessageHandler, WKNavigationDelegate {
         call("setView", pane)
         call("render", pending.diff.foundationObject)
         if let header = pending.header { call("setHeader", header.foundationObject) }
+        if let event {
+            let anchor = event.url.fragment().map { "#\($0)" }
+            call("setEvent", ["anchor": anchor ?? NSNull(), "at": event.at.timeIntervalSince1970 * 1000] as [String: Any])
+            self.event = nil
+        }
         if let timeline = pending.timeline { call("setTimeline", timeline.foundationObject) }
         self.pending = nil
     }

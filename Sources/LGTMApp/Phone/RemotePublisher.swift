@@ -314,7 +314,9 @@ final class RemotePublisher {
         result.statuses = statuses
         result.unreadReplies = store.replyStore.unreadCount(for: target)
         result.notified = rows.notified.contains(target)
-        result.notifications = store.rowNotifications(target).filter(\.unread).map(\.activityLabel)
+        let unread = store.rowNotifications(target).filter(\.unread)
+        result.notifications = unread.map(\.activityLabel)
+        result.event = unread.first.map { RemoteIndex.Event(url: $0.url, at: $0.updatedAt) }
         result.backFromSnooze = store.isBackFromSnooze(target)
         result.isWaiting = SidebarTail.isFolded(statuses, needsUser: rows.needsUser.contains(target))
         return result

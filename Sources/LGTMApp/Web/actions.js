@@ -345,6 +345,11 @@ document.addEventListener("input", (event) => {
 
 document.getElementById("main").addEventListener("scroll", trackCurrentFile, { passive: true });
 
+// Images and folds above the notification's event move it after it was scrolled to.
+const eventObserver = new ResizeObserver(alignEvent);
+for (const id of ["pr-header", "timeline"]) eventObserver.observe(document.getElementById(id));
+for (const type of ["pointerdown", "wheel", "keydown"]) document.addEventListener(type, releaseEvent, { passive: true });
+
 // Avatars that fail to load leave the initial underneath.
 document.addEventListener("error", (event) => {
   if (event.target.tagName === "IMG" && event.target.closest(".avatar")) event.target.remove();

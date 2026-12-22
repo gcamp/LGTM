@@ -51,6 +51,34 @@ struct WebPageTests {
         return context
     }
 
+    /// The phone scrolls a review to its notification's event: the comment its link names, or the entry dated like it.
+    @Test func aNotificationsEventIsFoundInTheTimeline() throws {
+        let page = try Self.page(phone: true)
+        page.evaluateScript("""
+            const reply = { id: "reply", at: 5000000, url: "https://github.com/o/r/pull/7#discussion_r99" };
+            const conv = { createdAt: 1000000, items: [
+              { id: "review", kind: "review", at: 9000000, url: "https://github.com/o/r/pull/7#pullrequestreview-3", threads: [
+                { id: "t", isResolved: true, comments: [{ id: "first", at: 8999000, url: "https://github.com/o/r/pull/7#discussion_r9" }, reply] }] },
+              { id: "comment", kind: "comment", at: 7000000, url: "https://github.com/o/r/pull/7#issuecomment-1", threads: [] },
+              { id: "commits", kind: "commits", at: 999000, threads: [] },
+            ] };
+            function found(anchor, at) { const entry = matchEvent(conv, { anchor, at }); return entry ? entry.id : "none"; }
+            """)
+        func found(_ anchor: String?, at: Int) -> String? {
+            page.objectForKeyedSubscript("found").call(withArguments: [anchor ?? NSNull(), at])?.toString()
+        }
+        #expect(found("#issuecomment-1", at: 7_025_000) == "comment")
+        #expect(found("#discussion_r9", at: 9_025_000) == "first")
+        #expect(found("#discussion_r99", at: 9_025_000) == "reply")
+        #expect(found("#issuecomment-2", at: 7_025_000) == "none")
+        // A review's notification has no anchor, only its time.
+        #expect(found(nil, at: 9_001_000) == "review")
+        #expect(found(nil, at: 5_001_000) == "reply")
+        #expect(found(nil, at: 20_000_000) == "none")
+        // The PR just opened: its commits aren't the event.
+        #expect(found(nil, at: 1_025_000) == "none")
+    }
+
     @Test func githubAttachmentsLoadByTheirId() throws {
         let context = try #require(JSContext())
         context.evaluateScript(try #require(WebResources.text("markdown.js")))

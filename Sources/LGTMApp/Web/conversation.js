@@ -137,11 +137,61 @@ function clampBody(element) {
 
 function isUnseen(ms, actor) {
   const doc = state.timeline;
+  if (state.shownEvent && state.shownEvent.at === ms) return true;
   return doc.seenBefore != null && ms > doc.seenBefore && !(actor && actor.login === doc.conversation.viewer);
 }
 
 function unseenHTML(ms, actor) {
   return isUnseen(ms, actor) ? `<span class="unseen" title="New since you last looked"></span>` : "";
+}
+
+// MARK: - The notification's event
+
+// GitHub dates a notification up to 30 seconds after its event.
+const EVENT_LAG = 60000;
+const EVENT_CLOCK_SKEW = 10000;
+
+// A comment's notification links to it; a review's only shares its time. Null when it is about the PR itself.
+function matchEvent(conv, event) {
+  const entries = [];
+  for (const item of conv.items) {
+    entries.push({ id: item.id, at: item.at, url: item.url });
+    for (const thread of item.threads || []) {
+      for (const comment of thread.comments) entries.push({ id: comment.id, at: comment.at, url: comment.url, thread });
+    }
+  }
+  if (event.anchor) return entries.find((entry) => entry.url && entry.url.endsWith(event.anchor)) || null;
+  // Commits pushed just before the PR opened aren't news; the PR is.
+  const recent = entries.filter((entry) => entry.at > (conv.createdAt || 0) &&
+    entry.at >= event.at - EVENT_LAG && entry.at <= event.at + EVENT_CLOCK_SKEW);
+  return recent.reduce((latest, entry) => (latest && latest.at >= entry.at ? latest : entry), null);
+}
+
+function findEvent() {
+  const conv = conversationDoc();
+  const found = conv && state.event ? matchEvent(conv, state.event) : null;
+  if (!found) return;
+  state.event = null;
+  state.shownEvent = found;
+  state.holdsEvent = true;
+  // A resolved thread is folded until opened.
+  if (found.thread && found.thread.isResolved) state.timelineOpen.add(found.thread.id);
+}
+
+// Scrolls to the event's entry; one the list leaves out, as a merge, keeps the description in view.
+function alignEvent() {
+  if (!state.holdsEvent || state.view !== "conversation") return;
+  const main = document.getElementById("main");
+  let element = main.querySelector(`[data-entry="${CSS.escape(state.shownEvent.id)}"]`);
+  if (!element) return;
+  // A thread's first comment reads with its file and code.
+  if (element.matches(".tc") && element.parentElement.querySelector(".tc") === element) element = element.closest(".thread");
+  main.scrollTop += element.getBoundingClientRect().top - main.getBoundingClientRect().top - 12;
+}
+
+function releaseEvent() {
+  state.event = null;
+  state.holdsEvent = false;
 }
 
 // MARK: - Comments, as GitHub's Overview lists them: filters and sort, the composer, then the activity
@@ -276,7 +326,7 @@ function commentCardHTML(item, verb, tone, threads = "") {
   else if (own && (item.reactions || []).length) text = reactionBarHTML(item);
   const body = text || threads ? `<div class="tl-body">${text}${threads ? `<div class="tl-threads">${threads}</div>` : ""}</div>` : "";
   const classes = ["tl-card", tone, item.pending ? "pending" : ""].filter(Boolean).join(" ");
-  return `<div class="tl-item"><div class="${classes}">${head}${body}</div></div>`;
+  return `<div class="tl-item" data-entry="${escapeHTML(item.id)}"><div class="${classes}">${head}${body}</div></div>`;
 }
 
 // The header GitHub gives comments, reviews and thread replies alike.
@@ -296,7 +346,7 @@ function reactionBarHTML(item) {
 
 // An event on the activity line: its icon, then who did what and when.
 function eventRowHTML(icon, tone, item, text, trailing = "") {
-  return `<div class="ti"><span class="ti-icon${tone ? " " + tone : ""}">${octicon(icon)}</span>` +
+  return `<div class="ti" data-entry="${escapeHTML(item.id)}"><span class="ti-icon${tone ? " " + tone : ""}">${octicon(icon)}</span>` +
     `<div class="ti-body">${unseenHTML(item.at, item.actor)}${item.actor ? avatarHTML(item.actor, true) : ""}${actorHTML(item.actor)} ` +
     `${text} ${timeLinkHTML(item.at, item.url)}${trailing}</div></div>`;
 }
@@ -380,7 +430,7 @@ function threadCommentHTML(comment) {
   const head = activityHeadHTML(comment.author, "", "", comment.at, pending ? null : comment.url, tools, pending);
   const body = isEditing(comment.id) ? editFormHTML()
     : bodyHTML(comment.id, comment.body, comment.author.isBot, comment.bodyHTML) + reactionBarHTML(Object.assign({ pending }, comment));
-  return `<div class="tc${pending ? " pending" : ""}">${head}<div class="tc-body">${body}</div></div>`;
+  return `<div class="tc${pending ? " pending" : ""}" data-entry="${escapeHTML(comment.id)}">${head}<div class="tc-body">${body}</div></div>`;
 }
 
 function firstLine(text) {
@@ -408,7 +458,7 @@ function commitsHTML(item) {
   const more = count > COMMITS_SHOWN
     ? `<div class="ti commit"><span class="ti-icon"></span><div class="ti-body"><button class="link" data-action="timeline-toggle" ` +
       `data-id="${escapeHTML(item.id)}">${open ? "Show fewer commits" : `Show ${count - COMMITS_SHOWN} more commits`}</button></div></div>` : "";
-  return `<div class="tl-group commits">${rows}${more}</div>`;
+  return `<div class="tl-group commits" data-entry="${escapeHTML(item.id)}">${rows}${more}</div>`;
 }
 
 function eventHTML(item) {

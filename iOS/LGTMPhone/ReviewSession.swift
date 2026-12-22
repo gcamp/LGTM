@@ -24,6 +24,7 @@ final class ReviewSession {
     private(set) var unreadEntry: RemoteIndex.InboxEntry?
     @ObservationIgnored private let model: PhoneModel
     @ObservationIgnored private var rendered: RemoteReview?
+    @ObservationIgnored private var event: RemoteIndex.Event?
 
     /// Cheap and changes nothing: SwiftUI makes one each time it updates the list under the screen, and keeps the first.
     init(key: String, model: PhoneModel) {
@@ -37,6 +38,11 @@ final class ReviewSession {
     func noteUnread() {
         unreadItem = model.index?.item(key: key)
         unreadEntry = model.index?.inboxEntry(reviewKey: key)
+        let event = unreadItem?.event ?? unreadEntry.flatMap { entry in entry.url.map { RemoteIndex.Event(url: $0, at: entry.updatedAt) } }
+        if event != self.event {
+            self.event = event
+            page.event = event
+        }
     }
 
     var item: RemoteIndex.Item? { model.index?.item(key: key) }
@@ -74,6 +80,8 @@ final class ReviewSession {
     }
 
     private func show(_ review: RemoteReview) {
+        // The description and comments first, as on the Mac; for the first copy only, so the user's pick stands.
+        if self.review == nil, review.hasConversation { pane = "conversation" }
         self.review = review
         guard review != rendered else { return }
         rendered = review
@@ -177,5 +185,13 @@ final class ReviewSession {
 
     func queue(_ kind: RemoteAction.Kind) {
         model.queue(kind, on: key, title: title)
+    }
+}
+
+private extension RemoteReview {
+    /// Its timeline has loaded, not only started to.
+    var hasConversation: Bool {
+        guard let conversation = timeline?["conversation"] else { return false }
+        return conversation != .null
     }
 }

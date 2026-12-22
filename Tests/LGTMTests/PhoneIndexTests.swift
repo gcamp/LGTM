@@ -42,9 +42,10 @@ struct PhoneIndexTests {
     @Test func notificationReasonsRoundTripAndOpeningClearsThem() throws {
         var item = Self.row(1, [.unread], notified: true)
         item.notifications = ["Review requested", "Mentioned"]
+        item.event = .init(url: URL(string: "https://github.com/o/r/pull/1#issuecomment-1")!, at: Self.date)
         #expect(try JSONDecoder().decode(RemoteIndex.Item.self, from: JSONEncoder().encode(item)) == item)
         item.markRead()
-        #expect(item.notifications.isEmpty && !item.notified)
+        #expect(item.notifications.isEmpty && !item.notified && item.event == nil)
         var entry = Self.thread("t", unread: true)
         entry.reason = "Review requested"
         #expect(try JSONDecoder().decode(RemoteIndex.InboxEntry.self, from: JSONEncoder().encode(entry)) == entry)

@@ -98,6 +98,17 @@ public struct RemoteIndex: Codable, Hashable, Sendable {
         }
     }
 
+    /// What a GitHub notification is about: its page, which names a comment if that was it, and when it happened.
+    public struct Event: Codable, Hashable, Sendable {
+        public var url: URL
+        public var at: Date
+
+        public init(url: URL, at: Date) {
+            self.url = url
+            self.at = at
+        }
+    }
+
     public struct Item: Codable, Hashable, Sendable, Identifiable {
         public var key: String          // the review's key on the Mac, used in `lgtm://review/<key>`
         public var target: RemoteTarget
@@ -120,6 +131,8 @@ public struct RemoteIndex: Codable, Hashable, Sendable {
         public var notified: Bool
         /// What those notifications say happened, newest first: "Review requested", "New activity", …
         public var notifications: [String]
+        /// The newest of them, for the review to open at.
+        public var event: Event?
         /// It woke from a snooze and the user hasn't looked at it since.
         public var backFromSnooze: Bool
         /// Folded into the Mac's "waiting on others" tail: a reviewer or Claude has the next move.
@@ -137,6 +150,7 @@ public struct RemoteIndex: Codable, Hashable, Sendable {
             unreadReplies = 0
             notified = false
             notifications = []
+            event = nil
             backFromSnooze = false
             statuses.remove(.unread)
         }
@@ -174,7 +188,7 @@ public struct RemoteIndex: Codable, Hashable, Sendable {
 
         private enum CodingKeys: String, CodingKey {
             case key, target, title, subtitle, status, needsAttention, snoozedUntil, isSnoozed, headSha, url, updatedAt, document, can
-            case statusNames = "statuses", unreadReplies, notified, notifications, backFromSnooze, isWaiting
+            case statusNames = "statuses", unreadReplies, notified, notifications, event, backFromSnooze, isWaiting
         }
 
         /// An older Mac's index has none of the unread and status fields; they read as empty.
@@ -197,6 +211,7 @@ public struct RemoteIndex: Codable, Hashable, Sendable {
             unreadReplies = try container.decodeIfPresent(Int.self, forKey: .unreadReplies) ?? 0
             notified = try container.decodeIfPresent(Bool.self, forKey: .notified) ?? false
             notifications = try container.decodeIfPresent([String].self, forKey: .notifications) ?? []
+            event = try container.decodeIfPresent(Event.self, forKey: .event)
             backFromSnooze = try container.decodeIfPresent(Bool.self, forKey: .backFromSnooze) ?? false
             isWaiting = try container.decodeIfPresent(Bool.self, forKey: .isWaiting) ?? false
         }

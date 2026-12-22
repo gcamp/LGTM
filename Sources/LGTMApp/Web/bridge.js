@@ -30,6 +30,9 @@ const state = {
   view: "changes",        // or "conversation", which shows the timeline instead of the diff
   scrolls: { changes: 0, conversation: 0 },
   timeline: null,         // the PR's GitHub conversation, newest first
+  event: null,            // what the review's notification is about, { anchor, at }, until the timeline has it
+  shownEvent: null,       // the timeline entry it is, { id, at, thread }
+  holdsEvent: false,      // keeps that entry in place while the page above it loads, until the user touches the page
   timelineOpen: new Set(), // resolved threads, long bodies and commit lists the user expanded
   destination: "claude",  // where pending comments go: "claude", or "github" as a PR review
   access: null,           // "edit" or "readOnly": whether Claude may change code for a reply; null hides the toggle
@@ -195,10 +198,14 @@ window.lgtm = {
   setTimeline(doc) {
     if (doc.key !== state.key) return;
     state.timeline = doc;
+    findEvent();
     renderTimeline();
     // The description's reactions come with the conversation.
     if (!state.editingHeader) renderHeader();
+    alignEvent();
   },
+  // Before the timeline that may have it.
+  setEvent(event) { state.event = event; },
   actionDone(result) { actionDone(result); },
   uploadDone(result) { uploadDone(result); },
   previewDone(result) { previewDone(result); },
