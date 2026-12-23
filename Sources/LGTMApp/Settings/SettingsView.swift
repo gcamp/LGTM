@@ -16,11 +16,12 @@ struct SettingsView: View {
 }
 
 enum SettingsPane: String, CaseIterable {
-    case general, github, notifications, agents, phone
+    case general, badge, github, notifications, agents, phone
 
     var title: String {
         switch self {
         case .general: "General"
+        case .badge: "Badge"
         case .github: "GitHub"
         case .notifications: "Notifications"
         case .agents: "Agents"
@@ -31,6 +32,7 @@ enum SettingsPane: String, CaseIterable {
     var icon: Image {
         switch self {
         case .general: Image(systemName: "gearshape")
+        case .badge: Image(systemName: "app.badge")
         case .github: Image(nsImage: GitHubMark.image)
         case .notifications: Image(systemName: "bell.badge")
         case .agents: Image(systemName: "sparkles")
@@ -65,6 +67,7 @@ struct SettingsPaneView: View {
     var body: some View {
         switch pane {
         case .general: GeneralSettingsPane()
+        case .badge: BadgeSettingsPane()
         case .github: GitHubSettingsPane()
         case .notifications: NotificationSettingsPane()
         case .agents: AgentSettingsPane()
@@ -110,8 +113,6 @@ struct SettingsFooter: View {
 private struct GeneralSettingsPane: View {
     @AppStorage(Preferences.showsMenuBarKey) private var showsMenuBar = Preferences.defaultShowsMenuBar
     @AppStorage(Preferences.dockModeKey) private var dockMode = Preferences.defaultDockMode
-    @AppStorage(Preferences.badgesDockKey) private var badgesDock = Preferences.defaultBadgesDock
-    @State private var badgeBlocked = false
     @State private var launchAtLogin = LaunchAtLogin.isEnabled
     @State private var launchError: String?
 
@@ -130,25 +131,11 @@ private struct GeneralSettingsPane: View {
                 }
             }
             Section {
-                Toggle("Badge the Dock icon", isOn: $badgesDock)
-                    .onChange(of: badgesDock) { refreshBadgePermission() }
-            } footer: {
-                if badgesDock && badgeBlocked {
-                    HStack {
-                        SettingsFooter("macOS is hiding the badge. Turn on Badges for \(AppName.display) in Notifications settings.")
-                        Spacer()
-                        Button("Open Settings", action: openNotificationSettings)
-                            .controlSize(.small)
-                    }
-                }
-            }
-            Section {
                 Toggle("Launch at login", isOn: $launchAtLogin)
             } footer: {
                 if let launchError { SettingsFooter(launchError, color: .red) }
             }
         }
-        .onAppear(perform: refreshBadgePermission)
         .onChange(of: launchAtLogin) { _, enabled in
             updateLaunchAtLogin(enabled)
         }
@@ -165,6 +152,50 @@ private struct GeneralSettingsPane: View {
             launchError = nil
         } catch {
             launchError = error.userMessage
+        }
+    }
+}
+
+/// The Dock badge, and what it and the menu bar count, one toggle per state.
+private struct BadgeSettingsPane: View {
+    @AppStorage(Preferences.badgesDockKey) private var badgesDock = Preferences.defaultBadgesDock
+    @AppStorage(Preferences.badgeSourcesKey) private var sources = Preferences.defaultBadgeSources
+    @AppStorage(Preferences.showsMenuBarKey) private var showsMenuBar = Preferences.defaultShowsMenuBar
+    @AppStorage(Preferences.showsInboxKey) private var showsInbox = Preferences.defaultShowsInbox
+    @State private var badgeBlocked = false
+
+    var body: some View {
+        SettingsForm {
+            Section {
+                Toggle("Badge the Dock icon", isOn: $badgesDock)
+                    .onChange(of: badgesDock) { refreshBadgePermission() }
+            } footer: {
+                if badgesDock && badgeBlocked {
+                    HStack {
+                        SettingsFooter("macOS is hiding the badge. Turn on Badges for \(AppName.display) in Notifications settings.")
+                        Spacer()
+                        Button("Open Settings", action: openNotificationSettings)
+                            .controlSize(.small)
+                    }
+                }
+            }
+            Section {
+                toggles(BadgeSource.inbox).disabled(!showsInbox)
+                toggles(BadgeSource.reviews)
+                toggles(BadgeSource.pullRequests)
+            } header: {
+                Text("Count in the Dock and menu bar")
+            } footer: {
+                SettingsFooter("Each item counts once, and snoozed ones never do.")
+            }
+            .disabled(!badgesDock && !showsMenuBar)
+        }
+        .onAppear(perform: refreshBadgePermission)
+    }
+
+    private func toggles(_ group: [BadgeSource]) -> some View {
+        ForEach(group, id: \.self) { source in
+            Toggle(source.label, isOn: $sources[source])
         }
     }
 
@@ -185,7 +216,6 @@ private struct GeneralSettingsPane: View {
 
 private struct GitHubSettingsPane: View {
     @AppStorage(Preferences.pollIntervalKey) private var pollInterval = Preferences.defaultPollInterval
-    @AppStorage(Preferences.inboxInBadgeKey) private var countsInboxInBadge = Preferences.defaultInboxInBadge
     @AppStorage(Preferences.showsInboxKey) private var showsInbox = Preferences.defaultShowsInbox
 
     private static let intervals: [Double] = [60, 120, 300, 600, 900]
@@ -201,8 +231,6 @@ private struct GitHubSettingsPane: View {
             }
             Section("Inbox") {
                 Toggle("Show GitHub inbox", isOn: $showsInbox)
-                Toggle("Count GitHub notifications in the menu bar badge", isOn: $countsInboxInBadge)
-                    .disabled(!showsInbox)
             }
         }
     }

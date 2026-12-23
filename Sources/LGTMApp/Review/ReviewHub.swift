@@ -73,7 +73,7 @@ final class ReviewHub {
     @ObservationIgnored private var isRefreshing = false
     /// The inbox as `reviewsChanged` last saw it, to select a removed notification's neighbour.
     @ObservationIgnored private var lastInbox: [InboxItem] = []
-    @ObservationIgnored private let store: AppStore
+    @ObservationIgnored let store: AppStore
     /// Set once at launch, for what Claude is running on inbox threads.
     @ObservationIgnored var quickActions: QuickActionRunner?
     /// Last run's selection, until its row shows up, the user picks another, or launch is long past.

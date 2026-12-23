@@ -7,7 +7,9 @@ enum Preferences {
     static let pollIntervalKey = "pollIntervalSeconds"
     static let defaultPollInterval: Double = 120
     static let launchAtLoginKey = "launchAtLogin"
-    static let inboxInBadgeKey = "inboxInBadge"
+    static let badgeSourcesKey = "badgeSources"
+    /// The toggle `badgeSources` replaced, still read for its default.
+    private static let inboxInBadgeKey = "inboxInBadge"
     static let showsMenuBarKey = "showsMenuBarItem"
     static let dockModeKey = "dockMode"
     static let badgesDockKey = "badgesDock"
@@ -24,7 +26,6 @@ enum Preferences {
 
     static let defaultShowsInbox = true
     static let defaultHidesWhitespace = true
-    static let defaultInboxInBadge = true
     static let defaultBadgesDock = true
     static let defaultShowsMenuBar = false
     static let defaultDockMode = DockMode.always
@@ -37,16 +38,16 @@ enum Preferences {
     }
 
     static var showsInbox: Bool { bool(showsInboxKey, default: defaultShowsInbox) }
-    static var countsInboxInBadge: Bool {
-        countsInboxInBadge(showsInbox: showsInbox, inboxInBadge: bool(inboxInBadgeKey, default: defaultInboxInBadge))
+    static var badgeSources: BadgeSources {
+        UserDefaults.standard.string(forKey: badgeSourcesKey).map(BadgeSources.init(rawValue:)) ?? defaultBadgeSources
+    }
+    static var defaultBadgeSources: BadgeSources {
+        var sources = BadgeSources.standard
+        sources[.unreadInbox] = bool(inboxInBadgeKey, default: true)
+        return sources
     }
     static var badgesDock: Bool { bool(badgesDockKey, default: defaultBadgesDock) }
     static var showsMenuBar: Bool { bool(showsMenuBarKey, default: defaultShowsMenuBar) }
-
-    /// The badge counts the inbox only while the inbox shows; views pass their @AppStorage values to stay live.
-    static func countsInboxInBadge(showsInbox: Bool, inboxInBadge: Bool) -> Bool {
-        showsInbox && inboxInBadge
-    }
 
     static var dockMode: DockMode {
         UserDefaults.standard.string(forKey: dockModeKey).flatMap(DockMode.init(rawValue:)) ?? defaultDockMode

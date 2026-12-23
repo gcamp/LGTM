@@ -124,14 +124,6 @@ final class AppStore {
         return candidates.filter { !isSnoozed($0) && seen.insert($0).inserted }
     }
 
-    /// The attention targets plus, when `countingInbox`, unread notifications, once per row. Snoozed items don't count.
-    func attentionCount(countingInbox: Bool) -> Int {
-        let reviews = Set(attentionTargets)
-        guard countingInbox else { return reviews.count }
-        let notifiedRows = inboxFolding.unreadRows.filter { !isSnoozed($0) && !reviews.contains($0) }
-        return reviews.count + unreadInbox.count + notifiedRows.count
-    }
-
     /// The inbox split between the Inbox section and the sidebar rows of the PRs it is about.
     var inboxFolding: InboxFolding {
         // Reading every input first keeps the views that use it observing them.

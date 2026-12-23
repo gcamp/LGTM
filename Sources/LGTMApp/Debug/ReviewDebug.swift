@@ -140,10 +140,10 @@ enum ReviewDebug {
         if let text = DebugEnvironment.find { try await snapshotKeyboard(text, window: window, state: state) }
         if DebugEnvironment.togglesHandled, let pr = store.handleablePR(target) {
             guard DebugEnvironment.usesCopy else { return print("LGTM_DEBUG_HANDLE needs LGTM_HOME, to keep the real database untouched") }
-            let before = store.attentionCount(countingInbox: false)
+            let before = store.attentionTargets.count
             store.toggleHandled([pr])
             let after = store.handleablePR(target)?.handled == true
-            print("toggled handled: \(pr.handled) -> \(after), attention \(before) -> \(store.attentionCount(countingInbox: false))")
+            print("toggled handled: \(pr.handled) -> \(after), attention \(before) -> \(store.attentionTargets.count)")
             try await Task.sleep(for: .seconds(1))
             try await DebugSnapshot.capture(window, name: "handled", webView: state.page.webView)
         }

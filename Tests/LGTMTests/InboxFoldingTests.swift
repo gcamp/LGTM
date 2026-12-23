@@ -35,9 +35,10 @@ struct InboxFoldingTests {
         store.remotePRs = [pr(.awaitingReview, number: 1), pr(.ciFailing, number: 2)]
         store.inbox = [thread("1", number: 1), thread("2", number: 1), thread("3", number: 2), thread("4", number: 9)]
         #expect(store.inboxList.map(\.id) == ["4"])
-        #expect(store.attentionCount(countingInbox: false) == 1)
+        let hub = ReviewHub(store: store)
+        #expect(hub.badgeCount(BadgeSources([.ciFailing])) == 1)
         // The failing PR already counts; the awaiting one counts once for both its threads; #9 counts in the Inbox.
-        #expect(store.attentionCount(countingInbox: true) == 3)
+        #expect(hub.badgeCount(.standard) == 3)
     }
 
     @MainActor @Test func reportsPRsThatLeaveTheList() throws {

@@ -60,7 +60,7 @@ struct LGTM: App {
         Task { await ConversationCache.prune() }
         Notifier.configure()
         LaunchAtLogin.restore()
-        let dockBadge = DockBadge(store: store)
+        let dockBadge = DockBadge(hub: hub)
         AppDelegate.onLaunch = {
             dockPresence.showsAlways = Preferences.effectiveDockMode == .always
             dockBadge.start()
@@ -141,7 +141,7 @@ struct LGTM: App {
                 .environment(projects)
                 .environment(quickActions)
         } label: {
-            MenuBarLabel(store: store).modifier(CapturesOpenWindow())
+            MenuBarLabel(hub: hub).modifier(CapturesOpenWindow())
         }
         .menuBarExtraStyle(.window)
 
@@ -232,13 +232,11 @@ extension LGTM {
 }
 
 struct MenuBarLabel: View {
-    let store: AppStore
-    @AppStorage(Preferences.inboxInBadgeKey) private var inboxInBadge = Preferences.defaultInboxInBadge
-    @AppStorage(Preferences.showsInboxKey) private var showsInbox = Preferences.defaultShowsInbox
+    let hub: ReviewHub
+    @AppStorage(Preferences.badgeSourcesKey) private var badgeSources = Preferences.defaultBadgeSources
 
     var body: some View {
-        let countsInbox = Preferences.countsInboxInBadge(showsInbox: showsInbox, inboxInBadge: inboxInBadge)
-        let count = store.attentionCount(countingInbox: countsInbox)
+        let count = hub.badgeCount(badgeSources)
         if count > 0 {
             Label { Text("\(count)") } icon: { Image(nsImage: Octicon.gitPullRequest.templateImage()) }
                 .labelStyle(.titleAndIcon)

@@ -226,7 +226,7 @@ struct InboxTests {
         #expect(overrides.apply(to: [newest, oldest], holding: ["2"], previous: polled).map(\.id) == ["1", "3"])
     }
 
-    @MainActor @Test func badgeCountsUnreadThreadsOnly() throws {
+    @MainActor @Test func badgeCountsThreadsByReadState() throws {
         let now = Date(timeIntervalSince1970: 1_800_000_000)
         var read = item("2", at: now)
         read.unread = false
@@ -236,8 +236,10 @@ struct InboxTests {
         let store = AppStore(db: try TestDatabase.make())
         store.inbox = [item("1", at: now), read, gone, item("4", at: now)]
         #expect(store.unreadInbox.map(\.id) == ["1", "4"])
-        #expect(store.attentionCount(countingInbox: true) == 2)
-        #expect(store.attentionCount(countingInbox: false) == 0)
+        let hub = ReviewHub(store: store)
+        #expect(hub.badgeCount(.standard) == 2)
+        #expect(hub.badgeCount(BadgeSources([.readInbox])) == 1)
+        #expect(hub.badgeCount(BadgeSources([.toReview])) == 0)
     }
 
     @Test func announcesOnlyNewOrUpdatedThreads() {

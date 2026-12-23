@@ -60,14 +60,14 @@ final class DockPresence {
     }
 }
 
-/// The Dock icon's badge: the menu bar's attention count, kept live.
+/// The Dock icon's badge: the menu bar's count, kept live.
 @MainActor
 final class DockBadge {
-    private let store: AppStore
+    private let hub: ReviewHub
     private var defaultsObserver: NSObjectProtocol?
 
-    init(store: AppStore) {
-        self.store = store
+    init(hub: ReviewHub) {
+        self.hub = hub
     }
 
     static func label(count: Int, enabled: Bool) -> String? {
@@ -86,7 +86,7 @@ final class DockBadge {
 
     private func update() {
         let label = withObservationTracking {
-            Self.label(count: store.attentionCount(countingInbox: Preferences.countsInboxInBadge), enabled: Preferences.badgesDock)
+            Self.label(count: hub.badgeCount(Preferences.badgeSources), enabled: Preferences.badgesDock)
         } onChange: { [weak self] in
             Task { @MainActor in self?.update() }
         }
