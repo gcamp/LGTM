@@ -5,9 +5,10 @@ enum GitHubClient {
     static let searchQuery = "is:pr is:open author:@me archived:false sort:updated-desc"
     static let maxResults = 200
 
+    /// GitHub gives up with a 504 after about 10 s, and working out whether 50 PRs can merge comes close.
     private static let graphQL = """
         query($q: String!, $cursor: String) {
-          search(query: $q, type: ISSUE, first: 50, after: $cursor) {
+          search(query: $q, type: ISSUE, first: 25, after: $cursor) {
             pageInfo { hasNextPage endCursor }
             nodes {
               ... on PullRequest {
