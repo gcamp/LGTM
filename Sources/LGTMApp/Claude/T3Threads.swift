@@ -125,18 +125,18 @@ struct T3Outages {
     }
 }
 
-/// Starts, follows, messages and opens T3 Code threads that run Claude.
+/// Starts, follows, messages and opens T3 Code threads.
 enum T3Threads {
     static let provider = "claudeAgent"
-    static let defaultModel = "claude-opus-5-5"
     /// LGTM's model names to T3's Claude slugs; a full slug passes through.
     static let modelSlugs = [
-        "opus": "claude-opus-5-5", "sonnet": "claude-sonnet-5-5", "fable": "claude-fable-5-2", "haiku": "claude-haiku-5-5",
+        "opus": "claude-opus-5-6", "sonnet": "claude-sonnet-5-6", "fable": "claude-fable-5-2", "haiku": "claude-haiku-5-5",
     ]
 
-    static func modelSlug(for model: String?) -> String {
-        guard let model = model?.lowercased(), !model.isEmpty else { return defaultModel }
-        return model.hasPrefix("claude-") ? model : modelSlugs[model] ?? defaultModel
+    /// Nil without a model LGTM knows, which leaves the choice to T3's own default model and effort.
+    static func modelSelection(for model: String?) -> [String: String]? {
+        guard let model = model?.lowercased(), let slug = model.hasPrefix("claude-") ? model : modelSlugs[model] else { return nil }
+        return ["instanceId": provider, "model": slug]
     }
 
     static func state(status: String, pendingRequests: Int) -> BackgroundState {
@@ -276,8 +276,8 @@ enum T3Threads {
         var arguments: [String: Any] = [
             "projectId": projectId, "title": launch.title, "message": launch.message,
             "workspaceStrategy": ["type": "existing_worktree", "worktreePath": launch.worktree],
-            "modelSelection": ["instanceId": provider, "model": modelSlug(for: launch.model)],
         ]
+        arguments["modelSelection"] = modelSelection(for: launch.model)
         arguments["runtimeMode"] = mode
         return arguments
     }

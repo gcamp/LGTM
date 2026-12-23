@@ -55,11 +55,15 @@ struct T3ThreadsTests {
         #expect(T3Threads.projectId(inAddOutput: "Project already exists") == nil)
     }
 
-    @Test func mapsLGTMModelsToT3Slugs() {
-        #expect(T3Threads.modelSlug(for: nil) == "claude-opus-5-5")
-        #expect(T3Threads.modelSlug(for: "haiku") == "claude-haiku-5-5")
-        #expect(T3Threads.modelSlug(for: "claude-sonnet-5-5") == "claude-sonnet-5-5")
-        #expect(T3Threads.modelSlug(for: "gpt") == "claude-opus-5-5")
+    @Test func mapsLGTMModelsToT3Selections() {
+        #expect(T3Threads.modelSelection(for: "haiku") == ["instanceId": "claudeAgent", "model": "claude-haiku-5-5"])
+        #expect(T3Threads.modelSelection(for: "claude-sonnet-5-5") == ["instanceId": "claudeAgent", "model": "claude-sonnet-5-5"])
+    }
+
+    @Test func leavesTheModelToT3WhenNoneIsNamed() {
+        #expect(T3Threads.modelSelection(for: nil) == nil)
+        #expect(T3Threads.modelSelection(for: "") == nil)
+        #expect(T3Threads.modelSelection(for: "gpt") == nil)
     }
 
     @Test func surfacesTheLineAFailingCommandPrints() {
