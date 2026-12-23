@@ -60,7 +60,9 @@ struct ListFilterBar: View {
             bar(padding: 8, showsCounts: false)
         }
         .padding(4)
-        .glassEffect(.regular, in: .capsule)
+        // Clear glass lets the rows scrolling under it wash out the labels.
+        .glassEffect(.regular.tint(Color(uiColor: .secondarySystemGroupedBackground).opacity(0.85)), in: .capsule)
+        .overlay(Capsule().strokeBorder(Color(uiColor: .separator)))
         .padding(.horizontal, 16)
         .padding(.bottom, 4)
     }
@@ -85,15 +87,15 @@ struct ListFilterBar: View {
             HStack(spacing: 5) {
                 Text(preset.title)
                 if count > 0 {
-                    Text("\(count)").monospacedDigit().foregroundStyle(.secondary)
+                    Text("\(count)").monospacedDigit().opacity(selected ? 1 : 0.75)
                 }
             }
             .font(.subheadline.weight(.medium))
             .lineLimit(1)
-            .foregroundStyle(selected ? .primary : .secondary)
+            .foregroundStyle(selected ? Color.white : Color(uiColor: .label))
             .padding(.horizontal, padding)
             .frame(height: 34)
-            .background(.primary.opacity(selected ? 0.12 : 0), in: .capsule)
+            .background(selected ? Color.accentColor : .clear, in: .capsule)
             .contentShape(.capsule)
         }
         .buttonStyle(.plain)
@@ -118,9 +120,10 @@ struct ListFilterBar: View {
                     Text(filter.title)
                         .font(.subheadline.weight(.medium))
                         .lineLimit(1)
+                        .foregroundStyle(.white)
                         .padding(.horizontal, 12)
                         .frame(height: 34)
-                        .background(Color.accentColor.opacity(0.2), in: .capsule)
+                        .background(Color.accentColor, in: .capsule)
                 } else {
                     Image(systemName: "line.3.horizontal.decrease")
                         .font(.body.weight(.medium))
