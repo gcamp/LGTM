@@ -28,6 +28,8 @@ struct SidebarFilterTests {
 
     @Test func storesNeedsMeByName() {
         #expect(SidebarFilter(statuses: SidebarStatus.needsMe).rawValue == "needsMe")
+        #expect(SidebarFilter(statuses: SidebarStatus.needsMeNow).rawValue == "needsMeNow")
+        #expect(SidebarFilter(rawValue: "needsMeNow").isNeedsMeNow && !SidebarFilter(rawValue: "needsMeNow").isNeedsMe)
         // Saved before My Turn joined the preset.
         #expect(SidebarFilter(rawValue: "notReviewed,newCommits,ciFailing,changesRequested,readyToMerge").isNeedsMe)
         #expect(!SidebarFilter(rawValue: "ciFailing,readyToMerge").isNeedsMe)

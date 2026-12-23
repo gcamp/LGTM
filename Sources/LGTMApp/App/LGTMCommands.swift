@@ -77,6 +77,7 @@ struct LGTMCommands: Commands {
             Divider()
             Toggle("Filter: Needs Me", isOn: needsMeBinding)
                 .keyboardShortcut("f", modifiers: [.command, .option])
+            Toggle("Filter: Needs Me Now", isOn: needsMeNowBinding)
             Toggle("Filter: Unread", isOn: unreadBinding)
                 .keyboardShortcut("u", modifiers: [.command, .option])
             Button("Search Sidebar") { hub.focusSidebarSearch() }
@@ -273,6 +274,10 @@ struct LGTMCommands: Commands {
         Binding(get: { model.flatMap { window?.pane(for: $0) } == pane }, set: { _ in
             if let model { window?.show(pane, for: model) }
         })
+    }
+
+    private var needsMeNowBinding: Binding<Bool> {
+        Binding(get: { filter.isNeedsMeNow }, set: { filter = SidebarFilter(statuses: $0 ? SidebarStatus.needsMeNow : []) })
     }
 
     private var needsMeBinding: Binding<Bool> {

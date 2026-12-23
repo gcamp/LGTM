@@ -233,10 +233,11 @@ extension LGTM {
 
 struct MenuBarLabel: View {
     let hub: ReviewHub
-    @AppStorage(Preferences.badgeSourcesKey) private var badgeSources = Preferences.defaultBadgeSources
+    @AppStorage(Preferences.badgeInboxKey) private var badgeInbox = Preferences.defaultBadgeInbox
+    @AppStorage(Preferences.badgeRowsKey) private var badgeRows = Preferences.defaultBadgeRows
 
     var body: some View {
-        let count = hub.badgeCount(badgeSources)
+        let count = hub.badgeCount(inbox: badgeInbox, rows: badgeRows)
         if count > 0 {
             Label { Text("\(count)") } icon: { Image(nsImage: Octicon.gitPullRequest.templateImage()) }
                 .labelStyle(.titleAndIcon)

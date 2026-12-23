@@ -7,8 +7,9 @@ enum Preferences {
     static let pollIntervalKey = "pollIntervalSeconds"
     static let defaultPollInterval: Double = 120
     static let launchAtLoginKey = "launchAtLogin"
-    static let badgeSourcesKey = "badgeSources"
-    /// The toggle `badgeSources` replaced, still read for its default.
+    static let badgeInboxKey = "badgeInbox"
+    static let badgeRowsKey = "badgeRows"
+    /// The toggle `badgeInbox` replaced, still read for its default.
     private static let inboxInBadgeKey = "inboxInBadge"
     static let showsMenuBarKey = "showsMenuBarItem"
     static let dockModeKey = "dockMode"
@@ -27,6 +28,7 @@ enum Preferences {
     static let defaultShowsInbox = true
     static let defaultHidesWhitespace = true
     static let defaultBadgesDock = true
+    static let defaultBadgeRows = BadgeRows.needsMe
     static let defaultShowsMenuBar = false
     static let defaultDockMode = DockMode.always
 
@@ -38,13 +40,12 @@ enum Preferences {
     }
 
     static var showsInbox: Bool { bool(showsInboxKey, default: defaultShowsInbox) }
-    static var badgeSources: BadgeSources {
-        UserDefaults.standard.string(forKey: badgeSourcesKey).map(BadgeSources.init(rawValue:)) ?? defaultBadgeSources
+    static var badgeInbox: BadgeInbox {
+        UserDefaults.standard.string(forKey: badgeInboxKey).flatMap(BadgeInbox.init(rawValue:)) ?? defaultBadgeInbox
     }
-    static var defaultBadgeSources: BadgeSources {
-        var sources = BadgeSources.standard
-        sources[.unreadInbox] = bool(inboxInBadgeKey, default: true)
-        return sources
+    static var defaultBadgeInbox: BadgeInbox { bool(inboxInBadgeKey, default: true) ? .unread : .nothing }
+    static var badgeRows: BadgeRows {
+        UserDefaults.standard.string(forKey: badgeRowsKey).flatMap(BadgeRows.init(rawValue:)) ?? defaultBadgeRows
     }
     static var badgesDock: Bool { bool(badgesDockKey, default: defaultBadgesDock) }
     static var showsMenuBar: Bool { bool(showsMenuBarKey, default: defaultShowsMenuBar) }

@@ -26,4 +26,7 @@ public enum SidebarStatus: String, CaseIterable, Hashable, Sendable {
 
     /// The Needs Me preset: reviews to do and PRs waiting on the user.
     public static let needsMe: Set<SidebarStatus> = [.notReviewed, .claudeReplied, .newCommits, .ciFailing, .changesRequested, .myTurn, .readyToMerge]
+
+    /// The Needs Me Now preset: PRs only the user can move, without the reviews to do. My Turn covers PRs nobody was asked to review.
+    public static let needsMeNow: Set<SidebarStatus> = [.ciFailing, .changesRequested, .myTurn, .readyToMerge]
 }

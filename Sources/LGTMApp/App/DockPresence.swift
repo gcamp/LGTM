@@ -86,7 +86,7 @@ final class DockBadge {
 
     private func update() {
         let label = withObservationTracking {
-            Self.label(count: hub.badgeCount(Preferences.badgeSources), enabled: Preferences.badgesDock)
+            Self.label(count: hub.badgeCount(inbox: Preferences.badgeInbox, rows: Preferences.badgeRows), enabled: Preferences.badgesDock)
         } onChange: { [weak self] in
             Task { @MainActor in self?.update() }
         }

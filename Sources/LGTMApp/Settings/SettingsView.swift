@@ -156,10 +156,11 @@ private struct GeneralSettingsPane: View {
     }
 }
 
-/// The Dock badge, and what it and the menu bar count, one toggle per state.
+/// The Dock badge, and what it and the menu bar count.
 private struct BadgeSettingsPane: View {
     @AppStorage(Preferences.badgesDockKey) private var badgesDock = Preferences.defaultBadgesDock
-    @AppStorage(Preferences.badgeSourcesKey) private var sources = Preferences.defaultBadgeSources
+    @AppStorage(Preferences.badgeInboxKey) private var badgeInbox = Preferences.defaultBadgeInbox
+    @AppStorage(Preferences.badgeRowsKey) private var badgeRows = Preferences.defaultBadgeRows
     @AppStorage(Preferences.showsMenuBarKey) private var showsMenuBar = Preferences.defaultShowsMenuBar
     @AppStorage(Preferences.showsInboxKey) private var showsInbox = Preferences.defaultShowsInbox
     @State private var badgeBlocked = false
@@ -180,23 +181,21 @@ private struct BadgeSettingsPane: View {
                 }
             }
             Section {
-                toggles(BadgeSource.inbox).disabled(!showsInbox)
-                toggles(BadgeSource.reviews)
-                toggles(BadgeSource.pullRequests)
+                Picker("Inbox", selection: $badgeInbox) {
+                    ForEach(BadgeInbox.allCases, id: \.self) { Text($0.label).tag($0) }
+                }
+                .disabled(!showsInbox)
+                Picker("PRs", selection: $badgeRows) {
+                    ForEach(BadgeRows.allCases, id: \.self) { Text($0.label).tag($0) }
+                }
             } header: {
                 Text("Count in the Dock and menu bar")
             } footer: {
-                SettingsFooter("Each item counts once, and snoozed ones never do.")
+                SettingsFooter("Needs Me Now is PRs approved, failing CI, with changes requested or no reviewer, or marked My Turn. Needs Me adds the trials and drafts to review. Snoozed items never count.")
             }
             .disabled(!badgesDock && !showsMenuBar)
         }
         .onAppear(perform: refreshBadgePermission)
-    }
-
-    private func toggles(_ group: [BadgeSource]) -> some View {
-        ForEach(group, id: \.self) { source in
-            Toggle(source.label, isOn: $sources[source])
-        }
     }
 
     private func refreshBadgePermission() {

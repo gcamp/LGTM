@@ -237,9 +237,9 @@ struct InboxTests {
         store.inbox = [item("1", at: now), read, gone, item("4", at: now)]
         #expect(store.unreadInbox.map(\.id) == ["1", "4"])
         let hub = ReviewHub(store: store)
-        #expect(hub.badgeCount(.standard) == 2)
-        #expect(hub.badgeCount(BadgeSources([.readInbox])) == 1)
-        #expect(hub.badgeCount(BadgeSources([.toReview])) == 0)
+        #expect(hub.badgeCount(inbox: .unread, rows: .needsMe) == 2)
+        #expect(hub.badgeCount(inbox: .all, rows: .needsMe) == 3)
+        #expect(hub.badgeCount(inbox: .nothing, rows: .needsMe) == 0)
     }
 
     @Test func announcesOnlyNewOrUpdatedThreads() {

@@ -38,10 +38,11 @@ extension SidebarStatus {
 }
 
 /// The sidebar's status filter, OR-combined; empty shows everything. Stored in @AppStorage as comma-separated names,
-/// or "needsMe" for the preset so it keeps up as statuses join it.
+/// or a Needs Me preset's name so it keeps up as statuses join it.
 struct SidebarFilter: RawRepresentable, Equatable {
     static let storageKey = "sidebarFilter"
     private static let needsMeRawValue = "needsMe"
+    private static let needsMeNowRawValue = "needsMeNow"
     var statuses: Set<SidebarStatus> = []
 
     init(statuses: Set<SidebarStatus> = []) {
@@ -53,20 +54,25 @@ struct SidebarFilter: RawRepresentable, Equatable {
         // The preset was stored as its statuses before My Turn and Claude Replied joined it.
         if rawValue == Self.needsMeRawValue || statuses == SidebarStatus.needsMe.subtracting([.myTurn, .claudeReplied]) {
             statuses = SidebarStatus.needsMe
+        } else if rawValue == Self.needsMeNowRawValue {
+            statuses = SidebarStatus.needsMeNow
         }
     }
 
     var rawValue: String {
         if isNeedsMe { return Self.needsMeRawValue }
+        if isNeedsMeNow { return Self.needsMeNowRawValue }
         return SidebarStatus.allCases.filter(statuses.contains).map(\.rawValue).joined(separator: ",")
     }
 
     var isActive: Bool { !statuses.isEmpty }
     var isNeedsMe: Bool { statuses == SidebarStatus.needsMe }
+    var isNeedsMeNow: Bool { statuses == SidebarStatus.needsMeNow }
     var isUnread: Bool { statuses == [.unread] }
 
     var summary: String {
         if isNeedsMe { return "Needs Me" }
+        if isNeedsMeNow { return "Needs Me Now" }
         let titles = SidebarStatus.allCases.filter(statuses.contains).map(\.title)
         return titles.count <= 2 ? titles.joined(separator: ", ") : "\(titles.count) statuses"
     }
@@ -150,7 +156,7 @@ extension ReviewHub {
     }
 }
 
-/// The bottom of the sidebar, a glass capsule the rows scroll under: All, Needs Me or Unread, and a button whose popover
+/// The bottom of the sidebar, a glass capsule the rows scroll under: a `FilterPreset`, and a button whose popover
 /// picks statuses, which shows their icons.
 struct SidebarFilterBar: View {
     @Binding var filter: SidebarFilter
@@ -159,26 +165,11 @@ struct SidebarFilterBar: View {
 
     var body: some View {
         HStack(spacing: 8) {
-            HStack(spacing: 2) {
-                ForEach(FilterPreset.allCases, id: \.self) { preset in
-                    let selected = filter == preset.filter
-                    Button {
-                        filter = preset.filter
-                    } label: {
-                        Text(preset.title)
-                            .font(.callout.weight(.medium))
-                            .foregroundStyle(selected ? .primary : .secondary)
-                            .padding(.horizontal, 10)
-                            .frame(height: 24)
-                            .background(.primary.opacity(selected ? 0.11 : 0), in: .capsule)
-                            .contentShape(.capsule)
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityAddTraits(selected ? .isSelected : [])
-                    .help(preset.help)
-                }
+            ViewThatFits(in: .horizontal) {
+                presets(padding: 10)
+                presets(padding: 7)
+                presets(padding: 4)
             }
-            .fixedSize()
             Spacer(minLength: 0)
             Button {
                 showsPopover.toggle()
@@ -198,7 +189,32 @@ struct SidebarFilterBar: View {
         .padding(8)
     }
 
-    private var isCustom: Bool { filter.isActive && !filter.isNeedsMe && !filter.isUnread }
+    /// The presets' buttons, packed tighter in a narrow sidebar.
+    private func presets(padding: CGFloat) -> some View {
+        HStack(spacing: 2) {
+            ForEach(FilterPreset.allCases, id: \.self) { preset in
+                let selected = filter == preset.filter
+                Button {
+                    filter = preset.filter
+                } label: {
+                    Text(preset.title)
+                        .font(.callout.weight(.medium))
+                        .foregroundStyle(selected ? .primary : .secondary)
+                        .padding(.horizontal, padding)
+                        .frame(height: 24)
+                        .background(.primary.opacity(selected ? 0.11 : 0), in: .capsule)
+                        .contentShape(.capsule)
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(preset.filter.isActive ? preset.filter.summary : preset.title)
+                .accessibilityAddTraits(selected ? .isSelected : [])
+                .help(preset.help)
+            }
+        }
+        .fixedSize()
+    }
+
+    private var isCustom: Bool { filter.isActive && !FilterPreset.allCases.contains { $0.filter == filter } }
 
     /// The filter icon, or with a custom set the chosen statuses' icons in a tinted capsule.
     @ViewBuilder private var filterLabel: some View {
@@ -233,12 +249,13 @@ struct SidebarFilterBar: View {
 }
 
 enum FilterPreset: Int, CaseIterable {
-    case all, needsMe, unread
+    case all, needsMe, needsMeNow, unread
 
     var title: String {
         switch self {
         case .all: "All"
         case .needsMe: "Needs Me"
+        case .needsMeNow: "Now"
         case .unread: "Unread"
         }
     }
@@ -247,6 +264,7 @@ enum FilterPreset: Int, CaseIterable {
         switch self {
         case .all: "Show everything"
         case .needsMe: "Needs Me: reviews to do and PRs waiting on you (⌥⌘F)"
+        case .needsMeNow: "Needs Me Now: PRs approved, failing CI, with changes requested or no reviewer, or marked My Turn"
         case .unread: "Unread: GitHub notifications and Claude replies (⌥⌘U)"
         }
     }
@@ -255,6 +273,7 @@ enum FilterPreset: Int, CaseIterable {
         switch self {
         case .all: SidebarFilter()
         case .needsMe: SidebarFilter(statuses: SidebarStatus.needsMe)
+        case .needsMeNow: SidebarFilter(statuses: SidebarStatus.needsMeNow)
         case .unread: SidebarFilter(statuses: [.unread])
         }
     }
