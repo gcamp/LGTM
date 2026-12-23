@@ -36,7 +36,7 @@ struct ReviewersSection: View {
     var body: some View {
         let github = conversation.conversation
         let entries = reviewers.entries(conversation: github, destination: destination)
-        let canAdd = destination != nil && (github.map { $0.state == "OPEN" } ?? true)
+        let canAdd = destination != nil && (github.map { $0.state == "OPEN" && $0.can.requestReviewers } ?? true)
         InspectorSection("Reviewers", headerAction: canAdd ? { showsPicker.toggle() } : nil) {
             // Inline under the header, so it opens by the pointer and never covers the reviewers just picked.
             if canAdd, showsPicker, let destination {
