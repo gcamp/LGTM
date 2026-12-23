@@ -39,6 +39,27 @@ struct FreshPullRequestsTests {
         #expect(store.overlayingFreshConversations([redrafted])[0].section == .draft)
     }
 
+    @MainActor @Test func aCopyOlderThanThePollDoesNotBringBackADismissedApproval() throws {
+        let store = AppStore(db: try TestDatabase.make())
+        let target = ReviewTarget.pullRequest(PullRequestRef(repo: "o/r", number: 1))
+        var pr = draft(updatedAt: polled.addingTimeInterval(60))
+        pr.isDraft = false
+        pr.section = .awaitingReview
+        store.remotePRs = [pr]
+        var approved = ready(updatedAt: polled)
+        approved.reviewDecision = "APPROVED"
+        // Commenting shows the comment on the copy at hand, fetched before a push dismissed the approval.
+        store.noteConversation(approved.applying(.comment(subjectId: "s", body: "Updated")), for: target)
+        #expect(store.remotePRs[0].section == .awaitingReview)
+        #expect(store.overlayingFreshConversations([pr])[0].section == .awaitingReview)
+        // Converting to draft from that copy still shows at once, and one as new as the poll counts in full.
+        store.noteConversation(approved.applying(.convertToDraft(pullRequestId: "s")), for: target)
+        #expect(store.remotePRs[0].section == .draft)
+        approved.updatedAt = pr.updatedAt
+        store.noteConversation(approved, for: target)
+        #expect(store.remotePRs[0].section == .readyToMerge)
+    }
+
     @MainActor @Test func publishedPRIsListedUntilSearchReportsItReady() throws {
         let store = AppStore(db: try TestDatabase.make())
         let context = ReviewContext.forTrial(LocalTrial(

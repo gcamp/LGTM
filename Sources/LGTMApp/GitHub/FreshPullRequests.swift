@@ -57,9 +57,14 @@ extension AppStore {
     func noteConversation(_ conversation: PRConversation, for target: ReviewTarget) {
         guard !conversation.isIssue, conversation.state == "OPEN",
               let index = remotePRs.firstIndex(where: { $0.target == target }) else { return }
-        freshConversations[remotePRs[index].id] = conversation
         var pr = remotePRs[index]
-        pr.update(from: conversation)
+        if conversation.updatedAt < pr.updatedAt, conversation.isDraft == pr.isDraft {
+            // A change made here to a copy older than the poll, whose approval may have been dismissed since.
+            if !conversation.title.isEmpty { pr.title = conversation.title }
+        } else {
+            freshConversations[pr.id] = conversation
+            pr.update(from: conversation)
+        }
         if pr != remotePRs[index] { remotePRs[index] = pr }
     }
 
