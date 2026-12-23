@@ -1,13 +1,13 @@
 import LGTMSync
 import SwiftUI
 
-/// The list's status filter, as the Mac's filter bar offers it: All, Needs Me, Unread, or one status. Stored by name.
+/// The list's status filter, the Mac's without Needs Me: All, Needs Me Now, Unread, or one status. Stored by name.
 enum ListFilter: Hashable, RawRepresentable {
-    case all, needsMe, status(SidebarStatus)
+    case all, needsMeNow, status(SidebarStatus)
 
     static let storageKey = "listFilter"
     static let unread = ListFilter.status(.unread)
-    static let presets: [ListFilter] = [.all, .needsMe, .unread]
+    static let presets: [ListFilter] = [.all, .needsMeNow, .unread]
 
     /// The statuses the menu offers one at a time, in the order of the Mac's filter popover.
     static let menuStatuses: [SidebarStatus] = [
@@ -17,7 +17,8 @@ enum ListFilter: Hashable, RawRepresentable {
 
     init(rawValue: String) {
         switch rawValue {
-        case "needsMe": self = .needsMe
+        // "needsMe" was stored by the preset this one replaced.
+        case "needsMeNow", "needsMe": self = .needsMeNow
         default: self = SidebarStatus(rawValue: rawValue).map(ListFilter.status) ?? .all
         }
     }
@@ -25,7 +26,7 @@ enum ListFilter: Hashable, RawRepresentable {
     var rawValue: String {
         switch self {
         case .all: ""
-        case .needsMe: "needsMe"
+        case .needsMeNow: "needsMeNow"
         case .status(let status): status.rawValue
         }
     }
@@ -33,7 +34,7 @@ enum ListFilter: Hashable, RawRepresentable {
     var statuses: Set<SidebarStatus> {
         switch self {
         case .all: []
-        case .needsMe: SidebarStatus.needsMe
+        case .needsMeNow: SidebarStatus.needsMeNow
         case .status(let status): [status]
         }
     }
@@ -41,24 +42,22 @@ enum ListFilter: Hashable, RawRepresentable {
     var title: String {
         switch self {
         case .all: "All"
-        case .needsMe: "Needs Me"
+        case .needsMeNow: "Needs Me Now"
         case .status(let status): status.title
         }
     }
 }
 
-/// The bottom of the list, as on the Mac: All, Needs Me and Unread, and a menu for one status at a time.
+/// The bottom of the list, as on the Mac: All, Needs Me Now and Unread, and a menu for one status at a time.
 struct ListFilterBar: View {
     @Binding var filter: ListFilter
     let index: RemoteIndex
 
     var body: some View {
-        HStack(spacing: 4) {
-            ForEach(ListFilter.presets, id: \.self) { preset in
-                presetButton(preset)
-            }
-            Spacer(minLength: 0)
-            statusMenu
+        ViewThatFits(in: .horizontal) {
+            bar(padding: 12)
+            bar(padding: 8)
+            bar(padding: 8, showsCounts: false)
         }
         .padding(4)
         .glassEffect(.regular, in: .capsule)
@@ -66,9 +65,20 @@ struct ListFilterBar: View {
         .padding(.bottom, 4)
     }
 
-    private func presetButton(_ preset: ListFilter) -> some View {
+    /// Packed tighter, then without counts, when a chosen status or a narrow phone leaves less room.
+    private func bar(padding: CGFloat, showsCounts: Bool = true) -> some View {
+        HStack(spacing: 4) {
+            ForEach(ListFilter.presets, id: \.self) { preset in
+                presetButton(preset, padding: padding, showsCount: showsCounts)
+            }
+            Spacer(minLength: 0)
+            statusMenu
+        }
+    }
+
+    private func presetButton(_ preset: ListFilter, padding: CGFloat, showsCount: Bool) -> some View {
         let selected = filter == preset
-        let count = preset == .all ? 0 : index.count(matching: preset.statuses)
+        let count = preset == .all || !showsCount ? 0 : index.count(matching: preset.statuses)
         return Button {
             filter = preset
         } label: {
@@ -79,8 +89,9 @@ struct ListFilterBar: View {
                 }
             }
             .font(.subheadline.weight(.medium))
+            .lineLimit(1)
             .foregroundStyle(selected ? .primary : .secondary)
-            .padding(.horizontal, 12)
+            .padding(.horizontal, padding)
             .frame(height: 34)
             .background(.primary.opacity(selected ? 0.12 : 0), in: .capsule)
             .contentShape(.capsule)
