@@ -13,7 +13,7 @@ enum GitHubClient {
             nodes {
               ... on PullRequest {
                 number title url headRefName headRefOid baseRefName isDraft reviewDecision mergeable mergeStateStatus updatedAt
-                repository { nameWithOwner }
+                repository { nameWithOwner viewerPermission }
                 author { login }
                 reviews { totalCount }
                 reviewRequests { totalCount }
@@ -94,7 +94,10 @@ private enum OpenPRsResponse {
 
 /// A search hit; every field is optional because non-PR hits decode as empty objects.
 private struct Node: Decodable {
-    struct Repository: Decodable { var nameWithOwner: String }
+    struct Repository: Decodable {
+        var nameWithOwner: String
+        var viewerPermission: String?
+    }
     struct Commits: Decodable {
         struct Entry: Decodable { var commit: Commit }
         struct Commit: Decodable { var statusCheckRollup: Rollup? }
@@ -154,9 +157,10 @@ private struct Node: Decodable {
         latestOpinionatedReviews?.nodes.filter { $0.state == "CHANGES_REQUESTED" }.compactMap(\.submittedAt).max()
     }
 
-    /// No pending request and no review from anyone but the author or a bot, so nobody is set to review it.
+    /// No pending request and no review from anyone but the author or a bot, so nobody is set to review it. False when
+    /// the user can't ask anyone, as on a PR to someone else's repo.
     var hasNoReviewers: Bool {
-        guard let reviewRequests, let latestReviews else { return false }
+        guard ViewerAbilities.canRequestReviewers(repository?.viewerPermission), let reviewRequests, let latestReviews else { return false }
         return reviewRequests.totalCount == 0 && latestReviews.nodes.allSatisfy {
             guard let reviewer = $0.author else { return true }
             return GitHubActor.isBot(login: reviewer.login, typename: reviewer.__typename) || reviewer.login == author?.login

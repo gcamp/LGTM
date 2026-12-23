@@ -45,11 +45,11 @@ struct RemotePR: Codable, Identifiable, Hashable {
     var checksFailed = false        // also set on drafts, whose section hides CI
     var isBehind = false            // the base has commits the branch lacks
     var hasReviewFeedback = false   // any review or review thread
-    var hasNoReviewers = false      // no request pending and no review but the author's
+    var hasNoReviewers = false      // no request pending, no review but the author's, and the user can ask for one
     var stack: StackSlot?
 
     var needsAttention: Bool { (section.needsAttention && !handled) || myTurn }
-    /// Open for review, but nobody was asked to review it.
+    /// Open for review, but nobody was asked to review it, though the user could ask someone.
     var needsReviewer: Bool { hasNoReviewers && !isDraft }
 }
 

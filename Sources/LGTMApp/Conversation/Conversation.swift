@@ -208,10 +208,16 @@ struct ViewerAbilities: Codable, Hashable, Sendable {
     var assign = false
     var merge = false               // write access to the repo
     var review = false              // a PR the viewer didn't open
+    var requestReviewers = false    // triage access to the repo
 
     /// `viewerPermission` values that can push, and so merge.
     static func canWrite(_ permission: String?) -> Bool {
         ["ADMIN", "MAINTAIN", "WRITE"].contains(permission ?? "")
+    }
+
+    /// `viewerPermission` values that can ask for reviews; a PR's author with only read access can't.
+    static func canRequestReviewers(_ permission: String?) -> Bool {
+        permission == "TRIAGE" || canWrite(permission)
     }
 }
 
@@ -251,8 +257,10 @@ struct PRConversation: Codable, Hashable, Sendable {
 
     var hasChangesRequested: Bool { reviewDecision == "CHANGES_REQUESTED" }
     var checksFailing: Bool { GitHubClient.checksFailed(checksState) }
-    var hasNoReviewers: Bool { reviewers.allSatisfy { $0.reviewer.isBot || $0.reviewer.login == author?.login } }
-    /// An open PR nobody was asked to review.
+    var hasNoReviewers: Bool {
+        can.requestReviewers && reviewers.allSatisfy { $0.reviewer.isBot || $0.reviewer.login == author?.login }
+    }
+    /// An open PR nobody was asked to review, though the viewer could ask someone.
     var needsReviewer: Bool { !isIssue && state == "OPEN" && !isDraft && hasNoReviewers }
 }
 

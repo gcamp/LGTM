@@ -247,7 +247,8 @@ struct ConversationActionTests {
         let pr = try ConversationClient.parse(Data(fixture.utf8))
         #expect(pr.id == "PR_1" && pr.viewerAvatarURL == "https://me" && !pr.viewerDidAuthor)
         #expect(pr.can == ViewerAbilities(
-            update: true, react: true, comment: true, close: true, reopen: false, label: true, assign: false, merge: true, review: true))
+            update: true, react: true, comment: true, close: true, reopen: false, label: true, assign: false, merge: true, review: true,
+            requestReviewers: true))
         #expect(pr.reactions == [ReactionGroup(content: "THUMBS_UP", count: 3, viewerHasReacted: true)])
         #expect(pr.assignees.map(\.id) == ["U_1"] && pr.labels == [PRLabel(name: "bug", color: "d73a4a", id: "LA_1", description: "Broken")])
         let comment = try #require(pr.items.first { $0.id == "IC_1" })
@@ -256,10 +257,20 @@ struct ConversationActionTests {
         let thread = try #require(pr.items.flatMap(\.threads).first)
         #expect(thread.threadId == "T_1" && thread.can == ThreadAbilities(reply: true, resolve: false, unresolve: false))
         #expect(thread.comments[0].can == CommentAbilities(update: true, delete: true, react: false))
+
+        // Nobody was asked to review it, which only matters to someone who can ask.
+        #expect(pr.needsReviewer)
+        let readOnly = try ConversationClient.parse(Data(fixture.replacing("\"WRITE\"", with: "\"READ\"").utf8))
+        #expect(!readOnly.needsReviewer && !readOnly.hasNoReviewers)
     }
 
     @Test func aLockedConversationOnlyTakesCommentsFromWriters() {
         #expect(ViewerAbilities.canWrite("MAINTAIN") && !ViewerAbilities.canWrite("TRIAGE") && !ViewerAbilities.canWrite(nil))
+    }
+
+    @Test func askingForReviewersTakesTriageAccess() {
+        #expect(ViewerAbilities.canRequestReviewers("TRIAGE") && ViewerAbilities.canRequestReviewers("WRITE"))
+        #expect(!ViewerAbilities.canRequestReviewers("READ") && !ViewerAbilities.canRequestReviewers(nil))
     }
 
     // MARK: - Review destination

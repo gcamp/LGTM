@@ -163,7 +163,8 @@ enum ConversationClient {
             update: subject.viewerCanUpdate ?? false, react: subject.viewerCanReact ?? false,
             comment: subject.id != nil && (subject.locked == false || writer), close: subject.viewerCanClose ?? false,
             reopen: subject.viewerCanReopen ?? false, label: subject.viewerCanLabel ?? false,
-            assign: subject.viewerCanAssign ?? false, merge: writer)
+            assign: subject.viewerCanAssign ?? false, merge: writer,
+            requestReviewers: ViewerAbilities.canRequestReviewers(permission))
         conversation.reactions = subject.reactionGroups.reactions
         conversation.labels = (subject.labels?.nodes ?? []).map {
             PRLabel(name: $0.name, color: $0.color, id: $0.id, description: $0.description)
