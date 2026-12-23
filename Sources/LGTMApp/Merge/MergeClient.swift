@@ -128,7 +128,7 @@ struct MergeAssessment: Hashable, Sendable {
             blockers.append(MergeBlocker(message: "A reviewer requested changes, and the branch requires approval.", blocking: true))
         case "REVIEW_REQUIRED":
             blockers.append(MergeBlocker(
-                message: "The branch requires an approving review, and none is in yet.", blocking: true, autoMergeWaits: true))
+                message: "The branch requires an approval from someone with write access, and none is in yet.", blocking: true, autoMergeWaits: true))
         default:
             if status.approvals == 0 {
                 blockers.append(MergeBlocker(message: "No one approved it yet; the branch doesn't require it.", blocking: false))
@@ -254,7 +254,7 @@ enum MergeClient {
             pullRequest(number: $number) {
               title body url state isDraft mergeable mergeStateStatus reviewDecision headRefName headRefOid baseRefName
               viewerCanEnableAutoMerge autoMergeRequest { enabledAt } \(PullRequestStack.fields)
-              latestReviews(first: 30) { nodes { state } }
+              latestReviews(first: 30) { nodes { state authorCanPushToRepository } }
               reviewThreads(first: 100) { nodes { isResolved } }
               commits(last: 1) { totalCount nodes { commit { messageHeadline statusCheckRollup { contexts(first: 100) { nodes {
                 __typename
@@ -287,7 +287,7 @@ enum MergeClient {
         let commit = pr.commits.nodes.first?.commit
         let status = MergeStatus(
             state: pr.state, isDraft: pr.isDraft, mergeable: pr.mergeable, mergeStateStatus: pr.mergeStateStatus,
-            reviewDecision: pr.reviewDecision, approvals: pr.latestReviews.nodes.count { $0.state == "APPROVED" },
+            reviewDecision: pr.reviewDecision, approvals: pr.latestReviews.nodes.count { $0.verdict == "APPROVED" },
             checks: (commit?.statusCheckRollup?.contexts.nodes ?? []).compactMap(\.mergeCheck),
             unresolvedThreads: pr.reviewThreads.nodes.count { !$0.isResolved }, baseRef: pr.baseRefName)
         return MergeInfo(
@@ -311,7 +311,11 @@ private enum MergeResponse {
         var squashMergeCommitMessage: String?
         var pullRequest: PullRequest?
     }
-    struct Review: Decodable { var state: String }
+    struct Review: Decodable {
+        var state: String
+        var authorCanPushToRepository: Bool?
+        var verdict: String { GitHubClient.verdict(state, authorCanPush: authorCanPushToRepository) }
+    }
     struct Thread: Decodable { var isResolved: Bool }
     struct AutoMerge: Decodable { var enabledAt: String? }
     struct Rollup: Decodable { var contexts: Connection<StatusCheckContext> }

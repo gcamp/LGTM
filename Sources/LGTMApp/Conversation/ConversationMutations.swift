@@ -391,7 +391,7 @@ extension PRConversation {
             item.pending = true
             copy.items.insert(item, at: 0)
         case .review(_, let event, let body, _), .submitReview(_, let event, let body, _, _):
-            let verdict = event == .approve ? "APPROVED" : event == .requestChanges ? "CHANGES_REQUESTED" : "COMMENTED"
+            let verdict = event == .approve ? GitHubClient.verdict("APPROVED", authorCanPush: can.merge) : event == .requestChanges ? "CHANGES_REQUESTED" : "COMMENTED"
             var item = TimelineItem(
                 id: "pending-\(UUID().uuidString)", kind: .review, at: now, actor: viewerActor, body: body, verdict: verdict)
             item.pending = true

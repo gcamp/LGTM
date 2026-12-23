@@ -38,7 +38,8 @@ struct MergeTests {
             "pullRequest":{"title":"Cap it","body":"Why","url":"https://github.com/o/r/pull/9","state":"OPEN","isDraft":false,
             "mergeable":"MERGEABLE","mergeStateStatus":"BLOCKED","reviewDecision":"APPROVED","headRefName":"gcamp/cap",
             "headRefOid":"abc","baseRefName":"main","viewerCanEnableAutoMerge":true,"autoMergeRequest":null,
-            "latestReviews":{"nodes":[{"state":"APPROVED"}]},"reviewThreads":{"nodes":[{"isResolved":true}]},
+            "latestReviews":{"nodes":[{"state":"APPROVED","authorCanPushToRepository":true},
+              {"state":"APPROVED","authorCanPushToRepository":false}]},"reviewThreads":{"nodes":[{"isResolved":true}]},
             "commits":{"totalCount":1,"nodes":[{"commit":{"messageHeadline":"Cap the exponent","statusCheckRollup":{"contexts":{"nodes":[
               {"__typename":"CheckRun","name":"build-and-test","status":"IN_PROGRESS","conclusion":null,"isRequired":true},
               {"__typename":"CheckRun","name":"review","status":"COMPLETED","conclusion":"SUCCESS","isRequired":false},
@@ -88,7 +89,7 @@ struct MergeTests {
         let assessment = MergeAssessment(status)
         #expect(assessment.blockers.map(\.message) == [
             "1 required check still running: build.",
-            "The branch requires an approving review, and none is in yet.",
+            "The branch requires an approval from someone with write access, and none is in yet.",
             "2 review threads are unresolved.",
         ])
         #expect(assessment.autoMergeCouldWait)

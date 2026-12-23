@@ -137,7 +137,7 @@ struct TimelineItem: Codable, Hashable, Identifiable, Sendable {
     var url: String?
     var body = ""
     var bodyHTML: String?
-    var verdict: String?                        // a review's state: APPROVED, CHANGES_REQUESTED, COMMENTED, DISMISSED
+    var verdict: String?                        // a review's `GitHubClient.verdict`
     var threads: [ConversationThread] = []
     var commits: [CommitEntry] = []             // newest first
     var detail: String?                         // the reviewer requested, the label, "abc1234 → def5678"
@@ -184,7 +184,7 @@ struct CheckEntry: Codable, Hashable, Sendable {
     var logo: String?           // the app's logo, or the status's avatar
 }
 
-/// A reviewer and where they stand: their latest review's state, or REQUESTED while a review is asked of them.
+/// A reviewer and where they stand: their latest review's `GitHubClient.verdict`, or REQUESTED while a review is asked of them.
 struct ReviewerVerdict: Codable, Hashable, Sendable {
     var reviewer: GitHubActor
     var verdict: String

@@ -74,7 +74,7 @@ enum ReviewerSuggestions {
 struct ReviewerEntry: Hashable, Identifiable {
     enum Status: Hashable {
         case requested
-        case reviewed(String)   // the latest review's state: APPROVED, CHANGES_REQUESTED, COMMENTED, DISMISSED
+        case reviewed(String)   // the latest review's `GitHubClient.verdict`
         case held               // chosen for a trial or draft, requested when it is published
     }
 

@@ -26,7 +26,7 @@ enum ConversationClient {
               url createdAt updatedAt state isDraft mergeable mergeStateStatus reviewDecision author { \(actorFields) }
               title body bodyHTML headRefName baseRefName \(subjectFields) \(PullRequestStack.fields)
               reviewRequests(first: 20) { nodes { requestedReviewer { \(reviewerFields) } } }
-              latestReviews(first: 30) { nodes { author { \(actorFields) } state } }
+              latestReviews(first: 30) { nodes { author { \(actorFields) } state authorCanPushToRepository } }
               latestOpinionatedReviews(first: 30) { nodes { state } }
               commits(last: 1) { nodes { commit { statusCheckRollup { state contexts(first: 50) { nodes {
                 __typename
@@ -46,7 +46,7 @@ enum ConversationClient {
                 nodes {
                   __typename
                   ... on IssueComment { id author { \(actorFields) } body bodyHTML createdAt url \(commentAbilities) }
-                  ... on PullRequestReview { id author { \(actorFields) } body bodyHTML state submittedAt createdAt url
+                  ... on PullRequestReview { id author { \(actorFields) } body bodyHTML state authorCanPushToRepository submittedAt createdAt url
                     viewerCanUpdate viewerCanReact \(reactionFields) }
                   ... on PullRequestCommit { id url commit { abbreviatedOid messageHeadline committedDate
                     author { user { \(actorFields) } name } } }
@@ -183,7 +183,8 @@ enum ConversationClient {
         }
         for review in pr.latestReviews.nodes where review.state != "PENDING" {
             guard let author = review.author?.actor, seen.insert(author.login).inserted else { continue }
-            verdicts.append(ReviewerVerdict(reviewer: author, verdict: review.state))
+            verdicts.append(ReviewerVerdict(
+                reviewer: author, verdict: GitHubClient.verdict(review.state, authorCanPush: review.authorCanPushToRepository)))
         }
         return verdicts
     }
@@ -242,6 +243,7 @@ enum ConversationResponse {
     struct LatestReview: Decodable {
         var author: Actor?
         var state: String
+        var authorCanPushToRepository: Bool?
     }
 
     struct Rollup: Decodable {
@@ -323,6 +325,7 @@ enum ConversationResponse {
         var body: String?
         var bodyHTML: String?
         var state: String?
+        var authorCanPushToRepository: Bool?
         var submittedAt: Date?
         var createdAt: Date?
         var url: String?

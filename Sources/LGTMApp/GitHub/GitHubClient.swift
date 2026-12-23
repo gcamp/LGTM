@@ -60,6 +60,11 @@ enum GitHubClient {
         return latestOpinions.contains("APPROVED") ? "APPROVED" : nil
     }
 
+    /// A review's state, or APPROVAL_RECOMMENDED for an approval by someone without write access, which GitHub doesn't count.
+    static func verdict(_ state: String, authorCanPush: Bool?) -> String {
+        state == "APPROVED" && authorCanPush == false ? "APPROVAL_RECOMMENDED" : state
+    }
+
     /// Whether a commit's rollup state means a check failed.
     static func checksFailed(_ rollup: String?) -> Bool {
         rollup == "FAILURE" || rollup == "ERROR"

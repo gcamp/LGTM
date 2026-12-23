@@ -172,6 +172,7 @@ function checkDuration(ms) {
 
 const VERDICT_ROWS = {
   REQUESTED: ["dot-fill", "attention", "Awaiting review"], APPROVED: ["check", "success", "Approved"],
+  APPROVAL_RECOMMENDED: ["check", "neutral", "Recommended approval"],
   CHANGES_REQUESTED: ["file-diff", "danger", "Requested changes"], COMMENTED: ["comment", "neutral", "Commented"],
   DISMISSED: ["x", "neutral", "Dismissed"],
 };

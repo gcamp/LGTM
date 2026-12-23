@@ -275,6 +275,7 @@ a.time-link { color: var(--muted); } a.time-link:hover { color: var(--accent); }
   width: 16px; height: 16px; border-radius: 50%; color: #fff; box-shadow: 0 0 0 1px var(--bg); }
 .av-badge .octicon { width: 12px; height: 12px; }
 .av-badge.success { background: var(--success-em); } .av-badge.danger { background: var(--danger-em); }
+.av-badge.neutral { background: var(--bg); color: var(--muted); box-shadow: 0 0 0 1px var(--border); }
 .avatar { display: inline-flex; align-items: center; justify-content: center; flex: none; position: relative; width: 40px;
   height: 40px; border-radius: 50%; overflow: hidden; background: var(--side); box-shadow: 0 0 0 1px var(--avatar-ring);
   color: var(--muted); font-size: 16px; font-weight: 600; z-index: 1; vertical-align: middle; }

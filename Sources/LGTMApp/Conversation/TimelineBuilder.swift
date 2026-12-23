@@ -110,7 +110,8 @@ struct TimelineBuilder {
             guard let at, node.state != "PENDING" else { return nil }
             var item = TimelineItem(
                 id: id, kind: .review, at: at, actor: actor, url: node.url,
-                body: (node.body ?? "").trimmingCharacters(in: .whitespacesAndNewlines), verdict: node.state)
+                body: (node.body ?? "").trimmingCharacters(in: .whitespacesAndNewlines),
+                verdict: node.state.map { GitHubClient.verdict($0, authorCanPush: node.authorCanPushToRepository) })
             item.bodyHTML = node.bodyHTML
             item.can = node.abilities
             item.can.delete = false

@@ -353,6 +353,7 @@ function eventRowHTML(icon, tone, item, text, trailing = "") {
 
 const REVIEW_VERBS = {
   APPROVED: ["check", "success", "approved"],
+  APPROVAL_RECOMMENDED: ["check", "", "recommended approval"],
   CHANGES_REQUESTED: ["file-diff", "danger", "requested changes"],
   COMMENTED: ["eye", "", "reviewed"],
   DISMISSED: ["eye", "", "reviewed"],
@@ -361,6 +362,7 @@ const REVIEW_VERBS = {
 // GitHub's badge on the reviewer's avatar: a check for an approval, the diff sign for requested changes.
 const VERDICT_BADGES = {
   APPROVED: `<span class="av-badge success" title="Approved">${octicon("check", 12)}</span>`,
+  APPROVAL_RECOMMENDED: `<span class="av-badge neutral" title="Approved without write access, so it doesn't count">${octicon("check", 12)}</span>`,
   CHANGES_REQUESTED: `<span class="av-badge danger" title="Requested changes">${octicon("file-diff", 12)}</span>`,
 };
 

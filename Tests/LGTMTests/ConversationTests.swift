@@ -160,6 +160,17 @@ struct ConversationTests {
         #expect(!items.contains { $0.id == "R2" })
     }
 
+    /// GitHub calls an approval from someone without write access recommended, and still requires another.
+    @Test func approvalWithoutWriteAccessIsOnlyRecommended() throws {
+        let approved = Self.fixture.replacingOccurrences(
+            of: #""state": "CHANGES_REQUESTED""#, with: #""state": "APPROVED", "authorCanPushToRepository": false"#)
+        let conversation = try ConversationClient.parse(Data(approved.utf8))
+        #expect(conversation.reviewers.map(\.verdict) == ["REQUESTED", "APPROVAL_RECOMMENDED", "COMMENTED"])
+        #expect(conversation.items.first { $0.id == "R1" }?.verdict == "APPROVAL_RECOMMENDED")
+        #expect(GitHubClient.verdict("APPROVED", authorCanPush: true) == "APPROVED")
+        #expect(GitHubClient.verdict("CHANGES_REQUESTED", authorCanPush: false) == "CHANGES_REQUESTED")
+    }
+
     @Test func detectsBots() throws {
         let conversation = try parse()
         let comment = try #require(conversation.items.first { $0.id == "I1" })
