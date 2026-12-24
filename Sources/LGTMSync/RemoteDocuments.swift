@@ -42,9 +42,21 @@ public struct RemoteIndex: Codable, Hashable, Sendable {
     public struct Section: Codable, Hashable, Sendable, Identifiable {
         public var title: String
         public var items: [Item]
+        /// Nil for loose reviews and sections published before phone sorting.
+        public var lastActivity: Date?
         public var id: String { title }
 
-        public init(title: String, items: [Item]) {
+        private var priorityRank: Int { items.compactMap { $0.priority?.rank }.min() ?? Int.max }
+
+        fileprivate func precedes(_ other: Section, by sort: SidebarSort) -> Bool {
+            guard let lastActivity else { return false }
+            guard let otherActivity = other.lastActivity else { return true }
+            if sort == .priority, priorityRank != other.priorityRank { return priorityRank < other.priorityRank }
+            return (lastActivity, title) > (otherActivity, other.title)
+        }
+
+        public init(title: String, items: [Item], lastActivity: Date? = nil) {
+            self.lastActivity = lastActivity
             self.title = title
             self.items = items
         }
@@ -114,6 +126,7 @@ public struct RemoteIndex: Codable, Hashable, Sendable {
         public var target: RemoteTarget
         public var title: String
         public var subtitle: String     // "owner/repo#12" or the trial's branch
+        public var priority: TrialPriority?
         public var status: String?      // "CI failing", "Claude replied", …
         public var needsAttention: Bool
         public var snoozedUntil: Date?
@@ -187,7 +200,7 @@ public struct RemoteIndex: Codable, Hashable, Sendable {
         }
 
         private enum CodingKeys: String, CodingKey {
-            case key, target, title, subtitle, status, needsAttention, snoozedUntil, isSnoozed, headSha, url, updatedAt, document, can
+            case key, target, title, subtitle, priority, status, needsAttention, snoozedUntil, isSnoozed, headSha, url, updatedAt, document, can
             case statusNames = "statuses", unreadReplies, notified, notifications, event, backFromSnooze, isWaiting
         }
 
@@ -198,6 +211,7 @@ public struct RemoteIndex: Codable, Hashable, Sendable {
             target = try container.decode(RemoteTarget.self, forKey: .target)
             title = try container.decode(String.self, forKey: .title)
             subtitle = try container.decode(String.self, forKey: .subtitle)
+            priority = try container.decodeIfPresent(String.self, forKey: .priority).flatMap(TrialPriority.init(rawValue:))
             status = try container.decodeIfPresent(String.self, forKey: .status)
             needsAttention = try container.decode(Bool.self, forKey: .needsAttention)
             snoozedUntil = try container.decodeIfPresent(Date.self, forKey: .snoozedUntil)
@@ -315,17 +329,22 @@ public struct RemoteIndex: Codable, Hashable, Sendable {
         return index
     }
 
-    /// What a status filter leaves, as the Mac's sidebar filters: rows with any of `statuses` or an unread notification,
-    /// without the sections left empty; of the statuses only Unread narrows the inbox. Empty keeps everything.
-    public func filtered(by statuses: Set<SidebarStatus>) -> RemoteIndex {
-        guard !statuses.isEmpty else { return self }
+    /// Sort projects before filtering, as on the Mac. The publisher supplies newest order with PR stacks
+    /// together, so a stable priority sort leaves those stacks intact and loose reviews stay last.
+    public func filtered(by filter: SidebarFilter, sort: SidebarSort = .newest) -> RemoteIndex {
         var index = self
-        index.sections = sections.compactMap { section in
+        index.sections = sections.sorted { $0.precedes($1, by: sort) }.compactMap { section in
             var section = section
-            section.items = section.items.filter { $0.notified || !$0.statuses.isDisjoint(with: statuses) }
-            return section.items.isEmpty ? nil : section
+            if filter.isActive {
+                section.items = section.items.filter { $0.notified || filter.matches($0.statuses, priority: $0.priority) }
+                if section.items.isEmpty { return nil }
+            }
+            if sort == .priority {
+                section.items.sort { ($0.priority?.rank ?? Int.max) < ($1.priority?.rank ?? Int.max) }
+            }
+            return section
         }
-        if statuses.contains(.unread) { index.inbox = inbox.filter(\.isUnread) }
+        if filter.statuses.contains(.unread) { index.inbox = inbox.filter(\.isUnread) }
         return index
     }
 

@@ -15,7 +15,7 @@ struct ReviewScreen: View {
     @State private var confirmingAutoMerge = false
     @State private var confirmingDeploy = false
     @State private var confirmingPublish = false
-    @AppStorage(ListFilter.storageKey) private var filter = ListFilter.all
+    @AppStorage("listFilter") private var filter = SidebarFilter()
 
     init(key: String, model: PhoneModel) {
         self.key = key
@@ -170,7 +170,7 @@ struct ReviewScreen: View {
     /// The next inbox thread the list shows that opens here.
     private func nextKey(after entry: RemoteIndex.InboxEntry) -> String? {
         // Placed in the whole inbox: opening this thread marked it read, so the Unread filter no longer lists it.
-        let shown = Set(model.index?.filtered(by: filter.statuses).inbox.map(\.id) ?? [])
+        let shown = Set(model.index?.filtered(by: filter).inbox.map(\.id) ?? [])
         let after = (model.index?.inbox ?? []).drop { $0.id != entry.id }.dropFirst()
         return after.lazy.filter { shown.contains($0.id) }.compactMap(\.reviewKey).first { $0 != session.key }
     }

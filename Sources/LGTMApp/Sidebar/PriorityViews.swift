@@ -5,9 +5,7 @@ struct PriorityBars: View {
     let priority: TrialPriority
 
     var body: some View {
-        // Just under the last lit bar's share, so rounding never lights the next one.
-        let lit = Double(TrialPriority.allCases.count - priority.rank) - 0.5
-        Image(systemName: "cellularbars", variableValue: lit / Double(TrialPriority.allCases.count))
+        Image(systemName: "cellularbars", variableValue: priority.barValue)
             .foregroundStyle(.status(.secondary))
     }
 }

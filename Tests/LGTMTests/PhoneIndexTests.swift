@@ -63,15 +63,42 @@ struct PhoneIndexTests {
     }
 
     @Test func aFilterKeepsMatchingAndNotifiedRowsAndDropsEmptySections() {
-        let needsMe = Self.index.filtered(by: SidebarStatus.needsMe)
+        let needsMe = Self.index.filtered(by: SidebarFilter(statuses: SidebarStatus.needsMe))
         #expect(needsMe.sections.map(\.title) == ["A"])
         #expect(needsMe.sections[0].items.map(\.key) == ["r1", "r2", "r3"])
         // Only Unread narrows the inbox, keeping threads with unread replies from Claude.
         #expect(needsMe.inbox.count == 3)
-        let unread = Self.index.filtered(by: [.unread])
+        let unread = Self.index.filtered(by: SidebarFilter(statuses: [.unread]))
         #expect(unread.sections[0].items.map(\.key) == ["r2", "r3"])
         #expect(unread.inbox.map(\.id) == ["unread", "replied"])
-        #expect(Self.index.filtered(by: []) == Self.index)
+        #expect(Self.index.filtered(by: SidebarFilter(statuses: [])) == Self.index)
+    }
+
+    @Test func prioritiesCombineWithStatusesAndKeepNotifications() throws {
+        var index = Self.index
+        index.sections[0].items[0].priority = .high
+        index.sections[0].items[2].priority = .critical
+        index.sections[1].items[0].priority = .critical
+        let copy = try JSONDecoder().decode(RemoteIndex.self, from: JSONEncoder().encode(index))
+        let critical = copy.filtered(by: SidebarFilter(priorities: [.critical]))
+        #expect(critical.sections.flatMap(\.items).map(\.key) == ["r2", "r3", "r4"])
+        let combined = SidebarFilter(statuses: [.myTurn, .ciFailing], priorities: [.critical, .high])
+        let sorted = copy.filtered(by: combined, sort: .priority)
+        #expect(sorted.sections.map(\.title) == ["A"])
+        #expect(sorted.sections[0].items.map(\.key) == ["r3", "r1", "r2"])
+    }
+
+    @Test func priorityOrdersProjectsAndLeavesLooseReviewsLast() {
+        var index = Self.index
+        index.sections[0].lastActivity = Self.date
+        index.sections[1].lastActivity = Self.date.addingTimeInterval(-10)
+        index.sections[1].items[0].priority = .high
+        var loose = Self.row(5, [])
+        loose.priority = .critical
+        index.sections.append(.init(title: "Reviews", items: [loose]))
+        let sorted = index.filtered(by: SidebarFilter(), sort: .priority)
+        #expect(sorted.sections.map(\.title) == ["B", "A", "Reviews"])
+        #expect(sorted.filtered(by: SidebarFilter(), sort: .newest).sections.map(\.title) == ["A", "B", "Reviews"])
     }
 
     @Test func waitingRowsGoAfterTheActionableOnes() {

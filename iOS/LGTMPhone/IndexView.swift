@@ -1,11 +1,12 @@
 import LGTMSync
 import SwiftUI
 
-/// The home screen: the Mac's inbox, then its sidebar grouped the same way, narrowed by the status filter.
+/// The home screen: the Mac's inbox, then its sidebar grouped the same way, narrowed by status and priority.
 struct IndexView: View {
     @Environment(PhoneModel.self) private var model
     @State private var confirmingUnpair = false
-    @AppStorage(ListFilter.storageKey) private var filter = ListFilter.all
+    @AppStorage("listFilter") private var filter = SidebarFilter()
+    @AppStorage("sidebarSort") private var sort = SidebarSort.newest
     @AppStorage("collapsedSections") private var collapsedList = ""
     @AppStorage("expandedWaitingTails") private var expandedTailList = ""
 
@@ -16,7 +17,7 @@ struct IndexView: View {
         NavigationStack(path: $model.path) {
             List {
                 if let full = model.index {
-                    let index = full.filtered(by: filter.statuses)
+                    let index = full.filtered(by: filter, sort: sort)
                     // First, as in the Mac's sidebar, with a wider gap before the projects and PRs.
                     if !index.inbox.isEmpty {
                         Section {
@@ -53,7 +54,7 @@ struct IndexView: View {
                 }
             }
             .safeAreaBar(edge: .bottom) {
-                if let index = model.index { ListFilterBar(filter: $filter, index: index) }
+                if let index = model.index { ListFilterBar(filter: $filter, sort: $sort, index: index) }
             }
             .refreshable { await model.refresh() }
             .navigationTitle("LGTM")
@@ -86,13 +87,14 @@ struct IndexView: View {
         if let error = model.refreshError {
             return Text("\(Image(systemName: "exclamationmark.triangle.fill")) \(error)").foregroundStyle(.red)
         }
+        if filter.isActive { return Text(filter.summary) }
         let age = Text(.currentDate, format: .reference(to: index.generatedAt, allowedFields: [.second, .minute, .hour, .day], maxFieldCount: 1))
         return Text("\(index.macName) · \(age)")
     }
 
     /// As on the Mac, rows waiting on others fold into a tail at the end of the project; a filter shows its matches flat.
     @ViewBuilder private func rows(_ section: RemoteIndex.Section) -> some View {
-        let folding = filter == .all
+        let folding = !filter.isActive
         ForEach(folding ? section.actionable : section.items) { reviewRow($0) }
         let waiting = folding ? section.waiting : []
         if !waiting.isEmpty {
@@ -139,11 +141,11 @@ struct IndexView: View {
 
     private func emptyFilter(_ index: RemoteIndex) -> some View {
         ContentUnavailableView {
-            Label(filter == .unread ? "All Read" : "Nothing Matches", systemImage: "line.3.horizontal.decrease.circle")
+            Label(filter == FilterPreset.unread.filter ? "All Read" : "Nothing Matches", systemImage: "line.3.horizontal.decrease.circle")
         } description: {
-            Text(index.sections.isEmpty && index.inbox.isEmpty ? "The Mac has nothing listed." : "No review is \(filter.title).")
+            Text(index.sections.isEmpty && index.inbox.isEmpty ? "The Mac has nothing listed." : "No reviews match \(filter.summary).")
         } actions: {
-            Button("Show All") { filter = .all }
+            Button("Show All") { filter = SidebarFilter() }
         }
         .listRowBackground(Color.clear)
     }
@@ -229,13 +231,21 @@ struct SectionHeader: View {
 struct ReviewRow: View {
     let item: RemoteIndex.Item
 
+    private var detail: Text {
+        guard let status = item.status else { return Text(item.subtitle) }
+        if let priority = item.priority {
+            return Text("\(item.subtitle) · \(priority.bars) \(status)")
+        }
+        return Text("\(item.subtitle) · \(status)")
+    }
+
     var body: some View {
         HStack(alignment: .top, spacing: 12) {
             RowGlyph(glyph: item.glyph, unread: item.isUnread)
             VStack(alignment: .leading, spacing: 3) {
                 Text(item.title).lineLimit(2)
                 // One text, so a long repo wraps the status instead of cutting the PR number.
-                Text(item.status.map { "\(item.subtitle) · \($0)" } ?? item.subtitle)
+                detail
                     .font(.caption)
                     .foregroundStyle(.secondary)
                     .lineLimit(2)

@@ -12,8 +12,9 @@ let package = Package(
         .library(name: "LGTMSync", targets: ["LGTMSync"]),
     ],
     targets: [
-        .target(name: "LGTMSync", path: "Sources/LGTMSync"),
-        .target(name: "LGTMCore", path: "Sources/LGTMCore"),
+        .target(name: "LGTMTypes"),
+        .target(name: "LGTMSync", dependencies: ["LGTMTypes"], path: "Sources/LGTMSync"),
+        .target(name: "LGTMCore", dependencies: ["LGTMTypes"], path: "Sources/LGTMCore"),
         .executableTarget(
             name: "LGTMApp",
             dependencies: ["LGTMCore", "LGTMSync"],

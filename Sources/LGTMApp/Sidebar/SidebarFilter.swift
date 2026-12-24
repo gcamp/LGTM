@@ -37,64 +37,7 @@ extension SidebarStatus {
     }
 }
 
-/// The sidebar's filter: any of the statuses and any of the priorities, where an empty set shows everything. Stored in
-/// @AppStorage as comma-separated names, or a Needs Me preset's name so it keeps up as statuses join it.
-struct SidebarFilter: RawRepresentable, Equatable {
-    static let storageKey = "sidebarFilter"
-    private static let needsMeRawValue = "needsMe"
-    private static let needsMeNowRawValue = "needsMeNow"
-    private static let priorityPrefix = "priority:"
-    var statuses: Set<SidebarStatus> = []
-    var priorities: Set<TrialPriority> = []
-
-    init(statuses: Set<SidebarStatus> = [], priorities: Set<TrialPriority> = []) {
-        self.statuses = statuses
-        self.priorities = priorities
-    }
-
-    init(rawValue: String) {
-        let names = rawValue.split(separator: ",").map(String.init)
-        statuses = Set(names.compactMap(SidebarStatus.init(rawValue:)))
-        priorities = Set(names.filter { $0.hasPrefix(Self.priorityPrefix) }
-            .compactMap { TrialPriority(rawValue: String($0.dropFirst(Self.priorityPrefix.count))) })
-        // The preset was stored as its statuses before My Turn and Claude Replied joined it.
-        if names.contains(Self.needsMeRawValue) || statuses == SidebarStatus.needsMe.subtracting([.myTurn, .claudeReplied]) {
-            statuses = SidebarStatus.needsMe
-        } else if names.contains(Self.needsMeNowRawValue) {
-            statuses = SidebarStatus.needsMeNow
-        }
-    }
-
-    var rawValue: String {
-        let names = isNeedsMe ? [Self.needsMeRawValue] : isNeedsMeNow ? [Self.needsMeNowRawValue] : chosenStatuses.map(\.rawValue)
-        return (names + chosenPriorities.map { Self.priorityPrefix + $0.rawValue }).joined(separator: ",")
-    }
-
-    var chosenStatuses: [SidebarStatus] { SidebarStatus.allCases.filter(statuses.contains) }
-    var chosenPriorities: [TrialPriority] { TrialPriority.allCases.filter(priorities.contains) }
-
-    var isActive: Bool { !statuses.isEmpty || !priorities.isEmpty }
-    var isNeedsMe: Bool { statuses == SidebarStatus.needsMe }
-    var isNeedsMeNow: Bool { statuses == SidebarStatus.needsMeNow }
-    var isUnread: Bool { statuses == [.unread] }
-
-    var summary: String {
-        ([statusSummary] + chosenPriorities.map(\.title)).filter { !$0.isEmpty }.joined(separator: ", ")
-    }
-
-    private var statusSummary: String {
-        if isNeedsMe { return "Needs Me" }
-        if isNeedsMeNow { return "Needs Me Now" }
-        let titles = chosenStatuses.map(\.title)
-        return titles.count <= 2 ? titles.joined(separator: ", ") : "\(titles.count) statuses"
-    }
-
-    /// Items without a priority, PRs among them, match no chosen one.
-    func matches(_ statuses: Set<SidebarStatus>, priority: TrialPriority? = nil) -> Bool {
-        (self.statuses.isEmpty || !self.statuses.isDisjoint(with: statuses))
-            && (priorities.isEmpty || priority.map(priorities.contains) ?? false)
-    }
-
+extension SidebarFilter {
     /// The inbox threads it leaves: only Unread narrows the inbox, to unread threads and the `selected` ones.
     func inbox(_ items: [InboxItem], selected: Set<InboxItem.ID>) -> [InboxItem] {
         guard statuses.contains(.unread) else { return items }
@@ -294,57 +237,11 @@ private struct FilterChoiceIcon: View {
     }
 }
 
-enum FilterPreset: Int, CaseIterable {
-    case all, needsMe, needsMeNow, unread
-
-    var title: String {
-        switch self {
-        case .all: "All"
-        case .needsMe: "Needs Me"
-        case .needsMeNow: "Now"
-        case .unread: "Unread"
-        }
-    }
-
-    var help: String {
-        switch self {
-        case .all: "Show everything"
-        case .needsMe: "Needs Me: reviews to do and PRs waiting on you (⌥⌘F)"
-        case .needsMeNow: "Needs Me Now: PRs approved, failing CI, with changes requested or no reviewer, or marked My Turn"
-        case .unread: "Unread: GitHub notifications and Claude replies (⌥⌘U)"
-        }
-    }
-
-    var filter: SidebarFilter {
-        switch self {
-        case .all: SidebarFilter()
-        case .needsMe: SidebarFilter(statuses: SidebarStatus.needsMe)
-        case .needsMeNow: SidebarFilter(statuses: SidebarStatus.needsMeNow)
-        case .unread: SidebarFilter(statuses: [.unread])
-        }
-    }
-
-    func isSelected(in filter: SidebarFilter) -> Bool {
-        self == .all ? !filter.isActive : filter.statuses == self.filter.statuses
-    }
-
-    /// Keeps the chosen priorities, except for All, which shows everything.
-    func apply(to filter: inout SidebarFilter) {
-        if self == .all { filter = self.filter } else { filter.statuses = self.filter.statuses }
-    }
-}
-
 /// The statuses as toggle chips with counts, grouped by whose move it is, then the priorities and the sort.
 struct SidebarFilterPopover: View {
     @Environment(AppStore.self) private var store
     @Binding var filter: SidebarFilter
     let counts: SidebarStatusCounts
-
-    private static let clusters: [(title: String, statuses: [SidebarStatus])] = [
-        ("You", [.unread, .notReviewed, .claudeReplied, .newCommits, .ciFailing, .changesRequested, .myTurn, .readyToMerge]),
-        ("Claude", [.waitingOnClaude, .quickActionRunning]),
-        ("Others", [.draft, .awaitingReview, .handled, .snoozed]),
-    ]
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
@@ -355,7 +252,7 @@ struct SidebarFilterPopover: View {
                     .controlSize(.small)
                     .disabled(!filter.isActive)
             }
-            ForEach(Self.clusters, id: \.title) { cluster in
+            ForEach(SidebarStatus.clusters, id: \.title) { cluster in
                 chips(cluster.title) {
                     ForEach(cluster.statuses, id: \.self) { status in
                         FilterChip(choice: .status(status), count: counts.byStatus[status] ?? 0, isOn: binding(for: status))

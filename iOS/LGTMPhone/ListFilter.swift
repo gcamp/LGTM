@@ -1,65 +1,26 @@
 import LGTMSync
 import SwiftUI
 
-/// The list's status filter, the Mac's without Needs Me: All, Needs Me Now, Unread, or one status. Stored by name.
-enum ListFilter: Hashable, RawRepresentable {
-    case all, needsMeNow, status(SidebarStatus)
-
-    static let storageKey = "listFilter"
-    static let unread = ListFilter.status(.unread)
-    static let presets: [ListFilter] = [.all, .needsMeNow, .unread]
-
-    /// The statuses the menu offers one at a time, in the order of the Mac's filter popover.
-    static let menuStatuses: [SidebarStatus] = [
-        .notReviewed, .claudeReplied, .newCommits, .ciFailing, .changesRequested, .myTurn, .readyToMerge,
-        .waitingOnClaude, .quickActionRunning, .draft, .awaitingReview, .handled, .snoozed,
-    ]
-
-    init(rawValue: String) {
-        switch rawValue {
-        // "needsMe" was stored by the preset this one replaced.
-        case "needsMeNow", "needsMe": self = .needsMeNow
-        default: self = SidebarStatus(rawValue: rawValue).map(ListFilter.status) ?? .all
-        }
-    }
-
-    var rawValue: String {
-        switch self {
-        case .all: ""
-        case .needsMeNow: "needsMeNow"
-        case .status(let status): status.rawValue
-        }
-    }
-
-    var statuses: Set<SidebarStatus> {
-        switch self {
-        case .all: []
-        case .needsMeNow: SidebarStatus.needsMeNow
-        case .status(let status): [status]
-        }
-    }
-
-    var title: String {
-        switch self {
-        case .all: "All"
-        case .needsMeNow: "Needs Me Now"
-        case .status(let status): status.title
-        }
-    }
+extension TrialPriority {
+    var bars: Image { Image(systemName: "cellularbars", variableValue: barValue) }
 }
 
-/// The bottom of the list, as on the Mac: All, Needs Me Now and Unread, and a menu for one status at a time.
 struct ListFilterBar: View {
-    @Binding var filter: ListFilter
+    @Binding var filter: SidebarFilter
+    @Binding var sort: SidebarSort
+    @State private var showingFilters = false
     let index: RemoteIndex
 
     var body: some View {
         ViewThatFits(in: .horizontal) {
             bar(padding: 12)
             bar(padding: 8)
-            bar(padding: 8, showsCounts: false)
+            bar(padding: 5, showsCounts: false)
         }
         .padding(4)
+        .sheet(isPresented: $showingFilters) {
+            FilterSheet(filter: $filter, sort: $sort, index: index)
+        }
         .glassEffect(.regular, in: .capsule)
         .padding(.horizontal, 16)
         .padding(.bottom, 4)
@@ -68,19 +29,19 @@ struct ListFilterBar: View {
     /// Packed tighter, then without counts, when a chosen status or a narrow phone leaves less room.
     private func bar(padding: CGFloat, showsCounts: Bool = true) -> some View {
         HStack(spacing: 4) {
-            ForEach(ListFilter.presets, id: \.self) { preset in
+            ForEach(FilterPreset.allCases, id: \.self) { preset in
                 presetButton(preset, padding: padding, showsCount: showsCounts)
             }
             Spacer(minLength: 0)
-            statusMenu
+            filterButton
         }
     }
 
-    private func presetButton(_ preset: ListFilter, padding: CGFloat, showsCount: Bool) -> some View {
-        let selected = filter == preset
-        let count = preset == .all || !showsCount ? 0 : index.count(matching: preset.statuses)
+    private func presetButton(_ preset: FilterPreset, padding: CGFloat, showsCount: Bool) -> some View {
+        let selected = preset.isSelected(in: filter)
+        let count = preset == .all || !showsCount ? 0 : index.count(matching: preset.filter.statuses)
         return Button {
-            filter = preset
+            preset.apply(to: &filter)
         } label: {
             HStack(spacing: 5) {
                 Text(preset.title)
@@ -97,38 +58,82 @@ struct ListFilterBar: View {
             .contentShape(.capsule)
         }
         .buttonStyle(.plain)
+        .accessibilityLabel(preset == .needsMeNow ? "Needs Me Now" : preset.title)
         .accessibilityAddTraits(selected ? .isSelected : [])
     }
 
-    /// The statuses some row has, and the chosen one even when none does any more.
-    private var statusMenu: some View {
-        let isStatus = !ListFilter.presets.contains(filter)
-        return Menu {
-            Picker("Status", selection: $filter) {
-                ForEach(ListFilter.menuStatuses, id: \.self) { status in
-                    let count = index.count(matching: [status])
-                    if count > 0 || filter == .status(status) {
-                        Text("\(status.title) (\(count))").tag(ListFilter.status(status))
+    private var filterButton: some View {
+        let custom = !filter.priorities.isEmpty || !FilterPreset.allCases.contains { $0.isSelected(in: filter) }
+        return Button {
+            showingFilters = true
+        } label: {
+            Image(systemName: custom ? "line.3.horizontal.decrease.circle.fill" : "line.3.horizontal.decrease.circle")
+                .font(.title2)
+                .frame(width: 40, height: 34)
+        }
+        .accessibilityLabel("Filter and Sort")
+        .accessibilityValue(filter.isActive ? filter.summary : "All")
+    }
+}
+
+private struct FilterSheet: View {
+    @Environment(\.dismiss) private var dismiss
+    @Binding var filter: SidebarFilter
+    @Binding var sort: SidebarSort
+    let index: RemoteIndex
+
+    var body: some View {
+        NavigationStack {
+            List {
+                Section("Priority") {
+                    ForEach(TrialPriority.allCases, id: \.self) { priority in
+                        let count = index.sections.lazy.flatMap(\.items).count { $0.priority == priority }
+                        choice(priority.title, icon: priority.bars, count: count, value: priority, selection: $filter.priorities)
+                    }
+                }
+                Section {
+                    Picker("Sort by", selection: $sort) {
+                        ForEach(SidebarSort.allCases, id: \.self) { Text($0.title).tag($0) }
+                    }
+                }
+                ForEach(SidebarStatus.clusters, id: \.title) { cluster in
+                    Section(cluster.title) {
+                        ForEach(cluster.statuses, id: \.self) { status in
+                            choice(status.title, count: index.count(matching: [status]), value: status, selection: $filter.statuses)
+                        }
                     }
                 }
             }
-        } label: {
-            Group {
-                if isStatus {
-                    Text(filter.title)
-                        .font(.subheadline.weight(.medium))
-                        .lineLimit(1)
-                        .padding(.horizontal, 12)
-                        .frame(height: 34)
-                        .background(Color.accentColor.opacity(0.2), in: .capsule)
-                } else {
-                    Image(systemName: "line.3.horizontal.decrease")
-                        .font(.body.weight(.medium))
-                        .frame(width: 40, height: 34)
+            .navigationTitle("Filter and Sort")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("Clear") { filter = SidebarFilter() }.disabled(!filter.isActive)
+                }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Done") { dismiss() }
                 }
             }
-            .contentShape(.capsule)
         }
-        .accessibilityLabel("Filter by Status")
+    }
+
+    private func choice<Value: Hashable>(
+        _ title: String, icon: Image? = nil, count: Int, value: Value, selection: Binding<Set<Value>>
+    ) -> some View {
+        let selected = selection.wrappedValue.contains(value)
+        return Button {
+            if selected { selection.wrappedValue.remove(value) } else { selection.wrappedValue.insert(value) }
+        } label: {
+            HStack {
+                if let icon { icon.foregroundStyle(.secondary).accessibilityHidden(true) }
+                Text(title).foregroundStyle(.primary)
+                Spacer()
+                Text("\(count)").monospacedDigit().foregroundStyle(.secondary)
+                Image(systemName: "checkmark").foregroundStyle(.tint).opacity(selected ? 1 : 0)
+            }
+            .contentShape(.rect)
+        }
+        .buttonStyle(.plain)
+        .accessibilityAddTraits(selected ? .isSelected : [])
     }
 }

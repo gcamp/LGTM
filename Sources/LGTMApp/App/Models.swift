@@ -150,18 +150,6 @@ enum ProjectItem: Hashable, Identifiable {
     var priorityRank: Int { priority?.rank ?? TrialPriority.allCases.count }
 }
 
-/// How the sidebar orders its items and projects.
-enum SidebarSort: String, CaseIterable {
-    case newest, priority
-
-    var title: String {
-        switch self {
-        case .newest: "Newest"
-        case .priority: "Priority"
-        }
-    }
-}
-
 /// A project and the items it holds right now, for the sidebar and the project page.
 struct ProjectGroup: Hashable, Identifiable {
     var project: Project

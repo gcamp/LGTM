@@ -250,12 +250,15 @@ final class RemotePublisher {
         let rows = RowState(
             statuses: statuses, needsUser: hub.needsUser(statuses, quickActions: quickActions).union(notified), notified: notified,
             attention: Set(store.attentionTargets))
+        func newest(_ items: [ProjectItem]) -> [RemoteIndex.Item] {
+            ProjectMembership.sidebarOrder(items, by: .newest).map { item(for: $0, rows: rows, documents: documents) }
+        }
         var sections = sidebar.groups.map { group in
-            RemoteIndex.Section(title: group.project.name, items: group.items.map { item(for: $0, rows: rows, documents: documents) })
+            RemoteIndex.Section(title: group.project.name, items: newest(group.items), lastActivity: group.lastActivity)
         }
         if !sidebar.loose.isEmpty {
             sections.append(RemoteIndex.Section(
-                title: "Reviews", items: sidebar.loose.map { item(for: $0, rows: rows, documents: documents) }))
+                title: "Reviews", items: newest(sidebar.loose)))
         }
         let inbox = publishedThreads().map { thread in
             let subject = InboxSubject(thread)
@@ -313,6 +316,7 @@ final class RemotePublisher {
                 headSha: head(of: target, pullRequest: pr), url: pr.url, updatedAt: pr.updatedAt, document: documents[key],
                 can: abilities(for: target))
         }
+        result.priority = item.priority
         result.statuses = statuses
         result.unreadReplies = store.replyStore.unreadCount(for: target)
         result.notified = rows.notified.contains(target)

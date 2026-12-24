@@ -5,6 +5,12 @@ public enum SidebarStatus: String, CaseIterable, Hashable, Sendable {
     case unread, notReviewed, waitingOnClaude, claudeReplied, newCommits, quickActionRunning, draft, ciFailing, changesRequested, handled,
          awaitingReview, myTurn, readyToMerge, snoozed
 
+    public static let clusters: [(title: String, statuses: [SidebarStatus])] = [
+        ("You", [.unread, .notReviewed, .claudeReplied, .newCommits, .ciFailing, .changesRequested, .myTurn, .readyToMerge]),
+        ("Claude", [.waitingOnClaude, .quickActionRunning]),
+        ("Others", [.draft, .awaitingReview, .handled, .snoozed]),
+    ]
+
     public var title: String {
         switch self {
         case .unread: "Unread"
