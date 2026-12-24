@@ -6,8 +6,16 @@ enum HiddenWhitespace {
     static let contextLines = 3
     /// A hunk whose old × new lines, past their common ends, exceed this is left as is rather than re-diffed.
     static let maxCells = 4_000_000
+    /// A larger patch is left as is: it is data, not code to read, and filtering it takes seconds.
+    static let maxBytes = 20_000_000
+
+    /// `filter` off the main actor, which a big patch would hold up.
+    @concurrent static func filtered(_ patch: String) async -> String {
+        filter(patch)
+    }
 
     static func filter(_ patch: String) -> String {
+        guard patch.utf8.count <= maxBytes else { return patch }
         let lines = patch.split(separator: "\n", omittingEmptySubsequences: false)
         var output: [String] = []
         output.reserveCapacity(lines.count)

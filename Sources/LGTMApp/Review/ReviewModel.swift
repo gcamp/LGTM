@@ -19,7 +19,8 @@ final class ReviewModel {
     private(set) var context: ReviewContext?
     private(set) var diff: LoadedDiff?
     private(set) var diffVersion = 0
-    @ObservationIgnored private var filteredPatch: (version: Int, patch: String)?
+    /// The diff's patch without whitespace-only changes, filtered as it loads.
+    @ObservationIgnored private var filteredPatch: String?
     private(set) var draft: ReviewDraft
     private(set) var isLoading = false
     /// Who started the running load, and who loaded the diff shown, for the wait telemetry.
@@ -152,7 +153,9 @@ final class ReviewModel {
             let context = try await GitHubWork.$surface.withValue(.diff) { try await ReviewContext.resolve(target) }
             self.context = context
             let diff = try await GitHubWork.$surface.withValue(.diff) { try await DiffLoader.load(context, mode: wanted) }
+            let filtered = await HiddenWhitespace.filtered(diff.patch)
             self.diff = diff
+            filteredPatch = filtered
             diffLoadedBy = purpose
             mode = diff.mode
             bumpDiffVersion()
@@ -178,7 +181,7 @@ final class ReviewModel {
             // Versions stay unique per key: each diff gets one for each whitespace setting.
             return DiffDocument(
                 key: target.storageKey, version: diffVersion * 2 + (hidingWhitespace ? 1 : 0),
-                patch: patch(of: diff, hidingWhitespace: hidingWhitespace), comments: comments, threads: threads,
+                patch: hidingWhitespace ? filteredPatch ?? diff.patch : diff.patch, comments: comments, threads: threads,
                 viewState: pageState, generated: diff.generated)
         }
         guard pane == .conversation, context != nil || conversation.conversation != nil else { return nil }
@@ -669,15 +672,6 @@ final class ReviewModel {
             try state.save(repo: pullRequest.repo, number: pullRequest.number)
             self.context?.reviewedHead = tip
         }
-    }
-
-    /// The patch the page shows, filtered once per diff while whitespace-only changes are hidden.
-    private func patch(of diff: LoadedDiff, hidingWhitespace: Bool) -> String {
-        guard hidingWhitespace else { return diff.patch }
-        if let filteredPatch, filteredPatch.version == diffVersion { return filteredPatch.patch }
-        let patch = HiddenWhitespace.filter(diff.patch)
-        filteredPatch = (diffVersion, patch)
-        return patch
     }
 
     /// Frees the diff of a review not shown lately; showing it again reloads it.
