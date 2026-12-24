@@ -6,6 +6,7 @@ extension TrialPriority {
 }
 
 struct ListFilterBar: View {
+    @Environment(\.colorScheme) private var scheme
     @Binding var filter: SidebarFilter
     @Binding var sort: SidebarSort
     @State private var showingFilters = false
@@ -63,13 +64,34 @@ struct ListFilterBar: View {
     }
 
     private var filterButton: some View {
-        let custom = !filter.priorities.isEmpty || !FilterPreset.allCases.contains { $0.isSelected(in: filter) }
+        let choices = filter.customChoices
         return Button {
             showingFilters = true
         } label: {
-            Image(systemName: custom ? "line.3.horizontal.decrease.circle.fill" : "line.3.horizontal.decrease.circle")
-                .font(.title2)
-                .frame(width: 40, height: 34)
+            if choices.isEmpty {
+                Image(systemName: "line.3.horizontal.decrease.circle")
+                    .font(.title2)
+                    .frame(width: 40, height: 34)
+            } else {
+                let limit = choices.count > 3 ? 2 : choices.count
+                HStack(spacing: 3) {
+                    ForEach(choices.prefix(limit), id: \.self) { choice in
+                        switch choice {
+                        case .status(let status):
+                            let glyph = Glyph(status: status, scheme: scheme)
+                            Image(systemName: glyph.symbol).foregroundStyle(glyph.color)
+                        case .priority(let priority):
+                            priority.bars.foregroundStyle(.secondary)
+                        }
+                    }
+                    if choices.count > limit { Text("+\(choices.count - limit)").monospacedDigit() }
+                }
+                .font(.caption.weight(.semibold))
+                .fixedSize()
+                .padding(.horizontal, 8)
+                .frame(height: 34)
+                .background(Color.accentColor.opacity(0.14), in: .capsule)
+            }
         }
         .accessibilityLabel("Filter and Sort")
         .accessibilityValue(filter.isActive ? filter.summary : "All")

@@ -5,6 +5,7 @@ import Foundation
 /// review, takes read marks and conversation requests.
 @MainActor
 final class AppActionPerformer: RemoteActionPerforming {
+    private let projects: ProjectStore
     private let store: AppStore
     private let hub: ReviewHub
     private let poller: PRPoller
@@ -13,9 +14,10 @@ final class AppActionPerformer: RemoteActionPerforming {
     private let issues: IssueConversations
 
     init(
-        store: AppStore, hub: ReviewHub, poller: PRPoller, inbox: InboxPoller, quickActions: QuickActionRunner,
+        store: AppStore, projects: ProjectStore, hub: ReviewHub, poller: PRPoller, inbox: InboxPoller, quickActions: QuickActionRunner,
         issues: IssueConversations
     ) {
+        self.projects = projects
         self.store = store
         self.hub = hub
         self.poller = poller
@@ -55,6 +57,25 @@ final class AppActionPerformer: RemoteActionPerforming {
 
     private func run(_ action: RemoteAction) async throws -> String {
         if case .markDone(let thread) = action.kind { return await markDone(thread) }
+        if case .createProject(let id, let members, let name) = action.kind {
+            guard let suggestion = projects.suggestions.first(where: { $0.id == id }),
+                  Set(suggestion.members.map(\.key)) == Set(members) else {
+                throw Stop.refused("The suggested project changed. Refresh and try again.")
+            }
+            let title = name.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !title.isEmpty else { throw Stop.refused("Enter a project name.") }
+            guard projects.accept(suggestion, name: title) != nil else {
+                throw Stop.failed(projects.lastError ?? "Couldn't create the project.")
+            }
+            return "Created \(title)."
+        }
+        if case .dismissSuggestion(let id) = action.kind {
+            guard let suggestion = projects.suggestions.first(where: { $0.id == id }) else {
+                throw Stop.refused("That project is no longer suggested.")
+            }
+            guard projects.dismiss(suggestion) else { throw Stop.failed(projects.lastError ?? "Couldn't dismiss the suggestion.") }
+            return "Dismissed suggestion."
+        }
         if action.target == nil, let issue = InboxSubject.issue(key: action.review) { return try await run(action.kind, on: issue) }
         guard let target = action.target.map(Self.reviewTarget) else { throw Stop.refused("It doesn't name a review.") }
         switch action.kind {
@@ -84,7 +105,7 @@ final class AppActionPerformer: RemoteActionPerforming {
             return try markRead(target)
         case .publish:
             return try await publish(target)
-        case .markDone:
+        case .markDone, .createProject, .dismissSuggestion:
             return ""
         }
     }

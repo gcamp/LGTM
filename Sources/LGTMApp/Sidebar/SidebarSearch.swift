@@ -1,15 +1,6 @@
 import Foundation
 
-/// The sidebar's search: every word must appear in a row's title, branch, repo or `owner/repo#n`, or its project's name.
-struct SidebarSearch: Equatable {
-    private let words: [String]
-
-    init(_ query: String) {
-        words = query.split(whereSeparator: \.isWhitespace).map(String.init)
-    }
-
-    var isActive: Bool { !words.isEmpty }
-
+extension SidebarSearch {
     func apply(to sidebar: SidebarGrouping) -> SidebarGrouping {
         guard isActive else { return sidebar }
         let groups = sidebar.groups.compactMap { group -> ProjectGroup? in
@@ -21,17 +12,18 @@ struct SidebarSearch: Equatable {
         return SidebarGrouping(groups: groups, loose: sidebar.loose.filter(matches))
     }
 
-    func matches(_ item: ProjectItem) -> Bool {
-        var fields = [item.title, item.branch, item.reference ?? ""]
-        if case .trial(let trial) = item { fields.append(URL(fileURLWithPath: trial.repoPath).lastPathComponent) }
-        return matches(fields)
-    }
+    func matches(_ item: ProjectItem) -> Bool { matches(item.searchFields) }
+    func matches(_ item: InboxItem) -> Bool { matches(item.searchFields) }
+}
 
-    func matches(_ item: InboxItem) -> Bool {
-        matches([item.title, item.repo] + (item.number.map { ["#\($0)"] } ?? []))
+extension ProjectItem {
+    var searchFields: [String] {
+        var fields = [title, branch, reference ?? ""]
+        if case .trial(let trial) = self { fields.append(URL(fileURLWithPath: trial.repoPath).lastPathComponent) }
+        return fields
     }
+}
 
-    private func matches(_ fields: [String]) -> Bool {
-        words.allSatisfy { word in fields.contains { $0.localizedCaseInsensitiveContains(word) } }
-    }
+extension InboxItem {
+    var searchFields: [String] { [title, repo] + (number.map { ["#\($0)"] } ?? []) }
 }

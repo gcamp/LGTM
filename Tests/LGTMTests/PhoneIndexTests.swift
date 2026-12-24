@@ -162,17 +162,38 @@ struct PhoneIndexTests {
         #expect(Self.index.count(matching: SidebarStatus.needsMe) == 2)
     }
 
+    @Test func inboxPinsActiveThreadsAndSearchIncludesReadOnes() throws {
+        var index = Self.index
+        var active = Self.thread("active", unread: false)
+        active.claudeActive = true
+        index.inbox.append(active)
+        let copy = try JSONDecoder().decode(RemoteIndex.self, from: JSONEncoder().encode(index))
+        let rows = copy.inboxRows(searching: false)
+        #expect(rows.shown.map(\.id) == ["active", "unread", "replied"])
+        #expect(rows.read.map(\.id) == ["read"])
+        #expect(copy.inboxRows(searching: true).shown == index.inbox)
+        let hidden = copy.scoped(search: SidebarSearch(""), showsArchived: false, showsInbox: false, sort: .newest)
+        #expect(hidden.inbox.isEmpty && hidden.count(matching: [.unread]) == 1)
+    }
+
+    @Test func filterIndicatorShowsOnlyCustomChoices() {
+        #expect(FilterPreset.needsMe.filter.customChoices.isEmpty)
+        let filter = SidebarFilter(statuses: SidebarStatus.needsMe, priorities: [.critical])
+        #expect(filter.customChoices == [.priority(.critical)])
+        #expect(SidebarFilter(statuses: [.draft], priorities: [.low]).customChoices == [.status(.draft), .priority(.low)])
+    }
+
     private struct Thread: Identifiable, Equatable {
         var id: Int
     }
 
-    @Test func theIndexListsEveryUnreadThreadAndFillsUpWithReadOnes() {
+    @Test func issueDocumentBudgetPrefersUnreadThreads() {
         let threads = (0..<200).map(Thread.init)
-        let few = RemotePublisher.publishedInbox(threads, unread: [150, 3])
-        #expect(few.count == RemotePublisher.inboxLimit && few.contains(Thread(id: 150)))
+        let few = RemotePublisher.issueDocumentCandidates(threads, unread: [150, 3])
+        #expect(few.count == RemotePublisher.issueDocumentLimit && few.contains(Thread(id: 150)))
         #expect(few.map(\.id) == few.map(\.id).sorted())
-        let many = RemotePublisher.publishedInbox(threads, unread: Set(40..<190))
-        #expect(many.count == RemotePublisher.unreadInboxLimit)
+        let many = RemotePublisher.issueDocumentCandidates(threads, unread: Set(40..<190))
+        #expect(many.count == RemotePublisher.unreadIssueDocumentLimit)
         #expect(many.first?.id == 40 && many.last?.id == 139)
     }
 }

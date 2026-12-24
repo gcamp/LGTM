@@ -41,6 +41,8 @@ public struct RemoteAction: Codable, Hashable, Sendable, Identifiable {
         case setHandled(Bool)
         /// Marks a GitHub notification thread done.
         case markDone(thread: String)
+        case createProject(suggestion: String, members: [String], name: String)
+        case dismissSuggestion(id: String)
         /// A `QuickAction` raw value, e.g. "fixCI".
         case quickAction(String)
         /// The phone opened the review: marks it read as opening it on the Mac does.
@@ -97,6 +99,8 @@ public struct RemoteAction: Codable, Hashable, Sendable, Identifiable {
         case .unsnooze: "Unsnooze"
         case .setHandled(let handled): handled ? "Mark as handled" : "Unmark as handled"
         case .markDone: "Mark as done"
+        case .createProject: "Create project"
+        case .dismissSuggestion: "Dismiss suggestion"
         case .quickAction(let action): Self.quickActionTitles[action] ?? action
         case .markRead: "Mark as read"
         case .publish: "Publish"

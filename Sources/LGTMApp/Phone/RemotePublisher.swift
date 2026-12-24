@@ -6,6 +6,7 @@ final class RemotePublisher {
     /// A diff bigger than this goes without its patch; the phone still shows the conversation.
     static let maxPatchBytes = 5_000_000
 
+    private let projects: ProjectStore
     private let store: AppStore
     private let hub: ReviewHub
     private let quickActions: QuickActionRunner
@@ -35,7 +36,8 @@ final class RemotePublisher {
         var hidingWhitespace: Bool
     }
 
-    init(store: AppStore, hub: ReviewHub, quickActions: QuickActionRunner, issues: IssueConversations) {
+    init(store: AppStore, projects: ProjectStore, hub: ReviewHub, quickActions: QuickActionRunner, issues: IssueConversations) {
+        self.projects = projects
         self.store = store
         self.hub = hub
         self.quickActions = quickActions
@@ -65,7 +67,7 @@ final class RemotePublisher {
         let publishing = Set(targets)
         rendered = rendered.filter { publishing.contains($0.key) }
         var issueRefs: Set<PullRequestRef> = []
-        for item in publishedThreads() {
+        for item in issueDocumentThreads() {
             guard case .issue(let ref) = InboxSubject(item), let key = InboxSubject(item).key else { continue }
             issueRefs.insert(ref)
             guard let document = try await publishIssue(item, ref: ref, key: key, to: channel, uploaded: &uploaded) else { continue }
@@ -87,19 +89,30 @@ final class RemotePublisher {
 
     // MARK: - Which reviews
 
-    private var sidebarItems: [ProjectItem] {
-        let sidebar = store.sidebar
-        return sidebar.groups.flatMap(\.items) + sidebar.loose
+    private var allProjects: SidebarGrouping {
+        ProjectMembership.grouping(
+            projects: store.projects, trials: store.localTrials, pullRequests: store.remotePRs,
+            index: store.sessionIndex, includeArchived: true)
     }
 
     /// The sidebar's unsnoozed reviews, those needing the user first, then the unread inbox's PRs, capped.
     func targetsToPublish() -> [ReviewTarget] {
         let attention = Set(store.attentionTargets)
-        let sidebar = sidebarItems.map(\.target).filter { !store.isSnoozed($0) }
+        let sidebar = store.sidebar.items.map(\.target).filter { !store.isSnoozed($0) }
         let inbox = store.unreadInbox.compactMap { InboxSubject($0).reviewTarget }
         var seen: Set<ReviewTarget> = []
         let ordered = sidebar.filter(attention.contains) + sidebar.filter { !attention.contains($0) } + inbox
-        return Array(ordered.filter { seen.insert($0).inserted }.prefix(PhonePreferences.publishedReviewLimit))
+        var targets = Array(ordered.filter { seen.insert($0).inserted }.prefix(PhonePreferences.publishedReviewLimit))
+        // Use remaining document slots for archived reviews even if the Mac hides their projects.
+        if targets.count < PhonePreferences.publishedReviewLimit && !store.showsArchivedProjects {
+            for group in allProjects.groups where group.project.archived {
+                for item in group.items where !store.isSnoozed(item.target) && seen.insert(item.target).inserted {
+                    targets.append(item.target)
+                    if targets.count == PhonePreferences.publishedReviewLimit { return targets }
+                }
+            }
+        }
+        return targets
     }
 
     // MARK: - Review documents
@@ -229,60 +242,78 @@ final class RemotePublisher {
 
     // MARK: - Index
 
-    /// Inbox threads the index lists when few are unread.
-    nonisolated static let inboxLimit = 30
-    /// Unread threads it lists at most, so a flooded inbox can't bloat the index.
-    nonisolated static let unreadInboxLimit = 100
+    /// Limit expensive issue conversation downloads independently of the full inbox listing.
+    nonisolated static let issueDocumentLimit = 30
+    /// Maximum unread threads considered for issue downloads.
+    nonisolated static let unreadIssueDocumentLimit = 100
 
     /// What each row shows the sidebar's filter and tail, worked out once per index.
     private struct RowState {
         var statuses: [ReviewTarget: Set<SidebarStatus>]
+        var notifications: [ReviewTarget: [InboxItem]]
         var needsUser: Set<ReviewTarget>
         var notified: Set<ReviewTarget>
         var attention: Set<ReviewTarget>
     }
 
     func index(documents: [String: DocumentRef], now: Date = .now) -> RemoteIndex {
-        let sidebar = store.sidebar
-        // The same inputs the sidebar filters and folds its rows with.
-        let notified = store.inboxFolding.unreadRows
+        // Publish both archive views without changing the Mac window's settings.
+        let sidebar = allProjects
+        let folding = InboxFolding(inbox: store.inbox, sidebar: sidebar)
+        var current = sidebar
+        current.groups.removeAll { $0.project.archived }
+        let threads = InboxFolding(inbox: store.inbox, sidebar: current).unfolded
+        let alwaysInInbox = Set(folding.unfolded.map(\.id))
+        let notified = folding.unreadRows
         let statuses = hub.sidebarStatuses(sidebar, quickActions: quickActions, snoozed: store.snoozedTargets, unread: notified)
         let rows = RowState(
-            statuses: statuses, needsUser: hub.needsUser(statuses, quickActions: quickActions).union(notified), notified: notified,
-            attention: Set(store.attentionTargets))
-        func newest(_ items: [ProjectItem]) -> [RemoteIndex.Item] {
-            ProjectMembership.sidebarOrder(items, by: .newest).map { item(for: $0, rows: rows, documents: documents) }
+            statuses: statuses, notifications: folding.byRow,
+            needsUser: hub.needsUser(statuses, quickActions: quickActions).union(notified),
+            notified: notified, attention: Set(store.attentionTargets))
+        func published(_ items: [ProjectItem]) -> [RemoteIndex.Item] {
+            items.map { item(for: $0, rows: rows, documents: documents) }
         }
         var sections = sidebar.groups.map { group in
-            RemoteIndex.Section(title: group.project.name, items: newest(group.items), lastActivity: group.lastActivity)
+            var section = RemoteIndex.Section(title: group.project.name, items: published(group.items), lastActivity: group.lastActivity)
+            section.projectID = group.id
+            section.archived = group.project.archived
+            return section
         }
         if !sidebar.loose.isEmpty {
             sections.append(RemoteIndex.Section(
-                title: "Reviews", items: newest(sidebar.loose)))
+                title: "Reviews", items: published(sidebar.loose)))
         }
-        let inbox = publishedThreads().map { thread in
+        let inbox = threads.map { thread in
             let subject = InboxSubject(thread)
             let review = subject.reviewTarget
             let key = review?.storageKey ?? subject.key
             var target: RemoteTarget?
             if case .pullRequest(let ref)? = review { target = .pullRequest(repo: ref.repo, number: ref.number) }
-            return RemoteIndex.InboxEntry(
+            var entry = RemoteIndex.InboxEntry(
                 id: thread.id, title: thread.title, subtitle: "\(thread.location) · \(thread.reasonLabel)", unread: thread.unread,
                 url: thread.url, updatedAt: thread.updatedAt, reviewKey: key.flatMap { documents[$0] != nil ? $0 : nil },
                 target: target, unreadReplies: review.map(store.replyStore.unreadCount) ?? 0, reason: thread.activityLabel)
+            entry.searchFields = thread.searchFields
+            entry.claudeActive = hub.isClaudeActive(on: thread)
+            entry.foldedWhenArchivedShown = !alwaysInInbox.contains(thread.id)
+            return entry
         }
-        return RemoteIndex(generatedAt: now, macName: PhonePairingStore.macName, sections: sections, inbox: inbox)
+        var index = RemoteIndex(generatedAt: now, macName: PhonePairingStore.macName, sections: sections, inbox: inbox)
+        index.suggestions = projects.suggestions.map {
+            RemoteIndex.Suggestion(id: $0.id, name: $0.name, members: $0.members.map(\.key))
+        }
+        return index
     }
 
-    private func publishedThreads() -> [InboxItem] {
+    private func issueDocumentThreads() -> [InboxItem] {
         let replies = hub.unreadReplyInbox(store.inboxList)
-        return Self.publishedInbox(store.inboxList, unread: replies.union(store.unreadInbox.map(\.id)))
+        return Self.issueDocumentCandidates(store.inboxList, unread: replies.union(store.unreadInbox.map(\.id)))
     }
 
-    /// The unread threads, so the phone's Unread filter misses none, and read ones up to `inboxLimit`, in inbox order.
-    nonisolated static func publishedInbox<Thread: Identifiable>(_ threads: [Thread], unread: Set<Thread.ID>) -> [Thread] {
-        var unreadRoom = unreadInboxLimit
-        var readRoom = max(0, inboxLimit - min(unread.count, unreadInboxLimit))
+    /// Prefer unread issue documents and fill remaining slots with read threads up to `issueDocumentLimit`, in inbox order.
+    nonisolated static func issueDocumentCandidates<Thread: Identifiable>(_ threads: [Thread], unread: Set<Thread.ID>) -> [Thread] {
+        var unreadRoom = unreadIssueDocumentLimit
+        var readRoom = max(0, issueDocumentLimit - min(unread.count, unreadIssueDocumentLimit))
         return threads.filter { thread in
             if unread.contains(thread.id) {
                 unreadRoom -= 1
@@ -316,11 +347,12 @@ final class RemotePublisher {
                 headSha: head(of: target, pullRequest: pr), url: pr.url, updatedAt: pr.updatedAt, document: documents[key],
                 can: abilities(for: target))
         }
+        result.searchFields = item.searchFields
         result.priority = item.priority
         result.statuses = statuses
         result.unreadReplies = store.replyStore.unreadCount(for: target)
         result.notified = rows.notified.contains(target)
-        let unread = store.rowNotifications(target).filter(\.unread)
+        let unread = (rows.notifications[target] ?? []).filter(\.unread)
         result.notifications = unread.map(\.activityLabel)
         result.event = unread.first.map { RemoteIndex.Event(url: $0.url, at: $0.updatedAt) }
         result.backFromSnooze = store.isBackFromSnooze(target)

@@ -201,12 +201,15 @@ final class ProjectStore {
         create(name: name, members: suggestion.members, sessionIds: [suggestion.sessionId])
     }
 
-    func dismiss(_ suggestion: ProjectSuggestion) {
-        dismissed.insert(suggestion.sessionId)
+    @discardableResult
+    func dismiss(_ suggestion: ProjectSuggestion) -> Bool {
         do {
             try db.execute("INSERT OR IGNORE INTO dismissed_suggestions (session_id) VALUES (?)", suggestion.sessionId)
+            dismissed.insert(suggestion.sessionId)
+            return true
         } catch {
             lastError = "Couldn't dismiss the suggestion: \(error.userMessage)"
+            return false
         }
     }
 

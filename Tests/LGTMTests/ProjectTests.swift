@@ -22,6 +22,35 @@ struct ProjectTests {
         Project(id: id, name: id, createdAt: day.addingTimeInterval(-86400), sessionIds: sessions, trialIds: trials, pullRequests: prs, detached: detached)
     }
 
+    @MainActor @Test func phoneSuggestionsUseCurrentMembershipAndTheMacProjectStore() async throws {
+        let db = try TestDatabase.make()
+        let store = AppStore(db: db)
+        let projects = ProjectStore(store: store, db: db)
+        let hub = ReviewHub(store: store)
+        let actions = QuickActionRunner(projects: projects)
+        let issues = IssueConversations()
+        let publisher = RemotePublisher(store: store, projects: projects, hub: hub, quickActions: actions, issues: issues)
+        let performer = AppActionPerformer(store: store, projects: projects, hub: hub, poller: PRPoller(store: store),
+                                           inbox: InboxPoller(store: store), quickActions: actions, issues: issues)
+        store.localTrials = [trial("a", session: "s"), trial("b", session: "s")]
+        let index = publisher.index(documents: [:])
+        let suggestion = try #require(index.suggestions?.first)
+        let search = index.scoped(search: SidebarSearch("trial B-A"), showsArchived: false, showsInbox: true, sort: .newest)
+        #expect(search.suggestions == nil && search.sections.first?.items.map(\.title) == ["Trial a"])
+        let create = RemoteAction(review: "", target: nil, headSha: nil,
+                                  kind: .createProject(suggestion: suggestion.id, members: suggestion.members, name: "Phone Project"))
+        store.localTrials.append(trial("c", session: "s"))
+        let stale = await performer.perform(create)
+        #expect(stale.outcome == .refused && store.projects.isEmpty)
+        store.localTrials.removeLast()
+        let created = await performer.perform(create)
+        #expect(created.outcome == .done && store.projects.first?.name == "Phone Project")
+        store.localTrials += [trial("d", session: "other"), trial("e", session: "other")]
+        let dismissed = await performer.perform(RemoteAction(review: "", target: nil, headSha: nil,
+                                                              kind: .dismissSuggestion(id: "other")))
+        #expect(dismissed.outcome == .done && projects.suggestions.isEmpty)
+    }
+
     @Test func trialMembershipPrefersItsOwnProjectThenListThenSession() {
         let projects = [project("a", sessions: ["s1"]), project("b", trials: ["t2"]), project("c")]
         #expect(ProjectMembership.project(for: trial("t1", session: "s1", project: "c"), in: projects)?.id == "c")

@@ -191,7 +191,21 @@ final class PhoneModel {
     private func readIndex(_ pairing: Pairing) -> RemoteIndex? {
         guard let index = Self.open(RemoteIndex.self, id: DocumentID.index, cache: cache, pairing: pairing) else { return nil }
         let pending = state.actions.filter { $0.action.isReadMark && !Self.reached($0, index) }
-        return withoutPendingDone(index.markingRead(Set(pending.map(\.action.review))))
+        return withoutPendingSuggestions(withoutPendingDone(index.markingRead(Set(pending.map(\.action.review)))))
+    }
+
+    /// Hide queued suggestions until a fresh index confirms the change or the action fails.
+    private func withoutPendingSuggestions(_ index: RemoteIndex) -> RemoteIndex {
+        let hidden = Set(state.actions.compactMap { queued -> String? in
+            guard queued.state != .failed, queued.state != .refused, !Self.reached(queued, index) else { return nil }
+            switch queued.action.kind {
+            case .createProject(let id, _, _), .dismissSuggestion(let id): return id
+            default: return nil
+            }
+        })
+        var result = index
+        result.suggestions?.removeAll { hidden.contains($0.id) }
+        return result
     }
 
     /// Drops inbox threads marked done here until the Mac publishes an index without them, or the mark fails.
@@ -228,6 +242,7 @@ final class PhoneModel {
 
     private func add(_ queued: QueuedAction) {
         state.actions.insert(queued, at: 0)
+        index = index.map(withoutPendingSuggestions)
         state.actions = Array(state.actions.prefix(PhoneState.keptActions))
         state.save()
         Task { await sendUnsent() }

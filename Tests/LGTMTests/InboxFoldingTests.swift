@@ -100,6 +100,34 @@ struct InboxFoldingTests {
         #expect(rows.read.map(\.id) == ["1", "3"])
     }
 
+    @MainActor @Test func phonePublishesAllThreadsAndFoldsArchivedNotificationsOnlyWhenShown() throws {
+        let db = try TestDatabase.make()
+        let store = AppStore(db: db)
+        let projects = ProjectStore(store: store, db: db)
+        let hub = ReviewHub(store: store)
+        let publisher = RemotePublisher(store: store, projects: projects, hub: hub,
+                                        quickActions: QuickActionRunner(projects: projects), issues: IssueConversations())
+        let archived = pr(.awaitingReview, number: 1)
+        store.remotePRs = [archived, pr(.ciFailing, number: 2)]
+        store.projects = [
+            Project(id: "one", name: "Same", createdAt: .now, pullRequests: [archived.id], archived: true),
+            Project(id: "two", name: "Same", createdAt: .now, pullRequests: [store.remotePRs[1].id]),
+        ]
+        store.inbox = (1...152).map { thread(String($0), number: $0) }
+        let index = publisher.index(documents: [:])
+        let copy = try JSONDecoder().decode(RemoteIndex.self, from: JSONEncoder().encode(index))
+        let current = copy.filtered(by: SidebarFilter())
+        #expect(current.sections.map(\.id) == ["project:two"])
+        #expect(current.inbox.count == 151 && current.inbox.first?.id == "1")
+        let full = copy.scoped(search: SidebarSearch("same"), showsArchived: true, showsInbox: true, sort: .newest)
+        #expect(Set(full.sections.map(\.id)) == ["project:one", "project:two"])
+        #expect(full.sections.allSatisfy { $0.items.first?.notified == true })
+        let all = copy.scoped(search: SidebarSearch(""), showsArchived: true, showsInbox: true, sort: .newest)
+        #expect(all.inbox.count == 150 && all.inbox.first?.id == "3")
+        let search = copy.scoped(search: SidebarSearch("O/R #152"), showsArchived: false, showsInbox: true, sort: .newest)
+        #expect(search.inbox.map(\.id) == ["152"] && search.sections.isEmpty)
+    }
+
     private func thread(_ id: String, number: Int, kind: InboxSubjectKind = .pullRequest) -> InboxItem {
         InboxItem(
             id: id, reason: "author", kind: kind, title: "T\(id)", repo: "o/r", number: number,

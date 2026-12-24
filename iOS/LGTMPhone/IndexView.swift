@@ -4,54 +4,36 @@ import SwiftUI
 /// The home screen: the Mac's inbox, then its sidebar grouped the same way, narrowed by status and priority.
 struct IndexView: View {
     @Environment(PhoneModel.self) private var model
+    @State private var query = ""
+    @AppStorage("showsReadInbox") private var showsRead = false
+    @AppStorage("showsInbox") private var showsInbox = true
+    @AppStorage("showsArchivedProjects") private var showsArchived = false
     @State private var confirmingUnpair = false
     @AppStorage("listFilter") private var filter = SidebarFilter()
     @AppStorage("sidebarSort") private var sort = SidebarSort.newest
+    @AppStorage("usesProjectIDs") private var usesProjectIDs = false
     @AppStorage("collapsedSections") private var collapsedList = ""
     @AppStorage("expandedWaitingTails") private var expandedTailList = ""
     @AppStorage("expandedSnoozedSections") private var expandedSnoozedList = ""
 
     private static let inboxKey = ":inbox"
+    private static let suggestionsKey = ":suggestions"
+    private var search: SidebarSearch { SidebarSearch(query) }
+    @State private var searchCollapsed: Set<String> = []
 
     var body: some View {
         @Bindable var model = model
+        let scope = model.index?.scoped(search: search, showsArchived: showsArchived, showsInbox: showsInbox, sort: sort)
+        let shown = scope?.applying(filter, sort: sort)
+        let inbox = shown?.inboxRows(searching: search.isActive)
         NavigationStack(path: $model.path) {
             List {
-                if let full = model.index {
-                    let index = full.filtered(by: filter, sort: sort)
-                    // First, as in the Mac's sidebar, with a wider gap before the projects and PRs.
-                    if !index.inbox.isEmpty {
-                        Section {
-                            if !collapsed.contains(Self.inboxKey) {
-                                ForEach(index.inbox) { entry in inboxRow(entry) }
-                            }
-                        } header: {
-                            SectionHeader(
-                                title: "Inbox", count: index.inbox.count, ready: false,
-                                unread: index.inbox.contains(where: \.isUnread), isCollapsed: collapsed.contains(Self.inboxKey)
-                            ) { toggle(Self.inboxKey, in: $collapsedList) }
-                        }
-                        .listSectionSpacing(40)
-                    }
-                    ForEach(index.sections) { section in
-                        let groups = section.rows(for: filter)
-                        Section {
-                            if !collapsed.contains(section.id) {
-                                ForEach(groups.visible) { reviewRow($0) }
-                                disclosure(groups.waiting, "waiting on others", section.id, in: $expandedTailList)
-                                disclosure(groups.snoozed, "snoozed", section.id, in: $expandedSnoozedList)
-                            }
-                        } header: {
-                            SectionHeader(
-                                title: section.title, count: groups.visible.count,
-                                ready: groups.visible.contains { $0.statuses.contains(.readyToMerge) },
-                                unread: groups.visible.contains(where: \.isUnread) || groups.waiting.contains(where: \.isUnread),
-                                isCollapsed: collapsed.contains(section.id)
-                            ) { toggle(section.id, in: $collapsedList) }
-                        }
-                    }
-                    if index.sections.isEmpty && index.inbox.isEmpty {
-                        emptyFilter(full)
+                if let shown {
+                    if let inbox, !shown.inbox.isEmpty { inboxSection(inbox, total: shown.inbox.count) }
+                    if let suggestions = shown.suggestions, !suggestions.isEmpty { suggestedProjects(suggestions) }
+                    ForEach(shown.sections) { section in projectSection(section) }
+                    if shown.sections.isEmpty && shown.inbox.isEmpty && (shown.suggestions ?? []).isEmpty {
+                        emptyFilter()
                     }
                 } else if let error = model.refreshError {
                     ContentUnavailableView("Can't Reach the Relay", systemImage: "wifi.exclamationmark", description: Text(error))
@@ -61,13 +43,19 @@ struct IndexView: View {
                 }
             }
             .safeAreaBar(edge: .bottom) {
-                if let index = model.index { ListFilterBar(filter: $filter, sort: $sort, index: index) }
+                if let scope { ListFilterBar(filter: $filter, sort: $sort, index: scope) }
             }
+            .searchable(text: $query, prompt: "Search reviews and inbox")
+            .onChange(of: model.index?.generatedAt, initial: true) { migrateProjectKeys() }
+            .onChange(of: query) { searchCollapsed.removeAll() }
             .refreshable { await model.refresh() }
             .navigationTitle("LGTM")
             .toolbarTitleDisplayMode(.inlineLarge)
             .navigationSubtitle(model.index.map(syncStatus) ?? Text(""))
-            .navigationDestination(for: String.self) { key in ReviewScreen(key: key, model: model) }
+            .navigationDestination(for: String.self) { key in
+                let order = (inbox?.shown ?? []) + (showsRead ? inbox?.read ?? [] : [])
+                ReviewScreen(key: key, model: model, inboxOrder: order.map(\.id))
+            }
             .toolbar {
                 ToolbarItem(placement: .primaryAction) {
                     Button {
@@ -76,7 +64,9 @@ struct IndexView: View {
                         Label("Activity", systemImage: model.waitingCount > 0 ? "clock.badge" : "clock")
                     }
                 }
-                ToolbarItem(placement: .secondaryAction) {
+                ToolbarItemGroup(placement: .secondaryAction) {
+                    Toggle("Show Inbox", isOn: $showsInbox)
+                    Toggle("Show Archived Projects", isOn: $showsArchived)
                     Button("Unpair", systemImage: "iphone.slash", role: .destructive) { confirmingUnpair = true }
                 }
             }
@@ -86,6 +76,52 @@ struct IndexView: View {
             } message: {
                 Text("The key and everything downloaded are removed. Pair again from the Mac's Settings › iPhone.")
             }
+        }
+    }
+
+    private func inboxSection(_ inbox: RemoteIndex.InboxRows, total: Int) -> some View {
+        Section {
+            if !collapsed.contains(Self.inboxKey) {
+                ForEach(inbox.shown) { inboxRow($0) }
+                if !inbox.read.isEmpty {
+                    Button("\(showsRead ? "Hide" : "Show") \(inbox.read.count) read") { showsRead.toggle() }
+                        .font(.subheadline)
+                    if showsRead { ForEach(inbox.read) { inboxRow($0) } }
+                }
+            }
+        } header: {
+            SectionHeader(title: "Inbox", count: total, ready: false, unread: inbox.shown.contains(where: \.isUnread),
+                          isCollapsed: collapsed.contains(Self.inboxKey)) { toggleSection(Self.inboxKey) }
+        }
+        .listSectionSpacing(40)
+    }
+
+    private func suggestedProjects(_ suggestions: [RemoteIndex.Suggestion]) -> some View {
+        Section {
+            if !collapsed.contains(Self.suggestionsKey) {
+                ForEach(suggestions) { suggestion in SuggestionRow(suggestion: suggestion) }
+            }
+        } header: {
+            SectionHeader(title: "Suggested Projects", count: suggestions.count, ready: false, unread: false,
+                          isCollapsed: collapsed.contains(Self.suggestionsKey)) { toggleSection(Self.suggestionsKey) }
+        }
+    }
+
+    private func projectSection(_ section: RemoteIndex.Section) -> some View {
+        let groups = section.rows(for: filter)
+        return Section {
+            if !collapsed.contains(section.id) {
+                ForEach(groups.visible) { reviewRow($0) }
+                disclosure(groups.waiting, "waiting on others", section.id, in: $expandedTailList)
+                disclosure(groups.snoozed, "snoozed", section.id, in: $expandedSnoozedList)
+            }
+        } header: {
+            SectionHeader(
+                title: section.title, count: groups.visible.count,
+                ready: groups.visible.contains { $0.statuses.contains(.readyToMerge) },
+                unread: section.items.contains(where: \.notified), isCollapsed: collapsed.contains(section.id),
+                archived: section.archived == true
+            ) { toggleSection(section.id) }
         }
     }
 
@@ -102,7 +138,9 @@ struct IndexView: View {
     @ViewBuilder private func disclosure(
         _ items: [RemoteIndex.Item], _ label: String, _ sectionID: String, in expandedList: Binding<String>
     ) -> some View {
-        if !items.isEmpty {
+        if search.isActive {
+            ForEach(items) { reviewRow($0) }
+        } else if !items.isEmpty {
             let expanded = Self.keys(expandedList.wrappedValue).contains(sectionID)
             Button {
                 toggle(sectionID, in: expandedList)
@@ -130,7 +168,29 @@ struct IndexView: View {
             .swipeActions(edge: .trailing) { swipeActions(item) }
     }
 
-    private var collapsed: Set<String> { Self.keys(collapsedList) }
+    private var collapsed: Set<String> { search.isActive ? searchCollapsed : Self.keys(collapsedList) }
+
+    /// A legacy name can refer to several projects. Give each the old state once,
+    /// then let each project keep its own state across renames.
+    private func migrateProjectKeys() {
+        guard !usesProjectIDs, let sections = model.index?.sections,
+              sections.contains(where: { $0.projectID != nil }) else { return }
+        for list in [$collapsedList, $expandedTailList, $expandedSnoozedList] {
+            let old = Self.keys(list.wrappedValue)
+            var keys = old.subtracting(sections.filter { $0.projectID != nil }.map(\.title))
+            for section in sections where old.contains(section.title) { keys.insert(section.id) }
+            list.wrappedValue = keys.sorted().joined(separator: "\n")
+        }
+        usesProjectIDs = true
+    }
+
+    private func toggleSection(_ key: String) {
+        if search.isActive {
+            if searchCollapsed.remove(key) == nil { searchCollapsed.insert(key) }
+        } else {
+            toggle(key, in: $collapsedList)
+        }
+    }
 
     private static func keys(_ list: String) -> Set<String> {
         Set(list.split(separator: "\n").map(String.init))
@@ -143,13 +203,18 @@ struct IndexView: View {
         list.wrappedValue = keys.sorted().joined(separator: "\n")
     }
 
-    private func emptyFilter(_ index: RemoteIndex) -> some View {
+    private func emptyFilter() -> some View {
         ContentUnavailableView {
-            Label(filter == FilterPreset.unread.filter ? "All Read" : "Nothing Matches", systemImage: "line.3.horizontal.decrease.circle")
+            Label(!search.isActive && filter == FilterPreset.unread.filter ? "All Read" : "Nothing Matches",
+                  systemImage: search.isActive ? "magnifyingglass" : "line.3.horizontal.decrease.circle")
         } description: {
-            Text(index.sections.isEmpty && index.inbox.isEmpty ? "The Mac has nothing listed." : "No reviews match \(filter.summary).")
+            if search.isActive { Text("No results for “\(query)”.") }
+            else if filter.isActive { Text("No reviews match \(filter.summary).") }
+            else { Text("No reviews to show.") }
         } actions: {
-            Button("Show All") { filter = SidebarFilter() }
+            if search.isActive || filter.isActive {
+                Button("Show All") { query = ""; filter = SidebarFilter() }
+            }
         }
         .listRowBackground(Color.clear)
     }
@@ -184,6 +249,31 @@ struct IndexView: View {
     }
 }
 
+private struct SuggestionRow: View {
+    @Environment(PhoneModel.self) private var model
+    let suggestion: RemoteIndex.Suggestion
+    @State private var name = ""
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            TextField("Project name", text: $name).textFieldStyle(.roundedBorder)
+            Text("\(suggestion.members.count) items from one Claude session")
+                .font(.caption).foregroundStyle(.secondary)
+            HStack {
+                Button("Create Project") {
+                    model.queue(.createProject(suggestion: suggestion.id, members: suggestion.members, name: name),
+                                on: "", title: name)
+                }
+                .disabled(name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                Spacer()
+                Button("Dismiss") { model.queue(.dismissSuggestion(id: suggestion.id), on: "", title: suggestion.name) }
+            }
+            .buttonStyle(.borderless)
+        }
+        .onAppear { if name.isEmpty { name = suggestion.name } }
+    }
+}
+
 /// A section's header, which folds it. Its count is the Mac's: rows not waiting on others, blue with a bell while one
 /// is unread, green with a checkmark while one is ready to merge, gray otherwise.
 struct SectionHeader: View {
@@ -192,29 +282,33 @@ struct SectionHeader: View {
     let ready: Bool
     let unread: Bool
     let isCollapsed: Bool
+    var archived = false
     let toggle: () -> Void
 
     var body: some View {
         Button(action: toggle) {
             HStack(spacing: 6) {
+                if archived { Image(systemName: "archivebox").foregroundStyle(.secondary) }
                 Text(title)
                     .font(.title3.weight(.bold))
                     .foregroundStyle(Color.primary)
                     .lineLimit(1)
                 Spacer(minLength: 8)
-                HStack(spacing: 3) {
-                    if unread {
-                        Image(systemName: "bell.fill").imageScale(.small)
-                    } else if ready {
-                        Image(systemName: "checkmark").imageScale(.small)
+                if unread || count > 0 {
+                    HStack(spacing: 3) {
+                        if unread {
+                            Image(systemName: "bell.fill").imageScale(.small)
+                        } else if ready {
+                            Image(systemName: "checkmark").imageScale(.small)
+                        }
+                        if count > 0 || !unread { Text("\(count)").monospacedDigit() }
                     }
-                    if count > 0 || !unread { Text("\(count)").monospacedDigit() }
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(unread || ready ? Color.white : Color.secondary)
+                    .padding(.horizontal, 7)
+                    .padding(.vertical, 2)
+                    .background(badgeFill, in: .capsule)
                 }
-                .font(.caption.weight(.semibold))
-                .foregroundStyle(unread || ready ? Color.white : Color.secondary)
-                .padding(.horizontal, 7)
-                .padding(.vertical, 2)
-                .background(badgeFill, in: .capsule)
                 Image(systemName: "chevron.right")
                     .font(.caption.weight(.semibold))
                     .foregroundStyle(.secondary)
@@ -282,6 +376,9 @@ struct InboxRow: View {
             VStack(alignment: .leading, spacing: 3) {
                 Text(entry.title).lineLimit(2)
                 Text(entry.subtitle).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                if entry.claudeActive == true {
+                    Label("Claude active", systemImage: "gearshape.2").font(.caption).foregroundStyle(.blue)
+                }
                 UnreadRepliesLabel(count: entry.unreadReplies).font(.caption)
             }
         }

@@ -44,7 +44,9 @@ public struct RemoteIndex: Codable, Hashable, Sendable {
         public var items: [Item]
         /// Nil for loose reviews and sections published before phone sorting.
         public var lastActivity: Date?
-        public var id: String { title }
+        public var projectID: String?
+        public var archived: Bool?
+        public var id: String { projectID.map { "project:" + $0 } ?? title }
 
         private var priorityRank: Int { items.compactMap { $0.priority?.rank }.min() ?? Int.max }
 
@@ -144,6 +146,7 @@ public struct RemoteIndex: Codable, Hashable, Sendable {
         public var target: RemoteTarget
         public var title: String
         public var subtitle: String     // "owner/repo#12" or the trial's branch
+        public var searchFields: [String]?
         public var priority: TrialPriority?
         public var status: String?      // "CI failing", "Claude replied", …
         public var needsAttention: Bool
@@ -218,7 +221,7 @@ public struct RemoteIndex: Codable, Hashable, Sendable {
         }
 
         private enum CodingKeys: String, CodingKey {
-            case key, target, title, subtitle, priority, status, needsAttention, snoozedUntil, isSnoozed, headSha, url, updatedAt, document, can
+            case key, target, title, subtitle, searchFields, priority, status, needsAttention, snoozedUntil, isSnoozed, headSha, url, updatedAt, document, can
             case statusNames = "statuses", unreadReplies, notified, notifications, event, backFromSnooze, isWaiting
         }
 
@@ -229,6 +232,7 @@ public struct RemoteIndex: Codable, Hashable, Sendable {
             target = try container.decode(RemoteTarget.self, forKey: .target)
             title = try container.decode(String.self, forKey: .title)
             subtitle = try container.decode(String.self, forKey: .subtitle)
+            searchFields = try container.decodeIfPresent([String].self, forKey: .searchFields)
             priority = try container.decodeIfPresent(String.self, forKey: .priority).flatMap(TrialPriority.init(rawValue:))
             status = try container.decodeIfPresent(String.self, forKey: .status)
             needsAttention = try container.decode(Bool.self, forKey: .needsAttention)
@@ -263,6 +267,10 @@ public struct RemoteIndex: Codable, Hashable, Sendable {
         public var unreadReplies: Int
         /// Why GitHub notified: "Review requested", "Mentioned", "New activity" on the user's own PR, …
         public var reason: String?
+        public var searchFields: [String]?
+        public var claudeActive: Bool?
+        /// The thread moves onto an archived project row when that row is shown.
+        public var foldedWhenArchivedShown: Bool?
 
         /// What the Unread filter keeps: an unread notification, or unread replies from Claude.
         public var isUnread: Bool { unread || unreadReplies > 0 }
@@ -284,7 +292,7 @@ public struct RemoteIndex: Codable, Hashable, Sendable {
         }
 
         private enum CodingKeys: String, CodingKey {
-            case id, title, subtitle, unread, url, updatedAt, reviewKey, target, unreadReplies, reason
+            case id, title, subtitle, unread, url, updatedAt, reviewKey, target, unreadReplies, reason, searchFields, claudeActive, foldedWhenArchivedShown
         }
 
         public init(from decoder: Decoder) throws {
@@ -298,10 +306,26 @@ public struct RemoteIndex: Codable, Hashable, Sendable {
             reviewKey = try container.decodeIfPresent(String.self, forKey: .reviewKey)
             target = try container.decodeIfPresent(RemoteTarget.self, forKey: .target)
             unreadReplies = try container.decodeIfPresent(Int.self, forKey: .unreadReplies) ?? 0
+            searchFields = try container.decodeIfPresent([String].self, forKey: .searchFields)
+            claudeActive = try container.decodeIfPresent(Bool.self, forKey: .claudeActive)
+            foldedWhenArchivedShown = try container.decodeIfPresent(Bool.self, forKey: .foldedWhenArchivedShown)
             reason = try container.decodeIfPresent(String.self, forKey: .reason)
         }
     }
 
+    public struct Suggestion: Codable, Hashable, Sendable, Identifiable {
+        public let id: String
+        public let name: String
+        public let members: [String]
+
+        public init(id: String, name: String, members: [String]) {
+            self.id = id
+            self.name = name
+            self.members = members
+        }
+    }
+
+    public var suggestions: [Suggestion]?
     public var generatedAt: Date
     public var macName: String
     public var sections: [Section]
@@ -347,11 +371,56 @@ public struct RemoteIndex: Codable, Hashable, Sendable {
         return index
     }
 
-    /// Sort projects before filtering, as on the Mac. The publisher supplies newest order with PR stacks
-    /// together, so a stable priority sort leaves those stacks intact and loose reviews stay last.
+    /// Narrow the counts and the list together. Sort before search changes the project ranks.
+    public func scoped(search: SidebarSearch, showsArchived: Bool, showsInbox: Bool, sort: SidebarSort) -> RemoteIndex {
+        var result = self
+        result.sections = sections.filter { showsArchived || $0.archived != true }
+            .sorted { $0.precedes($1, by: sort) }
+        if !showsInbox {
+            result.inbox = []
+        } else if showsArchived {
+            result.inbox.removeAll { $0.foldedWhenArchivedShown == true }
+        }
+        guard search.isActive else { return result }
+        result.suggestions = nil
+        result.sections = result.sections.compactMap { section in
+            if section.lastActivity != nil && search.matches([section.title]) { return section }
+            var section = section
+            section.items.removeAll { !search.matches($0.searchFields ?? [$0.title, $0.subtitle]) }
+            return section.items.isEmpty ? nil : section
+        }
+        result.inbox.removeAll { !search.matches($0.searchFields ?? [$0.title, $0.subtitle]) }
+        return result
+    }
+
+    public struct InboxRows {
+        public var shown: [InboxEntry] = []
+        public var read: [InboxEntry] = []
+    }
+
+    public func inboxRows(searching: Bool) -> InboxRows {
+        if searching { return InboxRows(shown: inbox) }
+        var rows = InboxRows()
+        var active: [InboxEntry] = []
+        for thread in inbox {
+            if thread.claudeActive == true { active.append(thread) }
+            else if thread.isUnread { rows.shown.append(thread) }
+            else { rows.read.append(thread) }
+        }
+        rows.shown = active + rows.shown
+        return rows
+    }
+
     public func filtered(by filter: SidebarFilter, sort: SidebarSort = .newest) -> RemoteIndex {
+        scoped(search: SidebarSearch(""), showsArchived: false, showsInbox: true, sort: sort)
+            .applying(filter, sort: sort)
+    }
+
+    /// The publisher supplies newest order with PR stacks
+    /// together, so a stable priority sort leaves those stacks intact and loose reviews stay last.
+    public func applying(_ filter: SidebarFilter, sort: SidebarSort) -> RemoteIndex {
         var index = self
-        index.sections = sections.sorted { $0.precedes($1, by: sort) }.compactMap { section in
+        index.sections = sections.compactMap { section in
             var section = section
             if filter.isActive {
                 section.items = section.items.filter { $0.notified || filter.matches($0.statuses, priority: $0.priority) }

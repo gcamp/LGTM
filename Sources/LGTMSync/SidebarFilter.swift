@@ -56,6 +56,12 @@ public struct SidebarFilter: RawRepresentable, Equatable, Sendable {
     public var isNeedsMeNow: Bool { statuses == SidebarStatus.needsMeNow }
     public var isUnread: Bool { statuses == [.unread] }
 
+    /// What no preset button shows as picked: priorities, and statuses unless they are a preset's.
+    public var customChoices: [FilterChoice] {
+        let isPreset = FilterPreset.allCases.contains { $0.filter.statuses == statuses }
+        return (isPreset ? [] : chosenStatuses.map(FilterChoice.status)) + chosenPriorities.map(FilterChoice.priority)
+    }
+
     public var summary: String {
         ([statusSummary] + chosenPriorities.map(\.title)).filter { !$0.isEmpty }.joined(separator: ", ")
     }
@@ -111,5 +117,18 @@ public enum FilterPreset: Int, CaseIterable, Sendable {
     /// Keeps the chosen priorities, except for All, which shows everything.
     public func apply(to filter: inout SidebarFilter) {
         if self == .all { filter = self.filter } else { filter.statuses = self.filter.statuses }
+    }
+}
+
+/// One chip of the filter popover.
+public enum FilterChoice: Hashable, Sendable {
+    case status(SidebarStatus)
+    case priority(TrialPriority)
+
+    public var title: String {
+        switch self {
+        case .status(let status): status.title
+        case .priority(let priority): priority.title
+        }
     }
 }

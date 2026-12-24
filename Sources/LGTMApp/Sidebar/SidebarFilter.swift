@@ -175,15 +175,9 @@ struct SidebarFilterBar: View {
         .fixedSize()
     }
 
-    /// What no preset button shows as picked: priorities, and statuses unless they are a preset's.
-    private var custom: [FilterChoice] {
-        let isPreset = FilterPreset.allCases.contains { $0.filter.statuses == filter.statuses }
-        return (isPreset ? [] : filter.chosenStatuses.map(FilterChoice.status)) + filter.chosenPriorities.map(FilterChoice.priority)
-    }
-
     /// The filter icon, or with a custom set the chosen statuses' and priorities' icons in a tinted capsule.
     @ViewBuilder private var filterLabel: some View {
-        let chosen = custom
+        let chosen = filter.customChoices
         if !chosen.isEmpty {
             let shown = chosen.count > 3 ? 2 : chosen.count
             HStack(spacing: 3) {
@@ -206,19 +200,6 @@ struct SidebarFilterBar: View {
                 .font(.title3)
                 .foregroundStyle(.secondary)
                 .contentShape(.rect)
-        }
-    }
-}
-
-/// One chip of the filter popover.
-private enum FilterChoice: Hashable {
-    case status(SidebarStatus)
-    case priority(TrialPriority)
-
-    var title: String {
-        switch self {
-        case .status(let status): status.title
-        case .priority(let priority): priority.title
         }
     }
 }

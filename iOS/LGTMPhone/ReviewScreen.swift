@@ -15,9 +15,10 @@ struct ReviewScreen: View {
     @State private var confirmingAutoMerge = false
     @State private var confirmingDeploy = false
     @State private var confirmingPublish = false
-    @AppStorage("listFilter") private var filter = SidebarFilter()
+    @State private var inboxOrder: [String]
 
-    init(key: String, model: PhoneModel) {
+    init(key: String, model: PhoneModel, inboxOrder: [String]) {
+        _inboxOrder = State(initialValue: inboxOrder)
         self.key = key
         _session = State(initialValue: ReviewSession(key: key, model: model))
     }
@@ -169,10 +170,10 @@ struct ReviewScreen: View {
 
     /// The next inbox thread the list shows that opens here.
     private func nextKey(after entry: RemoteIndex.InboxEntry) -> String? {
-        // Placed in the whole inbox: opening this thread marked it read, so the Unread filter no longer lists it.
-        let shown = Set(model.index?.filtered(by: filter).inbox.map(\.id) ?? [])
-        let after = (model.index?.inbox ?? []).drop { $0.id != entry.id }.dropFirst()
-        return after.lazy.filter { shown.contains($0.id) }.compactMap(\.reviewKey).first { $0 != session.key }
+        // Opening marks the thread read. Keep its original place even when read threads fold away.
+        let threads = Dictionary((model.index?.inbox ?? []).map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+        return inboxOrder.drop { $0 != entry.id }.dropFirst().lazy.compactMap { threads[$0]?.reviewKey }
+            .first { $0 != session.key }
     }
 
     /// Nil until this review shows, so preparing the next one never delays it.
