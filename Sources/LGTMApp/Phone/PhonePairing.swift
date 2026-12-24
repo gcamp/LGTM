@@ -1,10 +1,11 @@
 import Foundation
+import LGTMCore
 
 /// The phone settings that aren't secret, in UserDefaults; the pairing key itself is only in the Keychain.
 enum PhonePreferences {
-    static let relayURLKey = "phoneRelayURL"
+    static let relayURLKey = LinkRelay.urlKey
     /// Set while a pairing exists, so an unpaired Mac never reads the Keychain (which can prompt).
-    static let pairedKey = "phonePaired"
+    static let pairedKey = LinkRelay.pairedKey
     static let ntfyServerKey = "phoneNtfyServer"
     static let ntfyTopicKey = "phoneNtfyTopic"
     /// How many reviews get a document on the relay; the index still lists every sidebar row.

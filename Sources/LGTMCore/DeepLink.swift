@@ -37,6 +37,12 @@ public enum DeepLink: Hashable, Sendable {
         return components.url!
     }
 
+    /// The link to hand the user: through the paired relay, which opens the phone and the Mac, or else `webURL`.
+    public func sharedURL(relay: URL? = LinkRelay.current) -> URL {
+        guard let relay else { return webURL }
+        return segments.reduce(relay.appending(path: "open")) { $0.appending(path: $1) }
+    }
+
     /// Reads `lgtm://trial/<id>`, `lgtm://project/<id>` or `lgtm://pr/<owner>/<name>/<number>`.
     public init?(url: URL) {
         guard url.scheme?.lowercased() == Self.scheme, let components = URLComponents(url: url, resolvingAgainstBaseURL: false),

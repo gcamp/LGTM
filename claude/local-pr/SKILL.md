@@ -46,7 +46,7 @@ MD
 lgtm trial snooze <id> --until-trial <other trial id> --note 'pins its shared workflow'   # or --until-pr owner/name#12
 ```
 5. If `projectId` is null, check for this session's other trials in no project: `lgtm trial list --session "$CLAUDE_CODE_SESSION_ID" --loose`. If there are others, or this session already opened other PRs, follow **Starting a project**.
-6. Tell the user in one line that the branch is ready for review in LGTM (and in which project, if any), as a markdown link to the `url` from `trial register`'s output (`http://127.0.0.1:47817/trial/<id>`), which opens the trial in LGTM. A project's `url` from `lgtm project create` or `join` opens its page the same way.
+6. Tell the user in one line that the branch is ready for review in LGTM (and in which project, if any), as a markdown link to the `url` from `trial register`'s output, which opens the trial in LGTM. Copy it as printed: it depends on whether a phone is paired. A project's `url` from `lgtm project create` or `join` opens its page the same way.
 7. Remove the branch's worktree once no agent, review pass or build still needs it, as **Removing the worktree** says. Don't wait for the user's review.
 
 A trial that's abandoned or superseded comes out of LGTM with `lgtm trial delete <id>`; it doesn't touch git, so delete the branch and worktree yourself if they should go too.

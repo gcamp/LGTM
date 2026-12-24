@@ -92,7 +92,8 @@ After living with it a couple of weeks: decide on the $99 account, which would a
 - **Links from chat apps**: T3 Code on the phone drops `lgtm://` links, and `127.0.0.1` there is the phone itself. The
   relay's `/open/trial/<id>`, `/open/pr/<owner>/<name>/<number>` and `/open/project/<id>` serve the phone a page that
   opens the matching `lgtm://` link, and redirect the Mac to its loopback link, which Safari follows without asking. The
-  phone has no project page, so a project's link shows the list.
+  phone has no project page, so a project's link shows the list. `lgtm` and the messages to sessions give these links
+  once a phone is paired, and the Mac's loopback ones otherwise.
 - **What gets published**: the index lists every sidebar row, with the statuses and unread state the sidebar filters
   and folds it by, and the inbox's threads. Review documents go for 250 reviews at most: the inbox's PRs, unread
   first, then the unsnoozed sidebar rows: unread ones, those under Needs Me Now, the other PRs, then trials by

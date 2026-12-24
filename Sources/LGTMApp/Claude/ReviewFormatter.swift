@@ -85,7 +85,7 @@ enum ReviewFormatter {
 
     /// Lets the user click from the agent app back to the review.
     private static func openLink(for context: ReviewContext) -> String {
-        "[open in LGTM](\(context.target.link.webURL.absoluteString))"
+        "[open in LGTM](\(context.target.link.sharedURL().absoluteString))"
     }
 
     private static var reviewer: String {

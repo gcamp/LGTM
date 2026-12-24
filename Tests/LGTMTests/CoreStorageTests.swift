@@ -240,6 +240,17 @@ struct DeepLinkTests {
         #expect(DeepLink(url: try #require(URL(string: "lgtm://trial/"))) == nil)
     }
 
+    @Test func sharedLinksGoThroughThePairedRelay() throws {
+        let relay = try #require(LinkRelay.relay(paired: true, url: " https://relay.example "))
+        #expect(DeepLink.trial("my repo-gcamp-fix").sharedURL(relay: relay).absoluteString == "https://relay.example/open/trial/my%20repo-gcamp-fix")
+        let pr = DeepLink.pullRequest(PullRequestRef(repo: "acme/infra", number: 7))
+        #expect(pr.sharedURL(relay: relay).absoluteString == "https://relay.example/open/pr/acme/infra/7")
+        #expect(pr.sharedURL(relay: nil) == pr.webURL)
+        #expect(LinkRelay.relay(paired: nil, url: "https://relay.example") == nil)
+        #expect(LinkRelay.relay(paired: true, url: "relay.example") == nil)
+        #expect(LinkRelay.current == nil)
+    }
+
     @Test func readsWebRequests() {
         let link = DeepLink.trial("my repo-gcamp-fix")
         #expect(link.webURL.absoluteString == "http://127.0.0.1:47817/trial/my%20repo-gcamp-fix")

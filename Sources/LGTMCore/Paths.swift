@@ -5,7 +5,7 @@ public enum LGTMPaths {
     public static let root = ProcessInfo.processInfo.environment["LGTM_HOME"].map { URL(fileURLWithPath: $0) }
         ?? (isTesting ? testRoot : URL.applicationSupportDirectory.appendingPathComponent("LGTM"))
     /// Tests must not open the real database: a new migration would lock the installed app and CLI out of it.
-    private static let isTesting = ["swiftpm-testing-helper", "xctest"].contains(ProcessInfo.processInfo.processName)
+    static let isTesting = ["swiftpm-testing-helper", "xctest"].contains(ProcessInfo.processInfo.processName)
     private static let testRoot = URL.temporaryDirectory.appendingPathComponent("LGTMTests-\(ProcessInfo.processInfo.processIdentifier)")
     public static let database = root.appendingPathComponent("LGTM.sqlite")
     public static let projects = projects(in: root)
