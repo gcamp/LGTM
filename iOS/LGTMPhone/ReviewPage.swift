@@ -54,12 +54,13 @@ final class ReviewPage: NSObject, WKScriptMessageHandler, WKNavigationDelegate, 
         // Before the page's scripts run, so they and diff.css lay out and word things for a phone.
         configuration.userContentController.addUserScript(WKUserScript(
             source: "document.documentElement.classList.add('phone')", injectionTime: .atDocumentStart, forMainFrameOnly: true))
-        // The page was made for a window; on the phone it lays out at the screen's width.
+        // The page was made for a window; on the phone it lays out at the screen's width. The scale is fixed: iOS would
+        // otherwise zoom in on a focused field whose text is under 16px, and stay there.
         configuration.userContentController.addUserScript(WKUserScript(
             source: """
                 const meta = document.createElement("meta");
                 meta.name = "viewport";
-                meta.content = "width=device-width, initial-scale=1, viewport-fit=cover";
+                meta.content = "width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover";
                 document.head.appendChild(meta);
                 """,
             injectionTime: .atDocumentEnd, forMainFrameOnly: true))
