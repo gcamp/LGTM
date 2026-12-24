@@ -238,7 +238,8 @@ struct ReviewGroupTests {
         #expect(rows.top.map(\.id) == [.group(id)] && mac.tail.top.map(\.target) == [.trial("base"), .trial("top")])
         #expect(rows.waiting.map(\.id) == [.item(.trial("dated")), .item(.trial("other"))] && mac.tail.actionable.count == 1)
 
-        var section = index().sections[0]
+        // As the phone gets it, so a field left out of the coding fails here.
+        var section = try JSONDecoder().decode(RemoteIndex.self, from: JSONEncoder().encode(index())).sections[0]
         let phone = section.rows(for: SidebarFilter())
         #expect(phone.top.map(\.target) == [.trial("base"), .trial("top")] && phone.visible.count == 1)
         #expect(phone.snoozed.map(\.target) == [.trial("dated"), .trial("other")])

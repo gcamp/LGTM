@@ -266,7 +266,7 @@ public struct RemoteIndex: Codable, Hashable, Sendable {
 
         private enum CodingKeys: String, CodingKey {
             case key, target, title, subtitle, searchFields, priority, status, needsAttention, snoozedUntil, isSnoozed, headSha, url, updatedAt, document, can
-            case statusNames = "statuses", unreadReplies, notified, notifications, event, backFromSnooze, isWaiting
+            case statusNames = "statuses", unreadReplies, notified, notifications, event, backFromSnooze, isWaiting, isSnoozedOnGroup
         }
 
         /// An older Mac's index has none of the unread and status fields; they read as empty.
@@ -294,6 +294,7 @@ public struct RemoteIndex: Codable, Hashable, Sendable {
             event = try container.decodeIfPresent(Event.self, forKey: .event)
             backFromSnooze = try container.decodeIfPresent(Bool.self, forKey: .backFromSnooze) ?? false
             isWaiting = try container.decodeIfPresent(Bool.self, forKey: .isWaiting) ?? false
+            isSnoozedOnGroup = try container.decodeIfPresent(Bool.self, forKey: .isSnoozedOnGroup)
         }
     }
 
