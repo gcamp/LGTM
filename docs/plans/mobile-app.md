@@ -89,6 +89,10 @@ After living with it a couple of weeks: decide on the $99 account, which would a
 
 ## Settled while building
 
+- **Links from chat apps**: T3 Code on the phone drops `lgtm://` links, and `127.0.0.1` there is the phone itself. The
+  relay's `/open/trial/<id>`, `/open/pr/<owner>/<name>/<number>` and `/open/project/<id>` serve a page that opens
+  the matching `lgtm://` link, so one link works on both. The phone has no project page, so a project's link shows the
+  list.
 - **What gets published**: the index lists every sidebar row, with the statuses and unread state the sidebar filters
   and folds it by, and the inbox's threads. Review documents go for 250 reviews at most: the inbox's PRs, unread
   first, then the unsnoozed sidebar rows: unread ones, those under Needs Me Now, the other PRs, then trials by

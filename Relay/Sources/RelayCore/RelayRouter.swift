@@ -25,11 +25,12 @@ public struct RelayConfiguration: Sendable {
 extension Envelope: ResponseEncodable {}
 extension DocumentInfo: ResponseEncodable {}
 
-/// The relay's HTTP API. Every route is under a channel, an id the Mac and phone derive from their shared key.
+/// The relay's HTTP API. Every route but `open` is under a channel, an id the Mac and phone derive from their shared key.
 ///
 /// - `GET /v1/:channel/docs` lists documents; `GET|PUT|DELETE /v1/:channel/docs/:id` reads, writes, removes one.
 /// - `POST /v1/:channel/actions/:id` queues an action; `GET /v1/:channel/actions?wait=s` lists pending ones, long-polling.
 /// - `PUT /v1/:channel/results/:id` answers an action; `GET /v1/:channel/results?ids=a,b` reads answers.
+/// - `GET /open/<link>` opens `lgtm://<link>` on the phone and the Mac, for chat apps that only open web links.
 public enum RelayRouter {
     static let hashHeader = HTTPField.Name("X-LGTM-Hash")!
     /// The longest a long-poll for actions holds the request open.
@@ -38,6 +39,10 @@ public enum RelayRouter {
     public static func build(store: RelayStore, maxBodySize: Int = RelayConfiguration().maxBodySize) -> Router<BasicRequestContext> {
         let router = Router()
         router.get("health") { _, _ in "ok" }
+        router.get("open/**") { request, _ in
+            guard let link = OpenLink(path: request.uri.path) else { throw HTTPError(.notFound) }
+            return link.response
+        }
         let channel = router.group("v1/:channel")
         channel.get("docs") { _, context in
             try await store.documents(channel: try channelId(context))

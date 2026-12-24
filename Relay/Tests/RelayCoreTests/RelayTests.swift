@@ -111,6 +111,25 @@ struct RelayRouterTests {
         }
     }
 
+    @Test func anOpenLinkServesAPageThatOpensTheApp() async throws {
+        try await Self.app().test(.router) { client in
+            for link in ["trial/my%20repo-gcamp-fix", "pr/acme/infra/7"] {
+                try await client.execute(uri: "/open/\(link)", method: .get) { response in
+                    #expect(response.status == .ok)
+                    #expect(response.headers[.contentType] == "text/html; charset=utf-8")
+                    #expect(String(buffer: response.body).contains("href=\"lgtm://\(link)\""))
+                }
+            }
+        }
+    }
+
+    @Test func anOpenLinkRefusesWhatCouldLeaveThePage() {
+        #expect(OpenLink(path: "/open/trial/a") != nil)
+        for path in ["/open", "/open/", "/open//evil.example", "/open/trial/a\"onload=x", "/open/trial/<b>", "/open/trial/a'", "/v1/trial/a"] {
+            #expect(OpenLink(path: path) == nil, "\(path)")
+        }
+    }
+
     @Test func aDocumentNeedsAHash() async throws {
         try await Self.app().test(.router) { client in
             try await client.execute(uri: "\(Self.base)/docs/index", method: .put, body: ByteBuffer(bytes: [1])) {

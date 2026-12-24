@@ -60,21 +60,17 @@ final class PhoneModel {
 
     // MARK: - Links
 
-    /// `lgtm://pair?…` pairs; `lgtm://review/<key>` opens a review; `lgtm://actions` shows the activity.
+    /// `lgtm://pair?…` pairs; the others open what `PhoneLink` reads.
     func open(_ url: URL) {
         if let pairing = Pairing(url: url) {
             try? pair(pairing)
             return
         }
-        guard url.scheme == "lgtm" else { return }
-        switch url.host() {
-        case "review":
-            let key = String(url.path().dropFirst())
-            if !key.isEmpty { path = [key] }
-        case "actions":
-            showsActivity = true
-        default:
-            break
+        switch PhoneLink(url: url) {
+        case .review(let key): path = [key]
+        case .list: path = []
+        case .activity: showsActivity = true
+        case nil: break
         }
     }
 

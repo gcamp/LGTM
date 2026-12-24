@@ -117,6 +117,25 @@ struct PhonePreferencesTests {
     }
 }
 
+struct PhoneLinkTests {
+    @Test(arguments: [
+        ReviewTarget.trial("myrepo-gcamp-fix"), .trial("my repo-gcamp-fix"),
+        .pullRequest(PullRequestRef(repo: "acme/infra", number: 7)),
+    ])
+    func theMacsReviewLinksOpenTheSameReviewOnThePhone(target: ReviewTarget) {
+        #expect(PhoneLink(url: target.link.url) == .review(target.storageKey))
+        #expect(PhoneLink(url: PhoneAlerts.reviewURL(target.storageKey)) == .review(target.storageKey))
+    }
+
+    @Test func otherLinksOpenTheListTheActivityOrNothing() throws {
+        #expect(PhoneLink(url: DeepLink.project("bug-hunt").url) == .list)
+        #expect(PhoneLink(url: try #require(URL(string: "lgtm://actions"))) == .activity)
+        for text in ["lgtm://review/", "lgtm://pr/acme/infra/x", "lgtm://nope/1", "https://trial/a"] {
+            #expect(PhoneLink(url: try #require(URL(string: text))) == nil)
+        }
+    }
+}
+
 struct PhoneAlertsTests {
     @Test func alertsNameTheReviewAndOpenItOnThePhone() throws {
         let message = PhoneAlerts.Message.claudeReplied(on: "repo#12", review: "owner_repo_12")
