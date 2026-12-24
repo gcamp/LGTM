@@ -253,6 +253,15 @@ struct ReviewGroupTests {
         #expect(section.rows(for: SidebarFilter()).snoozed.count == 4)
     }
 
+    @Test func aStackPublishesFromTheBottom() throws {
+        try list(trials: [trial("top", base: "b-middle"), trial("alone", age: 1), trial("middle", base: "origin/b-base", age: 2), trial("base", age: 3)])
+        let order = ["top", "alone", "middle", "base"].map(ReviewTarget.trial)
+        #expect(hub.basesFirst(order) == ["alone", "base", "middle", "top"].map(ReviewTarget.trial))
+        // Branches based on each other still all publish.
+        store.localTrials = [trial("x", base: "b-y"), trial("y", base: "b-x")]
+        #expect(hub.basesFirst([.trial("x"), .trial("y")]).count == 2)
+    }
+
     @Test func searchByNameAndFiltersKeepTheGroup() throws {
         try list(prs: [pr(1, .ciFailing), pr(2, .awaitingReview), pr(3, .ciFailing)])
         let id = try projects.createGroup(name: "Passkeys", of: [target(1), target(2)])

@@ -464,9 +464,9 @@ final class ReviewHub {
         var problems: [String] = []
     }
 
-    /// Publishes each in sidebar order.
+    /// Publishes each in sidebar order, after the trial it is stacked on.
     func publish(_ targets: [ReviewTarget]) async -> PublishOutcome {
-        let targets = inSidebarOrder(targets.filter { !publishing.contains($0) })
+        let targets = basesFirst(inSidebarOrder(targets.filter { !publishing.contains($0) }))
         publishing.formUnion(targets)
         defer { publishing.subtract(targets) }
         var outcome = PublishOutcome()
@@ -481,6 +481,23 @@ final class ReviewHub {
             if let warning { outcome.problems.append(warning) }
         }
         return outcome
+    }
+
+    /// GitHub refuses a PR whose base branch isn't pushed yet, so a stack goes out from the bottom.
+    func basesFirst(_ targets: [ReviewTarget]) -> [ReviewTarget] {
+        var remaining = targets
+        var result: [ReviewTarget] = []
+        while !remaining.isEmpty {
+            let next = remaining.firstIndex { target in !remaining.contains { isStacked(target, on: $0) } } ?? 0
+            result.append(remaining.remove(at: next))
+        }
+        return result
+    }
+
+    private func isStacked(_ target: ReviewTarget, on base: ReviewTarget) -> Bool {
+        guard target != base, case .trial(let id) = target, case .trial(let baseId) = base,
+              let trial = store.trial(id), let below = store.trial(baseId) else { return false }
+        return trial.repoPath == below.repoPath && Publishing.baseBranch(trial.baseRef) == below.branch
     }
 
     func inSidebarOrder(_ targets: [ReviewTarget]) -> [ReviewTarget] {
