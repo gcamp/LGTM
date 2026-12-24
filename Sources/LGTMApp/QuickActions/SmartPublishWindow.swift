@@ -3,6 +3,7 @@ import SwiftUI
 /// What the Smart Publish window opens on: the selected trials and drafts, in sidebar order.
 struct SmartPublishRequest: Codable, Hashable, Identifiable {
     var targets: [ReviewTarget]
+    var group: ReviewGroup? = nil
 
     var id: String { "smart-publish-" + targets.map(\.storageKey).joined(separator: ",") }
 }
@@ -12,6 +13,7 @@ struct SmartPublishRequest: Codable, Hashable, Identifiable {
 struct SmartPublishWindow: View {
     static let id = "smart-publish"
 
+    @Environment(ProjectStore.self) private var projects
     @Environment(AppStore.self) private var store
     @Environment(ReviewHub.self) private var hub
     @Environment(PRPoller.self) private var poller
@@ -27,6 +29,12 @@ struct SmartPublishWindow: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             Label(QuickAction.smartPublish.title, systemImage: QuickAction.smartPublish.symbol).font(.headline)
+            if let group = request.group {
+                Text(group.name).font(.title3)
+                if !projects.reviewGroups.contains(group) && !isRunning && problems == nil {
+                    Text("The group changed. Reopen Smart Publish to review its members.").foregroundStyle(.red)
+                }
+            }
             Text("Publishes these \(request.targets.count) items, then Claude edits each PR's description to link the others.")
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
@@ -77,7 +85,7 @@ struct SmartPublishWindow: View {
     }
 
     private var canStart: Bool {
-        !isRunning && request.targets.count > 1 && request.targets.allSatisfy(store.isPublishable)
+        (request.group.map { projects.reviewGroups.contains($0) } ?? true) && !isRunning && request.targets.count > 1 && request.targets.allSatisfy(store.isPublishable)
             && hub.publishing.isDisjoint(with: request.targets)
     }
 
@@ -85,7 +93,7 @@ struct SmartPublishWindow: View {
     private func start() {
         isRunning = true
         Task {
-            let problems = await quickActions.smartPublish(request.targets, instructions: instructions, hub: hub)
+            let problems = await quickActions.smartPublish(request.targets, instructions: instructions, hub: hub, group: request.group)
             isRunning = false
             Task { await poller.refresh() }
             if problems.isEmpty { dismiss() } else { self.problems = problems }

@@ -51,6 +51,79 @@ struct ProjectTests {
         #expect(dismissed.outcome == .done && projects.suggestions.isEmpty)
     }
 
+    @MainActor @Test func shippingGroupsStayWithinOneProjectAndFollowPublication() throws {
+        let db = try TestDatabase.make()
+        let store = AppStore(db: db)
+        let projects = ProjectStore(store: store, db: db)
+        let p = try ProjectRecords.create(name: "Feature", in: db)
+        store.localTrials = [trial("a"), trial("b"), trial("c", project: p.id)]
+        for trial in store.localTrials { try TrialRecords.save(trial, in: db) }
+        store.remotePRs = [pr(1), pr(2)]
+        projects.reload()
+        let loose = ReviewGroup(name: "Rollout", members: ["a", "b"])
+        #expect(!projects.changeGroup(nil, to: ReviewGroup(name: "Mixed", members: ["a", "c"])))
+        #expect(projects.changeGroup(nil, to: loose))
+        #expect(ReviewGroup.ordered(["a", "c", "b"], groups: [loose], key: { $0 }) == ["a", "b", "c"])
+        #expect(!projects.changeGroup(nil, to: ReviewGroup(name: "Overlap", members: ["a", "o/r#1"])))
+        #expect(SidebarSearch("Rollout").apply(to: store.sidebar, reviewGroups: projects.reviewGroups).items.count == 2)
+        projects.move([.trial("a"), .trial("b")], to: p.id)
+        var moved = loose
+        moved.projectID = p.id
+        #expect(projects.reviewGroups == [moved])
+        #expect(!projects.changeGroup(loose, to: nil))
+        var expanded = moved
+        expanded.members.append("c")
+        #expect(projects.changeGroup(moved, to: expanded))
+        projects.move([.trial("c")], to: nil)
+        #expect(projects.reviewGroups == [moved])
+        try ReviewGroups.published("a", as: "o/r#1", in: db)
+        try TrialRecords.delete("a", in: db)
+        moved.members[0] = "o/r#1"
+        #expect(try ReviewGroups.all(in: db) == [moved])
+        try ProjectRecords.delete(p.id, in: db)
+        moved.projectID = nil
+        #expect(try ReviewGroups.all(in: db) == [moved])
+        #expect(try ReviewGroups.replace(moved, with: nil, in: db))
+        #expect(try ReviewGroups.all(in: db).isEmpty)
+        #expect(try TrialRecords.record("b", in: db) != nil)
+    }
+
+    @MainActor @Test func phoneGroupsRejectMixedScopesAndStalePublishes() async throws {
+        let db = try TestDatabase.make()
+        let store = AppStore(db: db)
+        let projects = ProjectStore(store: store, db: db)
+        let hub = ReviewHub(store: store)
+        let actions = QuickActionRunner(projects: projects)
+        let issues = IssueConversations()
+        let publisher = RemotePublisher(store: store, projects: projects, hub: hub, quickActions: actions, issues: issues)
+        let performer = AppActionPerformer(store: store, projects: projects, hub: hub, poller: PRPoller(store: store),
+                                           inbox: InboxPoller(store: store), quickActions: actions, issues: issues)
+        let p = try ProjectRecords.create(name: "One", in: db)
+        projects.reload()
+        store.localTrials = [trial("a"), trial("b"), trial("c", project: p.id)]
+        let group = ReviewGroup(name: "Rollout", members: ["a", "b"])
+        func action(_ kind: RemoteAction.Kind) -> RemoteAction {
+            RemoteAction(review: "", target: nil, headSha: nil, kind: kind)
+        }
+        let create = action(.changeGroup(original: nil, updated: group))
+        let result = await performer.perform(create)
+        #expect(result.outcome == .done)
+        let index = publisher.index(documents: [:])
+        #expect(index.reviewGroups == [group])
+        let matches = index.scoped(search: SidebarSearch("Rollout"), showsArchived: false, showsInbox: true, sort: .newest)
+        #expect(matches.sections.flatMap(\.items).count == 2)
+        var changed = group
+        changed.members.append("c")
+        let mixed = await performer.perform(action(.changeGroup(original: group, updated: changed)))
+        #expect(mixed.outcome == .refused)
+        let publish = action(.publishGroup(group, heads: [:], instructions: ""))
+        let missing = await performer.perform(publish)
+        #expect(missing.outcome == .refused)
+        #expect(projects.changeGroup(group, to: nil))
+        let stale = await performer.perform(publish)
+        #expect(stale.outcome == .refused)
+    }
+
     @Test func trialMembershipPrefersItsOwnProjectThenListThenSession() {
         let projects = [project("a", sessions: ["s1"]), project("b", trials: ["t2"]), project("c")]
         #expect(ProjectMembership.project(for: trial("t1", session: "s1", project: "c"), in: projects)?.id == "c")

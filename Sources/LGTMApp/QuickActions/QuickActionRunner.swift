@@ -221,7 +221,8 @@ final class QuickActionRunner {
     }
 
     /// Publishes `targets`, then starts a session that links their PRs to each other; returns what went wrong.
-    func smartPublish(_ targets: [ReviewTarget], instructions: String, hub: ReviewHub) async -> [String] {
+    func smartPublish(_ targets: [ReviewTarget], instructions: String, hub: ReviewHub, group: ReviewGroup? = nil) async -> [String] {
+        let instructions = group.map { "Shared shipping goal: \($0.name)\n" + instructions } ?? instructions
         let outcome = await hub.publish(targets)
         var problems = outcome.problems
         guard outcome.published.count > 1 else {

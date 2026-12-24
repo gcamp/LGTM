@@ -271,6 +271,7 @@ struct SuggestionRow: View {
 
 /// A trial or PR: title, where it lives, and where its review stands.
 struct ItemRow: View {
+    @Environment(ProjectStore.self) private var projects
     @Environment(AppStore.self) private var store
     @Environment(ReviewHub.self) private var hub
     @Environment(QuickActionRunner.self) private var quickActions
@@ -308,6 +309,9 @@ struct ItemRow: View {
                 .foregroundStyle(.secondary)
                 // Always this one line: the List doesn't re-measure a row whose own observed state grows it.
                 HStack(spacing: 8) {
+                    if let group = projects.reviewGroup(for: item) {
+                        Label(group.name, systemImage: "link").lineLimit(1).help(group.name)
+                    }
                     if let priority = item.priority { PriorityLabel(priority: priority) }
                     if let run = quickActions.activeRun(for: item.target) {
                         RunningLabel(run: run)

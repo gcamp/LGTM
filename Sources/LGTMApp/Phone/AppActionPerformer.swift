@@ -56,6 +56,15 @@ final class AppActionPerformer: RemoteActionPerforming {
     }
 
     private func run(_ action: RemoteAction) async throws -> String {
+        if case .changeGroup(let old, let new) = action.kind {
+            guard projects.changeGroup(old, to: new) else {
+                throw Stop.refused("Couldn't update the group. Refresh and check its members.")
+            }
+            return new == nil ? "Dissolved group." : "Saved group."
+        }
+        if case .publishGroup(let group, let heads, let instructions) = action.kind {
+            return try await publishGroup(group, heads: heads, instructions: instructions)
+        }
         if case .markDone(let thread) = action.kind { return await markDone(thread) }
         if case .createProject(let id, let members, let name) = action.kind {
             guard let suggestion = projects.suggestions.first(where: { $0.id == id }),
@@ -105,7 +114,7 @@ final class AppActionPerformer: RemoteActionPerforming {
             return try markRead(target)
         case .publish:
             return try await publish(target)
-        case .markDone, .createProject, .dismissSuggestion:
+        case .markDone, .createProject, .dismissSuggestion, .changeGroup, .publishGroup:
             return ""
         }
     }
@@ -289,6 +298,33 @@ final class AppActionPerformer: RemoteActionPerforming {
     }
 
     /// What the window's Publish button does: pushes a trial and opens its PR, or marks a draft ready.
+    private func publishGroup(_ group: ReviewGroup, heads: [String: String], instructions: String) async throws -> String {
+        let items = store.sidebar.items.filter { group.members.contains($0.member.key) }
+        guard projects.reviewGroups.contains(group), items.count == group.members.count, items.count >= 2 else {
+            throw Stop.refused("The group changed or some reviews aren't listed. Refresh and try again.")
+        }
+        for item in items {
+            let remote: RemoteTarget
+            switch item {
+            case .trial(let trial): remote = .trial(trial.id)
+            case .pullRequest(let pr): remote = .pullRequest(repo: pr.repo, number: pr.number)
+            }
+            guard let expected = heads[item.member.key], let current = await currentHead(of: remote),
+                  RemoteActionExecutor.moved(from: expected, to: current, verb: "published") == nil else {
+                throw Stop.refused("Couldn't verify the current head of \(item.title). Refresh before publishing.")
+            }
+        }
+        let targets = items.map(\.target)
+        guard projects.reviewGroups.contains(group), targets.allSatisfy(store.isPublishable),
+              hub.publishing.isDisjoint(with: targets), !targets.contains(where: { hub.loadedModel(for: $0)?.isPublishing == true }) else {
+            throw Stop.refused("The group is no longer ready to publish.")
+        }
+        let problems = await quickActions.smartPublish(targets, instructions: instructions, hub: hub, group: group)
+        Task { await poller.refresh() }
+        if !problems.isEmpty { throw Stop.failed(problems.joined(separator: "\n")) }
+        return "Published \(group.name)."
+    }
+
     private func publish(_ target: ReviewTarget) async throws -> String {
         guard store.isPublishable(target) else { throw Stop.refused("It's no longer a trial or draft.") }
         let model = hub.model(for: target)

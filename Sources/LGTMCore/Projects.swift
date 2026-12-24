@@ -149,6 +149,7 @@ public enum ProjectRecords {
                 project.pullRequests.append(key)
             }
             project.detached.removeAll { trials.contains($0) || keys.contains($0) }
+            try ReviewGroups.move(Set(trials + keys), to: id, in: db)
             try insertOrUpdate(project, in: db)
             return project
         }
@@ -173,6 +174,7 @@ public enum ProjectRecords {
             project.trialIds.removeAll { trials.contains($0) }
             project.pullRequests.removeAll { keys.contains($0) }
             project.detached += removed.filter { !project.detached.contains($0) }
+            try ReviewGroups.move(Set(trials + keys), to: nil, from: id, in: db)
             for trialId in trials {
                 guard var trial = try TrialRecords.record(trialId, in: db), trial.projectId == id else { continue }
                 trial.projectId = nil

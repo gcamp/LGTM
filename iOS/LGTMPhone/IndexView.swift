@@ -4,6 +4,8 @@ import SwiftUI
 /// The home screen: the Mac's inbox, then its sidebar grouped the same way, narrowed by status and priority.
 struct IndexView: View {
     @Environment(PhoneModel.self) private var model
+    @State private var groupDraft: ReviewGroupDraft?
+    @State private var publishingGroup: ReviewGroup?
     @State private var query = ""
     @AppStorage("showsReadInbox") private var showsRead = false
     @AppStorage("showsInbox") private var showsInbox = true
@@ -69,6 +71,15 @@ struct IndexView: View {
                     Toggle("Show Archived Projects", isOn: $showsArchived)
                     Button("Unpair", systemImage: "iphone.slash", role: .destructive) { confirmingUnpair = true }
                 }
+            }
+            .sheet(item: $groupDraft) { draft in
+                ReviewGroupEditor(draft) { updated in
+                    model.queue(.changeGroup(original: draft.original, updated: updated), on: "",
+                                title: updated?.name ?? draft.original?.name ?? "Group")
+                }
+            }
+            .sheet(item: $publishingGroup) { group in
+                PhoneGroupPublish(group: group)
             }
             .sheet(isPresented: $model.showsActivity) { ActivityView() }
             .confirmationDialog("Unpair from the Mac?", isPresented: $confirmingUnpair, titleVisibility: .visible) {
@@ -164,7 +175,31 @@ struct IndexView: View {
     }
 
     private func reviewRow(_ item: RemoteIndex.Item) -> some View {
-        NavigationLink(value: item.key) { ReviewRow(item: item, filter: filter) }
+        let groups = model.index?.reviewGroups
+        let group = groups?.first { $0.members.contains(item.target.memberKey) }
+        return NavigationLink(value: item.key) { ReviewRow(groupName: group?.name, item: item, filter: filter) }
+            .contextMenu {
+                if let groups, let section = model.index?.sections.first(where: { $0.items.contains(where: { $0.id == item.id }) }) {
+                    Button(group == nil ? "New Group…" : "Edit Group…", systemImage: "link") {
+                        let choices = section.items.map {
+                            ReviewGroupDraft.Choice(id: $0.target.memberKey, title: $0.title, subtitle: $0.subtitle)
+                        }
+                        groupDraft = ReviewGroupDraft(original: group, projectID: section.projectID, selected: [item.target.memberKey],
+                                                      choices: choices, groups: groups)
+                    }
+                    if let group {
+                        Button("Smart Publish Group…", systemImage: "link") { publishingGroup = group }
+                    } else {
+                        ForEach(groups.filter { $0.projectID == section.projectID }) { existing in
+                            Button("Add to \(existing.name)") {
+                                var updated = existing
+                                updated.members.append(item.target.memberKey)
+                                model.queue(.changeGroup(original: existing, updated: updated), on: "", title: updated.name)
+                            }
+                        }
+                    }
+                }
+            }
             .swipeActions(edge: .trailing) { swipeActions(item) }
     }
 
@@ -326,7 +361,46 @@ struct SectionHeader: View {
 }
 
 /// A review: a blue dot while unread, as on the Mac, then what the Mac's row says about Claude, merging and snoozes.
+private struct PhoneGroupPublish: View {
+    @Environment(PhoneModel.self) private var model
+    @Environment(\.dismiss) private var dismiss
+    let group: ReviewGroup
+    @State private var instructions = ""
+
+    var body: some View {
+        let items = (model.index?.sections.flatMap(\.items) ?? []).filter { group.members.contains($0.target.memberKey) }
+        let ready = model.index?.reviewGroups?.contains(group) == true && items.count == group.members.count
+            && items.count > 1 && items.allSatisfy { $0.can.publish && $0.headSha != nil }
+        NavigationStack {
+            Form {
+                Section(group.name) {
+                    ForEach(items) { item in Text(item.title) }
+                }
+                Section {
+                    TextField("Instructions for Claude (optional)", text: $instructions, axis: .vertical)
+                } footer: {
+                    Text(ready ? "Publish these reviews and have Claude link their PR descriptions."
+                               : "All members must be listed trials or drafts with known branch heads. Refresh before publishing.")
+                }
+            }
+            .navigationTitle("Smart Publish")
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Publish") {
+                        var heads: [String: String] = [:]
+                        for item in items { heads[item.target.memberKey] = item.headSha }
+                        model.queue(.publishGroup(group, heads: heads, instructions: instructions), on: "", title: group.name)
+                        dismiss()
+                    }.disabled(!ready)
+                }
+            }
+        }
+    }
+}
+
 struct ReviewRow: View {
+    var groupName: String? = nil
     @Environment(\.colorScheme) private var scheme
     let item: RemoteIndex.Item
     let filter: SidebarFilter
@@ -346,6 +420,7 @@ struct ReviewRow: View {
             RowGlyph(glyph: item.glyph(for: filter, scheme: scheme), unread: item.isUnread)
             VStack(alignment: .leading, spacing: 3) {
                 Text(item.title).lineLimit(2)
+                if let groupName { Label(groupName, systemImage: "link").font(.caption).lineLimit(1) }
                 // One text, so a long repo wraps the status instead of cutting the PR number.
                 detail
                     .font(.caption)

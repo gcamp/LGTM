@@ -3,7 +3,22 @@ import Foundation
 /// The database schema, versioned by `PRAGMA user_version`: migration N moves version N to N + 1.
 /// Forward-only, so never edit one that shipped; add the next.
 enum Schema {
-    static let migrations: [String] = [version1, version2, version3, version4, version5, version6, version7, version8, version9, version10, version11, version12]
+    static let migrations: [String] = [version1, version2, version3, version4, version5, version6, version7, version8, version9, version10, version11, version12, version13]
+
+    private static let version13 = """
+        CREATE TABLE IF NOT EXISTS review_groups (
+            id TEXT PRIMARY KEY, name TEXT NOT NULL,
+            project_id TEXT REFERENCES projects(id) ON DELETE SET NULL
+        );
+        CREATE TABLE IF NOT EXISTS review_group_members (
+            member TEXT PRIMARY KEY,
+            group_id TEXT NOT NULL REFERENCES review_groups(id) ON DELETE CASCADE
+        );
+        CREATE TRIGGER IF NOT EXISTS remove_group_trial AFTER DELETE ON trials BEGIN
+            DELETE FROM review_group_members WHERE member = OLD.id;
+            DELETE FROM review_groups WHERE id NOT IN (SELECT group_id FROM review_group_members);
+        END;
+        """
 
     /// A trial's `TrialPriority`, NULL when nobody set one.
     private static let version12 = "ALTER TABLE trials ADD COLUMN priority TEXT;"
