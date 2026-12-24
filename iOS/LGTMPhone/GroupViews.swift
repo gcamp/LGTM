@@ -23,10 +23,15 @@ struct GroupRow<Commands: View>: View {
                     .foregroundStyle(group.progress?.isReady == true ? Glyph(status: .readyToMerge, scheme: scheme).color : .secondary)
             }
             Spacer(minLength: 0)
-            Menu("Group Actions", systemImage: "ellipsis") { commands }
-                .labelStyle(.iconOnly)
-                .buttonStyle(.borderless)
-                .frame(minWidth: 32, minHeight: 34)
+            // The label takes the taps, so the 44 points go on it: a frame around the menu leaves only the dots.
+            Menu { commands } label: {
+                Label("Group Actions", systemImage: "ellipsis.circle")
+                    .labelStyle(.iconOnly)
+                    .font(.title3)
+                    .frame(width: 44, height: 44)
+                    .contentShape(.rect)
+            }
+            .buttonStyle(.borderless)
         }
     }
 }
