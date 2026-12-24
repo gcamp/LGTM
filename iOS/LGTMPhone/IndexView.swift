@@ -9,6 +9,7 @@ struct IndexView: View {
     @AppStorage("sidebarSort") private var sort = SidebarSort.newest
     @AppStorage("collapsedSections") private var collapsedList = ""
     @AppStorage("expandedWaitingTails") private var expandedTailList = ""
+    @AppStorage("expandedSnoozedSections") private var expandedSnoozedList = ""
 
     private static let inboxKey = ":inbox"
 
@@ -33,13 +34,19 @@ struct IndexView: View {
                         .listSectionSpacing(40)
                     }
                     ForEach(index.sections) { section in
+                        let groups = section.rows(for: filter)
                         Section {
-                            if !collapsed.contains(section.id) { rows(section) }
+                            if !collapsed.contains(section.id) {
+                                ForEach(groups.visible) { reviewRow($0) }
+                                disclosure(groups.waiting, "waiting on others", section.id, in: $expandedTailList)
+                                disclosure(groups.snoozed, "snoozed", section.id, in: $expandedSnoozedList)
+                            }
                         } header: {
                             SectionHeader(
-                                title: section.title, count: section.actionable.count,
-                                ready: section.actionable.contains { $0.statuses.contains(.readyToMerge) },
-                                unread: section.items.contains(where: \.isUnread), isCollapsed: collapsed.contains(section.id)
+                                title: section.title, count: groups.visible.count,
+                                ready: groups.visible.contains { $0.statuses.contains(.readyToMerge) },
+                                unread: groups.visible.contains(where: \.isUnread) || groups.waiting.contains(where: \.isUnread),
+                                isCollapsed: collapsed.contains(section.id)
                             ) { toggle(section.id, in: $collapsedList) }
                         }
                     }
@@ -92,21 +99,19 @@ struct IndexView: View {
         return Text("\(index.macName) · \(age)")
     }
 
-    /// As on the Mac, rows waiting on others fold into a tail at the end of the project; a filter shows its matches flat.
-    @ViewBuilder private func rows(_ section: RemoteIndex.Section) -> some View {
-        let folding = !filter.isActive
-        ForEach(folding ? section.actionable : section.items) { reviewRow($0) }
-        let waiting = folding ? section.waiting : []
-        if !waiting.isEmpty {
-            let expanded = expandedTails.contains(section.id)
+    @ViewBuilder private func disclosure(
+        _ items: [RemoteIndex.Item], _ label: String, _ sectionID: String, in expandedList: Binding<String>
+    ) -> some View {
+        if !items.isEmpty {
+            let expanded = Self.keys(expandedList.wrappedValue).contains(sectionID)
             Button {
-                toggle(section.id, in: $expandedTailList)
+                toggle(sectionID, in: expandedList)
             } label: {
                 HStack(spacing: 8) {
                     Image(systemName: expanded ? "chevron.up" : "chevron.down")
                         .font(.caption.weight(.semibold))
                         .frame(width: 8)
-                    Text("\(expanded ? "Hide" : "Show") \(waiting.count) waiting on others")
+                    Text("\(expanded ? "Hide" : "Show") \(items.count) \(label)")
                     Spacer(minLength: 0)
                 }
                 .font(.subheadline)
@@ -115,7 +120,7 @@ struct IndexView: View {
             }
             .buttonStyle(.plain)
             if expanded {
-                ForEach(waiting) { reviewRow($0) }
+                ForEach(items) { reviewRow($0) }
             }
         }
     }
@@ -126,7 +131,6 @@ struct IndexView: View {
     }
 
     private var collapsed: Set<String> { Self.keys(collapsedList) }
-    private var expandedTails: Set<String> { Self.keys(expandedTailList) }
 
     private static func keys(_ list: String) -> Set<String> {
         Set(list.split(separator: "\n").map(String.init))

@@ -61,9 +61,27 @@ public struct RemoteIndex: Codable, Hashable, Sendable {
             self.items = items
         }
 
-        /// The rows the user can act on, then those the Mac folds into the waiting-on-others tail.
-        public var actionable: [Item] { items.filter { !$0.isWaiting } }
-        public var waiting: [Item] { items.filter(\.isWaiting) }
+        public struct Rows {
+            public var visible: [Item] = []
+            public var waiting: [Item] = []
+            public var snoozed: [Item] = []
+        }
+
+        /// A filter reveals waiting matches, but only choosing Snoozed reveals snoozes.
+        /// Keep the groups independent so expanding waiting reviews never uncovers snoozes.
+        public func rows(for filter: SidebarFilter) -> Rows {
+            var rows = Rows()
+            for item in items {
+                if !filter.statuses.contains(.snoozed) && (item.isSnoozed || item.statusNames.contains(SidebarStatus.snoozed.rawValue)) {
+                    rows.snoozed.append(item)
+                } else if !filter.isActive && item.isWaiting {
+                    rows.waiting.append(item)
+                } else {
+                    rows.visible.append(item)
+                }
+            }
+            return rows
+        }
     }
 
     /// What the phone may queue on a review; the Mac checks again when it runs the action.

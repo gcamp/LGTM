@@ -105,7 +105,28 @@ struct PhoneIndexTests {
         var waiting = Self.row(5, [.awaitingReview])
         waiting.isWaiting = true
         let section = RemoteIndex.Section(title: "A", items: [waiting, Self.row(6, [.ciFailing])])
-        #expect(section.actionable.map(\.key) == ["r6"] && section.waiting.map(\.key) == ["r5"])
+        let rows = section.rows(for: SidebarFilter())
+        #expect(rows.visible.map(\.key) == ["r6"] && rows.waiting.map(\.key) == ["r5"])
+    }
+
+    @Test func snoozesStaySeparateUntilExplicitlyRequested() {
+        var snoozed = Self.row(1, [.snoozed, .unread], notified: true)
+        snoozed.isSnoozed = true
+        snoozed.isWaiting = true
+        snoozed.priority = .critical
+        var waiting = Self.row(2, [.waitingOnClaude])
+        waiting.isWaiting = true
+        waiting.priority = .critical
+        let section = RemoteIndex.Section(title: "A", items: [snoozed, waiting])
+        let all = section.rows(for: SidebarFilter())
+        #expect(all.visible.isEmpty && all.waiting == [waiting] && all.snoozed == [snoozed])
+        let critical = section.rows(for: SidebarFilter(priorities: [.critical]))
+        #expect(critical.visible == [waiting] && critical.snoozed == [snoozed])
+        let explicit = SidebarFilter(statuses: [.snoozed], priorities: [.critical])
+        var index = Self.index
+        index.sections = [section]
+        let matches = index.filtered(by: explicit).sections[0].rows(for: explicit)
+        #expect(matches.visible == [snoozed] && matches.snoozed.isEmpty)
     }
 
     @Test func openingAReviewOnThePhoneClearsItsUnreadMarksAndThreads() throws {
