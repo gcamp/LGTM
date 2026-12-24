@@ -67,14 +67,14 @@ public struct RemoteIndex: Codable, Hashable, Sendable {
             public var snoozed: [Item] = []
         }
 
-        /// A filter reveals waiting matches, but only choosing Snoozed reveals snoozes.
+        /// A status filter reveals waiting matches, but only choosing Snoozed reveals snoozes.
         /// Keep the groups independent so expanding waiting reviews never uncovers snoozes.
         public func rows(for filter: SidebarFilter) -> Rows {
             var rows = Rows()
             for item in items {
                 if !filter.statuses.contains(.snoozed) && (item.isSnoozed || item.statusNames.contains(SidebarStatus.snoozed.rawValue)) {
                     rows.snoozed.append(item)
-                } else if !filter.isActive && item.isWaiting {
+                } else if !filter.revealsWaiting && item.isWaiting {
                     rows.waiting.append(item)
                 } else {
                     rows.visible.append(item)

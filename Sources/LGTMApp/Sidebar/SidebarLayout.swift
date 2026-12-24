@@ -39,17 +39,15 @@ struct SidebarLayout: Equatable {
     ) {
         shown = filter.apply(to: sidebar, statuses: statuses, keeping: selection, notified: notified)
         let needsUser = needsUser.union(notified)
-        // Chosen statuses say which waiting items to show; priorities don't, so those stay folded.
-        let filtering = !filter.statuses.isEmpty
         for group in shown.groups {
-            let tail = SidebarTail(group.items, statuses: statuses, needsUser: needsUser, filtering: filtering)
+            let tail = SidebarTail(group.items, statuses: statuses, needsUser: needsUser, filtering: filter.revealsWaiting)
             groups.append(Section(
                 id: group.id, group: group, tail: tail,
                 isCollapsed: collapsedSections.contains(.projects) || collapsed.contains(group.id),
                 isTailExpanded: expandedTails.contains(group.id)))
         }
         if !shown.loose.isEmpty {
-            let tail = SidebarTail(shown.loose, statuses: statuses, needsUser: needsUser, filtering: filtering)
+            let tail = SidebarTail(shown.loose, statuses: statuses, needsUser: needsUser, filtering: filter.revealsWaiting)
             loose = Section(
                 id: Self.looseKey, tail: tail, isCollapsed: collapsedSections.contains(.prs),
                 isTailExpanded: expandedTails.contains(Self.looseKey))

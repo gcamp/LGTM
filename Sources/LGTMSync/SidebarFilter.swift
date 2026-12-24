@@ -49,6 +49,9 @@ public struct SidebarFilter: RawRepresentable, Equatable, Sendable {
     public var chosenPriorities: [TrialPriority] { TrialPriority.allCases.filter(priorities.contains) }
 
     public var isActive: Bool { !statuses.isEmpty || !priorities.isEmpty }
+    /// Choosing a status reveals waiting matches. Priority alone keeps them folded.
+    public var revealsWaiting: Bool { !statuses.isEmpty }
+
     public var isNeedsMe: Bool { statuses == SidebarStatus.needsMe }
     public var isNeedsMeNow: Bool { statuses == SidebarStatus.needsMeNow }
     public var isUnread: Bool { statuses == [.unread] }
