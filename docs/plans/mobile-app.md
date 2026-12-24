@@ -91,8 +91,8 @@ After living with it a couple of weeks: decide on the $99 account, which would a
 
 - **What gets published**: the index lists every sidebar row, with the statuses and unread state the sidebar filters
   and folds it by, and the inbox's threads. Review documents go for 250 reviews at most: the inbox's PRs, unread
-  first, then the unsnoozed sidebar rows: unread ones, those under Needs Me Now, then by priority. PRs have no priority,
-  so the rest of them come after low, and archived projects go last. The inbox's issues have their own
+  first, then the unsnoozed sidebar rows: unread ones, those under Needs Me Now, the other PRs, then trials by
+  priority, and archived projects last. PRs go before trials because publishing drops the trial's priority. The inbox's issues have their own
   limit, up to 100 unread ones topped up with read ones to 30. A patch over
   5 MB is left out; the conversation still goes. A review the user hasn't opened on the Mac is loaded only to upload it,
   then dropped; it reloads when its head, conversation, replies or draft change.

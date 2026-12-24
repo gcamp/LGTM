@@ -89,7 +89,7 @@ final class RemotePublisher {
 
     // MARK: - Which reviews
 
-    /// The inbox's PRs, unread first, then unsnoozed rows: unread, Needs Me Now, by priority, archived. Capped.
+    /// The inbox's PRs, unread first, then unsnoozed rows: unread, Needs Me Now, PRs, trials by priority, archived. Capped.
     func targetsToPublish() -> [ReviewTarget] {
         let sidebar = store.allProjects
         let folding = phoneInbox(sidebar)
@@ -104,7 +104,9 @@ final class RemotePublisher {
         let current = rows.filter { !archived.contains($0.target) }
         let statuses = hub.sidebarStatuses(sidebar, quickActions: quickActions)
         let needsMeNow = current.filter { !SidebarStatus.needsMeNow.isDisjoint(with: statuses[$0.target] ?? []) }
-        let ordered = [unread, needsMeNow, current, rows].flatMap(Self.byPriority).map(\.target)
+        // Publishing drops a trial's priority, so its PR would otherwise fall behind every trial.
+        let pullRequests = current.filter { if case .pullRequest = $0 { true } else { false } }
+        let ordered = [unread, needsMeNow, pullRequests, current, rows].flatMap(Self.byPriority).map(\.target)
         var seen: Set<ReviewTarget> = []
         return Array((inbox + ordered).filter { seen.insert($0).inserted }.prefix(PhonePreferences.publishedReviewLimit))
     }

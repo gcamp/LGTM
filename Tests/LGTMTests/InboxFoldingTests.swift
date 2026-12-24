@@ -128,7 +128,7 @@ struct InboxFoldingTests {
         #expect(search.inbox.map(\.id) == ["152"] && search.sections.isEmpty)
     }
 
-    @MainActor @Test func phoneGetsTheInboxUnreadNeedsMeNowThenPrioritiesWithinTheLimit() throws {
+    @MainActor @Test func phoneGetsTheInboxUnreadNeedsMeNowThenPullRequestsThenTrialsWithinTheLimit() throws {
         let db = try TestDatabase.make()
         let store = AppStore(db: db)
         let projects = ProjectStore(store: store, db: db)
@@ -158,14 +158,14 @@ struct InboxFoldingTests {
         #expect(targets.count == limit)
         #expect(targets.prefix(3) == [pull(11), pull(10), .trial("unread")])
         #expect(Set(targets[3..<5]) == [pull(2), pull(3)])
-        #expect(targets[5..<8] == [.trial("critical"), .trial("high"), .trial("low0")])
-        #expect(!targets.contains(pull(1)) && !targets.contains(.trial("old")))
+        #expect(targets[5..<9] == [pull(1), .trial("critical"), .trial("high"), .trial("low0")])
+        #expect(!targets.contains(.trial("old")))
 
-        // With room to spare, PRs waiting on others follow the priorities and archived projects close the list.
+        // With room to spare, archived projects close the list.
         store.localTrials.removeAll { $0.id.hasPrefix("low") }
         for showsArchived in [false, true] {
             store.showsArchivedProjects = showsArchived
-            #expect(publisher.targetsToPublish().suffix(3) == [.trial("high"), pull(1), .trial("old")])
+            #expect(publisher.targetsToPublish().suffix(3) == [.trial("critical"), .trial("high"), .trial("old")])
         }
     }
 
