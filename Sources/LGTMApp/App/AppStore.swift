@@ -31,6 +31,12 @@ final class AppStore {
     var projects: [Project] = [] { didSet { groupingCache = nil } }
     var sessionIndex = SessionIndex() { didSet { groupingCache = nil } }
     var showsArchivedProjects = false { didSet { groupingCache = nil } }
+    var sidebarSort = Preferences.sidebarSort {
+        didSet {
+            groupingCache = nil
+            UserDefaults.standard.set(sidebarSort.rawValue, forKey: Preferences.sidebarSortKey)
+        }
+    }
     /// Snoozed PRs and trials by `ReviewTarget.snoozeKey`, and the snooze sheet the window shows.
     var snoozes: [String: SnoozeRecord]
     var snoozePrompt: SnoozePrompt?
@@ -83,10 +89,12 @@ final class AppStore {
     /// The main window's sidebar: every trial and open PR, grouped by project.
     var sidebar: SidebarGrouping {
         // Reading every input first keeps the views that use the grouping observing them.
-        let (projects, trials, pullRequests, index, includeArchived) = (projects, localTrials, remotePRs, sessionIndex, showsArchivedProjects)
+        let (projects, trials, pullRequests, index) = (projects, localTrials, remotePRs, sessionIndex)
+        let (includeArchived, sort) = (showsArchivedProjects, sidebarSort)
         if let groupingCache { return groupingCache }
         let grouping = ProjectMembership.grouping(
-            projects: projects, trials: trials, pullRequests: pullRequests, index: index, includeArchived: includeArchived)
+            projects: projects, trials: trials, pullRequests: pullRequests, index: index, includeArchived: includeArchived,
+            sort: sort)
         groupingCache = grouping
         return grouping
     }

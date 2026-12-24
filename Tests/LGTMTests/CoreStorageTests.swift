@@ -47,7 +47,7 @@ struct SchemaTests {
     @Test func lowercasesPullRequestKeysKeepingTheNewestRow() throws {
         let db = try TestDatabase.make()
         try Self.rewindSnoozeBlockers(db)
-        try db.executeScript("ALTER TABLE quick_action_runs DROP COLUMN verification; PRAGMA user_version = 4")
+        try db.executeScript("ALTER TABLE quick_action_runs DROP COLUMN verification; ALTER TABLE trials DROP COLUMN priority; PRAGMA user_version = 4")
         for (key, snoozedAt) in [("O/R#1", 1.0), ("o/r#1", 2.0), ("Other/Repo#2", 1.0), ("Repo-Fix-Login", 1.0)] {
             try db.execute("INSERT INTO snoozes (item_key, snoozed_at, note) VALUES (?, ?, ?)", key, snoozedAt, key)
         }
@@ -66,7 +66,7 @@ struct SchemaTests {
     @Test func movesASnoozesBlockerIntoItsList() throws {
         let db = try TestDatabase.make()
         try Self.rewindSnoozeBlockers(db)
-        try db.executeScript("ALTER TABLE quick_action_runs DROP COLUMN verification; PRAGMA user_version = 6")
+        try db.executeScript("ALTER TABLE quick_action_runs DROP COLUMN verification; ALTER TABLE trials DROP COLUMN priority; PRAGMA user_version = 6")
         try db.execute(
             "INSERT INTO snoozes (item_key, snoozed_at, blocker_repo, blocker_number) VALUES (?, ?, ?, ?)", "o/r#1", 1.0, "O/Infra", 12)
         try db.execute("INSERT INTO snoozes (item_key, snoozed_at) VALUES (?, ?)", "o/r#2", 1.0)
@@ -129,7 +129,8 @@ struct TrialRecordTests {
         let trial = LocalTrial(
             id: "repo-b", repoPath: "/r", worktreePath: "/r/wt", branch: "b", baseRef: "origin/main", title: "T", body: "B\nody",
             sessionId: "s", draftPRNumber: 4, draftPRRepo: "o/r", reviewedHead: "abc", projectId: project.id,
-            createdAt: TestDatabase.date, reviewers: ["alice"], suggestedReviewers: [SuggestedReviewer(login: "bob", reason: "Owns it")])
+            createdAt: TestDatabase.date, reviewers: ["alice"], suggestedReviewers: [SuggestedReviewer(login: "bob", reason: "Owns it")],
+            priority: .high)
         try TrialRecords.save(trial, in: db)
         #expect(try TrialRecords.record("repo-b", in: db) == trial)
         try TrialRecords.delete("repo-b", in: db)

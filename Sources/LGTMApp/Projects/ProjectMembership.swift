@@ -22,7 +22,8 @@ enum ProjectMembership {
 
     /// Every trial and PR, grouped; PRs a trial mirrors are left out since the trial stands for them.
     static func grouping(
-        projects: [Project], trials: [LocalTrial], pullRequests: [RemotePR], index: SessionIndex, includeArchived: Bool
+        projects: [Project], trials: [LocalTrial], pullRequests: [RemotePR], index: SessionIndex, includeArchived: Bool,
+        sort: SidebarSort = .newest
     ) -> SidebarGrouping {
         var itemsByProject: [ProjectID: [ProjectItem]] = [:]
         var loose: [ProjectItem] = []
@@ -44,9 +45,12 @@ enum ProjectMembership {
             }
         }
         let groups = projects.filter { includeArchived || !$0.archived }
-            .map { ProjectGroup(project: $0, items: sidebarOrder(itemsByProject[$0.id] ?? [])) }
-            .sorted { ($0.lastActivity, $0.project.name) > ($1.lastActivity, $1.project.name) }
-        return SidebarGrouping(groups: groups, loose: sidebarOrder(loose))
+            .map { ProjectGroup(project: $0, items: sidebarOrder(itemsByProject[$0.id] ?? [], by: sort)) }
+            .sorted {
+                let (left, right) = sort == .priority ? ($0.priorityRank, $1.priorityRank) : (0, 0)
+                return left != right ? left < right : ($0.lastActivity, $0.project.name) > ($1.lastActivity, $1.project.name)
+            }
+        return SidebarGrouping(groups: groups, loose: sidebarOrder(loose, by: sort))
     }
 
     /// Newest first.
@@ -54,9 +58,15 @@ enum ProjectMembership {
         items.sorted { $0.date > $1.date }
     }
 
-    /// Newest first, with each stack's PRs kept together.
-    static func sidebarOrder(_ items: [ProjectItem]) -> [ProjectItem] {
-        keepingStacksTogether(sortedItems(items))
+    /// Newest first, or by priority and then newest, with each stack's PRs kept together.
+    static func sidebarOrder(_ items: [ProjectItem], by sort: SidebarSort = .newest) -> [ProjectItem] {
+        switch sort {
+        case .newest: keepingStacksTogether(sortedItems(items))
+        case .priority:
+            keepingStacksTogether(items.sorted {
+                $0.priorityRank != $1.priorityRank ? $0.priorityRank < $1.priorityRank : $0.date > $1.date
+            })
+        }
     }
 
     // MARK: - Suggestions

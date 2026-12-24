@@ -113,6 +113,19 @@ struct ToolTests {
         #expect(await run(["trial", "list", "--session", "other"]).output.replacingOccurrences(of: "\n", with: "") == "[]")
     }
 
+    @Test func setsEditsAndClearsAPriority() async throws {
+        let id = "myrepo-gcamp-fix"
+        #expect(try decodeTrial(await run(["trial", "register", "--title", "T", "--priority", "high"])).priority == .high)
+        #expect(try decodeTrial(await run(["trial", "register", "--title", "T2"])).priority == .high)
+        #expect(try decodeTrial(await run(["trial", "update", id, "--priority", "Critical"])).priority == .critical)
+        #expect(try decodeTrial(await run(["trial", "update", id, "--title", "T3"])).priority == .critical)
+        #expect(try decodeTrial(await run(["trial", "update", id, "--priority", "none"])).priority == nil)
+        #expect(try decodeTrial(await run(["trial", "register", "--json", "-"], stdin: #"{"priority": "low"}"#)).priority == .low)
+        let wrong = await run(["trial", "update", id, "--priority", "urgent"])
+        #expect(wrong.status == 2 && wrong.error?.contains("critical, high, medium, low") == true)
+        #expect(try TrialRecords.record(id, in: db)?.priority == .low)
+    }
+
     @Test func deletesATrial() async throws {
         _ = await run(["trial", "register", "--title", "T"])
         let deleted = try decodeTrial(await run(["trial", "delete", "myrepo-gcamp-fix"]))

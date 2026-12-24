@@ -56,6 +56,16 @@ struct ProjectTests {
         #expect(all.groups.map(\.id) == ["arch", "new", "old"])
     }
 
+    @Test func sortsItemsAndProjectsByPriorityThenNewest() {
+        var trials = [trial("low", age: 1), trial("plain"), trial("oldHigh", age: 9), trial("high", age: 5), trial("critical", age: 500)]
+        for (index, priority) in [TrialPriority.low, nil, .high, .high, .critical].enumerated() { trials[index].priority = priority }
+        let projects = [project("recent", trials: ["low"]), project("urgent", trials: ["critical"])]
+        let grouping = ProjectMembership.grouping(
+            projects: projects, trials: trials, pullRequests: [pr(1, age: -10)], index: SessionIndex(), includeArchived: false, sort: .priority)
+        #expect(grouping.groups.map(\.id) == ["urgent", "recent"])
+        #expect(grouping.loose.map(\.title) == ["Trial high", "Trial oldHigh", "PR 1", "Trial plain"])
+    }
+
     @Test func suggestsOnlySessionsThatMadeSeveralLooseItems() {
         var index = SessionIndex()
         index.creatorByPullRequest = ["o/r#1": "s1", "o/r#2": "s1", "o/r#3": "s2", "o/r#4": "s3", "o/r#5": "s3"]

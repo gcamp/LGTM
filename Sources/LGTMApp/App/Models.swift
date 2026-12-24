@@ -131,6 +131,24 @@ enum ProjectItem: Hashable, Identifiable {
         case .pullRequest(let pr): pr.updatedAt
         }
     }
+
+    /// Where it sorts by priority: PRs and trials without one come last.
+    var priorityRank: Int {
+        guard case .trial(let trial) = self, let priority = trial.priority else { return TrialPriority.allCases.count }
+        return priority.rank
+    }
+}
+
+/// How the sidebar orders its items and projects.
+enum SidebarSort: String, CaseIterable {
+    case newest, priority
+
+    var title: String {
+        switch self {
+        case .newest: "Newest"
+        case .priority: "Priority"
+        }
+    }
 }
 
 /// A project and the items it holds right now, for the sidebar and the project page.
@@ -140,6 +158,8 @@ struct ProjectGroup: Hashable, Identifiable {
     var id: ProjectID { project.id }
 
     var lastActivity: Date { items.map(\.date).max().map { max($0, project.createdAt) } ?? project.createdAt }
+    /// Its most urgent item's.
+    var priorityRank: Int { items.map(\.priorityRank).min() ?? TrialPriority.allCases.count }
 }
 
 /// The sidebar's layout: projects, most recently active first, then the items in none.

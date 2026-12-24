@@ -99,9 +99,10 @@ struct Tool {
         var session: String?
         var worktree: String?
         var branch: String?
+        var priority: String?
 
         private enum CodingKeys: String, CodingKey {
-            case title, body, base, draftPR, follows, suggestedReviewers, session, worktree, branch
+            case title, body, base, draftPR, follows, suggestedReviewers, session, worktree, branch, priority
         }
 
         init() {}
@@ -122,6 +123,7 @@ struct Tool {
             session = try container.decodeIfPresent(String.self, forKey: .session)
             worktree = try container.decodeIfPresent(String.self, forKey: .worktree)
             branch = try container.decodeIfPresent(String.self, forKey: .branch)
+            priority = try container.decodeIfPresent(String.self, forKey: .priority)
         }
     }
 
@@ -129,7 +131,7 @@ struct Tool {
         let command = "trial register"
         let arguments = try Arguments(
             args, command: command,
-            options: ["title", "body", "body-file", "base", "draft-pr", "follows", "session", "worktree", "branch", "json"],
+            options: ["title", "body", "body-file", "base", "draft-pr", "follows", "session", "worktree", "branch", "priority", "json"],
             lists: ["suggest"])
         try arguments.noOperands(command: command)
         var input = RegisterInput()
@@ -149,11 +151,12 @@ struct Tool {
         if base == nil { base = await checkout.defaultBase() }
         let draft = try (arguments.value("draft-pr") ?? input.draftPR).map(Self.draftPR)
         let suggested = try arguments.list("suggest").map { try $0.map(Self.suggestedReviewer) } ?? input.suggestedReviewers
+        let priority = try (arguments.value("priority") ?? input.priority).map(Self.priority)
         let registration = TrialRegistration(
             repoPath: checkout.repoPath, worktreePath: checkout.worktreePath, branch: branch ?? "", baseRef: base ?? "origin/main",
             title: arguments.value("title") ?? input.title, body: try body(arguments) ?? input.body,
             sessionId: arguments.value("session") ?? input.session ?? session, draftPRNumber: draft?.number,
-            draftPRRepo: draft?.repo, suggestedReviewers: suggested)
+            draftPRRepo: draft?.repo, suggestedReviewers: suggested, priority: priority)
         let follows = arguments.value("follows") ?? input.follows
         if let follows, PullRequestRef.parse(follows) == nil { throw UsageError("--follows takes owner/name#n, not \(follows)") }
         let db = try openDatabase()
@@ -167,16 +170,18 @@ struct Tool {
 
     private func updateTrial(_ args: [String]) throws -> String {
         let command = "trial update"
-        let arguments = try Arguments(args, command: command, options: ["title", "body", "body-file", "draft-pr"])
+        let arguments = try Arguments(args, command: command, options: ["title", "body", "body-file", "draft-pr", "priority"])
         let id = try arguments.operand("id", command: command)
         let title = arguments.value("title")
         let body = try body(arguments)
         let draft = try arguments.value("draft-pr").map(Self.draftPR)
-        guard title != nil || body != nil || draft != nil else {
-            throw UsageError("Nothing to update: pass --title, --body-file, --body or --draft-pr")
+        let priority: TrialPriority?? = try arguments.value("priority").map { $0 == "none" ? nil : try Self.priority($0) }
+        guard title != nil || body != nil || draft != nil || priority != nil else {
+            throw UsageError("Nothing to update: pass --title, --body-file, --body, --draft-pr or --priority")
         }
         return try Self.json(TrialRecords.update(
-            id, title: title, body: body, draftPRNumber: draft?.number, draftPRRepo: draft?.repo, in: openDatabase()))
+            id, title: title, body: body, draftPRNumber: draft?.number, draftPRRepo: draft?.repo, priority: priority,
+            in: openDatabase()))
     }
 
     /// Removes the record only; the app sees it go as it would a discard, logging it to History and waking snoozes on it.
@@ -498,6 +503,13 @@ struct Tool {
             throw UsageError("--draft-pr takes a PR number or owner/name#n, not \(text)")
         }
         return (ref.number, ref.repo)
+    }
+
+    static func priority(_ text: String) throws -> TrialPriority {
+        guard let priority = TrialPriority(rawValue: text.lowercased()) else {
+            throw UsageError("--priority takes \(TrialPriority.allCases.map(\.rawValue).joined(separator: ", ")), not \(text)")
+        }
+        return priority
     }
 
     /// "login: why", or a bare login.

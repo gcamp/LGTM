@@ -68,6 +68,7 @@ struct ReviewHeader {
         if let inboxItem {
             items.append(.init(text: inboxItem.reasonLabel))
         } else {
+            if let priority = store.trial(model.target)?.priority { items.append(.init(text: "\(priority.title) priority")) }
             if let age = age(of: context) { items.append(.init(text: age)) }
             items.append(store.snoozeHeaderItem(for: model.target))
         }

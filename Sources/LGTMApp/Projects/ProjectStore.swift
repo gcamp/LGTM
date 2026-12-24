@@ -168,6 +168,18 @@ final class ProjectStore {
         saveChanged(projects)
     }
 
+    /// Sets the trials' priority, or clears it when nil. Shown at once; the reload that follows confirms it.
+    func setPriority(_ priority: TrialPriority?, for ids: [TrialID]) {
+        for id in ids {
+            do {
+                let trial = try TrialRecords.update(id, priority: .some(priority), in: db)
+                if let index = store.localTrials.firstIndex(where: { $0.id == id }) { store.localTrials[index].priority = trial.priority }
+            } catch {
+                lastError = "Couldn't set the priority: \(error.userMessage)"
+            }
+        }
+    }
+
     /// Folds `source` into `target`, appending its notes under its own heading.
     func merge(_ source: ProjectID, into target: ProjectID) {
         guard let from = project(source), project(target) != nil, source != target else { return }

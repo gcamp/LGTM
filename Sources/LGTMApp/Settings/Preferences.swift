@@ -16,6 +16,7 @@ enum Preferences {
     static let badgesDockKey = "badgesDock"
     static let githubUserIdKey = "githubUserId"
     static let showsInboxKey = "showsInbox"
+    static let sidebarSortKey = "sidebarSort"
     /// A review's destination the user picked, by review key: "claude" or "github".
     static let reviewDestinationsKey = "reviewDestinations"
     /// Whether Claude may make changes for a review, by review key: "readOnly" or "edit".
@@ -46,6 +47,9 @@ enum Preferences {
     static var defaultBadgeInbox: BadgeInbox { bool(inboxInBadgeKey, default: true) ? .unread : .nothing }
     static var badgeRows: BadgeRows {
         UserDefaults.standard.string(forKey: badgeRowsKey).flatMap(BadgeRows.init(rawValue:)) ?? defaultBadgeRows
+    }
+    static var sidebarSort: SidebarSort {
+        UserDefaults.standard.string(forKey: sidebarSortKey).flatMap(SidebarSort.init(rawValue:)) ?? .newest
     }
     static var badgesDock: Bool { bool(badgesDockKey, default: defaultBadgesDock) }
     static var showsMenuBar: Bool { bool(showsMenuBarKey, default: defaultShowsMenuBar) }

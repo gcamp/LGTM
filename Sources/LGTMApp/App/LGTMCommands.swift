@@ -86,6 +86,9 @@ struct LGTMCommands: Commands {
             Button("Clear Filter") { filter = SidebarFilter() }
                 .disabled(!filter.isActive)
             Divider()
+            Picker("Sort By", selection: sortBinding) {
+                ForEach(SidebarSort.allCases, id: \.self) { Text($0.title).tag($0) }
+            }
             Toggle("Show Archived Projects", isOn: showsArchivedBinding)
             Button("Suggest Projects Again") { Task { await projects.resuggest() } }
                 .help("Brings back dismissed suggestions and looks again for sessions that made several PRs")
@@ -190,6 +193,8 @@ struct LGTMCommands: Commands {
         Button("Unsnooze") { if let snoozable { store.unsnooze([snoozable]) } }
             .keyboardShortcut("s", modifiers: [.command, .option, .shift])
             .disabled(snoozable.map { !store.isSnoozed($0) } ?? true)
+        let trial = window?.isPresenting == false ? model.flatMap { store.trial($0.target) } : nil
+        PriorityMenu(trials: trial.map { [$0] } ?? []).environment(projects)
         let mergePrompt = window?.isPresenting == false ? model.flatMap(store.mergePrompt) : nil
         Button("Merge…") { if let mergePrompt { store.mergePrompt = mergePrompt } }
             .keyboardShortcut("m", modifiers: [.command, .shift])
@@ -286,6 +291,10 @@ struct LGTMCommands: Commands {
 
     private var unreadBinding: Binding<Bool> {
         Binding(get: { filter.isUnread }, set: { filter = SidebarFilter(statuses: $0 ? [.unread] : []) })
+    }
+
+    private var sortBinding: Binding<SidebarSort> {
+        Binding(get: { store.sidebarSort }, set: { store.sidebarSort = $0 })
     }
 
     private var showsArchivedBinding: Binding<Bool> {

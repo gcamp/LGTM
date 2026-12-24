@@ -301,7 +301,8 @@ final class RemotePublisher {
             result = RemoteIndex.Item(
                 key: key, target: .trial(trial.id), title: trial.title,
                 subtitle: "\(URL(fileURLWithPath: trial.repoPath).lastPathComponent) · \(trial.branch)",
-                status: status(of: target, pullRequest: nil), needsAttention: rows.attention.contains(target),
+                status: [trial.priority?.title, status(of: target, pullRequest: nil)].compactMap(\.self).joined(separator: " · "),
+                needsAttention: rows.attention.contains(target),
                 isSnoozed: snooze != nil, snoozedUntil: snooze?.until, headSha: head(of: target, pullRequest: nil),
                 url: nil, updatedAt: trial.createdAt, document: documents[key], can: abilities(for: target))
         case .pullRequest(let pr):

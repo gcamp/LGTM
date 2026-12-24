@@ -5,7 +5,7 @@ enum Help {
 
         Usage:
           lgtm trial register      Register the current branch as a trial for review
-          lgtm trial update <id>   Change a trial's title, body or GitHub draft
+          lgtm trial update <id>   Change a trial's title, body, GitHub draft or priority
           lgtm trial list          List registered trials
           lgtm trial delete <id>   Remove a trial from LGTM, e.g. after deleting its branch
           lgtm trial snooze <id>   Hide a trial until PRs or another trial merge, or until a date
@@ -43,18 +43,22 @@ enum Help {
           --draft-pr <n|owner/name#n>  The GitHub draft this branch already has
           --follows <owner/name#n>   The PR this branch follows up, to join its project
           --suggest <login[: reason]>…  Reviewers to suggest, each with a one-line reason
+          --priority <level>         How much it matters: critical, high, medium or low
           --session <id>             The Claude Code session (default: $CLAUDE_CODE_SESSION_ID)
           --worktree <path>          The checkout to register (default: the current directory)
           --branch <name>            The branch (default: the one checked out)
           --json <path|->            The same fields as a JSON object (title, body, base, draftPR, follows,
-                                     suggestedReviewers [{login, reason}], session, worktree, branch); options win
+                                     suggestedReviewers [{login, reason}], session, worktree, branch, priority);
+                                     options win
         """
 
     static let trialUpdate = """
         Usage: lgtm trial update <id> [--title <title>] [--body-file <path|-> | --body <text>] [--draft-pr <n|owner/name#n>]
+                                      [--priority <level>]
 
-        Changes the trial's title, body or linked GitHub draft and prints it.
+        Changes the trial's title, body, linked GitHub draft or priority and prints it.
           --draft-pr <n|owner/name#n>  The GitHub draft this branch has, to link the trial to it
+          --priority <level>           critical, high, medium or low; none clears it
         """
 
     static let waits = """

@@ -177,7 +177,7 @@ struct SidebarFilterBar: View {
                 filterLabel
             }
             .buttonStyle(.plain)
-            .help("Filter by status")
+            .help("Filter by status, and sort")
             .popover(isPresented: $showsPopover, arrowEdge: .top) {
                 SidebarFilterPopover(filter: $filter, counts: counts)
             }
@@ -279,8 +279,9 @@ enum FilterPreset: Int, CaseIterable {
     }
 }
 
-/// The statuses as toggle chips with counts, grouped by whose move it is.
+/// The statuses as toggle chips with counts, grouped by whose move it is, then the sort.
 struct SidebarFilterPopover: View {
+    @Environment(AppStore.self) private var store
     @Binding var filter: SidebarFilter
     let counts: SidebarStatusCounts
 
@@ -311,6 +312,12 @@ struct SidebarFilterPopover: View {
                     }
                 }
             }
+            Divider()
+            @Bindable var store = store
+            Picker("Sort by", selection: $store.sidebarSort) {
+                ForEach(SidebarSort.allCases, id: \.self) { Text($0.title).tag($0) }
+            }
+            .pickerStyle(.segmented)
         }
         .padding(14)
         .frame(width: 330)

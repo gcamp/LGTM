@@ -21,13 +21,20 @@ done | grep -vx -e "$ME" -e '.*\[bot\]' | sort | uniq -c | sort -rn | head
 ```
 
    Give each a one-line reason naming what they own ("Wrote most of RealTime/DataSources this year"). Suggest nobody if nobody stands out.
-4. Register the branch from its worktree. Add `--base <ref>` when the PR wouldn't target origin's default branch, `--draft-pr <n>` when the branch already has a GitHub draft, and `--follows owner/name#n` when it follows up another PR:
+4. Register the branch from its worktree. Add `--base <ref>` when the PR wouldn't target origin's default branch, `--draft-pr <n>` when the branch already has a GitHub draft, `--follows owner/name#n` when it follows up another PR, and `--priority <level>` for how much it matters, which the user can sort by:
+
+   - `critical`: production is broken, losing data or exposed until it ships
+   - `high`: a bug users hit now, or other work waits on it
+   - `medium`: a normal fix or improvement
+   - `low`: cleanup, or an experiment that can wait
 
 ```bash
-lgtm trial register --title '…' --suggest 'login: reason' --body-file - <<'MD'
+lgtm trial register --title '…' --priority medium --suggest 'login: reason' --body-file - <<'MD'
 …
 MD
 ```
+
+   When the priority changes, or the user names one, set it with `lgtm trial update <id> --priority high` (`none` clears it). When registering a trial again, leave `--priority` out: the user may have changed it.
 
    It joins this session's project (or the followed PR's) by itself; `projectId` in its output says which.
 

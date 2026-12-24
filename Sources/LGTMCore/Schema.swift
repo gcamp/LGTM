@@ -3,7 +3,10 @@ import Foundation
 /// The database schema, versioned by `PRAGMA user_version`: migration N moves version N to N + 1.
 /// Forward-only, so never edit one that shipped; add the next.
 enum Schema {
-    static let migrations: [String] = [version1, version2, version3, version4, version5, version6, version7, version8, version9, version10, version11]
+    static let migrations: [String] = [version1, version2, version3, version4, version5, version6, version7, version8, version9, version10, version11, version12]
+
+    /// A trial's `TrialPriority`, NULL when nobody set one.
+    private static let version12 = "ALTER TABLE trials ADD COLUMN priority TEXT;"
 
     /// Phone actions the Mac has taken, so a replayed or retried one never runs twice, with the result it got.
     private static let version11 = """

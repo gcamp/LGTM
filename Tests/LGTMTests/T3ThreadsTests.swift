@@ -142,7 +142,7 @@ struct AgentAppStorageTests {
     @Test func runsRecordedBeforeT3StayClaudeAfterTheMigration() throws {
         let db = try TestDatabase.make()
         try SchemaTests.rewindSnoozeBlockers(db)
-        try db.executeScript("ALTER TABLE quick_action_runs DROP COLUMN agent_app; ALTER TABLE quick_action_runs DROP COLUMN verification; PRAGMA user_version = 3;")
+        try db.executeScript("ALTER TABLE quick_action_runs DROP COLUMN agent_app; ALTER TABLE quick_action_runs DROP COLUMN verification; ALTER TABLE trials DROP COLUMN priority; PRAGMA user_version = 3;")
         try db.execute(
             """
             INSERT INTO quick_action_runs (job_id, action, target, title, directory, started_at, phase)

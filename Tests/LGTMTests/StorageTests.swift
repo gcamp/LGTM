@@ -111,7 +111,7 @@ struct ChangeReloadTests {
                 try ReplyRecords.add(to: target.storageKey, comment: nil, body: body, in: db)
             }
         }
-        try db.executeScript("DROP TABLE reply_reads; PRAGMA user_version = 9")
+        try db.executeScript("DROP TABLE reply_reads; ALTER TABLE trials DROP COLUMN priority; PRAGMA user_version = 9")
         let store = ReplyStore(db: try Database(path: db.path))
         store.start()
         #expect(store.unreadCount(for: .trial("true")) == 0)

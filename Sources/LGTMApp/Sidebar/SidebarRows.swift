@@ -308,6 +308,7 @@ struct ItemRow: View {
                 .foregroundStyle(.secondary)
                 // Always this one line: the List doesn't re-measure a row whose own observed state grows it.
                 HStack(spacing: 8) {
+                    if case .trial(let trial) = item, let priority = trial.priority { PriorityLabel(priority: priority) }
                     if let run = quickActions.activeRun(for: item.target) {
                         RunningLabel(run: run)
                     } else if let snooze {

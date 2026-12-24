@@ -233,6 +233,8 @@ struct Sidebar: View {
         }
         if !reviews.isEmpty, reviews.count == items.count {
             SnoozeMenu(targets: reviews)
+            let trials = reviews.compactMap(store.trial)
+            if trials.count == reviews.count { PriorityMenu(trials: trials) }
             Divider()
         }
         if reviews.count == 1, let target = reviews.first {
@@ -395,9 +397,14 @@ extension AppStore {
         return listedPR(target)?.isDraft == true
     }
 
+    func trial(_ target: ReviewTarget) -> LocalTrial? {
+        guard case .trial(let id) = target else { return nil }
+        return localTrials.first { $0.id == id }
+    }
+
     /// The sidebar row for a review, wherever it is grouped.
     func sidebarItem(_ target: ReviewTarget) -> ProjectItem? {
-        if case .trial(let id) = target, let trial = localTrials.first(where: { $0.id == id }) { return .trial(trial) }
+        if let trial = trial(target) { return .trial(trial) }
         return listedPR(target).map(ProjectItem.pullRequest)
     }
 }
