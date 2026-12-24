@@ -38,8 +38,20 @@ lgtm trial snooze <id> --until-trial <other trial id> --note 'pins its shared wo
 ```
 5. If `projectId` is null, check for this session's other trials in no project: `lgtm trial list --session "$CLAUDE_CODE_SESSION_ID" --loose`. If there are others, or this session already opened other PRs, follow **Starting a project**.
 6. Tell the user in one line that the branch is ready for review in LGTM (and in which project, if any), as a markdown link to the `url` from `trial register`'s output (`http://127.0.0.1:47817/trial/<id>`), which opens the trial in LGTM. A project's `url` from `lgtm project create` or `join` opens its page the same way.
+7. Remove the branch's worktree once no agent, review pass or build still needs it, as **Removing the worktree** says. Don't wait for the user's review.
 
 A trial that's abandoned or superseded comes out of LGTM with `lgtm trial delete <id>`; it doesn't touch git, so delete the branch and worktree yourself if they should go too.
+
+## Removing the worktree
+
+The branch is what LGTM needs, not the folder: without it, LGTM shows the diff and publishes from the main clone. So a worktree goes as soon as its work is registered, or pushed for a GitHub PR:
+
+1. Run `git status --ignored` in it. Dependencies, build output and caches can go. Move bench data, logs or anything else that can't be regenerated out of it, or ask the user.
+2. From the main clone, run `git worktree remove <path>` and keep the branch. Use `--force` only when git refuses because of submodules, after checking that the tree is clean and every submodule commit is pushed.
+
+Leave a worktree that another session made or is using, or that another unfinished branch still needs. Leave the one this session runs in too, and tell the user it can go.
+
+To work on the branch again, run `git worktree add <path> <branch>` from the main clone.
 
 ## Starting a project
 
@@ -62,6 +74,7 @@ Whenever you work in a project (you joined one above, or a "Review from LGTM" me
 
 A message starting with "Review from LGTM" is the user's own review, sent from their LGTM app straight into this session (it shows up as a message from another session), pasted by them, or the first message of a background session LGTM started for the branch. Each line comment is `[c1] path:line`, the quoted diff lines, then the comment; a follow-up quotes the earlier comment it replies to.
 
+- If the branch's worktree is gone, add it back first, and remove it again when you're done (**Removing the worktree**).
 - Address every comment with **new commits** on the same branch. Never amend, rebase, squash or force-push.
 - For a local trial, don't push. If the change warrants it, update its title or body with `lgtm trial update <id> --title '…' --body-file -`; `--draft-pr <n>` links it to a GitHub draft the branch gained since.
 - For a GitHub PR, push the new commits with a plain `git push` and update the title/body with `gh pr edit` if warranted.
