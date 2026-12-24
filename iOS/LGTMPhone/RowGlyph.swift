@@ -7,6 +7,29 @@ struct Glyph {
     let color: Color
 }
 
+extension Glyph {
+    /// Match the Mac filter's symbols, including its softer green in dark mode.
+    init(status: SidebarStatus, scheme: ColorScheme) {
+        let green: Color = scheme == .dark ? Color(red: 0x3f / 255, green: 0xb9 / 255, blue: 0x50 / 255) : .green
+        switch status {
+        case .unread: self.init(symbol: "bell.fill", color: .accentColor)
+        case .notReviewed: self.init(symbol: "circle.dashed", color: .secondary)
+        case .waitingOnClaude: self.init(symbol: "hourglass", color: .blue)
+        case .claudeReplied: self.init(symbol: "text.bubble", color: green)
+        case .newCommits: self.init(symbol: "arrow.triangle.branch", color: green)
+        case .quickActionRunning: self.init(symbol: "gearshape.2", color: .blue)
+        case .draft: self.init(symbol: "pencil.circle", color: .secondary)
+        case .ciFailing: self.init(symbol: "xmark.circle.fill", color: .red)
+        case .changesRequested: self.init(symbol: "exclamationmark.bubble.fill", color: .orange)
+        case .handled: self.init(symbol: "checkmark.circle", color: .secondary)
+        case .awaitingReview: self.init(symbol: "clock", color: .secondary)
+        case .myTurn: self.init(symbol: "hand.raised.fill", color: .purple)
+        case .readyToMerge: self.init(symbol: "checkmark.circle.fill", color: green)
+        case .snoozed: self.init(symbol: "moon.zzz", color: .indigo)
+        }
+    }
+}
+
 /// A row's glyph in a filled rounded square, with the unread dot on its corner.
 struct RowGlyph: View {
     let glyph: Glyph

@@ -232,10 +232,12 @@ struct ReviewRow: View {
     let item: RemoteIndex.Item
 
     private var detail: Text {
-        guard let status = item.status else { return Text(item.subtitle) }
+        // The Mac includes the priority name at the start of a trial's status.
+        // Keep it and the bars ahead of branch names that can take both lines.
         if let priority = item.priority {
-            return Text("\(item.subtitle) · \(priority.bars) \(status)")
+            return Text("\(priority.bars) \(item.status ?? priority.title) · \(item.subtitle)")
         }
+        guard let status = item.status else { return Text(item.subtitle) }
         return Text("\(item.subtitle) · \(status)")
     }
 

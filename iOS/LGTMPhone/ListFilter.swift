@@ -77,6 +77,7 @@ struct ListFilterBar: View {
 }
 
 private struct FilterSheet: View {
+    @Environment(\.colorScheme) private var scheme
     @Environment(\.dismiss) private var dismiss
     @Binding var filter: SidebarFilter
     @Binding var sort: SidebarSort
@@ -99,7 +100,9 @@ private struct FilterSheet: View {
                 ForEach(SidebarStatus.clusters, id: \.title) { cluster in
                     Section(cluster.title) {
                         ForEach(cluster.statuses, id: \.self) { status in
-                            choice(status.title, count: index.count(matching: [status]), value: status, selection: $filter.statuses)
+                            let glyph = Glyph(status: status, scheme: scheme)
+                            choice(status.title, icon: Image(systemName: glyph.symbol), color: glyph.color,
+                                   count: index.count(matching: [status]), value: status, selection: $filter.statuses)
                         }
                     }
                 }
@@ -118,14 +121,14 @@ private struct FilterSheet: View {
     }
 
     private func choice<Value: Hashable>(
-        _ title: String, icon: Image? = nil, count: Int, value: Value, selection: Binding<Set<Value>>
+        _ title: String, icon: Image, color: Color = .secondary, count: Int, value: Value, selection: Binding<Set<Value>>
     ) -> some View {
         let selected = selection.wrappedValue.contains(value)
         return Button {
             if selected { selection.wrappedValue.remove(value) } else { selection.wrappedValue.insert(value) }
         } label: {
             HStack {
-                if let icon { icon.foregroundStyle(.secondary).accessibilityHidden(true) }
+                icon.foregroundStyle(color).frame(width: 24).accessibilityHidden(true)
                 Text(title).foregroundStyle(.primary)
                 Spacer()
                 Text("\(count)").monospacedDigit().foregroundStyle(.secondary)
