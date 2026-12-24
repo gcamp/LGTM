@@ -24,6 +24,11 @@ enum TestDatabase {
 }
 
 struct SchemaTests {
+    @Test func testsStayOutOfTheRealDatabase() {
+        #expect(!LGTMPaths.database.path.hasPrefix(URL.applicationSupportDirectory.path))
+        #expect(!Database.shared.path.hasPrefix(URL.applicationSupportDirectory.path))
+    }
+
     @Test func createsEveryTableAtTheLatestVersion() throws {
         let db = try TestDatabase.make()
         #expect(try db.userVersion == Schema.migrations.count)
