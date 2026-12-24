@@ -44,7 +44,6 @@ struct Sidebar: View {
         let unreadInbox = showsInbox ? searchedInbox.count { $0.unread || replies.contains($0.id) } : 0
         let keepVisible = Set(kept.compactMap(Self.inboxId)).union(replies)
         let inboxList = filter.inbox(searchedInbox, selected: keepVisible)
-        let matchingSelection = filter.matching(selection, statuses: statuses, notified: notified, inbox: store.inboxList, replies: replies)
         List(selection: $selection) {
             // Headers are plain rows: a Section header gets macOS's own hover chevron beside ours.
             if showsInbox && !inboxList.isEmpty {
@@ -135,7 +134,8 @@ struct Sidebar: View {
         .safeAreaBar(edge: .bottom, spacing: 0) {
             VStack(spacing: 0) {
                 StatusErrors()
-                SidebarFilterBar(filter: $filter, counts: SidebarStatusCounts(statuses.values, unreadInbox: unreadInbox))
+                SidebarFilterBar(filter: $filter, counts: SidebarStatusCounts(
+                    statuses.values, priorities: full.items.compactMap(\.priority), unreadInbox: unreadInbox))
             }
         }
         .onChange(of: layout.reviewOrder(selection: kept), initial: true) { _, order in hub.sidebarOrder = order }
@@ -145,7 +145,11 @@ struct Sidebar: View {
             for case .review(let target) in old.union(new) { store.markSnoozeSeen(target) }
         }
         // A new filter deselects what it hides; a row that stops matching while selected stays until you leave it.
-        .onChange(of: filter) { selection = matchingSelection }
+        .onChange(of: filter) {
+            let priorities = Dictionary(full.items.compactMap { item in item.priority.map { (item.target, $0) } }) { first, _ in first }
+            selection = filter.matching(
+                selection, statuses: statuses, priorities: priorities, notified: notified, inbox: store.inboxList, replies: replies)
+        }
         .alert("Rename Project", isPresented: renamingBinding, presenting: renaming) { project in
             TextField("Name", text: $newName)
             Button("Rename") { projects.rename(project.id, to: newName) }

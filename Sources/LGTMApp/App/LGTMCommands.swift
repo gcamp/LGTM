@@ -282,15 +282,15 @@ struct LGTMCommands: Commands {
     }
 
     private var needsMeNowBinding: Binding<Bool> {
-        Binding(get: { filter.isNeedsMeNow }, set: { filter = SidebarFilter(statuses: $0 ? SidebarStatus.needsMeNow : []) })
+        Binding(get: { filter.isNeedsMeNow }, set: { filter.statuses = $0 ? SidebarStatus.needsMeNow : [] })
     }
 
     private var needsMeBinding: Binding<Bool> {
-        Binding(get: { filter.isNeedsMe }, set: { filter = SidebarFilter(statuses: $0 ? SidebarStatus.needsMe : []) })
+        Binding(get: { filter.isNeedsMe }, set: { filter.statuses = $0 ? SidebarStatus.needsMe : [] })
     }
 
     private var unreadBinding: Binding<Bool> {
-        Binding(get: { filter.isUnread }, set: { filter = SidebarFilter(statuses: $0 ? [.unread] : []) })
+        Binding(get: { filter.isUnread }, set: { filter.statuses = $0 ? [.unread] : [] })
     }
 
     private var sortBinding: Binding<SidebarSort> {

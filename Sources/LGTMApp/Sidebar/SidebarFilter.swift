@@ -37,48 +37,62 @@ extension SidebarStatus {
     }
 }
 
-/// The sidebar's status filter, OR-combined; empty shows everything. Stored in @AppStorage as comma-separated names,
-/// or a Needs Me preset's name so it keeps up as statuses join it.
+/// The sidebar's filter: any of the statuses and any of the priorities, where an empty set shows everything. Stored in
+/// @AppStorage as comma-separated names, or a Needs Me preset's name so it keeps up as statuses join it.
 struct SidebarFilter: RawRepresentable, Equatable {
     static let storageKey = "sidebarFilter"
     private static let needsMeRawValue = "needsMe"
     private static let needsMeNowRawValue = "needsMeNow"
+    private static let priorityPrefix = "priority:"
     var statuses: Set<SidebarStatus> = []
+    var priorities: Set<TrialPriority> = []
 
-    init(statuses: Set<SidebarStatus> = []) {
+    init(statuses: Set<SidebarStatus> = [], priorities: Set<TrialPriority> = []) {
         self.statuses = statuses
+        self.priorities = priorities
     }
 
     init(rawValue: String) {
-        statuses = Set(rawValue.split(separator: ",").compactMap { SidebarStatus(rawValue: String($0)) })
+        let names = rawValue.split(separator: ",").map(String.init)
+        statuses = Set(names.compactMap(SidebarStatus.init(rawValue:)))
+        priorities = Set(names.filter { $0.hasPrefix(Self.priorityPrefix) }
+            .compactMap { TrialPriority(rawValue: String($0.dropFirst(Self.priorityPrefix.count))) })
         // The preset was stored as its statuses before My Turn and Claude Replied joined it.
-        if rawValue == Self.needsMeRawValue || statuses == SidebarStatus.needsMe.subtracting([.myTurn, .claudeReplied]) {
+        if names.contains(Self.needsMeRawValue) || statuses == SidebarStatus.needsMe.subtracting([.myTurn, .claudeReplied]) {
             statuses = SidebarStatus.needsMe
-        } else if rawValue == Self.needsMeNowRawValue {
+        } else if names.contains(Self.needsMeNowRawValue) {
             statuses = SidebarStatus.needsMeNow
         }
     }
 
     var rawValue: String {
-        if isNeedsMe { return Self.needsMeRawValue }
-        if isNeedsMeNow { return Self.needsMeNowRawValue }
-        return SidebarStatus.allCases.filter(statuses.contains).map(\.rawValue).joined(separator: ",")
+        let names = isNeedsMe ? [Self.needsMeRawValue] : isNeedsMeNow ? [Self.needsMeNowRawValue] : chosenStatuses.map(\.rawValue)
+        return (names + chosenPriorities.map { Self.priorityPrefix + $0.rawValue }).joined(separator: ",")
     }
 
-    var isActive: Bool { !statuses.isEmpty }
+    var chosenStatuses: [SidebarStatus] { SidebarStatus.allCases.filter(statuses.contains) }
+    var chosenPriorities: [TrialPriority] { TrialPriority.allCases.filter(priorities.contains) }
+
+    var isActive: Bool { !statuses.isEmpty || !priorities.isEmpty }
     var isNeedsMe: Bool { statuses == SidebarStatus.needsMe }
     var isNeedsMeNow: Bool { statuses == SidebarStatus.needsMeNow }
     var isUnread: Bool { statuses == [.unread] }
 
     var summary: String {
+        ([statusSummary] + chosenPriorities.map(\.title)).filter { !$0.isEmpty }.joined(separator: ", ")
+    }
+
+    private var statusSummary: String {
         if isNeedsMe { return "Needs Me" }
         if isNeedsMeNow { return "Needs Me Now" }
-        let titles = SidebarStatus.allCases.filter(statuses.contains).map(\.title)
+        let titles = chosenStatuses.map(\.title)
         return titles.count <= 2 ? titles.joined(separator: ", ") : "\(titles.count) statuses"
     }
 
-    func matches(_ statuses: Set<SidebarStatus>) -> Bool {
-        !isActive || !self.statuses.isDisjoint(with: statuses)
+    /// Items without a priority, PRs among them, match no chosen one.
+    func matches(_ statuses: Set<SidebarStatus>, priority: TrialPriority? = nil) -> Bool {
+        (self.statuses.isEmpty || !self.statuses.isDisjoint(with: statuses))
+            && (priorities.isEmpty || priority.map(priorities.contains) ?? false)
     }
 
     /// The inbox threads it leaves: only Unread narrows the inbox, to unread threads and the `selected` ones.
@@ -89,13 +103,14 @@ struct SidebarFilter: RawRepresentable, Equatable {
 
     /// The selected rows it shows on their own merits rather than for being selected.
     func matching(
-        _ selection: Set<SidebarSelection>, statuses: [ReviewTarget: Set<SidebarStatus>], notified: Set<ReviewTarget>,
-        inbox items: [InboxItem], replies: Set<InboxItem.ID> = []
+        _ selection: Set<SidebarSelection>, statuses: [ReviewTarget: Set<SidebarStatus>],
+        priorities: [ReviewTarget: TrialPriority] = [:], notified: Set<ReviewTarget>, inbox items: [InboxItem],
+        replies: Set<InboxItem.ID> = []
     ) -> Set<SidebarSelection> {
         let inboxIds = Set(inbox(items, selected: replies).map(\.id))
         return selection.filter { selected in
             switch selected {
-            case .review(let target): notified.contains(target) || matches(statuses[target] ?? [])
+            case .review(let target): notified.contains(target) || matches(statuses[target] ?? [], priority: priorities[target])
             case .inbox(let id): inboxIds.contains(id)
             case .project: !isActive
             }
@@ -121,17 +136,20 @@ struct SidebarFilter: RawRepresentable, Equatable {
         _ item: ProjectItem, statuses: [ReviewTarget: Set<SidebarStatus>], selection: Set<SidebarSelection>,
         notified: Set<ReviewTarget>
     ) -> Bool {
-        selection.contains(.review(item.target)) || notified.contains(item.target) || matches(statuses[item.target] ?? [])
+        selection.contains(.review(item.target)) || notified.contains(item.target)
+            || matches(statuses[item.target] ?? [], priority: item.priority)
     }
 }
 
-/// How many sidebar items carry each status, for the filter menu.
+/// How many sidebar items carry each status and priority, for the filter menu.
 struct SidebarStatusCounts: Equatable {
     var byStatus: [SidebarStatus: Int] = [:]
+    var byPriority: [TrialPriority: Int] = [:]
     var needsMe = 0
 
     /// `unreadInbox` adds the inbox's unread threads to the rows' Unread count.
-    init(_ statuses: some Collection<Set<SidebarStatus>>, unreadInbox: Int = 0) {
+    init(_ statuses: some Collection<Set<SidebarStatus>>, priorities: [TrialPriority] = [], unreadInbox: Int = 0) {
+        for priority in priorities { byPriority[priority, default: 0] += 1 }
         for set in statuses {
             for status in set { byStatus[status, default: 0] += 1 }
             if !set.isDisjoint(with: SidebarStatus.needsMe) { needsMe += 1 }
@@ -147,7 +165,7 @@ extension ReviewHub {
         unread: Set<ReviewTarget> = []
     ) -> [ReviewTarget: Set<SidebarStatus>] {
         var result: [ReviewTarget: Set<SidebarStatus>] = [:]
-        for item in sidebar.groups.flatMap(\.items) + sidebar.loose {
+        for item in sidebar.items {
             result[item.target] = SidebarStatus.of(
                 item, review: status(for: item.target), quickActionRunning: quickActions.activeRun(for: item.target) != nil,
                 snoozed: snoozed.contains(item.target), unread: unread.contains(item.target) || hasUnreadReplies(item.target))
@@ -157,7 +175,7 @@ extension ReviewHub {
 }
 
 /// The bottom of the sidebar, a glass capsule the rows scroll under: a `FilterPreset`, and a button whose popover
-/// picks statuses, which shows their icons.
+/// picks statuses and priorities, which shows their icons.
 struct SidebarFilterBar: View {
     @Binding var filter: SidebarFilter
     let counts: SidebarStatusCounts
@@ -177,7 +195,7 @@ struct SidebarFilterBar: View {
                 filterLabel
             }
             .buttonStyle(.plain)
-            .help("Filter by status, and sort")
+            .help("Filter by status or priority, and sort")
             .popover(isPresented: $showsPopover, arrowEdge: .top) {
                 SidebarFilterPopover(filter: $filter, counts: counts)
             }
@@ -193,9 +211,9 @@ struct SidebarFilterBar: View {
     private func presets(padding: CGFloat) -> some View {
         HStack(spacing: 2) {
             ForEach(FilterPreset.allCases, id: \.self) { preset in
-                let selected = filter == preset.filter
+                let selected = preset.isSelected(in: filter)
                 Button {
-                    filter = preset.filter
+                    preset.apply(to: &filter)
                 } label: {
                     Text(preset.title)
                         .font(.callout.weight(.medium))
@@ -214,18 +232,19 @@ struct SidebarFilterBar: View {
         .fixedSize()
     }
 
-    private var isCustom: Bool { filter.isActive && !FilterPreset.allCases.contains { $0.filter == filter } }
+    /// What no preset button shows as picked: priorities, and statuses unless they are a preset's.
+    private var custom: [FilterChoice] {
+        let isPreset = FilterPreset.allCases.contains { $0.filter.statuses == filter.statuses }
+        return (isPreset ? [] : filter.chosenStatuses.map(FilterChoice.status)) + filter.chosenPriorities.map(FilterChoice.priority)
+    }
 
-    /// The filter icon, or with a custom set the chosen statuses' icons in a tinted capsule.
+    /// The filter icon, or with a custom set the chosen statuses' and priorities' icons in a tinted capsule.
     @ViewBuilder private var filterLabel: some View {
-        if isCustom {
-            let chosen = SidebarStatus.allCases.filter(filter.statuses.contains)
+        let chosen = custom
+        if !chosen.isEmpty {
             let shown = chosen.count > 3 ? 2 : chosen.count
             HStack(spacing: 3) {
-                ForEach(chosen.prefix(shown), id: \.self) { status in
-                    let glyph = Glyph(status: status)
-                    Image(systemName: glyph.symbol).foregroundStyle(glyph.color)
-                }
+                ForEach(chosen.prefix(shown), id: \.self) { FilterChoiceIcon(choice: $0) }
                 if chosen.count > shown {
                     Text("+\(chosen.count - shown)")
                         .font(.caption.weight(.medium).monospacedDigit())
@@ -244,6 +263,33 @@ struct SidebarFilterBar: View {
                 .font(.title3)
                 .foregroundStyle(.secondary)
                 .contentShape(.rect)
+        }
+    }
+}
+
+/// One chip of the filter popover.
+private enum FilterChoice: Hashable {
+    case status(SidebarStatus)
+    case priority(TrialPriority)
+
+    var title: String {
+        switch self {
+        case .status(let status): status.title
+        case .priority(let priority): priority.title
+        }
+    }
+}
+
+private struct FilterChoiceIcon: View {
+    let choice: FilterChoice
+
+    var body: some View {
+        switch choice {
+        case .status(let status):
+            let glyph = Glyph(status: status)
+            Image(systemName: glyph.symbol).foregroundStyle(glyph.color)
+        case .priority(let priority):
+            PriorityBars(priority: priority)
         }
     }
 }
@@ -277,9 +323,18 @@ enum FilterPreset: Int, CaseIterable {
         case .unread: SidebarFilter(statuses: [.unread])
         }
     }
+
+    func isSelected(in filter: SidebarFilter) -> Bool {
+        self == .all ? !filter.isActive : filter.statuses == self.filter.statuses
+    }
+
+    /// Keeps the chosen priorities, except for All, which shows everything.
+    func apply(to filter: inout SidebarFilter) {
+        if self == .all { filter = self.filter } else { filter.statuses = self.filter.statuses }
+    }
 }
 
-/// The statuses as toggle chips with counts, grouped by whose move it is, then the sort.
+/// The statuses as toggle chips with counts, grouped by whose move it is, then the priorities and the sort.
 struct SidebarFilterPopover: View {
     @Environment(AppStore.self) private var store
     @Binding var filter: SidebarFilter
@@ -294,22 +349,22 @@ struct SidebarFilterPopover: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             HStack {
-                Text("Filter by Status").font(.headline)
+                Text("Filter").font(.headline)
                 Spacer()
                 Button("Clear") { filter = SidebarFilter() }
                     .controlSize(.small)
                     .disabled(!filter.isActive)
             }
             ForEach(Self.clusters, id: \.title) { cluster in
-                VStack(alignment: .leading, spacing: 6) {
-                    Text(cluster.title)
-                        .font(.caption.weight(.semibold))
-                        .foregroundStyle(.secondary)
-                    FlowLayout(spacing: 6) {
-                        ForEach(cluster.statuses, id: \.self) { status in
-                            StatusChip(status: status, count: counts.byStatus[status] ?? 0, isOn: binding(for: status))
-                        }
+                chips(cluster.title) {
+                    ForEach(cluster.statuses, id: \.self) { status in
+                        FilterChip(choice: .status(status), count: counts.byStatus[status] ?? 0, isOn: binding(for: status))
                     }
+                }
+            }
+            chips("Priority") {
+                ForEach(TrialPriority.allCases, id: \.self) { priority in
+                    FilterChip(choice: .priority(priority), count: counts.byPriority[priority] ?? 0, isOn: binding(for: priority))
                 }
             }
             Divider()
@@ -323,6 +378,21 @@ struct SidebarFilterPopover: View {
         .frame(width: 330)
     }
 
+    private func chips(_ title: String, @ViewBuilder _ chips: () -> some View) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text(title)
+                .font(.caption.weight(.semibold))
+                .foregroundStyle(.secondary)
+            FlowLayout(spacing: 6) { chips() }
+        }
+    }
+
+    private func binding(for priority: TrialPriority) -> Binding<Bool> {
+        Binding(get: { filter.priorities.contains(priority) }, set: { isOn in
+            if isOn { filter.priorities.insert(priority) } else { filter.priorities.remove(priority) }
+        })
+    }
+
     private func binding(for status: SidebarStatus) -> Binding<Bool> {
         Binding(get: { filter.statuses.contains(status) }, set: { isOn in
             if isOn { filter.statuses.insert(status) } else { filter.statuses.remove(status) }
@@ -330,21 +400,20 @@ struct SidebarFilterPopover: View {
     }
 }
 
-/// A status token: its row glyph, title and count; tinted when on.
-private struct StatusChip: View {
-    let status: SidebarStatus
+/// A status or priority token: its row glyph, title and count; tinted when on.
+private struct FilterChip: View {
+    let choice: FilterChoice
     let count: Int
     @Binding var isOn: Bool
     @State private var isHovered = false
 
     var body: some View {
-        let glyph = Glyph(status: status)
         Button {
             isOn.toggle()
         } label: {
             HStack(spacing: 5) {
-                Image(systemName: glyph.symbol).foregroundStyle(glyph.color)
-                Text(status.title)
+                FilterChoiceIcon(choice: choice)
+                Text(choice.title)
                 Text("\(count)")
                     .monospacedDigit()
                     .foregroundStyle(.secondary)

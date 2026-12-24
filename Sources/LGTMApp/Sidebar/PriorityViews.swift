@@ -1,13 +1,14 @@
 import SwiftUI
 
-extension TrialPriority {
-    var color: Color {
-        switch self {
-        case .critical: .red
-        case .high: .orange
-        case .medium: .blue
-        case .low: .secondary
-        }
+/// How urgent a priority is as bars, one for low up to four for critical. Gray, to leave color to the statuses.
+struct PriorityBars: View {
+    let priority: TrialPriority
+
+    var body: some View {
+        // Just under the last lit bar's share, so rounding never lights the next one.
+        let lit = Double(TrialPriority.allCases.count - priority.rank) - 0.5
+        Image(systemName: "cellularbars", variableValue: lit / Double(TrialPriority.allCases.count))
+            .foregroundStyle(.status(.secondary))
     }
 }
 
@@ -17,11 +18,10 @@ struct PriorityLabel: View {
 
     var body: some View {
         HStack(spacing: 3) {
-            Image(systemName: "flag.fill").imageScale(.small)
-            Text(priority.title).fontWeight(.medium)
+            PriorityBars(priority: priority)
+            Text(priority.title).foregroundStyle(.secondary)
         }
         .fixedSize()
-        .foregroundStyle(.status(priority.color))
         .help("\(priority.title) priority")
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("\(priority.title) priority")

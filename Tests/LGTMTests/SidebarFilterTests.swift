@@ -105,6 +105,40 @@ struct SidebarFilterTests {
         #expect(SidebarFilter().matching(selection, statuses: statuses, notified: [], inbox: items) == selection)
     }
 
+    @Test func prioritiesNarrowTheStatusesAndStoreBesideThem() {
+        let critical = ProjectItem.trial(trial("a", .critical))
+        let low = ProjectItem.trial(trial("b", .low))
+        let unset = ProjectItem.trial(trial("c", nil))
+        let failing = ProjectItem.pullRequest(pr(.ciFailing))
+        let sidebar = SidebarGrouping(groups: [group("a", [critical, low]), group("b", [unset])], loose: [failing])
+        let statuses: [ReviewTarget: Set<SidebarStatus>] = [
+            critical.target: [.waitingOnClaude], low.target: [.notReviewed], unset.target: [.notReviewed], failing.target: [.ciFailing],
+        ]
+        let urgent = SidebarFilter(priorities: [.critical, .high])
+        #expect(urgent.isActive && urgent.apply(to: sidebar, statuses: statuses, keeping: []).items == [critical])
+        #expect(urgent.apply(to: sidebar, statuses: statuses, keeping: [], notified: [failing.target]).items == [critical, failing])
+        let both = SidebarFilter(statuses: SidebarStatus.needsMe, priorities: [.critical, .low])
+        #expect(both.apply(to: sidebar, statuses: statuses, keeping: []).items == [low])
+        #expect(both.matching(
+            [.review(critical.target), .review(low.target)], statuses: statuses,
+            priorities: [critical.target: .critical, low.target: .low], notified: [], inbox: []) == [.review(low.target)])
+        #expect(both.rawValue == "needsMe,priority:critical,priority:low" && SidebarFilter(rawValue: both.rawValue) == both)
+        #expect(SidebarFilter(rawValue: urgent.rawValue) == urgent && both.summary == "Needs Me, Critical, Low")
+        // The waiting one stays folded: no status was picked.
+        let layout = SidebarLayout(
+            sidebar, statuses: statuses, needsUser: [], filter: urgent, selection: [], collapsed: [], expandedTails: [])
+        #expect(layout.groups[0].tail.waiting == [critical] && layout.loose == nil)
+    }
+
+    @Test func presetsKeepThePrioritiesButAllClearsThem() {
+        var filter = SidebarFilter(priorities: [.high])
+        #expect(!FilterPreset.all.isSelected(in: filter))
+        FilterPreset.needsMe.apply(to: &filter)
+        #expect(filter == SidebarFilter(statuses: SidebarStatus.needsMe, priorities: [.high]) && FilterPreset.needsMe.isSelected(in: filter))
+        FilterPreset.all.apply(to: &filter)
+        #expect(!filter.isActive && FilterPreset.all.isSelected(in: filter))
+    }
+
     @Test func onlyUnreadNarrowsTheInbox() {
         let items = [thread("1", unread: true), thread("2", unread: false), thread("3", unread: false)]
         #expect(SidebarFilter(statuses: [.unread]).inbox(items, selected: ["3"]).map(\.id) == ["1", "3"])
@@ -215,6 +249,12 @@ struct SidebarFilterTests {
         SidebarLayout(
             sidebar, statuses: statuses, needsUser: [], filter: filter, selection: selection, collapsed: ["b"], expandedTails: expanded
         ).reviewOrder(selection: selection)
+    }
+
+    private func trial(_ id: String, _ priority: TrialPriority?) -> LocalTrial {
+        LocalTrial(
+            id: id, repoPath: "/r", worktreePath: "/r", branch: id, baseRef: "origin/main", title: id, body: "", createdAt: .now,
+            priority: priority)
     }
 
     private func pr(_ section: PRSection, number: Int = 1) -> RemotePR {

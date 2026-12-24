@@ -132,11 +132,14 @@ enum ProjectItem: Hashable, Identifiable {
         }
     }
 
-    /// Where it sorts by priority: PRs and trials without one come last.
-    var priorityRank: Int {
-        guard case .trial(let trial) = self, let priority = trial.priority else { return TrialPriority.allCases.count }
-        return priority.rank
+    /// A trial's priority; PRs have none.
+    var priority: TrialPriority? {
+        guard case .trial(let trial) = self else { return nil }
+        return trial.priority
     }
+
+    /// Where it sorts by priority: PRs and trials without one come last.
+    var priorityRank: Int { priority?.rank ?? TrialPriority.allCases.count }
 }
 
 /// How the sidebar orders its items and projects.
@@ -166,6 +169,9 @@ struct ProjectGroup: Hashable, Identifiable {
 struct SidebarGrouping: Hashable {
     var groups: [ProjectGroup] = []
     var loose: [ProjectItem] = []
+
+    /// Every item, top to bottom.
+    var items: [ProjectItem] { groups.flatMap(\.items) + loose }
 }
 
 /// Items one session made that are in no project, offered as a project the user can accept or dismiss.
