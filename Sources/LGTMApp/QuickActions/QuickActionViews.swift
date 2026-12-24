@@ -149,6 +149,7 @@ struct QuickActionWindow: View {
                 .keyboardShortcut(.cancelAction)
             Button("Start Claude") { start() }
                 .keyboardShortcut(.defaultAction)
+                .commandReturn { start() }
                 .disabled(!canStart)
         }
     }

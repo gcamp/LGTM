@@ -494,12 +494,7 @@ struct MergeSheet: View {
                 Button("Merge", action: merge)
                     .buttonStyle(.borderedProminent)
                     .keyboardShortcut(model.canMerge ? .defaultAction : nil)
-                    .background {
-                        Button("", action: merge)
-                            .keyboardShortcut(.return, modifiers: .command)
-                            .opacity(0)
-                            .accessibilityHidden(true)
-                    }
+                    .commandReturn(perform: merge)
                     .disabled(!model.canMerge || model.isConfirming)
             }
         }

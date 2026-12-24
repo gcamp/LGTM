@@ -100,6 +100,7 @@ struct SmartPublishWindow: View {
                     .disabled(isRunning)
                 Button(rows.contains { !$0.isPublished } ? "Publish" : "Link") { start() }
                     .keyboardShortcut(.defaultAction)
+                    .commandReturn { start() }
                     .disabled(!canStart)
             }
         }
