@@ -89,24 +89,40 @@ final class RemotePublisher {
 
     // MARK: - Which reviews
 
-    /// The sidebar's unsnoozed reviews, those needing the user first, then the unread inbox's PRs, capped.
+    /// The inbox's PRs, unread first, then unsnoozed rows: unread ones, then by priority, archived ones last. Capped.
     func targetsToPublish() -> [ReviewTarget] {
-        let attention = Set(store.attentionTargets)
-        let sidebar = store.sidebar.items.map(\.target).filter { !store.isSnoozed($0) }
-        let inbox = store.unreadInbox.compactMap { InboxSubject($0).reviewTarget }
+        let sidebar = store.allProjects
+        let folding = phoneInbox(sidebar)
+        let replies = hub.unreadReplyInbox(folding.unfolded)
+        let unreadThreads = folding.unfolded.filter { $0.unread || replies.contains($0.id) }
+        let inbox = (unreadThreads + folding.unfolded).compactMap { InboxSubject($0).reviewTarget }
+
+        let archived = Set(sidebar.groups.filter(\.project.archived).flatMap(\.items).map(\.target))
+        let rows = sidebar.items.filter { !store.isSnoozed($0.target) }
+        let notified = folding.unreadRows
+        let unread = rows.filter { notified.contains($0.target) || hub.hasUnreadReplies($0.target) }
+        let current = rows.filter { !archived.contains($0.target) }
+        let ordered = [unread, current, rows].flatMap(Self.byPriority).map(\.target)
         var seen: Set<ReviewTarget> = []
-        let ordered = sidebar.filter(attention.contains) + sidebar.filter { !attention.contains($0) } + inbox
-        var targets = Array(ordered.filter { seen.insert($0).inserted }.prefix(PhonePreferences.publishedReviewLimit))
-        // Use remaining document slots for archived reviews even if the Mac hides their projects.
-        if targets.count < PhonePreferences.publishedReviewLimit && !store.showsArchivedProjects {
-            for group in store.allProjects.groups where group.project.archived {
-                for item in group.items where !store.isSnoozed(item.target) && seen.insert(item.target).inserted {
-                    targets.append(item.target)
-                    if targets.count == PhonePreferences.publishedReviewLimit { return targets }
-                }
-            }
-        }
-        return targets
+        return Array((inbox + ordered).filter { seen.insert($0).inserted }.prefix(PhonePreferences.publishedReviewLimit))
+    }
+
+    /// Most urgent first, in the sidebar's order within a priority.
+    private static func byPriority(_ items: [ProjectItem]) -> [ProjectItem] {
+        (0...TrialPriority.allCases.count).flatMap { rank in items.filter { publishRank($0) == rank } }
+    }
+
+    /// PRs carry no priority, so one waiting on the user ranks with critical trials and the rest after low ones.
+    private static func publishRank(_ item: ProjectItem) -> Int {
+        if case .pullRequest(let pr) = item, pr.needsAttention { return TrialPriority.critical.rank }
+        return item.priorityRank
+    }
+
+    /// The inbox as the phone first shows it: threads of archived projects' rows stay in it.
+    private func phoneInbox(_ sidebar: SidebarGrouping) -> InboxFolding {
+        var current = sidebar
+        current.groups.removeAll { $0.project.archived }
+        return InboxFolding(inbox: store.inbox, sidebar: current)
     }
 
     // MARK: - Review documents
@@ -255,9 +271,7 @@ final class RemotePublisher {
         // Publish both archive views without changing the Mac window's settings.
         let sidebar = store.allProjects
         let folding = InboxFolding(inbox: store.inbox, sidebar: sidebar)
-        var current = sidebar
-        current.groups.removeAll { $0.project.archived }
-        let threads = InboxFolding(inbox: store.inbox, sidebar: current).unfolded
+        let threads = phoneInbox(sidebar).unfolded
         let alwaysInInbox = Set(folding.unfolded.map(\.id))
         let notified = folding.unreadRows
         let statuses = hub.sidebarStatuses(sidebar, quickActions: quickActions, snoozed: store.snoozedTargets, unread: notified)
@@ -310,8 +324,9 @@ final class RemotePublisher {
     }
 
     private func issueDocumentThreads() -> [InboxItem] {
-        let replies = hub.unreadReplyInbox(store.inboxList)
-        return Self.issueDocumentCandidates(store.inboxList, unread: replies.union(store.unreadInbox.map(\.id)))
+        // Only issues count against the limits; the inbox's PRs have theirs in `targetsToPublish`.
+        let issues = phoneInbox(store.allProjects).unfolded.filter { $0.kind == .issue }
+        return Self.issueDocumentCandidates(issues, unread: Set(issues.filter(\.unread).map(\.id)))
     }
 
     /// Prefer unread issue documents and fill remaining slots with read threads up to `issueDocumentLimit`, in inbox order.

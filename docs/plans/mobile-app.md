@@ -90,8 +90,10 @@ After living with it a couple of weeks: decide on the $99 account, which would a
 ## Settled while building
 
 - **What gets published**: the index lists every sidebar row, with the statuses and unread state the sidebar filters
-  and folds it by, and the inbox's unread threads (100 at most) topped up with read ones to 30. Review documents go
-  for the unsnoozed sidebar rows, those needing the user first, then the unread inbox's PRs, 250 at most. A patch over
+  and folds it by, and the inbox's threads. Review documents go for 250 reviews at most: the inbox's PRs, unread
+  first, then the unsnoozed sidebar rows, unread ones first, then by priority. PRs have no priority: one waiting on the
+  user counts as critical, the rest come after low, and archived projects go last. The inbox's issues have their own
+  limit, up to 100 unread ones topped up with read ones to 30. A patch over
   5 MB is left out; the conversation still goes. A review the user hasn't opened on the Mac is loaded only to upload it,
   then dropped; it reloads when its head, conversation, replies or draft change.
 - **Retention**: the relay drops results, and the actions they answer, after 14 days, and unanswered actions and

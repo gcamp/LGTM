@@ -128,6 +128,52 @@ struct InboxFoldingTests {
         #expect(search.inbox.map(\.id) == ["152"] && search.sections.isEmpty)
     }
 
+    @MainActor @Test func phoneGetsTheInboxThenUnreadThenPrioritiesWithinTheLimit() throws {
+        let db = try TestDatabase.make()
+        let store = AppStore(db: db)
+        let projects = ProjectStore(store: store, db: db)
+        let publisher = RemotePublisher(store: store, projects: projects, hub: ReviewHub(store: store),
+                                        quickActions: QuickActionRunner(projects: projects), issues: IssueConversations())
+        // The least urgent are the newest, so the sidebar's own order would put them first.
+        let now = Date.now
+        store.localTrials = [trial("critical", .critical, at: now - 900), trial("high", .high, at: now - 800),
+                             trial("unread", .low, at: now - 700), trial("old", .critical, project: "old", at: now)]
+            + (0..<300).map { trial("low\($0)", .low, at: now - Double($0)) }
+        store.projects = [Project(id: "old", name: "Old", createdAt: now, archived: true)]
+        store.remotePRs = [pr(.awaitingReview, number: 1), pr(.ciFailing, number: 2)]
+        for id in ["unread", "low299"] {
+            let target = ReviewTarget.trial(id)
+            try db.execute("INSERT INTO reviews (review_key) VALUES (?)", target.storageKey)
+            try ReplyRecords.add(to: target.storageKey, comment: nil, body: "Done", in: db)
+            if id == "low299" { store.replyStore.reload(); try store.replyStore.markRead(target) }
+        }
+        store.replyStore.reload()
+        store.inbox = [thread("read", number: 10), thread("new", number: 11)]
+        store.inbox[0].unread = false
+
+        let limit = PhonePreferences.publishedReviewLimit
+        func pull(_ number: Int) -> ReviewTarget { .pullRequest(PullRequestRef(repo: "o/r", number: number)) }
+        let targets = publisher.targetsToPublish()
+        #expect(targets.count == limit)
+        #expect(targets.prefix(3) == [pull(11), pull(10), .trial("unread")])
+        #expect(Set(targets[3..<5]) == [.trial("critical"), pull(2)])
+        #expect(targets[5] == .trial("high") && targets[6] == .trial("low0"))
+        #expect(!targets.contains(pull(1)) && !targets.contains(.trial("old")))
+
+        // With room to spare, PRs waiting on others follow the priorities and archived projects close the list.
+        store.localTrials.removeAll { $0.id.hasPrefix("low") }
+        for showsArchived in [false, true] {
+            store.showsArchivedProjects = showsArchived
+            #expect(publisher.targetsToPublish().suffix(3) == [.trial("high"), pull(1), .trial("old")])
+        }
+    }
+
+    private func trial(_ id: String, _ priority: TrialPriority, project: ProjectID? = nil, at date: Date) -> LocalTrial {
+        LocalTrial(
+            id: id, repoPath: "/r", worktreePath: "/r", branch: "b-\(id)", baseRef: "origin/main", title: id, body: "",
+            sessionId: nil, draftPRNumber: nil, draftPRRepo: nil, projectId: project, createdAt: date, priority: priority)
+    }
+
     private func thread(_ id: String, number: Int, kind: InboxSubjectKind = .pullRequest) -> InboxItem {
         InboxItem(
             id: id, reason: "author", kind: kind, title: "T\(id)", repo: "o/r", number: number,

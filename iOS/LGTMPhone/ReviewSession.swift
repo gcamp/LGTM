@@ -73,7 +73,7 @@ final class ReviewSession {
         if review == nil, let cached = await model.cachedReview(key) { show(cached) }
         do {
             guard let review = try await model.loadReview(key) else {
-                loadError = "The Mac hasn't published this review. It sends the sidebar's reviews and unread inbox PRs, up to 250, and the inbox's issues."
+                loadError = "The Mac hasn't published this review. It sends up to 250: the inbox first, then unread reviews, then the rest by priority."
                 return
             }
             loadError = nil
