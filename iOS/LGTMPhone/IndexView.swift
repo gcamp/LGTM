@@ -121,7 +121,7 @@ struct IndexView: View {
     }
 
     private func reviewRow(_ item: RemoteIndex.Item) -> some View {
-        NavigationLink(value: item.key) { ReviewRow(item: item) }
+        NavigationLink(value: item.key) { ReviewRow(item: item, filter: filter) }
             .swipeActions(edge: .trailing) { swipeActions(item) }
     }
 
@@ -229,7 +229,9 @@ struct SectionHeader: View {
 
 /// A review: a blue dot while unread, as on the Mac, then what the Mac's row says about Claude, merging and snoozes.
 struct ReviewRow: View {
+    @Environment(\.colorScheme) private var scheme
     let item: RemoteIndex.Item
+    let filter: SidebarFilter
 
     private var detail: Text {
         // The Mac includes the priority name at the start of a trial's status.
@@ -243,7 +245,7 @@ struct ReviewRow: View {
 
     var body: some View {
         HStack(alignment: .top, spacing: 12) {
-            RowGlyph(glyph: item.glyph, unread: item.isUnread)
+            RowGlyph(glyph: item.glyph(for: filter, scheme: scheme), unread: item.isUnread)
             VStack(alignment: .leading, spacing: 3) {
                 Text(item.title).lineLimit(2)
                 // One text, so a long repo wraps the status instead of cutting the PR number.

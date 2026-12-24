@@ -55,17 +55,26 @@ struct RowGlyph: View {
 }
 
 extension RemoteIndex.Item {
-    /// The state that matters most on the Mac's row: snoozed, then ready, failing, blocked, waiting, then the user's turn.
-    var glyph: Glyph {
+    /// Prefer a status that explains why the row matched. A draft can also have a review
+    /// status, and a PR without reviewers can be both My Turn and Awaiting Review.
+    func glyph(for filter: SidebarFilter, scheme: ColorScheme) -> Glyph {
+        var available = statuses
+        if isSnoozed { available.insert(.snoozed) }
+        let matching = available.intersection(filter.statuses)
+        let candidates = matching.isEmpty ? available : matching
+        if let status = Self.displayOrder.first(where: candidates.contains) {
+            return Glyph(status: status, scheme: scheme)
+        }
+
+        // Older indexes may have no status information.
         let symbol = if case .trial = target { "flask" } else { "arrow.triangle.pull" }
-        if isSnoozed { return Glyph(symbol: "moon.zzz", color: .gray) }
-        if statuses.contains(.readyToMerge) { return Glyph(symbol: "checkmark", color: .green) }
-        if statuses.contains(.ciFailing) { return Glyph(symbol: "xmark", color: .red) }
-        if statuses.contains(.changesRequested) { return Glyph(symbol: symbol, color: .orange) }
-        if statuses.contains(.claudeReplied) { return Glyph(symbol: "text.bubble", color: .green) }
-        if statuses.contains(.draft) || isWaiting { return Glyph(symbol: symbol, color: .gray) }
         return Glyph(symbol: symbol, color: .accentColor)
     }
+
+    private static let displayOrder: [SidebarStatus] = [
+        .snoozed, .quickActionRunning, .readyToMerge, .ciFailing, .changesRequested, .myTurn,
+        .claudeReplied, .newCommits, .waitingOnClaude, .handled, .awaitingReview, .draft, .notReviewed, .unread,
+    ]
 }
 
 extension RemoteIndex.InboxEntry {
