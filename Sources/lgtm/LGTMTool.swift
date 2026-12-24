@@ -62,6 +62,7 @@ struct Tool {
         case (nil, _), ("help", _): return Help.main
         case ("trial", nil): return Help.trial
         case ("project", nil): return Help.project
+        case ("group", nil): return Help.group
         case ("pr", nil): return Help.pr
         case ("trial", "register"): return wantsHelp ? Help.trialRegister : try await register(Array(args.dropFirst(2)))
         case ("trial", "update"): return wantsHelp ? Help.trialUpdate : try updateTrial(Array(args.dropFirst(2)))
@@ -76,6 +77,9 @@ struct Tool {
         case ("project", "join"): return wantsHelp ? Help.projectJoin : try joinProject(Array(args.dropFirst(2)))
         case ("project", "leave"): return wantsHelp ? Help.projectLeave : try leaveProject(Array(args.dropFirst(2)))
         case ("project", "notes"): return wantsHelp ? Help.projectNotes : try projectNotes(Array(args.dropFirst(2)))
+        case ("group", "list"): return wantsHelp ? Help.groupList : try listGroups(Array(args.dropFirst(2)))
+        case ("group", "create"): return wantsHelp ? Help.groupCreate : try createGroup(Array(args.dropFirst(2)))
+        case ("group", "delete"): return wantsHelp ? Help.groupDelete : try deleteGroup(Array(args.dropFirst(2)))
         case ("reply", _): return wantsHelp ? Help.reply : try reply(Array(args.dropFirst()))
         case ("waits", _): return wantsHelp ? Help.waits : try waits(Array(args.dropFirst()))
         default: throw UsageError("Unknown command `lgtm \(words.joined(separator: " "))`")
@@ -444,6 +448,38 @@ struct Tool {
             var container = encoder.container(keyedBy: CodingKeys.self)
             try container.encode(DeepLink.trial(trial.id).webURL.absoluteString, forKey: .url)
         }
+    }
+
+    // MARK: - Groups
+
+    private func listGroups(_ args: [String]) throws -> String {
+        let command = "group list"
+        try Arguments(args, command: command).noOperands(command: command)
+        return try Self.json(ReviewGroups.all(in: openDatabase()))
+    }
+
+    private func createGroup(_ args: [String]) throws -> String {
+        let command = "group create"
+        let arguments = try Arguments(args, command: command, options: ["name", "project"], lists: ["trial", "pr"])
+        try arguments.noOperands(command: command)
+        guard let name = arguments.value("name")?.trimmingCharacters(in: .whitespaces), !name.isEmpty else {
+            throw UsageError("`lgtm group create` needs --name")
+        }
+        return try Self.json(ReviewGroups.form(
+            name: name, trials: arguments.list("trial") ?? [], pullRequests: arguments.list("pr") ?? [],
+            movingTo: arguments.value("project"), in: openDatabase()))
+    }
+
+    private func deleteGroup(_ args: [String]) throws -> String {
+        let command = "group delete"
+        let id = try Arguments(args, command: command).operand("id", command: command)
+        let db = try openDatabase()
+        guard let group = try ReviewGroups.all(in: db).first(where: { $0.id.uuidString == id.uppercased() }) else {
+            throw ReviewGroupRecordError.notFound(id)
+        }
+        try ReviewGroups.delete(group.id, in: db)
+        db.notifyChanged()
+        return try Self.json(group)
     }
 
     // MARK: - Replies

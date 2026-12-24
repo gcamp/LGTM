@@ -36,8 +36,8 @@ that share notes across sessions.
 
 - The **`local-pr` skill** (`claude/local-pr`) tells sessions to register a trial instead of opening a draft PR, and
   how to answer a review.
-- The **`lgtm` CLI** is what sessions run: `lgtm trial register`, `lgtm project join`, `lgtm reply`. It prints JSON;
-  `lgtm --help` lists the commands.
+- The **`lgtm` CLI** is what sessions run: `lgtm trial register`, `lgtm project join`, `lgtm group create`, `lgtm reply`.
+  It prints JSON; `lgtm --help` lists the commands.
 - **Live sessions**: a review goes straight into the running session that owns the branch, over Claude Code's session
   messaging socket.
 - **Background sessions**: with no live session, LGTM resumes the branch's session, or starts one, with `claude --bg`.

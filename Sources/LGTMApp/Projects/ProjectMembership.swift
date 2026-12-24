@@ -4,9 +4,7 @@ import Foundation
 enum ProjectMembership {
     /// The trial's own `projectId`, else a project listing it, else the project its session works in.
     static func project(for trial: LocalTrial, in projects: [Project]) -> Project? {
-        if let id = trial.projectId, let project = projects.first(where: { $0.id == id }) { return project }
-        if let project = projects.first(where: { $0.trialIds.contains(trial.id) }) { return project }
-        return trial.sessionId.flatMap { project(forSession: $0, claiming: trial.id, in: projects) }
+        projects.holding(trial)
     }
 
     /// A project listing the PR, else the project of the session that created it.
@@ -17,7 +15,7 @@ enum ProjectMembership {
 
     /// The project a session works in; with `claiming`, skips projects that item was moved out of.
     static func project(forSession sessionId: String, claiming key: String? = nil, in projects: [Project]) -> Project? {
-        projects.first { $0.sessionIds.contains(sessionId) && !(key.map($0.detached.contains) ?? false) }
+        projects.ofSession(sessionId, claiming: key)
     }
 
     /// Every trial and PR, grouped; PRs a trial mirrors are left out since the trial stands for them.

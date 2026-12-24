@@ -168,6 +168,41 @@ struct ToolTests {
         #expect(await run(["project", "leave", "nope", "--session", "x"]).status == 1)
     }
 
+    @Test func groupsReviewsInsideOneProject() async throws {
+        func add(_ id: String, session: String? = nil) throws {
+            try TrialRecords.save(LocalTrial(
+                id: id, repoPath: "/r", worktreePath: "/w", branch: id, baseRef: "origin/main", title: id, body: "",
+                sessionId: session, createdAt: TestDatabase.date), in: db)
+        }
+        for id in ["a", "b", "c"] { try add(id) }
+        try add("d", session: "s9")
+        for name in ["One", "Two"] { _ = await run(["project", "create", "--name", name]) }
+        _ = await run(["project", "join", "one", "--session", "s9", "--trial", "a", "--pr", "o/r#1"])
+        _ = await run(["project", "join", "two", "--session", "s8", "--trial", "b"])
+
+        let across = await run(["group", "create", "--name", "Ship", "--trial", "a", "b"])
+        #expect(across.status == 1 && across.error?.contains("one, two") == true)
+        #expect(await run(["group", "create", "--name", "Ship", "--trial", "a", "a"]).status == 1)
+        #expect(await run(["group", "create", "--name", "Ship", "--trial", "a", "nope", "--project", "two"]).status == 1)
+        #expect(await run(["group", "create", "--trial", "a", "b"]).status == 2)
+        #expect(try ReviewGroups.all(in: db).isEmpty && TrialRecords.record("a", in: db)?.projectId == "one")
+
+        // `d` is in One through its session, and still leaves it.
+        let created = await run(["group", "create", "--name", "Ship", "--trial", "a", "b", "d", "--pr", "O/R#1", "--project", "two"])
+        #expect(created.status == 0)
+        let group = try #require(try ReviewGroups.all(in: db).first)
+        #expect(group.name == "Ship" && group.members == ["a", "b", "d", "o/r#1"])
+        let projects = try ProjectRecords.all(in: db)
+        for id in ["a", "b", "d"] { #expect(try projects.holding(#require(try TrialRecords.record(id, in: db)))?.id == "two") }
+        #expect(projects.filter { $0.pullRequests.contains("o/r#1") }.map(\.id) == ["two"])
+
+        #expect(await run(["group", "create", "--name", "Other", "--trial", "a", "c"]).error?.contains("Ship") == true)
+        #expect(await run(["group", "list"]).output.contains(group.id.uuidString))
+        #expect(await run(["group", "delete", group.id.uuidString.lowercased()]).status == 0)
+        #expect(await run(["group", "delete", group.id.uuidString]).status == 1)
+        #expect(try TrialRecords.record("a", in: db)?.projectId == "two")
+    }
+
     @Test func repliesToAReviewComment() async throws {
         try TestDatabase.addReview("trial_myrepo-gcamp-fix", commentIds: ["c1"], in: db)
         let result = await run(["reply", "trial_myrepo-gcamp-fix", "--comment", "c1", "--body-file", "-", "--commit", "abc", "def"], stdin: "Because.\n")
@@ -262,6 +297,7 @@ struct ToolTests {
         #expect(await run(["reply", "--help"]).output.hasPrefix("Usage: lgtm reply"))
         #expect(await run(["trial", "register", "-h"]).output.hasPrefix("Usage: lgtm trial register"))
         #expect(await run(["trial", "snooze", "--help"]).output.hasPrefix("Usage: lgtm trial snooze"))
+        #expect(await run(["group", "create", "--help"]).output.hasPrefix("Usage: lgtm group create"))
         #expect(await run(["waits", "--help"]).output.hasPrefix("Usage: lgtm waits"))
         #expect(await run(["frob"]).status == 2)
     }

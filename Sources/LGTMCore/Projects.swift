@@ -42,7 +42,20 @@ public struct Project: Codable, Identifiable, Hashable, Sendable {
         }
         return candidate
     }
+}
 
+extension [Project] {
+    /// The trial's own `projectId`, else a project listing it, else the project its session works in.
+    public func holding(_ trial: LocalTrial) -> Project? {
+        if let id = trial.projectId, let project = first(where: { $0.id == id }) { return project }
+        if let project = first(where: { $0.trialIds.contains(trial.id) }) { return project }
+        return trial.sessionId.flatMap { ofSession($0, claiming: trial.id) }
+    }
+
+    /// The project a session works in; with `claiming`, skips projects that item was moved out of.
+    public func ofSession(_ sessionId: String, claiming key: String? = nil) -> Project? {
+        first { $0.sessionIds.contains(sessionId) && !(key.map($0.detached.contains) ?? false) }
+    }
 }
 
 public enum ProjectError: Error, CustomStringConvertible, Equatable {

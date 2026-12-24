@@ -17,6 +17,9 @@ enum Help {
           lgtm project join <id>   Add sessions, trials and PRs to a project
           lgtm project leave <id>  Take sessions, trials and PRs out of a project
           lgtm project notes <id>  Print the path of a project's NOTES.md
+          lgtm group list          List the groups of reviews that ship together
+          lgtm group create        Group trials and PRs with one goal
+          lgtm group delete <id>   Ungroup reviews, leaving them where they are
           lgtm reply <review-key>  Answer a comment of a review sent from LGTM
           lgtm waits               How long the app waited on GitHub, and the requests it spent
 
@@ -165,6 +168,34 @@ enum Help {
           --session <id>…  Sessions (default: $CLAUDE_CODE_SESSION_ID, only when no --trial or --pr is given)
           --trial <id>…    Registered trials
           --pr <key>…      PRs as owner/name#n
+        """
+
+    static let group = """
+        Usage: lgtm group <list|create|delete> [options]
+        Run `lgtm group <command> --help` for each command's options.
+        """
+
+    static let groupList = """
+        Usage: lgtm group list
+
+        Prints the groups, oldest first, with their members: trial ids and PRs as owner/name#n.
+        """
+
+    static let groupCreate = """
+        Usage: lgtm group create --name <name> [--trial <id>…] [--pr <owner/name#n>…] [--project <id>]
+
+        Groups reviews that have one goal and must ship together, and prints the group. It needs two or more, none in
+        another group, and all in one project or all in none.
+          --name <name>    What the group ships, short enough for the sidebar
+          --trial <id>…    Registered trials
+          --pr <key>…      Open PRs as owner/name#n
+          --project <id>   Move the members into this project first
+        """
+
+    static let groupDelete = """
+        Usage: lgtm group delete <id>
+
+        Removes the group and prints it. Its trials and PRs stay, in the project they are in.
         """
 
     static let projectNotes = """
