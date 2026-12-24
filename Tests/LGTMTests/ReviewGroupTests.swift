@@ -22,9 +22,9 @@ struct ReviewGroupTests {
         actions = QuickActionRunner(projects: projects)
     }
 
-    private func trial(_ id: String, draft: Int? = nil, age: Double = 0) -> LocalTrial {
+    private func trial(_ id: String, draft: Int? = nil, base: String = "origin/main", age: Double = 0) -> LocalTrial {
         LocalTrial(
-            id: id, repoPath: "/r", worktreePath: "/r", branch: "b-\(id)", baseRef: "origin/main", title: "Trial \(id)", body: "",
+            id: id, repoPath: "/r", worktreePath: "/r", branch: "b-\(id)", baseRef: base, title: "Trial \(id)", body: "",
             sessionId: nil, draftPRNumber: draft, draftPRRepo: draft == nil ? nil : "O/R", projectId: nil,
             createdAt: Self.day.addingTimeInterval(-age))
     }
@@ -55,7 +55,7 @@ struct ReviewGroupTests {
     ) -> SidebarLayout {
         SidebarLayout(
             store.sidebar, statuses: statuses, needsUser: [], filter: filter, selection: [], collapsed: [], expandedTails: tails,
-            collapsedGroups: collapsed)
+            collapsedGroups: collapsed, snoozedOnGroup: store.snoozedOnGroup)
     }
 
     private func performer() -> AppActionPerformer {
@@ -217,6 +217,40 @@ struct ReviewGroupTests {
         let statuses: [ReviewTarget: Set<SidebarStatus>] = [target(1): [.ciFailing], target(2): [.snoozed], target(3): [.ciFailing]]
         let rows = try #require(layout(statuses, tails: [SidebarLayout.looseKey]).loose).rows(selection: [])
         #expect(rows.top.map(\.id) == [.group(id)] && rows.waiting.map(\.id) == [.item(target(2))])
+    }
+
+    /// "Until its base merges" is how a stacked trial waits, and its base is usually in the group.
+    @Test func aMemberSnoozedOnItsGroupStaysInItOnBothLists() throws {
+        try list(trials: [trial("base", draft: 7), trial("top", age: 1), trial("dated", age: 2), trial("other", age: 3)])
+        let id = try projects.createGroup(of: ["base", "top", "dated", "other"].map(ReviewTarget.trial))
+        let outside = PullRequestRef(repo: "O/R", number: 99)
+        store.snoozes = [
+            "top": SnoozeRecord(wake: .merged([PullRequestRef(repo: "O/R", number: 7)]), note: nil, at: Self.day),
+            "dated": SnoozeRecord(wake: .until(.distantFuture), note: nil, at: Self.day),
+            "other": SnoozeRecord(wake: .merged([PullRequestRef(repo: "O/R", number: 7), outside]), note: nil, at: Self.day),
+        ]
+        #expect(store.snoozedOnGroup == [.trial("top")])
+        let snoozed: [ReviewTarget: Set<SidebarStatus>] = [
+            .trial("top"): [.snoozed], .trial("dated"): [.snoozed], .trial("other"): [.snoozed],
+        ]
+        let mac = try #require(layout(snoozed, tails: [SidebarLayout.looseKey]).loose)
+        let rows = mac.rows(selection: [])
+        #expect(rows.top.map(\.id) == [.group(id)] && mac.tail.top.map(\.target) == [.trial("base"), .trial("top")])
+        #expect(rows.waiting.map(\.id) == [.item(.trial("dated")), .item(.trial("other"))] && mac.tail.actionable.count == 1)
+
+        var section = index().sections[0]
+        let phone = section.rows(for: SidebarFilter())
+        #expect(phone.top.map(\.target) == [.trial("base"), .trial("top")] && phone.visible.count == 1)
+        #expect(phone.snoozed.map(\.target) == [.trial("dated"), .trial("other")])
+        // Its base waits on someone, so both do.
+        section.items[0].isWaiting = true
+        let waiting = section.rows(for: SidebarFilter())
+        #expect(waiting.top.isEmpty && waiting.waiting.map(\.target) == [.trial("base"), .trial("top")])
+        #expect(section.listRows(waiting).waiting.map(\.id) == [.group(id)])
+        // Once the base ships, what is left waits like any snoozed review.
+        section.items[0].isWaiting = false
+        section.items[0].isSnoozed = true
+        #expect(section.rows(for: SidebarFilter()).snoozed.count == 4)
     }
 
     @Test func searchByNameAndFiltersKeepTheGroup() throws {

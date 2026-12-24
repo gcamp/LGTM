@@ -21,7 +21,7 @@ struct SidebarTail: Equatable {
     /// A filter shows its matches flat, with no tail.
     init(
         _ items: [ProjectItem], statuses: [ReviewTarget: Set<SidebarStatus>], needsUser: Set<ReviewTarget>, filtering: Bool,
-        reviewGroups: [ReviewGroup] = []
+        reviewGroups: [ReviewGroup] = [], snoozedOnGroup: Set<ReviewTarget> = []
     ) {
         guard !filtering else {
             actionable = items
@@ -35,10 +35,12 @@ struct SidebarTail: Equatable {
                 actionable.append(item)
             }
         }
-        // A snoozed review stays folded, whatever its group does.
+        // One snoozed for another reason stays folded, whatever its group does.
         let companions = ReviewGroup.companions(
             of: actionable.map(\.member.key),
-            among: waiting.filter { statuses[$0.target]?.contains(.snoozed) != true }.map(\.member.key), groups: reviewGroups)
+            among: waiting.filter { statuses[$0.target]?.contains(.snoozed) != true || snoozedOnGroup.contains($0.target) }
+                .map(\.member.key),
+            groups: reviewGroups)
         waiting.removeAll { companions.contains($0.member.key) }
         let folded = Set(waiting.map(\.target))
         top = items.filter { !folded.contains($0.target) }

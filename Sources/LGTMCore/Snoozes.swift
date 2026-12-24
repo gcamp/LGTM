@@ -101,6 +101,12 @@ public struct SnoozeRecord: Hashable, Sendable {
 
     public var isActive: Bool { wokeAt == nil }
 
+    /// Whether it only waits for reviews among `keys`, trial ids and `PullRequestRef.key`s, to merge.
+    public func waitsOnly(on keys: Set<String>) -> Bool {
+        let waits = blockers.map(\.key) + [blockerTrial].compactMap(\.self)
+        return isActive && until == nil && !waits.isEmpty && waits.allSatisfy(keys.contains)
+    }
+
     /// `liveTrials` is nil until the trials have been read, so a trial blocker never wakes on a guess.
     public func isDue(at now: Date, closedBlockers: Set<PullRequestRef>, liveTrials: Set<TrialID>? = nil) -> Bool {
         guard isActive else { return false }

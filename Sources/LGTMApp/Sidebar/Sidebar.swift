@@ -40,7 +40,7 @@ struct Sidebar: View {
             selection: kept, collapsed: search.isActive ? [] : collapsed,
             expandedTails: search.isActive ? Set(full.groups.map(\.id) + [SidebarLayout.looseKey]) : expandedTails,
             collapsedSections: search.isActive ? [] : collapsedSections,
-            collapsedGroups: search.isActive ? [] : collapsedGroups, notified: notified)
+            collapsedGroups: search.isActive ? [] : collapsedGroups, snoozedOnGroup: store.snoozedOnGroup, notified: notified)
         let sidebar = layout.shown
         let searchedInbox = store.inboxList.filter { !search.isActive || search.matches($0) }
         let replies = hub.unreadReplyInbox(store.inboxList)

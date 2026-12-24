@@ -248,6 +248,7 @@ final class RemotePublisher {
         var needsUser: Set<ReviewTarget>
         var notified: Set<ReviewTarget>
         var attention: Set<ReviewTarget>
+        var snoozedOnGroup: Set<ReviewTarget>
     }
 
     func index(documents: [String: DocumentRef], now: Date = .now) -> RemoteIndex {
@@ -263,7 +264,7 @@ final class RemotePublisher {
         let rows = RowState(
             statuses: statuses, notifications: folding.byRow,
             needsUser: hub.needsUser(statuses, quickActions: quickActions).union(notified),
-            notified: notified, attention: Set(store.attentionTargets))
+            notified: notified, attention: Set(store.attentionTargets), snoozedOnGroup: store.snoozedOnGroup)
         func published(_ items: [ProjectItem]) -> [RemoteIndex.Item] {
             items.map { item(for: $0, rows: rows, documents: documents) }
         }
@@ -359,6 +360,7 @@ final class RemotePublisher {
         result.notifications = unread.map(\.activityLabel)
         result.event = unread.first.map { RemoteIndex.Event(url: $0.url, at: $0.updatedAt) }
         result.backFromSnooze = store.isBackFromSnooze(target)
+        result.isSnoozedOnGroup = rows.snoozedOnGroup.contains(target)
         result.isWaiting = SidebarTail.isFolded(statuses, needsUser: rows.needsUser.contains(target))
         return result
     }

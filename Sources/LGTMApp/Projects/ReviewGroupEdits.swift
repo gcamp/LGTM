@@ -126,6 +126,16 @@ extension AppStore {
         return sidebar.reviewGroups.first { $0.members.contains(key) }
     }
 
+    /// Snoozed until others of their own group merge. They stay with it, where what they wait for shows.
+    var snoozedOnGroup: Set<ReviewTarget> {
+        let mirrors = localTrials.compactMap { trial in trial.draftPullRequest.map { [trial.id, $0.key] } }
+        return Set(savedGroups.flatMap { group in
+            var keys = Set(group.members)
+            for pair in mirrors where !keys.isDisjoint(with: pair) { keys.formUnion(pair) }
+            return keys.filter { snoozes[$0]?.waitsOnly(on: keys) == true }.compactMap(ReviewTarget.init(snoozeKey:))
+        })
+    }
+
     func progress(of group: ReviewGroup) -> ShipProgress {
         let items = items(of: group)
         let ready = items.filter {

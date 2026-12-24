@@ -112,9 +112,16 @@ public struct RemoteIndex: Codable, Hashable, Sendable {
                     rows.visible.append(item)
                 }
             }
+            let groups = (groups ?? []).map(\.group)
+            let snoozedOnGroup = rows.snoozed.filter { $0.isSnoozedOnGroup == true }.map(\.key)
             let companions = ReviewGroup.companions(
-                of: rows.visible.map(\.key), among: rows.waiting.map(\.key), groups: (groups ?? []).map(\.group))
+                of: rows.visible.map(\.key), among: rows.waiting.map(\.key) + snoozedOnGroup, groups: groups)
             rows.waiting.removeAll { companions.contains($0.key) }
+            // With the whole group waiting, they wait beside it.
+            let waiting = Set(rows.waiting.map(\.key))
+                .union(ReviewGroup.companions(of: rows.waiting.map(\.key), among: snoozedOnGroup, groups: groups))
+            rows.waiting = items.filter { waiting.contains($0.key) && !companions.contains($0.key) }
+            rows.snoozed.removeAll { companions.contains($0.key) || waiting.contains($0.key) }
             let folded = Set((rows.waiting + rows.snoozed).map(\.key))
             rows.top = items.filter { !folded.contains($0.key) }
             return rows
@@ -206,6 +213,8 @@ public struct RemoteIndex: Codable, Hashable, Sendable {
         public var backFromSnooze: Bool
         /// Folded into the Mac's "waiting on others" tail: a reviewer or Claude has the next move.
         public var isWaiting: Bool
+        /// Snoozed only until others of its group merge, so it stays with them. Nil from an older Mac.
+        public var isSnoozedOnGroup: Bool?
         public var id: String { key }
 
         public var statuses: Set<SidebarStatus> {
