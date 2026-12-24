@@ -13,6 +13,7 @@ struct LoadedDiff: Hashable, Sendable {
     var canShowSinceLastReview: Bool
     var source: String              // short description of where the diff came from
     var generated: [String: Bool] = [:]   // linguist-generated, where the repo's .gitattributes sets or unsets it
+    var cut: [OversizedFiles.CutFile] = []  // files whose hunks `patch` only starts
 }
 
 enum DiffLoader {

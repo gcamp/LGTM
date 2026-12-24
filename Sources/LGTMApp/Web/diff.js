@@ -12,7 +12,7 @@ function parsePatch(text) {
     if (raw.startsWith("diff --git ")) {
       const names = /^diff --git a\/(.*) b\/(.*)$/.exec(raw);
       file = { path: names ? names[2] : raw.slice(11), oldPath: names ? names[1] : null, status: "M", binary: false,
-               lines: [], adds: 0, dels: 0, keyIndex: new Map(), inHunk: false, lang: null,
+               lines: [], chars: 0, adds: 0, dels: 0, keyIndex: new Map(), inHunk: false, lang: null,
                nextOld: 1, nextNew: 1, source: null, waiting: null };
       files.push(file);
       continue;
@@ -73,7 +73,13 @@ function stripPrefix(path) {
 
 function addLine(file, line) {
   file.keyIndex.set(line.key, file.lines.length);
+  file.chars += line.text.length;
   file.lines.push(line);
+}
+
+// The patch only starts these files; their counts are for the whole diff.
+function applyCuts(cuts) {
+  for (const { index, adds, dels } of cuts) Object.assign(state.files[index], { adds, dels });
 }
 
 // MARK: - Expanding context
@@ -182,12 +188,23 @@ function isGenerated(path) {
   return LOCK_FILES.has(name) || /\.lockb?$/.test(name);
 }
 
+// GitHub's "Load diff": a large file's rows render once asked for. Unfolding a generated one already asks.
+function awaitsLoad(file) {
+  if (state.loaded.has(file.path) || isGenerated(file.path)) return false;
+  return file.adds + file.dels > LARGE_FILE_LINES || file.chars > LARGE_FILE_CHARS;
+}
+
+function loadFile(index) {
+  state.loaded.add(state.files[index].path);
+  rerenderFileKeepingFocus(index);
+}
+
 // Generated files start folded, as on GitHub; big ones show, and only a huge diff folds what comes past its budget.
 function collapseDefaultFiles() {
   let total = 0;
   for (const file of state.files) {
     const generated = isGenerated(file.path);
-    if (!generated) total += file.lines.length;
+    if (!generated && !awaitsLoad(file)) total += file.lines.length;
     if (state.seenPaths.has(file.path)) continue;
     state.seenPaths.add(file.path);
     if (generated || total > BIG_TOTAL_LINES) state.collapsed.add(file.path);
@@ -275,6 +292,7 @@ function fileIndexOf(comment) {
 function applyThreads(payload) {
   if (!payload) return;
   state.comments = payload.comments || state.comments;
+  for (const comment of state.comments) state.loaded.add(comment.path);
   state.threads = payload.threads || {};
   state.overall = payload.overall || [];
   state.destination = payload.destination || "claude";
@@ -392,6 +410,10 @@ function editorLine(file, fileIndex) {
 function fileBodyHTML(file, fileIndex) {
   if (file.binary) return `<div class="empty-file">Binary file not shown</div>`;
   if (!file.lines.length) return `<div class="empty-file">No content changes</div>`;
+  if (awaitsLoad(file)) {
+    return `<div class="large-file"><button data-action="load-file" data-f="${fileIndex}">Load diff</button>` +
+      `<div>Large diffs are not rendered by default.</div></div>`;
+  }
   const commentsByEnd = new Map();
   for (const comment of state.comments) {
     if (comment.path !== file.path || !file.keyIndex.has(comment.endKey)) continue;

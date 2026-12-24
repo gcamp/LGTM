@@ -73,6 +73,8 @@ tr.hunk td.code { vertical-align: middle; }
 .expand:hover { background: var(--accent); color: #fff; }
 tr.note td.code { color: var(--muted); font-style: italic; }
 .empty-file { padding: 8px 16px; color: var(--muted); }
+.large-file { padding: 24px 16px; color: var(--muted); text-align: center; }
+.large-file button { margin-bottom: 8px; }
 tr.comment-row > td { padding: 8px 16px 8px 110px; background: var(--side);
   border-top: 1px solid var(--border); border-bottom: 1px solid var(--border); }
 .comment { background: var(--card); border: 1px solid var(--border); border-radius: 6px; padding: 8px 12px;

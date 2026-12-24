@@ -228,6 +228,7 @@ function handleAction(element) {
   const fileIndex = Number(element.dataset.f);
   switch (element.dataset.action) {
     case "toggle-file": toggleFile(fileIndex); break;
+    case "load-file": loadFile(fileIndex); break;
     case "expand": expandGap(fileIndex, Number(element.dataset.l), element.dataset.dir); break;
     case "edit-header": startHeaderEdit(); break;
     case "open-project": post({ type: "openProject" }); break;

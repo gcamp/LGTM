@@ -51,6 +51,27 @@ struct WebPageTests {
         return context
     }
 
+    /// As on GitHub, a large file shows "Load diff" until it's asked for or has a comment; its counts are the whole diff's.
+    @Test func aLargeFileWaitsForLoadDiff() throws {
+        for phone in [false, true] {
+            let page = try Self.page(phone: phone)
+            page.exception = nil    // the stub page has no #main to listen to
+            page.evaluateScript("""
+                const rows = (path, count) => `diff --git a/${path} b/${path}\\n@@ -0,0 +1,${count} @@\\n` + "+x\\n".repeat(count);
+                state.files = parsePatch(rows("big.csv", 5001) + rows("small.csv", 5000) + rows("go.sum", 5001));
+                applyCuts([{ index: 0, adds: 90000, dels: 0 }]);
+                """)
+            let waits = "state.files.map((file, i) => fileBodyHTML(file, i).includes('Load diff')).join()"
+            #expect(page.evaluateScript(waits)?.toString() == "true,false,false")
+            #expect(page.evaluateScript("fileHTML(state.files[0], 0)")?.toString().contains("+90000") == true)
+            page.evaluateScript("loadFile(0)")
+            #expect(page.evaluateScript(waits)?.toString() == "false,false,false")
+            page.evaluateScript("document.querySelectorAll = () => []; state.loaded.clear(); applyThreads({ comments: [{ path: 'big.csv' }] })")
+            #expect(page.evaluateScript(waits)?.toString() == "false,false,false")
+            #expect(page.exception == nil)
+        }
+    }
+
     /// The phone scrolls a review to its notification's event: the comment its link names, or the entry dated like it.
     @Test func aNotificationsEventIsFoundInTheTimeline() throws {
         let page = try Self.page(phone: true)

@@ -152,7 +152,8 @@ final class ReviewModel {
             let target = target, wanted = mode
             let context = try await GitHubWork.$surface.withValue(.diff) { try await ReviewContext.resolve(target) }
             self.context = context
-            let diff = try await GitHubWork.$surface.withValue(.diff) { try await DiffLoader.load(context, mode: wanted) }
+            let loaded = try await GitHubWork.$surface.withValue(.diff) { try await DiffLoader.load(context, mode: wanted) }
+            let diff = await OversizedFiles.cut(loaded)
             let filtered = await HiddenWhitespace.filtered(diff.patch)
             self.diff = diff
             filteredPatch = filtered
@@ -182,7 +183,7 @@ final class ReviewModel {
             return DiffDocument(
                 key: target.storageKey, version: diffVersion * 2 + (hidingWhitespace ? 1 : 0),
                 patch: hidingWhitespace ? filteredPatch ?? diff.patch : diff.patch, comments: comments, threads: threads,
-                viewState: pageState, generated: diff.generated)
+                viewState: pageState, generated: diff.generated, cut: diff.cut)
         }
         guard pane == .conversation, context != nil || conversation.conversation != nil else { return nil }
         return DiffDocument(
