@@ -87,7 +87,9 @@ enum ProjectMembership {
         return ranked.map { session, items in
             ProjectSuggestion(
                 sessionId: session,
-                name: suggestedName(titles: items.map(\.title), sessionTitle: index.titles[session], firstPrompt: firstPrompts[session]),
+                name: suggestedName(
+                    titles: items.map(\.title), repos: items.map(\.repoName), sessionTitle: index.titles[session],
+                    firstPrompt: firstPrompts[session]),
                 members: items.map(\.member))
         }
     }
@@ -99,24 +101,70 @@ enum ProjectMembership {
         }
     }
 
-    private static let maxNameLength = 40
-    private static let fillerWords: Set<String> = [
+    private static let maxNameLength = 48
+    /// Words that say nothing about a project, so titles sharing one don't name it.
+    private static let genericWords: Set<String> = [
         "about", "after", "again", "against", "always", "before", "between", "instead", "through", "their", "there",
         "these", "those", "which", "while", "where", "without", "within", "every", "other", "should", "would", "could",
+        "accept", "adding", "allow", "answer", "avoid", "block", "bound", "build", "change", "check", "clean", "create",
+        "delete", "disable", "drop", "enable", "ensure", "fixes", "forbid", "handle", "ignore", "improve", "install",
+        "limit", "merge", "moved", "prevent", "protect", "refuse", "reject", "remove", "rename", "replace", "require",
+        "restrict", "return", "reuse", "scope", "serve", "simplify", "split", "store", "support", "switch", "update",
+        "upgrade", "validate", "verify", "write",
+    ]
+    /// A session title of only these fits any repo's review, as "Code security review" does.
+    private static let reviewWords: Set<String> = [
+        "a", "an", "and", "any", "audit", "bug", "bugs", "can", "check", "code", "complete", "critical", "deep", "do",
+        "find", "fix", "fixes", "for", "full", "help", "here", "hunt", "in", "instance", "issue", "issues", "me", "of",
+        "please", "review", "security", "the", "this", "trials", "very", "vulnerabilities", "you",
     ]
 
-    /// A short name: the titles' shared "scope:" prefix, else the session's title, else the titles' common theme word.
-    static func suggestedName(titles: [String], sessionTitle: String?, firstPrompt: String?) -> String {
+    /// A short name: the titles' shared "scope:" prefix, else the session's title or first prompt, with the repo when
+    /// that only asks for a review, else a word most titles share.
+    static func suggestedName(
+        titles: [String], repos: [String] = [], sessionTitle: String?, firstPrompt: String?
+    ) -> String {
         if let prefix = commonScope(of: titles) { return prefix }
-        if let sessionTitle = sessionTitle?.trimmingCharacters(in: .whitespacesAndNewlines), !sessionTitle.isEmpty,
-           sessionTitle.count <= maxNameLength, sessionTitle.split(separator: " ").count <= 5 {
-            return sessionTitle
+        if let title = sessionTitle?.trimmingCharacters(in: .whitespacesAndNewlines), !title.isEmpty {
+            if words(in: title).allSatisfy(reviewWords.contains), let review = reviewKind(of: title) {
+                return reviewName(review, repos: repos) ?? title
+            }
+            return title.count <= maxNameLength ? title : shortened(title)
+        }
+        if let prompt = firstPrompt.map(typedText), !prompt.isEmpty {
+            let request = prompt.prefix { !".?!\n".contains($0) }
+            if let name = reviewKind(of: String(request)).flatMap({ reviewName($0, repos: repos) }) { return name }
+            return shortened(prompt)
         }
         if let theme = commonWord(in: titles) { return theme.prefix(1).uppercased() + theme.dropFirst() }
-        for text in [sessionTitle, firstPrompt].compactMap({ $0 }) where !text.isEmpty {
-            return shortened(text)
-        }
         return titles.first.map(shortened) ?? "Project"
+    }
+
+    /// "PageEditor security review", or "Security review of 4 repos" when no repo has most of the items.
+    private static func reviewName(_ review: String, repos: [String]) -> String? {
+        let byName = Dictionary(grouping: repos) { $0.lowercased() }
+        if let main = byName.values.first(where: { $0.count * 2 > repos.count })?.first { return "\(main) \(review)" }
+        return repos.isEmpty ? nil : review.prefix(1).uppercased() + review.dropFirst() + " of \(byName.count) repos"
+    }
+
+    /// The kind of review a title or prompt asks for.
+    private static func reviewKind(of text: String) -> String? {
+        let words = Set(words(in: text))
+        if words.contains("security") {
+            if words.contains("audit") { return "security audit" }
+            if words.contains("review") { return "security review" }
+        }
+        if words.isSuperset(of: ["code", "review"]) { return "code review" }
+        return words.isSuperset(of: ["bug", "hunt"]) ? "bug hunt" : nil
+    }
+
+    /// The prompt without the "[T3 Code: …]" note on who sent it.
+    private static func typedText(_ prompt: String) -> String {
+        prompt.replacing(/^\s*\[T3 Code:[^\]]*\]/, with: "").trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    private static func words(in text: String) -> [String] {
+        text.lowercased().split { !$0.isLetter && !$0.isNumber && $0 != "-" }.map(String.init)
     }
 
     /// "namedstruct 3.1 item 4: …" and "namedstruct 3.1 item 5: …" → "namedstruct 3.1".
@@ -132,21 +180,24 @@ enum ProjectMembership {
         return first
     }
 
-    /// The most frequent long word that at least two titles share.
+    /// The most frequent long word, if more than half of the titles share it.
     private static func commonWord(in titles: [String]) -> String? {
         var counts: [String: Int] = [:]
         for title in titles {
-            let words = Set(title.lowercased().split { !$0.isLetter && !$0.isNumber && $0 != "-" }.map(String.init))
-            for word in words where word.count >= 5 && !fillerWords.contains(word) { counts[word, default: 0] += 1 }
+            for word in Set(words(in: title)) where word.count >= 5 && !genericWords.contains(word) {
+                counts[word, default: 0] += 1
+            }
         }
-        let shared = counts.filter { $0.value >= 2 }
+        let shared = counts.filter { $0.value >= 2 && $0.value * 2 > titles.count }
         return shared.max { ($0.value, $1.key) < ($1.value, $0.key) }?.key
     }
 
+    /// The first words, up to five, that fit.
     private static func shortened(_ text: String) -> String {
-        let words = text.split(whereSeparator: \.isWhitespace).prefix(5).joined(separator: " ")
-        let short = words.count > maxNameLength ? String(words.prefix(maxNameLength)) : words
-        return short.count < text.trimmingCharacters(in: .whitespacesAndNewlines).count ? short + "…" : short
+        let words = text.split(whereSeparator: \.isWhitespace)
+        guard var short = words.first.map({ String($0.prefix(maxNameLength)) }) else { return text }
+        for word in words.dropFirst().prefix(4) where short.count + 1 + word.count <= maxNameLength { short += " " + word }
+        return short.count < words.joined(separator: " ").count ? short + "…" : short
     }
 
     // MARK: - Edits

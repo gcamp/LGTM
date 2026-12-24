@@ -124,6 +124,14 @@ enum ProjectItem: Hashable, Identifiable {
         }
     }
 
+    /// The repo without its owner; a trial's is its checkout's folder.
+    var repoName: String {
+        switch self {
+        case .trial(let trial): URL(filePath: trial.repoPath).lastPathComponent
+        case .pullRequest(let pr): String(pr.repo.split(separator: "/").last ?? "")
+        }
+    }
+
     /// When it last moved: a trial's registration, a PR's last update.
     var date: Date {
         switch self {

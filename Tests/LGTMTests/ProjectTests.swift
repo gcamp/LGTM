@@ -85,8 +85,21 @@ struct ProjectTests {
         let cluster = ["Read the data bucket from GCS instead of through Cloudflare", "Read bgtfs and feeds in-cluster instead of through the public hosts",
                        "USDD: point USD runners at in-cluster detours and RT-data APIs"]
         let longTitle = "Add a public download node pool and tinyproxy downtime alerts to staging"
-        #expect(ProjectMembership.suggestedName(titles: cluster, sessionTitle: longTitle, firstPrompt: nil) == "In-cluster")
+        #expect(ProjectMembership.suggestedName(titles: cluster, sessionTitle: longTitle, firstPrompt: "p") == "Add a public download node…")
+        #expect(ProjectMembership.suggestedName(titles: cluster, sessionTitle: nil, firstPrompt: nil) == "In-cluster")
         #expect(ProjectMembership.suggestedName(titles: ["One", "Two"], sessionTitle: nil, firstPrompt: "let's start work on the big refactor now") == "let's start work on the…")
+    }
+
+    @Test func namesReviewsByTheirRepo() {
+        let titles = ["Require a token to upload", "Limit uploads per user", "Require a signature on webhooks", "Escape names"]
+        let repos = ["PageEditor", "PageEditor", "pageeditor", "infra"]
+        #expect(ProjectMembership.suggestedName(titles: titles, repos: repos, sessionTitle: "Instance code security review", firstPrompt: nil) == "PageEditor security review")
+        #expect(ProjectMembership.suggestedName(titles: titles, repos: ["a", "a", "b", "c"], sessionTitle: "Code security review", firstPrompt: nil) == "Security review of 3 repos")
+        #expect(ProjectMembership.suggestedName(titles: titles, repos: repos, sessionTitle: "Security review: infra", firstPrompt: nil) == "Security review: infra")
+        let prompt = "[T3 Code: the agent in T3 thread \"x\" sent this message, not the user.]\n\nCan you help me audit for security issues here? One trial per fix"
+        #expect(ProjectMembership.suggestedName(titles: titles, repos: repos, sessionTitle: nil, firstPrompt: prompt) == "PageEditor security audit")
+        // "Require" is a verb, and only half of the titles have it.
+        #expect(ProjectMembership.suggestedName(titles: titles, repos: repos, sessionTitle: nil, firstPrompt: nil) == "Require a token to upload")
     }
 
     @Test func movingOutDetachesFromTheSessionsProject() {
