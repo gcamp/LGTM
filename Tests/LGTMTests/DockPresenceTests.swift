@@ -81,4 +81,33 @@ struct DockPresenceTests {
         #expect(DockBadge.label(count: 0, enabled: true) == nil)
         #expect(DockBadge.label(count: 3, enabled: false) == nil)
     }
+
+    @MainActor
+    final class LabelLog {
+        var labels: [String?] = []
+
+        func record(_ label: String?) {
+            labels.append(label)
+        }
+    }
+
+    /// Each default written used to leave one more recount behind, so every later change ran them all.
+    @Test func recountsOncePerChangeHoweverManyDefaultsWereWritten() async throws {
+        let store = AppStore(db: try TestDatabase.make())
+        let hub = ReviewHub(store: store)
+        let log = LabelLog()
+        let badge = DockBadge(hub: hub, show: log.record)
+        badge.follow()
+        for _ in 0..<50 { NotificationCenter.default.post(name: UserDefaults.didChangeNotification, object: UserDefaults.standard) }
+        store.localTrials = [trial("a")]
+        try await Task.sleep(for: .milliseconds(100))
+        #expect(log.labels.count == 2)
+        store.localTrials.append(trial("b"))
+        try await Task.sleep(for: .milliseconds(100))
+        #expect(log.labels.count == 3)
+    }
+
+    private func trial(_ id: String) -> LocalTrial {
+        LocalTrial(id: id, repoPath: "/r", worktreePath: "/r", branch: id, baseRef: "origin/main", title: id, body: "", createdAt: .now)
+    }
 }

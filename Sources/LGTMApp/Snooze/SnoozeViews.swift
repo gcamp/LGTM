@@ -21,7 +21,7 @@ extension AppStore {
     func blockerDefaultRepo(for target: ReviewTarget?) -> String? {
         switch target {
         case .pullRequest(let ref)?: ref.repo
-        case .trial(let id)?: localTrials.first { $0.id == id }?.draftPRRepo
+        case .trial(let id)?: trial(id)?.draftPRRepo
         case nil: nil
         }
     }

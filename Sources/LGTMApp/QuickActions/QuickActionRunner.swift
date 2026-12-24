@@ -334,7 +334,7 @@ extension AppStore {
     func quickActionSubject(for target: ReviewTarget) -> QuickActionSubject? {
         switch target {
         case .trial(let id):
-            return localTrials.first { $0.id == id }.map(QuickActionSubject.trial)
+            return trial(id).map(QuickActionSubject.trial)
         case .pullRequest:
             return listedPR(target).map(QuickActionSubject.pullRequest)
         }

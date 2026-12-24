@@ -29,6 +29,7 @@ import Foundation
 ///   new), then follows the run until it settles
 /// - `launch`: when each source arrives at launch and how the sidebar's rows fill, in ms since the process started
 /// - `bench:selection`: how long the main window takes to show a new sidebar selection (main-thread CPU and wall time)
+/// - `bench:sidebar`: what a trial edit, a refresh and a filter change cost the main thread, and a fingerprint of the rows
 /// - `bench:inbox-done`: whether ⇧⌘D pressed quickly down the inbox ever beeps, and how long each Done takes; LGTM_HOME
 ///   on a copy whose `inbox_done` rows were deleted lists enough threads
 @MainActor

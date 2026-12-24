@@ -43,9 +43,10 @@ struct ReviewContext: Hashable, Sendable {
         }
     }
 
-    static func forTrial(_ trial: LocalTrial) -> ReviewContext {
+    /// `projects` saves reading them again for each of many trials.
+    static func forTrial(_ trial: LocalTrial, projects: [Project] = ProjectStore.loadProjects()) -> ReviewContext {
         let worktreeExists = FileManager.default.fileExists(atPath: trial.worktreePath)
-        let project = ProjectMembership.project(for: trial, in: ProjectStore.loadProjects())
+        let project = ProjectMembership.project(for: trial, in: projects)
         return ReviewContext(
             target: .trial(trial.id), title: trial.title, body: trial.body, branch: trial.branch,
             baseRef: trial.baseRef, repoPath: trial.repoPath,

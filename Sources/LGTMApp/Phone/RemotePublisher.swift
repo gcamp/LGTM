@@ -170,7 +170,7 @@ final class RemotePublisher {
         let listed = store.listedPR(target)
         var head = listed?.headOid
         var trial: LocalTrial?
-        if case .trial(let id) = target, let found = store.localTrials.first(where: { $0.id == id }) {
+        if let found = store.trial(target) {
             trial = found
             head = await DiffLoader.currentTip(of: ReviewContext.forTrial(found))
         }

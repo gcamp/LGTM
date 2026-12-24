@@ -33,6 +33,27 @@ struct BadgeCountTests {
         #expect(hub.badgeCount(inbox: .nothing, rows: .needsMeNow) == 0)
     }
 
+    @MainActor @Test func looksUpTrialsAndPRsAsTheListsChange() throws {
+        let store = AppStore(db: try TestDatabase.make())
+        store.localTrials = [trial("a", reviewedHead: nil), trial("b", reviewedHead: nil)]
+        store.remotePRs = [pr(.draft, 1), pr(.draft, 2)]
+        #expect(store.trial("b")?.id == "b" && store.trial(.trial("a"))?.id == "a" && store.trial("c") == nil)
+        #expect(store.listedPR(pr(.draft, 2).target)?.number == 2)
+        store.localTrials[1].title = "renamed"
+        #expect(store.trial("b")?.title == "renamed")
+        store.localTrials.removeFirst()
+        store.remotePRs.removeFirst()
+        #expect(store.trial("a") == nil && store.trial("b")?.title == "renamed")
+        #expect(store.listedPR(pr(.draft, 1).target) == nil && store.listedPR(pr(.draft, 2).target)?.number == 2)
+    }
+
+    @Test func readsEveryReviewedHeadAtOnce() throws {
+        let db = try TestDatabase.make()
+        try PullRequestState(reviewedHead: "abc").save(repo: "O/r", number: 1, in: db)
+        try PullRequestState(title: "Edited").save(repo: "o/r", number: 2, in: db)
+        #expect(PullRequestState.reviewedHeads(in: db) == [PullRequestRef(repo: "o/r", number: 1): "abc"])
+    }
+
     private func trial(_ id: String, reviewedHead: String?) -> LocalTrial {
         var trial = LocalTrial(
             id: id, repoPath: "/r", worktreePath: "/r", branch: id, baseRef: "origin/main", title: id, body: "", createdAt: .now)

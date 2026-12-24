@@ -397,11 +397,6 @@ extension AppStore {
         return listedPR(target)?.isDraft == true
     }
 
-    func trial(_ target: ReviewTarget) -> LocalTrial? {
-        guard case .trial(let id) = target else { return nil }
-        return localTrials.first { $0.id == id }
-    }
-
     /// The sidebar row for a review, wherever it is grouped.
     func sidebarItem(_ target: ReviewTarget) -> ProjectItem? {
         if let trial = trial(target) { return .trial(trial) }

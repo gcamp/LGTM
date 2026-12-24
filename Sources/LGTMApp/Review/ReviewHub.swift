@@ -235,10 +235,13 @@ final class ReviewHub {
 
     /// Picks up title/body edits Claude made to trial records through the CLI.
     func trialsChanged() {
-        for model in models.values { model.refreshTrial(from: store.localTrials) }
+        lazy var projects = ProjectStore.loadProjects()
+        for (target, model) in models {
+            guard let trial = store.trial(target), model.context?.trial != trial else { continue }
+            model.refreshTrial(trial, projects: projects)
+        }
     }
 
-    /// Call when trials or drafts change: drops models of reviews that are gone and picks up record edits.
     private static func isListed(_ item: SidebarSelection, reviews: Set<ReviewTarget>, projects: Set<ProjectID>) -> Bool {
         switch item {
         case .review(let target): reviews.contains(target)
@@ -247,12 +250,13 @@ final class ReviewHub {
         }
     }
 
+    /// Call when trials or drafts change: drops models of reviews that are gone and picks up record edits.
     func reviewsChanged() {
         if let visited, !selectedItems.contains(.review(visited)) { self.visited = nil }
         let current = Set(targets).union(visited.map { [$0] } ?? [])
         let inboxPullRequests = Set(store.inboxList.compactMap { InboxSubject($0).reviewTarget })
         models = models.filter { current.contains($0.key) || inboxPullRequests.contains($0.key) }
-        for model in models.values { model.refreshTrial(from: store.localTrials) }
+        trialsChanged()
         let projects = Set(store.projects.map(\.id))
         let list = store.inboxList
         let inbox = Set(list.map(\.id))
@@ -524,7 +528,7 @@ final class ReviewHub {
     func reviewedHead(for target: ReviewTarget) -> String? {
         if let head = models[target]?.context?.reviewedHead { return head }
         switch target {
-        case .trial(let id): return store.localTrials.first { $0.id == id }?.reviewedHead
+        case .trial(let id): return store.trial(id)?.reviewedHead
         case .pullRequest: return draftReviewedHeads[target]
         }
     }
@@ -568,12 +572,15 @@ final class ReviewHub {
         defer { isRefreshing = false }
         liveSessions = LiveSessionRegistry.sessions()
         let pullRequests = listedPullRequests
-        for pr in pullRequests {
-            let target = pr.target
-            draftReviewedHeads[target] = PullRequestState.load(repo: pr.repo, number: pr.number).reviewedHead
-        }
-        for trial in store.localTrials where trial.reviewedHead != nil {
-            noteTip(await DiffLoader.currentTip(of: ReviewContext.forTrial(trial)), for: .trial(trial.id))
+        let stored = PullRequestState.reviewedHeads()
+        var heads: [ReviewTarget: String] = [:]
+        for pr in pullRequests { heads[pr.target] = stored[pr.ref] }
+        // Every row reads this, so writing the same heads back would redraw them all each minute.
+        if draftReviewedHeads != heads { draftReviewedHeads = heads }
+        let reviewed = store.localTrials.filter { $0.reviewedHead != nil }
+        let projects = reviewed.isEmpty ? [] : ProjectStore.loadProjects()
+        for trial in reviewed {
+            noteTip(await DiffLoader.currentTip(of: ReviewContext.forTrial(trial, projects: projects)), for: .trial(trial.id))
         }
         for pr in pullRequests {
             let target = pr.target

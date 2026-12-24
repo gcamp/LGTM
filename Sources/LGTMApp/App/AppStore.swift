@@ -8,12 +8,14 @@ final class AppStore {
     var localTrials: [LocalTrial] = [] {
         didSet {
             groupingCache = nil
+            trialIndexCache = nil
             recordGoneTrials(oldValue)
         }
     }
     var remotePRs: [RemotePR] = [] {
         didSet {
             groupingCache = nil
+            pullRequestIndexCache = nil
             onPullRequestsChanged?()
             let closed = Set(oldValue.map(\.id)).subtracting(remotePRs.map(\.id))
             guard !closed.isEmpty else { return }
@@ -52,6 +54,9 @@ final class AppStore {
     /// `sidebar` as last computed; every view update asked for it several times.
     @ObservationIgnored private var groupingCache: SidebarGrouping? { didSet { if groupingCache == nil { foldingCache = nil } } }
     @ObservationIgnored private var foldingCache: InboxFolding?
+    /// Where each trial and PR is in its list: every sidebar row looks its own up, several times per update.
+    @ObservationIgnored private var trialIndexCache: [TrialID: Int]?
+    @ObservationIgnored private var pullRequestIndexCache: [PullRequestRef: Int]?
     /// PRs that left the open list, merged or closed, by `PullRequestRef.key`.
     @ObservationIgnored var onPullRequestsClosed: (@MainActor (Set<String>) -> Void)?
     @ObservationIgnored var onPullRequestsChanged: (@MainActor () -> Void)?
@@ -102,14 +107,31 @@ final class AppStore {
     /// The open PR behind `target`, as last polled.
     func listedPR(_ target: ReviewTarget) -> RemotePR? {
         guard case .pullRequest(let ref) = target else { return nil }
-        return remotePRs.first { $0.ref == ref }
+        let index = pullRequestIndexCache
+            ?? Dictionary(remotePRs.enumerated().map { ($1.ref, $0) }, uniquingKeysWith: { first, _ in first })
+        pullRequestIndexCache = index
+        // Reading the list even for a PR it lacks keeps the views asking observing it.
+        let pullRequests = remotePRs
+        return index[ref].map { pullRequests[$0] }
+    }
+
+    func trial(_ id: TrialID) -> LocalTrial? {
+        let index = trialIndexCache ?? Dictionary(localTrials.enumerated().map { ($1.id, $0) }, uniquingKeysWith: { first, _ in first })
+        trialIndexCache = index
+        let trials = localTrials
+        return index[id].map { trials[$0] }
+    }
+
+    func trial(_ target: ReviewTarget) -> LocalTrial? {
+        guard case .trial(let id) = target else { return nil }
+        return trial(id)
     }
 
     /// The project holding a review, archived ones included.
     func project(for target: ReviewTarget) -> Project? {
         switch target {
         case .trial(let id):
-            return localTrials.first { $0.id == id }.flatMap(project(for:))
+            return trial(id).flatMap(project(for:))
         case .pullRequest(let ref):
             return project(forPullRequest: ref.key)
         }

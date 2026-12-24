@@ -276,9 +276,8 @@ final class ReviewModel {
     }
 
     /// Picks up title/body edits Claude made to the registry record without reloading the diff.
-    func refreshTrial(from trials: [LocalTrial]) {
-        guard case .trial(let id) = target, let trial = trials.first(where: { $0.id == id }), context?.trial != trial else { return }
-        context = ReviewContext.forTrial(trial)
+    func refreshTrial(_ trial: LocalTrial, projects: [Project]) {
+        context = ReviewContext.forTrial(trial, projects: projects)
     }
 
     /// Takes GitHub's title and body from a fresh conversation, unless an edit kept here waits for publish.

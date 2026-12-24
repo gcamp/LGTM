@@ -138,6 +138,17 @@ struct PullRequestState: Hashable, Sendable {
             conversationSeenAt: row.date("conversation_seen_at"), reviewers: row.json([String].self, "reviewers"))
     }
 
+    /// The commit the user last reviewed, for every PR reviewed.
+    static func reviewedHeads(in db: Database = .shared) -> [PullRequestRef: String] {
+        let rows = (try? db.query("SELECT repo, number, reviewed_head FROM pull_requests WHERE reviewed_head IS NOT NULL")) ?? []
+        var heads: [PullRequestRef: String] = [:]
+        for row in rows {
+            guard let repo = row.string("repo"), let number = row.int("number") else { continue }
+            heads[PullRequestRef(repo: repo, number: number)] = row.string("reviewed_head")
+        }
+        return heads
+    }
+
     func save(repo: String, number: Int, in db: Database = .shared) throws {
         try db.execute(
             """

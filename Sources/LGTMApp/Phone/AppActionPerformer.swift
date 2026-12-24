@@ -35,7 +35,7 @@ final class AppActionPerformer: RemoteActionPerforming {
         case .pullRequest(let repo, let number):
             return try? await MergeClient.fetch(repo: repo, number: number).headOid
         case .trial(let id):
-            guard let trial = store.localTrials.first(where: { $0.id == id }) else { return nil }
+            guard let trial = store.trial(id) else { return nil }
             return await DiffLoader.currentTip(of: ReviewContext.forTrial(trial))
         }
     }

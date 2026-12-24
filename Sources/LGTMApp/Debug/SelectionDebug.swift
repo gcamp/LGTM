@@ -1,13 +1,17 @@
 import AppKit
 import SwiftUI
 
-/// `bench:inbox-done`, and `bench:selection`: the main window offscreen, then each project and the first reviews
+/// `bench:inbox-done`, `bench:sidebar`, and `bench:selection`: the main window offscreen, then each project and the first reviews
 /// selected in turn, timing how long the main thread stays busy before the sidebar and detail show the new selection.
 @MainActor
 enum SelectionDebug {
     static func run(_ command: String, app: DebugApp) async -> Bool {
         if command == "bench:inbox-done" {
             await benchInboxDone(app)
+            return true
+        }
+        if command == "bench:sidebar" {
+            await benchSidebar(app)
             return true
         }
         guard command == "bench:selection" else { return false }
@@ -42,6 +46,47 @@ enum SelectionDebug {
         fromReview.report("project after review:")
         window.orderOut(nil)
         return true
+    }
+
+    /// The main window and the Dock badge, before and after a day's worth of settings changes: a trial edited, the
+    /// minute's refresh, and the filter changed. The last line says what the sidebar shows, to compare two builds.
+    private static func benchSidebar(_ app: DebugApp) async {
+        await app.loadProjectState()
+        app.store.replyStore.start()
+        let window = DebugSnapshot.window(app.mainWindow(MainWindowState()))
+        let badge = DockBadge(hub: app.hub)
+        badge.start()
+        await app.hub.refresh()
+        try? await Task.sleep(for: .seconds(3))
+        print("\(app.store.localTrials.count) trials, \(app.store.remotePRs.count) PRs, \(app.store.projects.count) projects")
+        let original = app.store.localTrials
+        for settingsChanges in [0, 100] {
+            for _ in 0..<settingsChanges {
+                NotificationCenter.default.post(name: UserDefaults.didChangeNotification, object: UserDefaults.standard)
+            }
+            var count = Samples(), edit = Samples(), refresh = Samples(), filter = Samples()
+            for round in 0..<DebugEnvironment.rounds {
+                count.add(await time { _ = app.hub.badgeCount(inbox: .unread, rows: .needsMeNow) })
+                edit.add(await time { app.store.localTrials[0].body += "\(round)" })
+                refresh.add(await time { Task { await app.hub.refresh() } })
+                filter.add(await time { UserDefaults.standard.set("notReviewed", forKey: SidebarFilter.storageKey) })
+                _ = await time { UserDefaults.standard.removeObject(forKey: SidebarFilter.storageKey) }
+            }
+            print("after \(settingsChanges) settings changes")
+            count.report("  badge count:")
+            edit.report("  trial edited:")
+            refresh.report("  refresh:")
+            filter.report("  filter changed:")
+            fflush(stdout)
+        }
+        app.store.localTrials = original
+        _ = await time {}
+        let sidebar = app.store.sidebar
+        let statuses = (sidebar.groups.flatMap(\.items) + sidebar.loose).map { "\($0.target.storageKey) \(app.hub.status(for: $0.target))" }
+        var digest: UInt64 = 5381
+        for byte in (statuses + app.hub.sidebarOrder.map(\.storageKey)).joined(separator: "\n").utf8 { digest = digest &* 33 &+ UInt64(byte) }
+        print("fingerprint: \(digest), badge \(app.hub.badgeCount(inbox: .all, rows: .needsMe)), \(app.hub.sidebarOrder.count) rows")
+        window.orderOut(nil)
     }
 
     /// Works down the inbox in the real window scene: with ⇧⌘D through the menu bar, 120 ms apart, then marking threads

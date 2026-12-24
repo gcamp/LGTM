@@ -63,11 +63,23 @@ final class DockPresence {
 /// The Dock icon's badge: the menu bar's count, kept live.
 @MainActor
 final class DockBadge {
-    private let hub: ReviewHub
-    private var defaultsObserver: NSObjectProtocol?
+    /// What the user picked for the badge.
+    private struct Settings: Equatable {
+        var inbox = Preferences.badgeInbox
+        var rows = Preferences.badgeRows
+        var enabled = Preferences.badgesDock
+    }
 
-    init(hub: ReviewHub) {
+    private let hub: ReviewHub
+    private let show: @MainActor (String?) -> Void
+    private var defaultsObserver: NSObjectProtocol?
+    private var settings = Settings()
+    /// Which count is on the Dock; observation can't be canceled, so a change seen by an older one is ignored.
+    private var generation = 0
+
+    init(hub: ReviewHub, show: @escaping @MainActor (String?) -> Void = DockBadge.showOnDock) {
         self.hub = hub
+        self.show = show
     }
 
     static func label(count: Int, enabled: Bool) -> String? {
@@ -75,21 +87,44 @@ final class DockBadge {
     }
 
     func start() {
-        defaultsObserver = NotificationCenter.default.addObserver(
-            forName: UserDefaults.didChangeNotification, object: nil, queue: .main
-        ) { [weak self] _ in
-            MainActor.assumeIsolated { self?.update() }
-        }
-        update()
+        follow()
         if Preferences.badgesDock { Task { await Notifier.requestAuthorization() } }
     }
 
-    private func update() {
-        let label = withObservationTracking {
-            Self.label(count: hub.badgeCount(inbox: Preferences.badgeInbox, rows: Preferences.badgeRows), enabled: Preferences.badgesDock)
-        } onChange: { [weak self] in
-            Task { @MainActor in self?.update() }
+    /// Shows the count and keeps it live.
+    func follow() {
+        defaultsObserver = NotificationCenter.default.addObserver(
+            forName: UserDefaults.didChangeNotification, object: nil, queue: .main
+        ) { [weak self] _ in
+            MainActor.assumeIsolated { self?.settingsChanged() }
         }
+        update()
+    }
+
+    /// Posted for every default the app or AppKit writes, few of them the badge's.
+    private func settingsChanged() {
+        let current = Settings()
+        guard current != settings else { return }
+        settings = current
+        update()
+    }
+
+    private func update() {
+        generation += 1
+        let observed = generation
+        let label = withObservationTracking {
+            Self.label(count: hub.badgeCount(inbox: settings.inbox, rows: settings.rows), enabled: settings.enabled)
+        } onChange: { [weak self] in
+            Task { @MainActor in self?.countChanged(since: observed) }
+        }
+        show(label)
+    }
+
+    private func countChanged(since observed: Int) {
+        if observed == generation { update() }
+    }
+
+    static func showOnDock(_ label: String?) {
         if NSApp.dockTile.badgeLabel != label { NSApp.dockTile.badgeLabel = label }
     }
 }
