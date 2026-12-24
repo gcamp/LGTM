@@ -128,7 +128,7 @@ struct InboxFoldingTests {
         #expect(search.inbox.map(\.id) == ["152"] && search.sections.isEmpty)
     }
 
-    @MainActor @Test func phoneGetsTheInboxThenUnreadThenPrioritiesWithinTheLimit() throws {
+    @MainActor @Test func phoneGetsTheInboxUnreadNeedsMeNowThenPrioritiesWithinTheLimit() throws {
         let db = try TestDatabase.make()
         let store = AppStore(db: db)
         let projects = ProjectStore(store: store, db: db)
@@ -140,7 +140,8 @@ struct InboxFoldingTests {
                              trial("unread", .low, at: now - 700), trial("old", .critical, project: "old", at: now)]
             + (0..<300).map { trial("low\($0)", .low, at: now - Double($0)) }
         store.projects = [Project(id: "old", name: "Old", createdAt: now, archived: true)]
-        store.remotePRs = [pr(.awaitingReview, number: 1), pr(.ciFailing, number: 2)]
+        store.remotePRs = [pr(.awaitingReview, number: 1), pr(.ciFailing, number: 2), pr(.awaitingReview, number: 3)]
+        store.remotePRs[2].hasNoReviewers = true
         for id in ["unread", "low299"] {
             let target = ReviewTarget.trial(id)
             try db.execute("INSERT INTO reviews (review_key) VALUES (?)", target.storageKey)
@@ -156,8 +157,8 @@ struct InboxFoldingTests {
         let targets = publisher.targetsToPublish()
         #expect(targets.count == limit)
         #expect(targets.prefix(3) == [pull(11), pull(10), .trial("unread")])
-        #expect(Set(targets[3..<5]) == [.trial("critical"), pull(2)])
-        #expect(targets[5] == .trial("high") && targets[6] == .trial("low0"))
+        #expect(Set(targets[3..<5]) == [pull(2), pull(3)])
+        #expect(targets[5..<8] == [.trial("critical"), .trial("high"), .trial("low0")])
         #expect(!targets.contains(pull(1)) && !targets.contains(.trial("old")))
 
         // With room to spare, PRs waiting on others follow the priorities and archived projects close the list.

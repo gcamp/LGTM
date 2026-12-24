@@ -89,7 +89,7 @@ final class RemotePublisher {
 
     // MARK: - Which reviews
 
-    /// The inbox's PRs, unread first, then unsnoozed rows: unread ones, then by priority, archived ones last. Capped.
+    /// The inbox's PRs, unread first, then unsnoozed rows: unread, Needs Me Now, by priority, archived. Capped.
     func targetsToPublish() -> [ReviewTarget] {
         let sidebar = store.allProjects
         let folding = phoneInbox(sidebar)
@@ -102,20 +102,16 @@ final class RemotePublisher {
         let notified = folding.unreadRows
         let unread = rows.filter { notified.contains($0.target) || hub.hasUnreadReplies($0.target) }
         let current = rows.filter { !archived.contains($0.target) }
-        let ordered = [unread, current, rows].flatMap(Self.byPriority).map(\.target)
+        let statuses = hub.sidebarStatuses(sidebar, quickActions: quickActions)
+        let needsMeNow = current.filter { !SidebarStatus.needsMeNow.isDisjoint(with: statuses[$0.target] ?? []) }
+        let ordered = [unread, needsMeNow, current, rows].flatMap(Self.byPriority).map(\.target)
         var seen: Set<ReviewTarget> = []
         return Array((inbox + ordered).filter { seen.insert($0).inserted }.prefix(PhonePreferences.publishedReviewLimit))
     }
 
-    /// Most urgent first, in the sidebar's order within a priority.
+    /// Most urgent first, in the sidebar's order within a priority; PRs have none and go last.
     private static func byPriority(_ items: [ProjectItem]) -> [ProjectItem] {
-        (0...TrialPriority.allCases.count).flatMap { rank in items.filter { publishRank($0) == rank } }
-    }
-
-    /// PRs carry no priority, so one waiting on the user ranks with critical trials and the rest after low ones.
-    private static func publishRank(_ item: ProjectItem) -> Int {
-        if case .pullRequest(let pr) = item, pr.needsAttention { return TrialPriority.critical.rank }
-        return item.priorityRank
+        (0...TrialPriority.allCases.count).flatMap { rank in items.filter { $0.priorityRank == rank } }
     }
 
     /// The inbox as the phone first shows it: threads of archived projects' rows stay in it.
