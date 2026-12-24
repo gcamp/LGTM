@@ -299,7 +299,6 @@ final class RemotePublisher {
             return entry
         }
         var index = RemoteIndex(generatedAt: now, macName: PhonePairingStore.macName, sections: sections, inbox: inbox)
-        index.reviewGroups = projects.reviewGroups
         index.suggestions = projects.suggestions.map {
             RemoteIndex.Suggestion(id: $0.id, name: $0.name, members: $0.members.map(\.key))
         }
@@ -348,7 +347,7 @@ final class RemotePublisher {
                 headSha: head(of: target, pullRequest: pr), url: pr.url, updatedAt: pr.updatedAt, document: documents[key],
                 can: abilities(for: target))
         }
-        result.searchFields = item.searchFields + [projects.reviewGroup(for: item)?.name].compactMap { $0 }
+        result.searchFields = item.searchFields
         result.priority = item.priority
         result.statuses = statuses
         result.unreadReplies = store.replyStore.unreadCount(for: target)

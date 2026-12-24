@@ -43,8 +43,6 @@ public struct RemoteAction: Codable, Hashable, Sendable, Identifiable {
         case markDone(thread: String)
         case createProject(suggestion: String, members: [String], name: String)
         case dismissSuggestion(id: String)
-        case changeGroup(original: ReviewGroup?, updated: ReviewGroup?)
-        case publishGroup(ReviewGroup, heads: [String: String], instructions: String)
         /// A `QuickAction` raw value, e.g. "fixCI".
         case quickAction(String)
         /// The phone opened the review: marks it read as opening it on the Mac does.
@@ -103,8 +101,6 @@ public struct RemoteAction: Codable, Hashable, Sendable, Identifiable {
         case .markDone: "Mark as done"
         case .createProject: "Create project"
         case .dismissSuggestion: "Dismiss suggestion"
-        case .changeGroup(_, let updated): updated == nil ? "Dissolve group" : "Save group"
-        case .publishGroup: "Smart Publish group"
         case .quickAction(let action): Self.quickActionTitles[action] ?? action
         case .markRead: "Mark as read"
         case .publish: "Publish"

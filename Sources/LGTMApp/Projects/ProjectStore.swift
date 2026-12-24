@@ -43,53 +43,7 @@ final class ProjectStore {
         Task { await refreshIndex() }
     }
 
-    private var savedGroups: [ReviewGroup] = []
-
-    // Session discovery and CLI edits can also change project ownership. Never expose a member
-    // in the wrong scope, even before the next explicit edit. Keep unlisted PRs for later.
-    var reviewGroups: [ReviewGroup] {
-        guard !savedGroups.isEmpty else { return [] }
-        let items = store.localTrials.map(ProjectItem.trial) + store.remotePRs.map(ProjectItem.pullRequest)
-        let byKey = Dictionary(items.map { ($0.member.key, $0.target) }) { first, _ in first }
-        return savedGroups.compactMap { saved in
-            var group = saved
-            group.members.removeAll { key in
-                guard let target = byKey[key] else { return false }
-                return store.project(for: target)?.id != saved.projectID
-            }
-            return group.members.isEmpty ? nil : group
-        }
-    }
-
-    func reviewGroup(for item: ProjectItem) -> ReviewGroup? {
-        savedGroups.first { $0.members.contains(item.member.key) && $0.projectID == store.project(for: item.target)?.id }
-    }
-
-    func changeGroup(_ old: ReviewGroup?, to new: ReviewGroup?) -> Bool {
-        let added = Set(new?.members ?? []).subtracting(old?.members ?? [])
-        guard old != nil || new != nil else { return false }
-        let current = reviewGroups
-        if let old, !current.contains(old) { return false }
-        if let new, old == nil, savedGroups.contains(where: { $0.id == new.id }) { return false }
-        if let new {
-            guard old == nil || old?.projectID == new.projectID,
-                  added.isSubset(of: store.sidebar.items.filter { store.project(for: $0.target)?.id == new.projectID }.map { $0.member.key }),
-                  current.allSatisfy({ added.isDisjoint(with: $0.members) }) else { return false }
-        }
-        let saved = savedGroups.first { $0.id == old?.id }
-        do {
-            guard try ReviewGroups.replace(saved, with: new, in: db) else { return false }
-            reload()
-            return true
-        } catch {
-            lastError = "Couldn't save group: \(error.userMessage)"
-            return false
-        }
-    }
-
     func reload() {
-        do { savedGroups = try ReviewGroups.all(in: db) }
-        catch { lastError = "Couldn't load groups: \(error.userMessage)" }
         let projects = Self.loadProjects(in: db)
         if store.projects != projects { store.projects = projects }
         dismissed = Self.loadDismissed(in: db)
@@ -204,19 +158,12 @@ final class ProjectStore {
 
     /// Moves items into `target`, or out of every project when nil.
     func move(_ members: [ProjectMember], to target: ProjectID?) {
-        do {
-            try ReviewGroups.move(Set(members.map(\.key)), to: target, in: db)
-        } catch {
-            lastError = "Couldn't move groups: \(error.userMessage)"
-            return
-        }
         var projects = store.projects
         for member in members {
             projects = ProjectMembership.move(member, session: session(of: member), to: target, in: projects)
             guard case .trial(let id) = member, var trial = try? TrialRecords.record(id, in: db), trial.projectId != target else { continue }
             trial.projectId = target
             saveTrial(trial)
-            if let index = store.localTrials.firstIndex(where: { $0.id == id }) { store.localTrials[index] = trial }
         }
         saveChanged(projects)
     }
@@ -246,12 +193,6 @@ final class ProjectStore {
         for var trial in (try? TrialRecords.all(in: db)) ?? [] where trial.projectId == source {
             trial.projectId = target
             saveTrial(trial)
-        }
-        do {
-            try db.execute("UPDATE review_groups SET project_id = ? WHERE project_id = ?", target, source)
-        } catch {
-            lastError = error.userMessage
-            return
         }
         delete(source)
     }
@@ -364,7 +305,6 @@ final class ProjectStore {
 
     /// After publishing a trial: its project keeps the new PR, which outlives the trial record.
     nonisolated static func recordPublished(_ trial: LocalTrial, pullRequest key: String) {
-        try? ReviewGroups.published(trial.id, as: key)
         guard var project = ProjectMembership.project(for: trial, in: loadProjects()) else { return }
         project.trialIds.removeAll { $0 == trial.id }
         if !project.pullRequests.contains(key) { project.pullRequests.append(key) }

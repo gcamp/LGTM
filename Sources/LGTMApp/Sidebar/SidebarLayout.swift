@@ -35,22 +35,19 @@ struct SidebarLayout: Equatable {
     init(
         _ sidebar: SidebarGrouping, statuses: [ReviewTarget: Set<SidebarStatus>], needsUser: Set<ReviewTarget>,
         filter: SidebarFilter, selection: Set<SidebarSelection>, collapsed: Set<ProjectID>, expandedTails: Set<String>,
-        collapsedSections: Set<SidebarSectionKey> = [], notified: Set<ReviewTarget> = [], reviewGroups: [ReviewGroup] = []
+        collapsedSections: Set<SidebarSectionKey> = [], notified: Set<ReviewTarget> = []
     ) {
         shown = filter.apply(to: sidebar, statuses: statuses, keeping: selection, notified: notified)
         let needsUser = needsUser.union(notified)
-        func together(_ items: [ProjectItem]) -> [ProjectItem] {
-            ReviewGroup.ordered(items, groups: reviewGroups) { $0.member.key }
-        }
         for group in shown.groups {
-            let tail = SidebarTail(together(group.items), statuses: statuses, needsUser: needsUser, filtering: filter.revealsWaiting)
+            let tail = SidebarTail(group.items, statuses: statuses, needsUser: needsUser, filtering: filter.revealsWaiting)
             groups.append(Section(
                 id: group.id, group: group, tail: tail,
                 isCollapsed: collapsedSections.contains(.projects) || collapsed.contains(group.id),
                 isTailExpanded: expandedTails.contains(group.id)))
         }
         if !shown.loose.isEmpty {
-            let tail = SidebarTail(together(shown.loose), statuses: statuses, needsUser: needsUser, filtering: filter.revealsWaiting)
+            let tail = SidebarTail(shown.loose, statuses: statuses, needsUser: needsUser, filtering: filter.revealsWaiting)
             loose = Section(
                 id: Self.looseKey, tail: tail, isCollapsed: collapsedSections.contains(.prs),
                 isTailExpanded: expandedTails.contains(Self.looseKey))

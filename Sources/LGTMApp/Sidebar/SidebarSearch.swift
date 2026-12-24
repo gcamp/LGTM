@@ -1,17 +1,15 @@
 import Foundation
 
 extension SidebarSearch {
-    func apply(to sidebar: SidebarGrouping, reviewGroups: [ReviewGroup] = []) -> SidebarGrouping {
+    func apply(to sidebar: SidebarGrouping) -> SidebarGrouping {
         guard isActive else { return sidebar }
-        let members = Set(reviewGroups.filter { matches([$0.name]) }.flatMap(\.members))
-        func includes(_ item: ProjectItem) -> Bool { members.contains(item.member.key) || matches(item) }
         let groups = sidebar.groups.compactMap { group -> ProjectGroup? in
             if matches([group.project.name]) { return group }
             var kept = group
-            kept.items = group.items.filter(includes)
+            kept.items = group.items.filter(matches)
             return kept.items.isEmpty ? nil : kept
         }
-        return SidebarGrouping(groups: groups, loose: sidebar.loose.filter(includes))
+        return SidebarGrouping(groups: groups, loose: sidebar.loose.filter(matches))
     }
 
     func matches(_ item: ProjectItem) -> Bool { matches(item.searchFields) }

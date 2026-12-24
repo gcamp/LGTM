@@ -18,7 +18,6 @@ struct Sidebar: View {
     @AppStorage(Preferences.showsInboxKey) private var showsInbox = Preferences.defaultShowsInbox
     @AppStorage("collapsedSidebarSections") private var collapsedSectionList = ""
     @AppStorage(InboxRows.showsReadKey) private var showsReadInbox = false
-    @State private var groupDraft: ReviewGroupDraft?
     @State private var renaming: Project?
     @State private var newName = ""
     @State private var deleting: Project?
@@ -30,8 +29,7 @@ struct Sidebar: View {
     var body: some View {
         let query = hub.sidebarQuery
         let search = SidebarSearch(query)
-        let groups = projects.reviewGroups
-        let full = search.apply(to: store.sidebar, reviewGroups: groups)
+        let full = search.apply(to: store.sidebar)
         let notified = store.inboxFolding.unreadRows
         let statuses = hub.sidebarStatuses(full, quickActions: quickActions, snoozed: store.snoozedTargets, unread: notified)
         // A search shows every match: nothing it finds stays folded away.
@@ -39,7 +37,7 @@ struct Sidebar: View {
             full, statuses: statuses, needsUser: hub.needsUser(statuses, quickActions: quickActions), filter: filter,
             selection: kept, collapsed: search.isActive ? [] : collapsed,
             expandedTails: search.isActive ? Set(full.groups.map(\.id) + [SidebarLayout.looseKey]) : expandedTails,
-            collapsedSections: search.isActive ? [] : collapsedSections, notified: notified, reviewGroups: groups)
+            collapsedSections: search.isActive ? [] : collapsedSections, notified: notified)
         let sidebar = layout.shown
         let searchedInbox = store.inboxList.filter { !search.isActive || search.matches($0) }
         let replies = hub.unreadReplyInbox(store.inboxList)
@@ -141,14 +139,6 @@ struct Sidebar: View {
             }
         }
         .onChange(of: layout.reviewOrder(selection: kept), initial: true) { _, order in hub.sidebarOrder = order }
-        .sheet(item: $groupDraft) { draft in
-            ReviewGroupEditor(draft) { updated in
-                if !projects.changeGroup(draft.original, to: updated), projects.lastError == nil {
-                    projects.lastError = "The group changed. Reopen it and try again."
-                }
-            }
-            .frame(width: 480, height: 500)
-        }
         .sheet(item: snoozePromptBinding) { prompt in SnoozeSheet(prompt: prompt) }
         .task(id: selection) { keptSelection = selection }
         .onChange(of: selection) { old, new in
@@ -257,58 +247,12 @@ struct Sidebar: View {
         if !reviews.isEmpty && projectIds.isEmpty {
             CopyMenu(items: reviews.compactMap(store.sidebarItem))
             Divider()
-            groupMenu(reviews.compactMap(store.sidebarItem))
             moveMenu(reviews)
             Button(reviews.count == 1 ? "New Project from Item" : "New Project from Selection") { newProject(from: reviews) }
         }
         if projectIds.count == 1, reviews.isEmpty, let project = projects.project(projectIds[0]) {
             projectMenu(project)
         }
-    }
-
-    @ViewBuilder private func groupMenu(_ items: [ProjectItem]) -> some View {
-        let keys = Set(items.map { $0.member.key })
-        let groups = projects.reviewGroups.filter { !keys.isDisjoint(with: $0.members) }
-        let scope = items.first.flatMap { store.project(for: $0.target)?.id }
-        let available = projects.reviewGroups.filter { $0.projectID == scope }
-        if !items.allSatisfy({ store.project(for: $0.target)?.id == scope }) {
-            Button("New Group…") {}.disabled(true)
-        } else if groups.isEmpty {
-            Button("New Group…", systemImage: "link.badge.plus") { editGroup(nil, items: items) }
-            if !available.isEmpty {
-                Menu("Add to Group") {
-                    ForEach(available) { group in
-                        Button(group.name) {
-                            var updated = group
-                            updated.members += items.map { $0.member.key }
-                            if !projects.changeGroup(group, to: updated), projects.lastError == nil {
-                                projects.lastError = "The group changed. Try again."
-                            }
-                        }
-                    }
-                }
-            }
-        } else if groups.count == 1, let group = groups.first, keys.isSubset(of: group.members) {
-            let targets = store.sidebar.items.filter { group.members.contains($0.member.key) }.map(\.target)
-            Menu(group.name, systemImage: "link") {
-                Button("Edit Group…") { editGroup(group, items: items) }
-                Button("Select Group (\(targets.count))") { selection = Set(targets.map(SidebarSelection.review)) }
-                Button("Smart Publish Group…", systemImage: QuickAction.smartPublish.symbol) {
-                    smartPublish(targets, group: group)
-                }
-                .disabled(targets.count != group.members.count || targets.count < 2 ||
-                          !targets.allSatisfy(store.isPublishable) || !hub.publishing.isDisjoint(with: targets))
-            }
-        }
-    }
-
-    private func editGroup(_ group: ReviewGroup?, items: [ProjectItem]) {
-        let scope = items.first.flatMap { store.project(for: $0.target)?.id }
-        let choices = store.sidebar.items.filter { store.project(for: $0.target)?.id == scope }.map { item in
-            ReviewGroupDraft.Choice(id: item.member.key, title: item.title, subtitle: item.reference ?? item.branch)
-        }
-        groupDraft = ReviewGroupDraft(original: group, projectID: scope, selected: items.map { $0.member.key },
-                                      choices: choices, groups: projects.reviewGroups)
     }
 
     /// Return or double-click: one thread opens in the window, several in the browser.
@@ -320,8 +264,8 @@ struct Sidebar: View {
         }
     }
 
-    private func smartPublish(_ targets: [ReviewTarget], group: ReviewGroup? = nil) {
-        openWindow(id: SmartPublishWindow.id, value: SmartPublishRequest(targets: hub.inSidebarOrder(targets), group: group))
+    private func smartPublish(_ targets: [ReviewTarget]) {
+        openWindow(id: SmartPublishWindow.id, value: SmartPublishRequest(targets: hub.inSidebarOrder(targets)))
         NSApp.activate()
     }
 

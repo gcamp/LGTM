@@ -13,10 +13,6 @@ that share notes across sessions.
   filter the sidebar by it from the filter popover, or sort by it there or in View › Sort By.
 - **Inbox**: GitHub notifications, opened in place and marked done from the app.
 - **Projects**: trials, PRs and sessions grouped by the work they belong to, with a shared `NOTES.md`.
-- **Groups** keep trials and PRs with one shipping goal together. Right-click a sidebar review on Mac or
-  long-press it on iPhone and choose **New Group**. Pick members from one project or from unassigned reviews.
-  Use **Smart Publish Group** to publish all the trials and drafts and link their PR descriptions. Moving the
-  entire group keeps it together. Moving only some members removes them from the group.
 - **Quick actions**: "Address review comments" and "Fix CI" start a background Claude session in a worktree.
 - **Cleanup**: File → Show Cleanup scans known repositories for LGTM worktrees, sorted by disk usage. Inspect them
   in Finder or confirm removal of a clean checkout. When a listed PR disappears, LGTM confirms closure or merge

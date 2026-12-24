@@ -205,7 +205,6 @@ struct LGTM: App {
         WindowGroup(QuickAction.smartPublish.title, id: SmartPublishWindow.id, for: SmartPublishRequest.self) { $request in
             if let request {
                 SmartPublishWindow(request: request)
-                    .environment(projects)
                     .environment(store)
                     .environment(hub)
                     .environment(poller)

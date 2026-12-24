@@ -6,13 +6,6 @@ public enum RemoteTarget: Codable, Hashable, Sendable {
     case pullRequest(repo: String, number: Int)
 
     /// "owner/name#12", or the trial's id.
-    public var memberKey: String {
-        switch self {
-        case .trial(let id): id
-        case .pullRequest: label.lowercased()
-        }
-    }
-
     public var label: String {
         switch self {
         case .trial(let id): id
@@ -332,7 +325,6 @@ public struct RemoteIndex: Codable, Hashable, Sendable {
         }
     }
 
-    public var reviewGroups: [ReviewGroup]?
     public var suggestions: [Suggestion]?
     public var generatedAt: Date
     public var macName: String
@@ -437,7 +429,6 @@ public struct RemoteIndex: Codable, Hashable, Sendable {
             if sort == .priority {
                 section.items.sort { ($0.priority?.rank ?? Int.max) < ($1.priority?.rank ?? Int.max) }
             }
-            section.items = ReviewGroup.ordered(section.items, groups: reviewGroups ?? []) { $0.target.memberKey }
             return section
         }
         if filter.statuses.contains(.unread) { index.inbox = inbox.filter(\.isUnread) }
