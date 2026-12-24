@@ -1,10 +1,11 @@
 import SwiftUI
 
-/// What the Smart Publish window opens on: the selected trials and drafts, in sidebar order.
+/// What the Smart Publish window opens on: the selected trials and drafts, in sidebar order, or a group.
 struct SmartPublishRequest: Codable, Hashable, Identifiable {
-    var targets: [ReviewTarget]
+    var targets: [ReviewTarget] = []
+    var group: ReviewGroup.ID?
 
-    var id: String { "smart-publish-" + targets.map(\.storageKey).joined(separator: ",") }
+    var id: String { "smart-publish-" + (group?.uuidString ?? targets.map(\.storageKey).joined(separator: ",")) }
 }
 
 /// Takes optional instructions, publishes the items, then starts Claude to link the PRs' descriptions to each other.
@@ -18,21 +19,52 @@ struct SmartPublishWindow: View {
     @Environment(QuickActionRunner.self) private var quickActions
     @Environment(\.dismiss) private var dismiss
     let request: SmartPublishRequest
-    /// Read once, since published trials leave the store.
-    @State private var titles: [String] = []
+    /// What it was opened on; read once it starts, since published trials leave the store.
+    @State private var started: [Row]?
     @State private var instructions = ""
     @State private var isRunning = false
     @State private var problems: [String]?
 
+    private struct Row: Identifiable {
+        var id: ReviewTarget
+        var title: String
+        var isPublished: Bool
+    }
+
+    private var group: ReviewGroup? { request.group.flatMap(store.allProjects.reviewGroup) }
+
+    /// A group's reviews as they are now, so an edit made while the window is open counts.
+    private var rows: [Row] {
+        started ?? (group.map { store.items(of: $0).map(\.target) } ?? request.targets).map { target in
+            Row(id: target, title: store.sidebarItem(target)?.title ?? target.storageKey,
+                isPublished: store.listedPR(target) != nil && !store.isPublishable(target))
+        }
+    }
+
+    private func summary(_ rows: [Row]) -> String {
+        let link = "Claude edits each PR's description to link the others."
+        let unpublished = rows.filter { !$0.isPublished }.count
+        if unpublished == 0 { return "All \(rows.count) are published. \(link)" }
+        return "Publishes \(unpublished == rows.count ? "these \(rows.count) items" : "\(unpublished) of these \(rows.count)"), then \(link)"
+    }
+
     var body: some View {
+        let rows = rows
         VStack(alignment: .leading, spacing: 12) {
-            Label(QuickAction.smartPublish.title, systemImage: QuickAction.smartPublish.symbol).font(.headline)
-            Text("Publishes these \(request.targets.count) items, then Claude edits each PR's description to link the others.")
+            Label(group?.name ?? QuickAction.smartPublish.title, systemImage: group == nil ? QuickAction.smartPublish.symbol : ReviewGroupHeader.symbol)
+                .font(.headline)
+            Text(summary(rows))
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
             VStack(alignment: .leading, spacing: 3) {
-                ForEach(Array(titles.enumerated()), id: \.offset) { _, title in
-                    Label(title, systemImage: "arrow.turn.down.right").lineLimit(1)
+                ForEach(rows) { row in
+                    HStack {
+                        Label(row.title, systemImage: "arrow.turn.down.right").lineLimit(1)
+                        if row.isPublished {
+                            Spacer()
+                            Text("Already published").font(.caption).foregroundStyle(.secondary).fixedSize()
+                        }
+                    }
                 }
             }
             .font(.callout)
@@ -54,9 +86,6 @@ struct SmartPublishWindow: View {
         .padding(20)
         .frame(width: 480)
         .navigationTitle(QuickAction.smartPublish.title)
-        .onAppear {
-            if titles.isEmpty { titles = request.targets.map { store.sidebarItem($0)?.title ?? $0.storageKey } }
-        }
     }
 
     @ViewBuilder private var buttons: some View {
@@ -69,7 +98,7 @@ struct SmartPublishWindow: View {
                 Button("Cancel", role: .cancel) { dismiss() }
                     .keyboardShortcut(.cancelAction)
                     .disabled(isRunning)
-                Button("Publish") { start() }
+                Button(rows.contains { !$0.isPublished } ? "Publish" : "Link") { start() }
                     .keyboardShortcut(.defaultAction)
                     .disabled(!canStart)
             }
@@ -77,15 +106,19 @@ struct SmartPublishWindow: View {
     }
 
     private var canStart: Bool {
-        !isRunning && request.targets.count > 1 && request.targets.allSatisfy(store.isPublishable)
-            && hub.publishing.isDisjoint(with: request.targets)
+        let rows = rows
+        // Only a group takes PRs that are already published.
+        return !isRunning && rows.count > 1 && rows.allSatisfy { store.isPublishable($0.id) || ($0.isPublished && group != nil) }
+            && hub.publishing.isDisjoint(with: rows.map(\.id))
     }
 
     /// Keeps going if the window closes; what failed only shows while it stays open.
     private func start() {
+        let (rows, goal) = (rows, group?.name)
+        started = rows
         isRunning = true
         Task {
-            let problems = await quickActions.smartPublish(request.targets, instructions: instructions, hub: hub)
+            let problems = await quickActions.smartPublish(rows.map(\.id), goal: goal, instructions: instructions, hub: hub)
             isRunning = false
             Task { await poller.refresh() }
             if problems.isEmpty { dismiss() } else { self.problems = problems }

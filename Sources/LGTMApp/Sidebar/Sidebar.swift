@@ -14,6 +14,7 @@ struct Sidebar: View {
     let window: MainWindowState
     @AppStorage(SidebarFilter.storageKey) private var filter = SidebarFilter()
     @AppStorage("collapsedProjects") private var collapsedList = ""
+    @AppStorage("collapsedGroups") private var collapsedGroupList = ""
     @AppStorage("expandedWaitingTails") private var expandedTailList = ""
     @AppStorage(Preferences.showsInboxKey) private var showsInbox = Preferences.defaultShowsInbox
     @AppStorage("collapsedSidebarSections") private var collapsedSectionList = ""
@@ -21,6 +22,7 @@ struct Sidebar: View {
     @State private var renaming: Project?
     @State private var newName = ""
     @State private var deleting: Project?
+    @State private var renamingGroup: ReviewGroup?
     @FocusState private var searchFocused: Bool
     /// The selection as of the last run loop turn. Rows kept for being selected stay until it catches up, so the List
     /// never drops a row while it is still moving the selection off it: that left the dropped row drawn over its neighbor.
@@ -37,7 +39,8 @@ struct Sidebar: View {
             full, statuses: statuses, needsUser: hub.needsUser(statuses, quickActions: quickActions), filter: filter,
             selection: kept, collapsed: search.isActive ? [] : collapsed,
             expandedTails: search.isActive ? Set(full.groups.map(\.id) + [SidebarLayout.looseKey]) : expandedTails,
-            collapsedSections: search.isActive ? [] : collapsedSections, notified: notified)
+            collapsedSections: search.isActive ? [] : collapsedSections,
+            collapsedGroups: search.isActive ? [] : collapsedGroups, notified: notified)
         let sidebar = layout.shown
         let searchedInbox = store.inboxList.filter { !search.isActive || search.matches($0) }
         let replies = hub.unreadReplyInbox(store.inboxList)
@@ -155,6 +158,11 @@ struct Sidebar: View {
             Button("Rename") { projects.rename(project.id, to: newName) }
             Button("Cancel", role: .cancel) {}
         }
+        .alert("Rename Group", isPresented: renamingGroupBinding, presenting: renamingGroup) { group in
+            TextField("Name", text: $newName)
+            Button("Rename") { projects.attempt { try projects.renameGroup(group.id, to: newName) } }
+            Button("Cancel", role: .cancel) {}
+        }
         .confirmationDialog(
             "Delete “\(deleting?.name ?? "")”?", isPresented: deletingBinding, presenting: deleting
         ) { project in
@@ -169,30 +177,47 @@ struct Sidebar: View {
     @ViewBuilder private func rows(_ section: SidebarLayout.Section) -> some View {
         let tail = section.tail
         let indent: CGFloat = section.group == nil ? 0 : 10
-        ForEach(tail.actionable) { item in
-            ItemRow(item: item, isSelected: selection.contains(.review(item.target)))
-                .padding(.leading, indent).tag(SidebarSelection.review(item.target))
-        }
+        let rows = section.rows(selection: kept)
+        ForEach(rows.top) { row($0, indent: indent) }
         let expanded = section.isTailExpanded
         let hidden = tail.hiddenCount(expanded: expanded, selection: kept)
         if !tail.waiting.isEmpty && (expanded || hidden > 0) {
             WaitingTailToggle(count: expanded ? tail.waiting.count : hidden, expanded: expanded) { toggleTail(section.id) }
                 .padding(.leading, indent)
         }
-        ForEach(tail.shownWaiting(expanded: expanded, selection: kept)) { item in
-            ItemRow(item: item, isSelected: selection.contains(.review(item.target)))
-                .padding(.leading, indent).tag(SidebarSelection.review(item.target))
+        ForEach(rows.waiting) { row($0, indent: indent) }
+    }
+
+    @ViewBuilder private func row(_ row: ReviewListRow<ProjectItem>, indent: CGFloat) -> some View {
+        switch row {
+        case .item(let item): itemRow(item, indent: indent)
+        case .group(let group, let items):
+            let expansion = SidebarSearch(hub.sidebarQuery).isActive ? .constant(true) : groupExpansion(group.id)
+            DisclosureGroup(isExpanded: expansion) {
+                ForEach(items) { itemRow($0, indent: indent) }
+            } label: {
+                ReviewGroupHeader(
+                    group: group, isExpanded: expansion.wrappedValue, isSelected: selection.contains(.group(group.id)))
+                    .padding(.leading, indent).tag(SidebarSelection.group(group.id))
+            }
         }
     }
 
-    /// The rows shown for being selected: the selection, and for one more turn what it just left.
-    private var kept: Set<SidebarSelection> { keptSelection.union(selection) }
+    private func itemRow(_ item: ProjectItem, indent: CGFloat) -> some View {
+        ItemRow(item: item, isSelected: selection.contains(.review(item.target)))
+            .padding(.leading, indent).tag(SidebarSelection.review(item.target))
+    }
+
+    /// The rows shown for being selected, themselves or with their group: the selection, and for one more turn what it
+    /// just left.
+    private var kept: Set<SidebarSelection> { store.sidebar.withGroupMembers(keptSelection.union(selection)) }
 
     // MARK: - Context menus
 
     @ViewBuilder private func menu(for items: Set<SidebarSelection>) -> some View {
         let reviews = items.compactMap(Self.reviewTarget)
         let projectIds = items.compactMap(Self.projectId)
+        let groups = items.compactMap(Self.groupId).compactMap(store.sidebar.reviewGroup)
         let inboxIds = items.compactMap(Self.inboxId)
         if !inboxIds.isEmpty, inboxIds.count == items.count {
             InboxActions(items: store.inboxItems(inboxIds), open: hub.openInbox)
@@ -244,8 +269,10 @@ struct Sidebar: View {
         if reviews.count == 1, let target = reviews.first {
             quickActions(for: target)
         }
-        if !reviews.isEmpty && projectIds.isEmpty {
+        if !reviews.isEmpty && projectIds.isEmpty && groups.isEmpty {
             CopyMenu(items: reviews.compactMap(store.sidebarItem))
+            Divider()
+            ReviewGroupingMenu(targets: reviews)
             Divider()
             moveMenu(reviews)
             Button(reviews.count == 1 ? "New Project from Item" : "New Project from Selection") { newProject(from: reviews) }
@@ -253,6 +280,22 @@ struct Sidebar: View {
         if projectIds.count == 1, reviews.isEmpty, let project = projects.project(projectIds[0]) {
             projectMenu(project)
         }
+        if groups.count == 1, items.count == 1 { groupMenu(groups[0]) }
+    }
+
+    @ViewBuilder private func groupMenu(_ group: ReviewGroup) -> some View {
+        let items = store.items(of: group)
+        SmartPublishGroupButton(group: group, progress: store.progress(of: group))
+        Divider()
+        SnoozeMenu(targets: items.map(\.target))
+        CopyMenu(items: items)
+        Divider()
+        moveMenu(items.map(\.target))
+        Button("Rename…") {
+            newName = group.name
+            renamingGroup = group
+        }
+        Button("Ungroup") { hub.ungroup(group, in: projects) }
     }
 
     /// Return or double-click: one thread opens in the window, several in the browser.
@@ -336,6 +379,11 @@ struct Sidebar: View {
         return nil
     }
 
+    private static func groupId(_ item: SidebarSelection) -> ReviewGroup.ID? {
+        if case .group(let id) = item { return id }
+        return nil
+    }
+
     private static func inboxId(_ item: SidebarSelection) -> InboxItem.ID? {
         if case .inbox(let id) = item { return id }
         return nil
@@ -377,12 +425,28 @@ struct Sidebar: View {
         })
     }
 
+    private var collapsedGroups: Set<ReviewGroup.ID> {
+        Set(collapsedGroupList.split(separator: "\n").compactMap { UUID(uuidString: String($0)) })
+    }
+
+    private func groupExpansion(_ id: ReviewGroup.ID) -> Binding<Bool> {
+        Binding(get: { !collapsedGroups.contains(id) }, set: { expanded in
+            var ids = collapsedGroups
+            if expanded { ids.remove(id) } else { ids.insert(id) }
+            collapsedGroupList = ids.map(\.uuidString).sorted().joined(separator: "\n")
+        })
+    }
+
     private var queryBinding: Binding<String> {
         Binding(get: { hub.sidebarQuery }, set: { hub.sidebarQuery = $0 })
     }
 
     private var renamingBinding: Binding<Bool> {
         Binding(get: { renaming != nil }, set: { if !$0 { renaming = nil } })
+    }
+
+    private var renamingGroupBinding: Binding<Bool> {
+        Binding(get: { renamingGroup != nil }, set: { if !$0 { renamingGroup = nil } })
     }
 
     private var deletingBinding: Binding<Bool> {

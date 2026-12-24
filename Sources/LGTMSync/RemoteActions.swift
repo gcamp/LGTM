@@ -26,6 +26,40 @@ public struct RemoteAction: Codable, Hashable, Sendable, Identifiable {
         }
     }
 
+    /// The phone names a new group, so it can show it before the Mac answers.
+    public enum GroupEdit: Codable, Hashable, Sendable {
+        case create(id: ReviewGroup.ID, name: String, members: [RemoteTarget])
+        case add(id: ReviewGroup.ID, members: [RemoteTarget])
+        case remove(members: [RemoteTarget])
+        case rename(id: ReviewGroup.ID, name: String)
+        case ungroup(id: ReviewGroup.ID)
+    }
+
+    /// Runs only if the group still holds `members`, and only `publishing` still need publishing, at those heads.
+    public struct SmartPublish: Codable, Hashable, Sendable {
+        public struct Branch: Codable, Hashable, Sendable {
+            public var target: RemoteTarget
+            public var headSha: String?
+
+            public init(target: RemoteTarget, headSha: String?) {
+                self.target = target
+                self.headSha = headSha
+            }
+        }
+
+        public var group: ReviewGroup.ID
+        public var members: [RemoteTarget]
+        public var publishing: [Branch]
+        public var instructions: String
+
+        public init(group: ReviewGroup.ID, members: [RemoteTarget], publishing: [Branch], instructions: String) {
+            self.group = group
+            self.members = members
+            self.publishing = publishing
+            self.instructions = instructions
+        }
+    }
+
     public enum Kind: Codable, Hashable, Sendable {
         /// Approves at the head the phone saw.
         case approve(body: String)
@@ -43,6 +77,9 @@ public struct RemoteAction: Codable, Hashable, Sendable, Identifiable {
         case markDone(thread: String)
         case createProject(suggestion: String, members: [String], name: String)
         case dismissSuggestion(id: String)
+        case group(GroupEdit)
+        /// Publishes a group's trials and drafts, then has Claude link all its PRs.
+        case smartPublish(SmartPublish)
         /// A `QuickAction` raw value, e.g. "fixCI".
         case quickAction(String)
         /// The phone opened the review: marks it read as opening it on the Mac does.
@@ -101,6 +138,15 @@ public struct RemoteAction: Codable, Hashable, Sendable, Identifiable {
         case .markDone: "Mark as done"
         case .createProject: "Create project"
         case .dismissSuggestion: "Dismiss suggestion"
+        case .group(let edit):
+            switch edit {
+            case .create: "Create group"
+            case .add: "Add to group"
+            case .remove: "Remove from group"
+            case .rename: "Rename group"
+            case .ungroup: "Ungroup"
+            }
+        case .smartPublish: "Smart Publish"
         case .quickAction(let action): Self.quickActionTitles[action] ?? action
         case .markRead: "Mark as read"
         case .publish: "Publish"

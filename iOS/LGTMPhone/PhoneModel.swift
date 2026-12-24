@@ -191,7 +191,22 @@ final class PhoneModel {
     private func readIndex(_ pairing: Pairing) -> RemoteIndex? {
         guard let index = Self.open(RemoteIndex.self, id: DocumentID.index, cache: cache, pairing: pairing) else { return nil }
         let pending = state.actions.filter { $0.action.isReadMark && !Self.reached($0, index) }
-        return withoutPendingSuggestions(withoutPendingDone(index.markingRead(Set(pending.map(\.action.review)))))
+        return withPendingGroupEdits(
+            withoutPendingSuggestions(withoutPendingDone(index.markingRead(Set(pending.map(\.action.review))))))
+    }
+
+    /// Shows group edits made here until the Mac publishes an index with them, or they fail.
+    private func withPendingGroupEdits(_ index: RemoteIndex) -> RemoteIndex {
+        state.actions.reversed().reduce(index) { result, queued in
+            guard case .group(let edit) = queued.action.kind, queued.state != .failed, queued.state != .refused,
+                  !Self.reached(queued, index) else { return result }
+            return result.applying(edit)
+        }
+    }
+
+    func edit(_ edit: RemoteAction.GroupEdit, title: String) {
+        queue(.group(edit), on: "", title: title)
+        index = index?.applying(edit)
     }
 
     /// Hide queued suggestions until a fresh index confirms the change or the action fails.

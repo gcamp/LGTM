@@ -44,6 +44,7 @@ struct MainWindow: View {
         }
         .onChange(of: hub.targets) { hub.reviewsChanged() }
         .onChange(of: store.projects) { hub.reviewsChanged() }
+        .onChange(of: store.savedGroups) { hub.reviewsChanged() }
         .onChange(of: store.localTrials) { hub.trialsChanged() }
         .onChange(of: store.inboxList.map(\.id)) { hub.reviewsChanged() }
         .onChange(of: hub.inboxOpening, initial: true) { _, opening in if let opening { show(opening.id) } }
@@ -94,6 +95,7 @@ struct MainWindow: View {
         case .thread(let item, let review): InboxPane(item: item, review: review, window: window)
         case .threads(let ids): InboxDetail(items: store.inboxItems(ids))
         case .project(let id): ProjectPage(projectId: id).id(id)
+        case .group(let id): ReviewGroupPage(id: id).id(id)
         case .several(let items): SelectionSummary(selection: items)
         case .nothing:
             ContentUnavailableView {
@@ -117,6 +119,7 @@ struct MainWindow: View {
         }
         if !hub.selectedInboxIDs.isEmpty { return .threads(hub.selectedInboxIDs) }
         if let project = hub.selectedProject { return .project(project) }
+        if let group = hub.selectedGroup { return .group(group) }
         return hub.selectedItems.count > 1 ? .several(hub.selectedItems) : .nothing
     }
 
@@ -184,6 +187,7 @@ private enum MainPane {
     case thread(InboxItem, review: ReviewModel?)
     case threads([InboxItem.ID])
     case project(ProjectID)
+    case group(ReviewGroup.ID)
     case several(Set<SidebarSelection>)
     case nothing
 
@@ -216,8 +220,12 @@ private struct SelectionSummary: View {
         ContentUnavailableView {
             Label("\(items.count) items selected", systemImage: "square.stack")
         } description: {
-            Text("Group them into a project, or right-click to move them into an existing one.")
+            Text("Group the ones that ship together, or give them a project. Right-click for existing ones.")
         } actions: {
+            let homes = Set(items.map { store.project(for: $0.target)?.id })
+            Button("New Group from Selection") { hub.newGroup(of: items.map(\.target), in: projects) }
+                .disabled(items.count < 2 || homes.count > 1)
+                .help(homes.count > 1 ? ReviewGroupError.acrossProjects.description : "")
             Button("New Project from Selection") {
                 let name = ProjectMembership.suggestedName(titles: items.map(\.title), sessionTitle: nil, firstPrompt: nil)
                 if let id = projects.create(name: name, members: items.map(\.member)) { hub.selectedProject = id }

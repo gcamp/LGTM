@@ -169,17 +169,24 @@ struct ProjectPage: View {
             if group.items.isEmpty {
                 Text("Nothing open.").foregroundStyle(.secondary)
             }
-            ForEach(group.items) { item in
-                ItemRow(item: item)
-                    .padding(.horizontal, 10)
-                    .padding(.vertical, 4)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .background(.background.secondary, in: .rect(cornerRadius: 8))
-                    .contentShape(.rect)
-                    .onTapGesture { hub.selection = item.target }
-                    .contextMenu { QuickActionMenu(target: item.target) }
+            let rows = ReviewGroup.rows([group.items], groups: group.reviewGroups) { $0.member.key }[0]
+            ForEach(rows) { row in
+                switch row {
+                case .item(let item): card(item)
+                case .group(let reviewGroup, let items):
+                    VStack(alignment: .leading, spacing: 8) {
+                        ReviewGroupHeader(group: reviewGroup)
+                            .contentShape(.rect)
+                            .onTapGesture { hub.selectedItems = [.group(reviewGroup.id)] }
+                        ForEach(items) { card($0).padding(.leading, 24) }
+                    }
+                }
             }
         }
+    }
+
+    private func card(_ item: ProjectItem) -> some View {
+        ReviewCard(item: item).contextMenu { QuickActionMenu(target: item.target) }
     }
 
     /// Merged in the last two weeks, matched to the project the way open PRs are.

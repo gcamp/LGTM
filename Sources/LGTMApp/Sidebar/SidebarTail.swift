@@ -5,6 +5,8 @@ import Foundation
 struct SidebarTail: Equatable {
     var actionable: [ProjectItem] = []
     var waiting: [ProjectItem] = []
+    /// The rows above the tail: the actionable ones, and those waiting whose group has one, since it ships as one.
+    var top: [ProjectItem] = []
 
     /// Nothing for the user to do: a reviewer or Claude has the next move. A draft only counts with one of the others.
     static let waitingStatuses: Set<SidebarStatus> = [
@@ -17,9 +19,13 @@ struct SidebarTail: Equatable {
 
     /// `needsUser` overrides the statuses, e.g. Claude replied or got stuck, except a snooze: activity doesn't wake it.
     /// A filter shows its matches flat, with no tail.
-    init(_ items: [ProjectItem], statuses: [ReviewTarget: Set<SidebarStatus>], needsUser: Set<ReviewTarget>, filtering: Bool) {
+    init(
+        _ items: [ProjectItem], statuses: [ReviewTarget: Set<SidebarStatus>], needsUser: Set<ReviewTarget>, filtering: Bool,
+        reviewGroups: [ReviewGroup] = []
+    ) {
         guard !filtering else {
             actionable = items
+            top = items
             return
         }
         for item in items {
@@ -29,6 +35,13 @@ struct SidebarTail: Equatable {
                 actionable.append(item)
             }
         }
+        // A snoozed review stays folded, whatever its group does.
+        let companions = ReviewGroup.companions(
+            of: actionable.map(\.member.key),
+            among: waiting.filter { statuses[$0.target]?.contains(.snoozed) != true }.map(\.member.key), groups: reviewGroups)
+        waiting.removeAll { companions.contains($0.member.key) }
+        let folded = Set(waiting.map(\.target))
+        top = items.filter { !folded.contains($0.target) }
     }
 
     /// Whether an item with `statuses` goes in the tail when nothing filters the group.

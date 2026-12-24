@@ -3,6 +3,8 @@ import Foundation
 /// The first message of a Smart Publish session: link PRs the user just published together.
 struct SmartPublishPrompt: Hashable, Sendable {
     var pullRequests: [RemotePR]
+    /// The name of the group they ship as; some of its PRs may have been open already.
+    var goal: String?
 
     func text(instructions: String = "") -> String {
         var sections = [header, "## Task\n\n\(task)"]
@@ -14,7 +16,9 @@ struct SmartPublishPrompt: Hashable, Sendable {
     }
 
     private var header: String {
-        var lines = ["Smart Publish from LGTM: the user just published these \(pullRequests.count) PRs together.", ""]
+        let what = goal.map { "these \(pullRequests.count) PRs ship together as “\($0)”." }
+            ?? "the user just published these \(pullRequests.count) PRs together."
+        var lines = ["Smart Publish from LGTM: \(what)", ""]
         for pr in pullRequests {
             lines.append("- \(pr.repo)#\(pr.number) \(pr.url.absoluteString) “\(pr.title)”: `\(pr.headRef)` into `\(pr.baseRef ?? "main")`")
         }

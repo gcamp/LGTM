@@ -18,8 +18,8 @@ final class ProjectStore {
     /// First prompts of sessions with no usable title, for naming their suggestion.
     private var firstPrompts: [String: String] = [:]
 
-    @ObservationIgnored private let store: AppStore
-    @ObservationIgnored private let db: Database
+    @ObservationIgnored let store: AppStore
+    @ObservationIgnored let db: Database
     @ObservationIgnored private var stream: FSEventStreamRef?
     @ObservationIgnored private let reloads = Debouncer()
     @ObservationIgnored private let notesChanges = Debouncer()
@@ -46,6 +46,12 @@ final class ProjectStore {
     func reload() {
         let projects = Self.loadProjects(in: db)
         if store.projects != projects { store.projects = projects }
+        do {
+            let groups = try ReviewGroups.all(in: db)
+            if store.savedGroups != groups { store.savedGroups = groups }
+        } catch {
+            lastError = "Couldn't read the groups: \(error.userMessage)"
+        }
         dismissed = Self.loadDismissed(in: db)
         notesChanged()
     }
@@ -158,6 +164,7 @@ final class ProjectStore {
 
     /// Moves items into `target`, or out of every project when nil.
     func move(_ members: [ProjectMember], to target: ProjectID?) {
+        attempt { try leaveGroups(moving: members, to: target) }
         var projects = store.projects
         for member in members {
             projects = ProjectMembership.move(member, session: session(of: member), to: target, in: projects)
@@ -303,8 +310,9 @@ final class ProjectStore {
         return !trimmed.isEmpty && trimmed != "# \(name)"
     }
 
-    /// After publishing a trial: its project keeps the new PR, which outlives the trial record.
+    /// After publishing a trial: its project and group keep the new PR, which outlives the trial record.
     nonisolated static func recordPublished(_ trial: LocalTrial, pullRequest key: String) {
+        try? ReviewGroups.published(trial.id, as: key)
         guard var project = ProjectMembership.project(for: trial, in: loadProjects()) else { return }
         project.trialIds.removeAll { $0 == trial.id }
         if !project.pullRequests.contains(key) { project.pullRequests.append(key) }

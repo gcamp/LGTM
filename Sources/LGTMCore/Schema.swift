@@ -3,7 +3,18 @@ import Foundation
 /// The database schema, versioned by `PRAGMA user_version`: migration N moves version N to N + 1.
 /// Forward-only, so never edit one that shipped; add the next.
 enum Schema {
-    static let migrations: [String] = [version1, version2, version3, version4, version5, version6, version7, version8, version9, version10, version11, version12, version13, version14]
+    static let migrations: [String] = [version1, version2, version3, version4, version5, version6, version7, version8, version9, version10, version11, version12, version13, version14, version15]
+
+    /// Groups follow their members' project instead of storing one. Nothing wrote these tables since version 14.
+    private static let version15 = """
+        DROP TABLE IF EXISTS review_group_members;
+        DROP TABLE IF EXISTS review_groups;
+        CREATE TABLE review_groups (id TEXT PRIMARY KEY, name TEXT NOT NULL);
+        CREATE TABLE review_group_members (
+            member TEXT PRIMARY KEY,
+            group_id TEXT NOT NULL REFERENCES review_groups(id) ON DELETE CASCADE
+        );
+        """
 
     // Retire group maintenance while preserving data written by version 13.
     private static let version14 = "DROP TRIGGER IF EXISTS remove_group_trial;"

@@ -23,7 +23,7 @@ enum ProjectMembership {
     /// Every trial and PR, grouped; PRs a trial mirrors are left out since the trial stands for them.
     static func grouping(
         projects: [Project], trials: [LocalTrial], pullRequests: [RemotePR], index: SessionIndex, includeArchived: Bool,
-        sort: SidebarSort = .newest
+        sort: SidebarSort = .newest, reviewGroups: [ReviewGroup] = []
     ) -> SidebarGrouping {
         var itemsByProject: [ProjectID: [ProjectItem]] = [:]
         var loose: [ProjectItem] = []
@@ -44,13 +44,43 @@ enum ProjectMembership {
                 loose.append(item)
             }
         }
+        let placed = place(reviewGroups, projects: itemsByProject, loose: loose)
         let groups = projects.filter { includeArchived || !$0.archived }
-            .map { ProjectGroup(project: $0, items: sidebarOrder(itemsByProject[$0.id] ?? [], by: sort)) }
+            .map {
+                ProjectGroup(
+                    project: $0, items: sidebarOrder(itemsByProject[$0.id] ?? [], by: sort), reviewGroups: placed[$0.id] ?? [])
+            }
             .sorted {
                 let (left, right) = sort == .priority ? ($0.priorityRank, $1.priorityRank) : (0, 0)
                 return left != right ? left < right : ($0.lastActivity, $0.project.name) > ($1.lastActivity, $1.project.name)
             }
-        return SidebarGrouping(groups: groups, loose: sidebarOrder(loose, by: sort))
+        return SidebarGrouping(groups: groups, loose: sidebarOrder(loose, by: sort), looseReviewGroups: placed[ProjectID?.none] ?? [])
+    }
+
+    /// Each group where most of its listed members are, the earliest member's place on a tie, so none spans projects
+    /// however its members got there. Members elsewhere are left out but stay saved, as are closed PRs.
+    private static func place(
+        _ saved: [ReviewGroup], projects: [ProjectID: [ProjectItem]], loose: [ProjectItem]
+    ) -> [ProjectID?: [ReviewGroup]] {
+        guard !saved.isEmpty else { return [:] }
+        var homes: [String: (project: ProjectID?, item: String)] = [:]
+        func note(_ items: [ProjectItem], in project: ProjectID?) {
+            for item in items {
+                for key in item.groupKeys { homes[key] = (project, item.member.key) }
+            }
+        }
+        for (id, items) in projects { note(items, in: id) }
+        note(loose, in: nil)
+        var result: [ProjectID?: [ReviewGroup]] = [:]
+        for var group in saved {
+            let listed = group.members.compactMap { homes[$0] }
+            var counts: [ProjectID?: Int] = [:]
+            for home in listed { counts[home.project, default: 0] += 1 }
+            guard let most = counts.values.max(), let home = listed.first(where: { counts[$0.project] == most }) else { continue }
+            group.members = unique(listed.filter { $0.project == home.project }.map(\.item))
+            result[home.project, default: []].append(group)
+        }
+        return result
     }
 
     /// Newest first.

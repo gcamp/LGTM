@@ -55,7 +55,7 @@ extension SidebarFilter {
             switch selected {
             case .review(let target): notified.contains(target) || matches(statuses[target] ?? [], priority: priorities[target])
             case .inbox(let id): inboxIds.contains(id)
-            case .project: !isActive
+            case .project, .group: !isActive
             }
         }
     }
@@ -66,7 +66,7 @@ extension SidebarFilter {
         notified: Set<ReviewTarget> = []
     ) -> SidebarGrouping {
         guard isActive else { return sidebar }
-        var result = SidebarGrouping()
+        var result = SidebarGrouping(looseReviewGroups: sidebar.looseReviewGroups)
         result.loose = sidebar.loose.filter { isVisible($0, statuses: statuses, selection: selection, notified: notified) }
         for var group in sidebar.groups {
             group.items = group.items.filter { isVisible($0, statuses: statuses, selection: selection, notified: notified) }

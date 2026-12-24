@@ -6,10 +6,17 @@ extension SidebarSearch {
         let groups = sidebar.groups.compactMap { group -> ProjectGroup? in
             if matches([group.project.name]) { return group }
             var kept = group
-            kept.items = group.items.filter(matches)
+            kept.items = self.items(group.items, groups: group.reviewGroups)
             return kept.items.isEmpty ? nil : kept
         }
-        return SidebarGrouping(groups: groups, loose: sidebar.loose.filter(matches))
+        return SidebarGrouping(
+            groups: groups, loose: items(sidebar.loose, groups: sidebar.looseReviewGroups), looseReviewGroups: sidebar.looseReviewGroups)
+    }
+
+    /// A group whose name matches shows all its reviews.
+    private func items(_ items: [ProjectItem], groups: [ReviewGroup]) -> [ProjectItem] {
+        let named = Set(groups.filter { matches([$0.name]) }.flatMap(\.members))
+        return items.filter { named.contains($0.member.key) || matches($0) }
     }
 
     func matches(_ item: ProjectItem) -> Bool { matches(item.searchFields) }

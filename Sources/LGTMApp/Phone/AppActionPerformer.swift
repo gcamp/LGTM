@@ -57,6 +57,8 @@ final class AppActionPerformer: RemoteActionPerforming {
 
     private func run(_ action: RemoteAction) async throws -> String {
         if case .markDone(let thread) = action.kind { return await markDone(thread) }
+        if case .group(let edit) = action.kind { return try change(edit) }
+        if case .smartPublish(let request) = action.kind { return try await smartPublish(request) }
         if case .createProject(let id, let members, let name) = action.kind {
             guard let suggestion = projects.suggestions.first(where: { $0.id == id }),
                   Set(suggestion.members.map(\.key)) == Set(members) else {
@@ -105,7 +107,7 @@ final class AppActionPerformer: RemoteActionPerforming {
             return try markRead(target)
         case .publish:
             return try await publish(target)
-        case .markDone, .createProject, .dismissSuggestion:
+        case .markDone, .createProject, .dismissSuggestion, .group, .smartPublish:
             return ""
         }
     }
@@ -299,6 +301,47 @@ final class AppActionPerformer: RemoteActionPerforming {
         _ = hub.published(target, context: context, at: url)
         await poller.refresh()
         return warning ?? "Published \(url.absoluteString)."
+    }
+
+    // MARK: - Groups
+
+    private func change(_ edit: RemoteAction.GroupEdit) throws -> String {
+        do {
+            switch edit {
+            case .create(let id, let name, let members):
+                try projects.createGroup(id: id, name: name, of: members.map(Self.reviewTarget))
+                return "Created the group."
+            case .add(let id, let members):
+                try projects.add(members.map(Self.reviewTarget), toGroup: id)
+                return "Added to the group."
+            case .remove(let members):
+                try projects.removeFromGroup(members.map(Self.reviewTarget))
+                return "Removed from the group."
+            case .rename(let id, let name):
+                try projects.renameGroup(id, to: name)
+                return "Renamed the group."
+            case .ungroup(let id):
+                try projects.ungroup(id)
+                return "Ungrouped."
+            }
+        } catch let error as ReviewGroupError {
+            throw Stop.refused(error.description)
+        }
+    }
+
+    private func smartPublish(_ request: RemoteAction.SmartPublish) async throws -> String {
+        guard let group = store.allProjects.reviewGroup(request.group) else { throw Stop.refused(ReviewGroupError.gone.description) }
+        let targets = store.items(of: group).map(\.target)
+        guard Set(targets) == Set(request.members.map(Self.reviewTarget)),
+              Set(targets.filter(store.isPublishable)) == Set(request.publishing.map { Self.reviewTarget($0.target) }) else {
+            throw Stop.refused("The group changed since you looked, so nothing was published.")
+        }
+        guard hub.publishing.isDisjoint(with: targets), !targets.contains(where: { hub.loadedModel(for: $0)?.isPublishing == true })
+        else { throw Stop.refused("It's already publishing.") }
+        let problems = await quickActions.smartPublish(targets, goal: group.name, instructions: request.instructions, hub: hub)
+        await poller.refresh()
+        if !problems.isEmpty { throw Stop.failed(problems.joined(separator: "\n")) }
+        return request.publishing.isEmpty ? "Claude is linking the PRs." : "Published. Claude is linking the PRs."
     }
 
     // MARK: - Inbox and quick actions

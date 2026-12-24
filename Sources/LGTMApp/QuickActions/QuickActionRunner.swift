@@ -220,16 +220,20 @@ final class QuickActionRunner {
         return run
     }
 
-    /// Publishes `targets`, then starts a session that links their PRs to each other; returns what went wrong.
-    func smartPublish(_ targets: [ReviewTarget], instructions: String, hub: ReviewHub) async -> [String] {
-        let outcome = await hub.publish(targets)
+    /// Publishes the trials and drafts among `targets`, then starts a session that links every target's PR to the others;
+    /// returns what went wrong. `goal` is their group's name.
+    func smartPublish(_ targets: [ReviewTarget], goal: String? = nil, instructions: String, hub: ReviewHub) async -> [String] {
+        let unpublished = targets.filter(hub.store.isPublishable)
+        let open = targets.filter { !unpublished.contains($0) }.compactMap(hub.store.listedPR)
+        let outcome = await hub.publish(unpublished)
+        let prs = outcome.published + open
         var problems = outcome.problems
-        guard outcome.published.count > 1 else {
-            problems.append("Claude didn't start: fewer than two PRs were published, so there is nothing to link.")
+        guard prs.count > 1 else {
+            problems.append("Claude didn't start: fewer than two PRs are published, so there is nothing to link.")
             return problems
         }
         do {
-            try await startSmartPublish(outcome.published, instructions: instructions)
+            try await startSmartPublish(prs, goal: goal, instructions: instructions)
         } catch {
             problems.append("Claude didn't start: \(error.userMessage)")
         }
@@ -237,12 +241,12 @@ final class QuickActionRunner {
     }
 
     /// Runs in the clone of the first repo found; Claude edits the PRs through `gh` and leaves the checkout alone.
-    private func startSmartPublish(_ prs: [RemotePR], instructions: String) async throws {
+    private func startSmartPublish(_ prs: [RemotePR], goal: String?, instructions: String) async throws {
         let clone = try await Self.clone(ofAny: prs)
         let owner = prs.first { activeRun(for: $0.target) == nil } ?? prs[0]
-        let title = prs.map(\.title).joined(separator: " · ")
+        let title = goal ?? prs.map(\.title).joined(separator: " · ")
         let started = try await (agentApp ?? AgentApp.preferred).start(
-            message: SmartPublishPrompt(pullRequests: prs).text(instructions: instructions), worktree: clone,
+            message: SmartPublishPrompt(pullRequests: prs, goal: goal).text(instructions: instructions), worktree: clone,
             branch: owner.headRef, clone: clone, name: "\(QuickAction.smartPublish.title): \(title)", model: model)
         let project = projects.project(forPullRequest: owner.id)
         if let project, let sessionId = started.sessionId {

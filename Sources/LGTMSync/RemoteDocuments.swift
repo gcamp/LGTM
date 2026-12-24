@@ -39,6 +39,19 @@ public enum DocumentID {
 
 /// The phone's home screen: what needs the user, grouped as the Mac's sidebar groups it, and the unread inbox.
 public struct RemoteIndex: Codable, Hashable, Sendable {
+    /// Reviews of one section that ship together; its members are item keys.
+    public struct Group: Codable, Hashable, Sendable, Identifiable {
+        public var group: ReviewGroup
+        /// Nil for one made on the phone, until the Mac publishes it.
+        public var progress: ShipProgress?
+        public var id: ReviewGroup.ID { group.id }
+
+        public init(group: ReviewGroup, progress: ShipProgress?) {
+            self.group = group
+            self.progress = progress
+        }
+    }
+
     public struct Section: Codable, Hashable, Sendable, Identifiable {
         public var title: String
         public var items: [Item]
@@ -46,6 +59,8 @@ public struct RemoteIndex: Codable, Hashable, Sendable {
         public var lastActivity: Date?
         public var projectID: String?
         public var archived: Bool?
+        /// Nil from a Mac without groups, which would refuse to edit them.
+        public var groups: [Group]?
         public var id: String { projectID.map { "project:" + $0 } ?? title }
 
         private var priorityRank: Int { items.compactMap { $0.priority?.rank }.min() ?? Int.max }
@@ -67,6 +82,21 @@ public struct RemoteIndex: Codable, Hashable, Sendable {
             public var visible: [Item] = []
             public var waiting: [Item] = []
             public var snoozed: [Item] = []
+            /// The rows that show first: the visible ones, and those waiting whose group has one, since it ships as one.
+            public var top: [Item] = []
+        }
+
+        public typealias ListRow = ReviewListRow<Item>
+
+        /// The same three lists with each group's reviews under it.
+        public func listRows(_ rows: Rows) -> (top: [ListRow], waiting: [ListRow], snoozed: [ListRow]) {
+            let lists = ReviewGroup.rows([rows.top, rows.waiting, rows.snoozed], groups: (groups ?? []).map(\.group)) { $0.key }
+            return (lists[0], lists[1], lists[2])
+        }
+
+        /// The group holding the review, if any.
+        public func group(of item: Item) -> Group? {
+            groups?.first { $0.group.members.contains(item.key) }
         }
 
         /// A status filter reveals waiting matches, but only choosing Snoozed reveals snoozes.
@@ -82,6 +112,11 @@ public struct RemoteIndex: Codable, Hashable, Sendable {
                     rows.visible.append(item)
                 }
             }
+            let companions = ReviewGroup.companions(
+                of: rows.visible.map(\.key), among: rows.waiting.map(\.key), groups: (groups ?? []).map(\.group))
+            rows.waiting.removeAll { companions.contains($0.key) }
+            let folded = Set((rows.waiting + rows.snoozed).map(\.key))
+            rows.top = items.filter { !folded.contains($0.key) }
             return rows
         }
     }
@@ -371,6 +406,15 @@ public struct RemoteIndex: Codable, Hashable, Sendable {
         return index
     }
 
+    /// The index as it will read once the Mac makes the edit, so the phone shows it at once.
+    public func applying(_ edit: RemoteAction.GroupEdit) -> RemoteIndex {
+        var index = self
+        for position in index.sections.indices where index.sections[position].groups != nil {
+            index.sections[position].apply(edit)
+        }
+        return index
+    }
+
     /// Narrow the counts and the list together. Sort before search changes the project ranks.
     public func scoped(search: SidebarSearch, showsArchived: Bool, showsInbox: Bool, sort: SidebarSort) -> RemoteIndex {
         var result = self
@@ -386,7 +430,9 @@ public struct RemoteIndex: Codable, Hashable, Sendable {
         result.sections = result.sections.compactMap { section in
             if section.lastActivity != nil && search.matches([section.title]) { return section }
             var section = section
-            section.items.removeAll { !search.matches($0.searchFields ?? [$0.title, $0.subtitle]) }
+            // A group whose name matches shows all its reviews.
+            let named = Set((section.groups ?? []).filter { search.matches([$0.group.name]) }.flatMap(\.group.members))
+            section.items.removeAll { !named.contains($0.key) && !search.matches($0.searchFields ?? [$0.title, $0.subtitle]) }
             return section.items.isEmpty ? nil : section
         }
         result.inbox.removeAll { !search.matches($0.searchFields ?? [$0.title, $0.subtitle]) }
@@ -439,6 +485,49 @@ public struct RemoteIndex: Codable, Hashable, Sendable {
     public func count(matching statuses: Set<SidebarStatus>) -> Int {
         let rows = sections.lazy.flatMap(\.items).count { !$0.statuses.isDisjoint(with: statuses) }
         return rows + (statuses.contains(.unread) ? inbox.count(where: \.isUnread) : 0)
+    }
+}
+
+extension RemoteIndex.Section {
+    /// Follows the Mac's rules: a group left with one review goes away, and only this section's reviews can join.
+    fileprivate mutating func apply(_ edit: RemoteAction.GroupEdit) {
+        switch edit {
+        case .create(let id, let name, let members):
+            let keys = keys(of: members)
+            guard keys.count == members.count, keys.count > 1, groups?.contains(where: { $0.id == id }) == false else { return }
+            detach(keys)
+            groups?.append(.init(group: ReviewGroup(id: id, name: name.isEmpty ? "New group" : name, members: keys), progress: nil))
+        case .add(let id, let members):
+            guard let group = groups?.first(where: { $0.id == id })?.group else { return }
+            let added = keys(of: members).filter { !group.members.contains($0) }
+            detach(added)
+            change(id) { $0.group.members += added; $0.progress = nil }
+        case .remove(let members):
+            detach(keys(of: members))
+        case .rename(let id, let name):
+            change(id) { $0.group.name = name }
+        case .ungroup(let id):
+            groups?.removeAll { $0.id == id }
+        }
+    }
+
+    private func keys(of targets: [RemoteTarget]) -> [String] {
+        targets.compactMap { target in items.first { $0.target == target }?.key }
+    }
+
+    private mutating func change(_ id: ReviewGroup.ID, _ change: (inout RemoteIndex.Group) -> Void) {
+        guard let index = groups?.firstIndex(where: { $0.id == id }) else { return }
+        change(&groups![index])
+    }
+
+    private mutating func detach(_ keys: [String]) {
+        let leaving = Set(keys)
+        for group in groups ?? [] where !leaving.isDisjoint(with: group.group.members) {
+            change(group.id) { $0.group.members.removeAll(where: leaving.contains); $0.progress = nil }
+            if group.group.members.count - leaving.intersection(group.group.members).count < 2 {
+                groups?.removeAll { $0.id == group.id }
+            }
+        }
     }
 }
 

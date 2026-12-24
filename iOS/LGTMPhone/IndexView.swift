@@ -13,6 +13,11 @@ struct IndexView: View {
     @AppStorage("sidebarSort") private var sort = SidebarSort.newest
     @AppStorage("usesProjectIDs") private var usesProjectIDs = false
     @AppStorage("collapsedSections") private var collapsedList = ""
+    @AppStorage("collapsedGroups") private var collapsedGroupList = ""
+    @State private var grouping: GroupingRequest?
+    @State private var publishing: RemoteIndex.Group?
+    @State private var renaming: RemoteIndex.Group?
+    @State private var newName = ""
     @AppStorage("expandedWaitingTails") private var expandedTailList = ""
     @AppStorage("expandedSnoozedSections") private var expandedSnoozedList = ""
 
@@ -71,6 +76,16 @@ struct IndexView: View {
                 }
             }
             .sheet(isPresented: $model.showsActivity) { ActivityView() }
+            .sheet(item: $grouping) { request in NewGroupSheet(request: request) }
+            .sheet(item: $publishing) { group in SmartPublishSheet(id: group.id) }
+            .alert("Rename Group", isPresented: renamingBinding, presenting: renaming) { group in
+                TextField("Name", text: $newName)
+                Button("Rename") {
+                    let name = newName.trimmingCharacters(in: .whitespacesAndNewlines)
+                    if !name.isEmpty { model.edit(.rename(id: group.id, name: name), title: name) }
+                }
+                Button("Cancel", role: .cancel) {}
+            }
             .confirmationDialog("Unpair from the Mac?", isPresented: $confirmingUnpair, titleVisibility: .visible) {
                 Button("Unpair", role: .destructive) { model.unpair() }
             } message: {
@@ -109,11 +124,12 @@ struct IndexView: View {
 
     private func projectSection(_ section: RemoteIndex.Section) -> some View {
         let groups = section.rows(for: filter)
+        let rows = section.listRows(groups)
         return Section {
             if !collapsed.contains(section.id) {
-                ForEach(groups.visible) { reviewRow($0) }
-                disclosure(groups.waiting, "waiting on others", section.id, in: $expandedTailList)
-                disclosure(groups.snoozed, "snoozed", section.id, in: $expandedSnoozedList)
+                ForEach(rows.top) { listRow($0, in: section) }
+                disclosure(rows.waiting, count: groups.waiting.count, "waiting on others", section, in: $expandedTailList)
+                disclosure(rows.snoozed, count: groups.snoozed.count, "snoozed", section, in: $expandedSnoozedList)
             }
         } header: {
             SectionHeader(
@@ -136,20 +152,20 @@ struct IndexView: View {
     }
 
     @ViewBuilder private func disclosure(
-        _ items: [RemoteIndex.Item], _ label: String, _ sectionID: String, in expandedList: Binding<String>
+        _ rows: [RemoteIndex.Section.ListRow], count: Int, _ label: String, _ section: RemoteIndex.Section, in expandedList: Binding<String>
     ) -> some View {
         if search.isActive {
-            ForEach(items) { reviewRow($0) }
-        } else if !items.isEmpty {
-            let expanded = Self.keys(expandedList.wrappedValue).contains(sectionID)
+            ForEach(rows) { listRow($0, in: section) }
+        } else if !rows.isEmpty {
+            let expanded = Self.keys(expandedList.wrappedValue).contains(section.id)
             Button {
-                toggle(sectionID, in: expandedList)
+                toggle(section.id, in: expandedList)
             } label: {
                 HStack(spacing: 8) {
                     Image(systemName: expanded ? "chevron.up" : "chevron.down")
                         .font(.caption.weight(.semibold))
                         .frame(width: 8)
-                    Text("\(expanded ? "Hide" : "Show") \(items.count) \(label)")
+                    Text("\(expanded ? "Hide" : "Show") \(count) \(label)")
                     Spacer(minLength: 0)
                 }
                 .font(.subheadline)
@@ -158,14 +174,75 @@ struct IndexView: View {
             }
             .buttonStyle(.plain)
             if expanded {
-                ForEach(items) { reviewRow($0) }
+                ForEach(rows) { listRow($0, in: section) }
             }
         }
     }
 
-    private func reviewRow(_ item: RemoteIndex.Item) -> some View {
+    @ViewBuilder private func listRow(_ row: RemoteIndex.Section.ListRow, in section: RemoteIndex.Section) -> some View {
+        switch row {
+        case .item(let item): reviewRow(item, in: section)
+        case .group(let group, let items):
+            DisclosureGroup(isExpanded: groupExpansion(group.id)) {
+                ForEach(items) { reviewRow($0, in: section) }
+            } label: {
+                if let group = section.groups?.first(where: { $0.id == group.id }) {
+                    GroupRow(group: group) { groupMenu(group) }.contextMenu { groupMenu(group) }
+                }
+            }
+        }
+    }
+
+    private func reviewRow(_ item: RemoteIndex.Item, in section: RemoteIndex.Section) -> some View {
         NavigationLink(value: item.key) { ReviewRow(item: item, filter: filter) }
             .swipeActions(edge: .trailing) { swipeActions(item) }
+            .contextMenu { groupingMenu(item, in: section) }
+    }
+
+    @ViewBuilder private func groupMenu(_ group: RemoteIndex.Group) -> some View {
+        if let progress = group.progress {
+            Button(progress.publishTitle, systemImage: "link") { publishing = group }.disabled(!progress.canPublish)
+        }
+        Button("Rename…", systemImage: "pencil") {
+            newName = group.group.name
+            renaming = group
+        }
+        Button("Ungroup", systemImage: "rectangle.3.group") { model.edit(.ungroup(id: group.id), title: group.group.name) }
+    }
+
+    /// Empty when the Mac's version has no groups.
+    @ViewBuilder private func groupingMenu(_ item: RemoteIndex.Item, in section: RemoteIndex.Section) -> some View {
+        // The filtered section lacks some of the reviews it could ship with.
+        if let whole = model.index?.sections.first(where: { $0.id == section.id }), let groups = whole.groups {
+            let current = whole.group(of: item)
+            let others = groups.filter { $0.id != current?.id }
+            if !others.isEmpty {
+                Menu("Add to Group", systemImage: groupSymbol) {
+                    ForEach(others) { group in
+                        Button(group.group.name) { model.edit(.add(id: group.id, members: [item.target]), title: item.title) }
+                    }
+                }
+            }
+            if current == nil {
+                Button("New Group…", systemImage: "plus") { grouping = GroupingRequest(item: item, section: whole) }
+                    .disabled(whole.items.count < 2)
+            } else {
+                Button("Remove from Group", systemImage: "minus") { model.edit(.remove(members: [item.target]), title: item.title) }
+            }
+        }
+    }
+
+    private func groupExpansion(_ id: ReviewGroup.ID) -> Binding<Bool> {
+        let key = id.uuidString
+        return Binding(
+            get: { search.isActive || !Self.keys(collapsedGroupList).contains(key) },
+            set: { expanded in
+                if !search.isActive, expanded == Self.keys(collapsedGroupList).contains(key) { toggle(key, in: $collapsedGroupList) }
+            })
+    }
+
+    private var renamingBinding: Binding<Bool> {
+        Binding(get: { renaming != nil }, set: { if !$0 { renaming = nil } })
     }
 
     private var collapsed: Set<String> { search.isActive ? searchCollapsed : Self.keys(collapsedList) }

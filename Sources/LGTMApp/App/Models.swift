@@ -146,6 +146,12 @@ enum ProjectItem: Hashable, Identifiable {
         return trial.priority
     }
 
+    /// What a saved group may know it by: a trial that mirrors a draft stands for the draft's PR too.
+    var groupKeys: [String] {
+        guard case .trial(let trial) = self else { return [member.key] }
+        return [trial.id] + [trial.draftPullRequest?.key].compactMap(\.self)
+    }
+
     /// Where it sorts by priority: PRs and trials without one come last.
     var priorityRank: Int { priority?.rank ?? TrialPriority.allCases.count }
 }
@@ -154,6 +160,8 @@ enum ProjectItem: Hashable, Identifiable {
 struct ProjectGroup: Hashable, Identifiable {
     var project: Project
     var items: [ProjectItem]
+    /// The groups in the project, holding only items listed here.
+    var reviewGroups: [ReviewGroup] = []
     var id: ProjectID { project.id }
 
     var lastActivity: Date { items.map(\.date).max().map { max($0, project.createdAt) } ?? project.createdAt }
@@ -165,9 +173,30 @@ struct ProjectGroup: Hashable, Identifiable {
 struct SidebarGrouping: Hashable {
     var groups: [ProjectGroup] = []
     var loose: [ProjectItem] = []
+    /// The groups outside every project, holding only loose items.
+    var looseReviewGroups: [ReviewGroup] = []
 
     /// Every item, top to bottom.
     var items: [ProjectItem] { groups.flatMap(\.items) + loose }
+    var reviewGroups: [ReviewGroup] { groups.flatMap(\.reviewGroups) + looseReviewGroups }
+
+    /// A project's items and groups, or the loose ones when nil.
+    func section(of project: ProjectID?) -> (items: [ProjectItem], reviewGroups: [ReviewGroup]) {
+        guard let project else { return (loose, looseReviewGroups) }
+        return groups.first { $0.id == project }.map { ($0.items, $0.reviewGroups) } ?? ([], [])
+    }
+
+    func reviewGroup(_ id: ReviewGroup.ID) -> ReviewGroup? {
+        reviewGroups.first { $0.id == id }
+    }
+
+    /// `selection` with the reviews of its selected groups, which show as long as the group is selected.
+    func withGroupMembers(_ selection: Set<SidebarSelection>) -> Set<SidebarSelection> {
+        let selected = reviewGroups.filter { selection.contains(.group($0.id)) }
+        guard !selected.isEmpty else { return selection }
+        let members = Set(selected.flatMap(\.members))
+        return selection.union(items.filter { members.contains($0.member.key) }.map { .review($0.target) })
+    }
 }
 
 /// Items one session made that are in no project, offered as a project the user can accept or dismiss.

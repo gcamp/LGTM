@@ -9,10 +9,11 @@ enum ReviewStatus: Equatable {
     case newCommits     // Claude committed after the last review
 }
 
-/// A sidebar row: a review, a project's header, which shows the project page, or an inbox notification.
+/// A sidebar row: a review, a project's or group's header, which shows its page, or an inbox notification.
 enum SidebarSelection: Hashable, Codable {
     case review(ReviewTarget)
     case project(ProjectID)
+    case group(ReviewGroup.ID)
     case inbox(InboxItem.ID)
 
     var reviewTarget: ReviewTarget? {
@@ -107,6 +108,11 @@ final class ReviewHub {
             return id
         }
         set { selectedItems = newValue.map { [.project($0)] } ?? [] }
+    }
+
+    var selectedGroup: ReviewGroup.ID? {
+        guard selectedItems.count == 1, case .group(let id)? = selectedItems.first else { return nil }
+        return id
     }
 
     /// Selected inbox notifications, when only notifications are selected.
@@ -221,7 +227,7 @@ final class ReviewHub {
     /// Selects the row now, or once it is listed if it shows up within a minute.
     func open(_ item: SidebarSelection) {
         selectionToRestore = nil
-        if Self.isListed(item, reviews: Set(targets), projects: Set(store.projects.map(\.id))) {
+        if isListed(item, reviews: Set(targets), projects: Set(store.projects.map(\.id))) {
             pendingLink = nil
             selectedItems = [item]
         } else {
@@ -242,10 +248,11 @@ final class ReviewHub {
         }
     }
 
-    private static func isListed(_ item: SidebarSelection, reviews: Set<ReviewTarget>, projects: Set<ProjectID>) -> Bool {
+    private func isListed(_ item: SidebarSelection, reviews: Set<ReviewTarget>, projects: Set<ProjectID>) -> Bool {
         switch item {
         case .review(let target): reviews.contains(target)
         case .project(let id): projects.contains(id)
+        case .group(let id): store.sidebar.reviewGroup(id) != nil
         case .inbox: false
         }
     }
@@ -272,6 +279,7 @@ final class ReviewHub {
             switch item {
             case .review(let target): current.contains(target) ? item : nil
             case .project(let id): projects.contains(id) ? item : nil
+            case .group(let id): store.sidebar.reviewGroup(id) != nil ? item : nil
             case .inbox(let id):
                 inbox.contains(id) ? item : folding.row(of: id).flatMap { current.contains($0) ? .review($0) : nil }
             }
@@ -279,7 +287,7 @@ final class ReviewHub {
         if let link = pendingLink {
             if Date.now > link.deadline {
                 pendingLink = nil
-            } else if Self.isListed(link.item, reviews: current, projects: projects) {
+            } else if isListed(link.item, reviews: current, projects: projects) {
                 pendingLink = nil
                 selectedItems = [link.item]
                 return
@@ -288,7 +296,7 @@ final class ReviewHub {
         if let restoring = selectionToRestore {
             if !selectedItems.isEmpty || Date.now > restoreDeadline {
                 selectionToRestore = nil
-            } else if Self.isListed(restoring, reviews: current, projects: projects) {
+            } else if isListed(restoring, reviews: current, projects: projects) {
                 selectionToRestore = nil
                 selectedItems = [restoring]
                 return

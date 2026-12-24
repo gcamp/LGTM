@@ -48,6 +48,13 @@ final class RemoteActionExecutor {
     func refusal(for action: RemoteAction) async -> String? {
         let verb: String
         switch action.kind {
+        case .smartPublish(let request):
+            for branch in request.publishing {
+                if let refusal = await moved(branch.target, from: branch.headSha, verb: "published") {
+                    return "\(branch.target.label): \(refusal)"
+                }
+            }
+            return nil
         case .merge: verb = "merged"
         case .quickAction(let raw) where raw == QuickAction.deploy.rawValue: verb = "deployed"
         case .publish: verb = "published"
@@ -55,7 +62,12 @@ final class RemoteActionExecutor {
         }
         guard let target = action.target else { return "It doesn't name a review, so it wasn't \(verb)." }
         if case .trial = target, verb != "published" { return "Only a pull request can be \(verb)." }
-        guard let expected = action.headSha else { return "The phone didn't know the branch's head, so it wasn't \(verb)." }
+        return await moved(target, from: action.headSha, verb: verb)
+    }
+
+    /// Why the branch can't be acted on: its head isn't the one the phone saw, or nobody can tell.
+    private func moved(_ target: RemoteTarget, from seen: String?, verb: String) async -> String? {
+        guard let expected = seen else { return "The phone didn't know the branch's head, so it wasn't \(verb)." }
         guard let head = await performer.currentHead(of: target) else { return "GitHub didn't say where the branch is now." }
         return Self.moved(from: expected, to: head, verb: verb)
     }

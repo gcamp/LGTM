@@ -1,10 +1,10 @@
 import Foundation
 
-/// The review or project selected when the app last ran, selected again at launch once its row is back.
+/// The review, project or group selected when the app last ran, selected again at launch once its row is back.
 enum LastSelection {
     private static let key = "lastSelection"
 
-    /// Inbox threads come and go, so only a review or a project is kept; debug runs neither read nor write it.
+    /// Inbox threads come and go, so only the others are kept; debug runs neither read nor write it.
     static func save(_ items: Set<SidebarSelection>) {
         guard DebugEnvironment.command == nil else { return }
         guard items.count == 1, let item = items.first, !isInbox(item), let data = try? JSONEncoder().encode(item) else {

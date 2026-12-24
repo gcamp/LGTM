@@ -93,7 +93,8 @@ struct ProjectHeader: View {
     private func badgeHelp(unread: Bool, ready: Bool) -> String {
         var parts = ["\(tail.actionable.count) for you"]
         if ready { parts.append("ready to merge") }
-        if !tail.waiting.isEmpty { parts.append("\(tail.waiting.count) waiting on others") }
+        let waiting = tail.top.count - tail.actionable.count + tail.waiting.count
+        if waiting > 0 { parts.append("\(waiting) waiting on others") }
         if unread { parts.append("unread GitHub notifications") }
         return parts.joined(separator: ", ")
     }

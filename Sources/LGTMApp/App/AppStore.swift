@@ -31,6 +31,8 @@ final class AppStore {
         }
     }
     var projects: [Project] = [] { didSet { groupingCache = nil } }
+    /// Every group as saved; `sidebar` holds them as the lists show them.
+    var savedGroups: [ReviewGroup] = [] { didSet { groupingCache = nil } }
     var sessionIndex = SessionIndex() { didSet { groupingCache = nil } }
     var showsArchivedProjects = false { didSet { groupingCache = nil } }
     var sidebarSort = Preferences.sidebarSort {
@@ -95,13 +97,20 @@ final class AppStore {
     var sidebar: SidebarGrouping {
         // Reading every input first keeps the views that use the grouping observing them.
         let (projects, trials, pullRequests, index) = (projects, localTrials, remotePRs, sessionIndex)
-        let (includeArchived, sort) = (showsArchivedProjects, sidebarSort)
+        let (includeArchived, sort, saved) = (showsArchivedProjects, sidebarSort, savedGroups)
         if let groupingCache { return groupingCache }
         let grouping = ProjectMembership.grouping(
             projects: projects, trials: trials, pullRequests: pullRequests, index: index, includeArchived: includeArchived,
-            sort: sort)
+            sort: sort, reviewGroups: saved)
         groupingCache = grouping
         return grouping
+    }
+
+    /// The sidebar with every archived project, whatever the window shows.
+    var allProjects: SidebarGrouping {
+        ProjectMembership.grouping(
+            projects: projects, trials: localTrials, pullRequests: remotePRs, index: sessionIndex, includeArchived: true,
+            reviewGroups: savedGroups)
     }
 
     /// The open PR behind `target`, as last polled.

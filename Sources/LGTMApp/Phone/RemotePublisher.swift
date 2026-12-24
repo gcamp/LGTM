@@ -89,12 +89,6 @@ final class RemotePublisher {
 
     // MARK: - Which reviews
 
-    private var allProjects: SidebarGrouping {
-        ProjectMembership.grouping(
-            projects: store.projects, trials: store.localTrials, pullRequests: store.remotePRs,
-            index: store.sessionIndex, includeArchived: true)
-    }
-
     /// The sidebar's unsnoozed reviews, those needing the user first, then the unread inbox's PRs, capped.
     func targetsToPublish() -> [ReviewTarget] {
         let attention = Set(store.attentionTargets)
@@ -105,7 +99,7 @@ final class RemotePublisher {
         var targets = Array(ordered.filter { seen.insert($0).inserted }.prefix(PhonePreferences.publishedReviewLimit))
         // Use remaining document slots for archived reviews even if the Mac hides their projects.
         if targets.count < PhonePreferences.publishedReviewLimit && !store.showsArchivedProjects {
-            for group in allProjects.groups where group.project.archived {
+            for group in store.allProjects.groups where group.project.archived {
                 for item in group.items where !store.isSnoozed(item.target) && seen.insert(item.target).inserted {
                     targets.append(item.target)
                     if targets.count == PhonePreferences.publishedReviewLimit { return targets }
@@ -258,7 +252,7 @@ final class RemotePublisher {
 
     func index(documents: [String: DocumentRef], now: Date = .now) -> RemoteIndex {
         // Publish both archive views without changing the Mac window's settings.
-        let sidebar = allProjects
+        let sidebar = store.allProjects
         let folding = InboxFolding(inbox: store.inbox, sidebar: sidebar)
         var current = sidebar
         current.groups.removeAll { $0.project.archived }
@@ -273,15 +267,24 @@ final class RemotePublisher {
         func published(_ items: [ProjectItem]) -> [RemoteIndex.Item] {
             items.map { item(for: $0, rows: rows, documents: documents) }
         }
+        func published(_ groups: [ReviewGroup]) -> [RemoteIndex.Group] {
+            groups.map { group in
+                var shown = group
+                shown.members = store.items(of: group).map(\.target.storageKey)
+                return RemoteIndex.Group(group: shown, progress: store.progress(of: group))
+            }
+        }
         var sections = sidebar.groups.map { group in
             var section = RemoteIndex.Section(title: group.project.name, items: published(group.items), lastActivity: group.lastActivity)
             section.projectID = group.id
             section.archived = group.project.archived
+            section.groups = published(group.reviewGroups)
             return section
         }
         if !sidebar.loose.isEmpty {
-            sections.append(RemoteIndex.Section(
-                title: "Reviews", items: published(sidebar.loose)))
+            var section = RemoteIndex.Section(title: "Reviews", items: published(sidebar.loose))
+            section.groups = published(sidebar.looseReviewGroups)
+            sections.append(section)
         }
         let inbox = threads.map { thread in
             let subject = InboxSubject(thread)
