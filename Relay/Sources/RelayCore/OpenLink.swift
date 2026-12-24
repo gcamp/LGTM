@@ -3,7 +3,9 @@ import Hummingbird
 
 /// A web link to something in LGTM: `/open/trial/<id>` stands for `lgtm://trial/<id>`.
 struct OpenLink {
-    /// Still percent-encoded, and only characters that are safe as is in HTML.
+    /// Where LGTM on the Mac serves its links (`DeepLink.port`).
+    static let macBase = "http://127.0.0.1:47817/"
+    /// Still percent-encoded, and only characters that are safe as is in HTML and in a header.
     let target: String
 
     init?(path: String) {
@@ -18,8 +20,12 @@ struct OpenLink {
         scalar.isASCII && (scalar.properties.isAlphabetic || ("0"..."9").contains(scalar) || "/%._~-".unicodeScalars.contains(scalar))
     }
 
-    var response: Response {
-        Response(
+    /// Safari on the Mac asks before every `lgtm://` link, but not before the app's own loopback link.
+    func response(userAgent: String) -> Response {
+        if userAgent.contains("Macintosh") {
+            return Response(status: .found, headers: [.location: Self.macBase + target, .cacheControl: "no-store"])
+        }
+        return Response(
             status: .ok, headers: [.contentType: "text/html; charset=utf-8", .cacheControl: "no-store"],
             body: .init(byteBuffer: ByteBuffer(string: page)))
     }

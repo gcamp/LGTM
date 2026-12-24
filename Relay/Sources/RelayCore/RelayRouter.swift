@@ -41,7 +41,7 @@ public enum RelayRouter {
         router.get("health") { _, _ in "ok" }
         router.get("open/**") { request, _ in
             guard let link = OpenLink(path: request.uri.path) else { throw HTTPError(.notFound) }
-            return link.response
+            return link.response(userAgent: request.headers[.userAgent] ?? "")
         }
         let channel = router.group("v1/:channel")
         channel.get("docs") { _, context in

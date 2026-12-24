@@ -111,10 +111,16 @@ struct RelayRouterTests {
         }
     }
 
-    @Test func anOpenLinkServesAPageThatOpensTheApp() async throws {
+    @Test func anOpenLinkServesAPageOnThePhoneAndRedirectsToLoopbackOnTheMac() async throws {
+        let phone: HTTPFields = [.userAgent: "Mozilla/5.0 (iPhone; CPU iPhone OS 18_7 like Mac OS X) Safari/604.1"]
+        let mac: HTTPFields = [.userAgent: "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) Safari/605.1.15"]
         try await Self.app().test(.router) { client in
             for link in ["trial/my%20repo-gcamp-fix", "pr/acme/infra/7"] {
-                try await client.execute(uri: "/open/\(link)", method: .get) { response in
+                try await client.execute(uri: "/open/\(link)", method: .get, headers: mac) { response in
+                    #expect(response.status == .found)
+                    #expect(response.headers[.location] == "http://127.0.0.1:47817/\(link)")
+                }
+                try await client.execute(uri: "/open/\(link)", method: .get, headers: phone) { response in
                     #expect(response.status == .ok)
                     #expect(response.headers[.contentType] == "text/html; charset=utf-8")
                     #expect(String(buffer: response.body).contains("href=\"lgtm://\(link)\""))
