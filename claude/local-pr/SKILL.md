@@ -23,10 +23,12 @@ done | grep -vx -e "$ME" -e '.*\[bot\]' | sort | uniq -c | sort -rn | head
    Give each a one-line reason naming what they own ("Wrote most of RealTime/DataSources this year"). Suggest nobody if nobody stands out.
 4. Register the branch from its worktree. Add `--base <ref>` when the PR wouldn't target origin's default branch, `--draft-pr <n>` when the branch already has a GitHub draft, `--follows owner/name#n` when it follows up another PR, and `--priority <level>` for how much it matters, which the user can sort by:
 
-   - `critical`: production is broken, losing data or exposed until it ships
-   - `high`: a bug users hit now, or other work waits on it
-   - `medium`: a normal fix or improvement
-   - `low`: cleanup, or an experiment that can wait
+   - `critical`: in production now, someone outside the company can abuse it with little or no access (read or change other people's data, move money, get credentials, run code, take a service down), or data is being lost or wrong for users right now. Keep this list short, about 5 to 10% of trials.
+   - `high`: serious, but needs some access, luck or a second flaw; or a bug users hit now, a crash outside input can cause, or a trial that other trials wait for
+   - `medium`: a normal fix or improvement, hardening behind another protection, an internal tool, a routine update
+   - `low`: cleanup, docs, studies and experiments, or extra protection with no realistic attack
+
+   When unsure between two levels, pick the lower one. Two trials that only work together both get the higher level of the two.
 
 ```bash
 lgtm trial register --title '…' --priority medium --suggest 'login: reason' --body-file - <<'MD'
