@@ -263,6 +263,35 @@ struct ReviewGroupTests {
         #expect(hub.basesFirst([.trial("x"), .trial("y")]).count == 2)
     }
 
+    @Test func aStackedTrialsUnpublishedBaseIsPushedOnce() async throws {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent("lgtm-base-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let repo = folder.appendingPathComponent("repo").path
+        try await Shell.run(["git", "init", "-q", "--bare", "origin.git"], in: folder.path)
+        try await Shell.run(["git", "init", "-q", "-b", "main", "repo"], in: folder.path)
+        let commit = ["git", "-c", "user.name=t", "-c", "user.email=t@t", "-c", "commit.gpgsign=false", "commit", "-q", "--allow-empty", "-m"]
+        try await Shell.run(commit + ["one"], in: repo)
+        try await Shell.run(["git", "remote", "add", "origin", "../origin.git"], in: repo)
+        for branch in ["base", "merged"] { try await Shell.run(["git", "branch", branch], in: repo) }
+        func pushed() async throws -> [String] {
+            try await Shell.run(["git", "for-each-ref", "--format=%(refname:short) %(objectname)"], in: folder.path + "/origin.git")
+                .split(separator: "\n").map(String.init)
+        }
+
+        try await Publishing.pushMissingBase("merged", in: repo) { true }
+        try await Publishing.pushMissingBase("gone", in: repo) { false }
+        #expect(try await pushed().isEmpty)
+        try await Publishing.pushMissingBase("base", in: repo) { false }
+        let first = try await pushed()
+        #expect(first.count == 1 && first[0].hasPrefix("base "))
+        // Already on GitHub: left as it is there, whatever the local branch has now.
+        try await Shell.run(["git", "switch", "-q", "base"], in: repo)
+        try await Shell.run(commit + ["two"], in: repo)
+        try await Publishing.pushMissingBase("base", in: repo) { false }
+        #expect(try await pushed() == first)
+    }
+
     @Test func searchByNameAndFiltersKeepTheGroup() throws {
         try list(prs: [pr(1, .ciFailing), pr(2, .awaitingReview), pr(3, .ciFailing)])
         let id = try projects.createGroup(name: "Passkeys", of: [target(1), target(2)])

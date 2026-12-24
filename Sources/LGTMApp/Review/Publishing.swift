@@ -57,6 +57,9 @@ enum Publishing {
             url = try await pullRequestURL(String(number), repo: repo, in: trial.repoPath)
             failure = await requestReviewers(reviewers, number: number, repo: repo, in: trial.repoPath)
         } else {
+            try await pushMissingBase(baseBranch(trial.baseRef), in: trial.repoPath) {
+                try await hadPullRequest(baseBranch(trial.baseRef), repo: repo, in: trial.repoPath)
+            }
             let create = ["gh", "pr", "create", "--head", trial.branch, "--base", context.baseBranch, "--title", trial.title, "--body-file", "-"]
             do {
                 let output = try await Shell.run(
@@ -78,6 +81,22 @@ enum Publishing {
         ReviewDraft.delete(for: context.target)
         if let failure { throw PublishingError.reviewersNotRequested(reviewers, url: url, failure) }
         return url
+    }
+
+    /// GitHub refuses a PR into a branch it doesn't have, such as an unpublished trial's. Pushing it shows nothing the
+    /// stacked branch doesn't. One that had a PR was deleted once merged, so it stays gone and GitHub's refusal shows.
+    static func pushMissingBase(_ base: String, in directory: String, hadPullRequest: @Sendable () async throws -> Bool) async throws {
+        guard try await Shell.run(["git", "ls-remote", "--heads", "origin", "refs/heads/\(base)"], in: directory).isEmpty,
+              (try? await Shell.run(["git", "rev-parse", "--verify", "--quiet", "refs/heads/\(base)"], in: directory)) != nil,
+              try await !hadPullRequest()
+        else { return }
+        try await Shell.run(["git", "push", "origin", "refs/heads/\(base):refs/heads/\(base)"], in: directory)
+    }
+
+    private static func hadPullRequest(_ branch: String, repo: String?, in directory: String) async throws -> Bool {
+        let list = ["gh", "pr", "list", "--head", branch, "--state", "all", "--json", "number", "-q", ".[].number"]
+        return try await !Shell.run(list + GitHubRepo.flag(repo), in: directory)
+            .trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
     }
 
     /// The PR for a number or branch.
