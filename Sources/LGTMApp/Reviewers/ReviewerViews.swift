@@ -36,7 +36,7 @@ struct ReviewersSection: View {
     var body: some View {
         let github = conversation.conversation
         let entries = reviewers.entries(conversation: github, destination: destination)
-        let canAdd = destination != nil && (github.map { $0.state == "OPEN" && $0.can.requestReviewers } ?? true)
+        let canAdd = destination != nil && ReviewerDestination.acceptsReviewers(github)
         InspectorSection("Reviewers", headerAction: canAdd ? { showsPicker.toggle() } : nil) {
             // Inline under the header, so it opens by the pointer and never covers the reviewers just picked.
             if canAdd, showsPicker, let destination {
@@ -118,7 +118,6 @@ struct ReviewerRow: View {
     @State private var isHovered = false
 
     var body: some View {
-        let style = ReviewerStatusStyle(entry.status)
         HStack(spacing: InspectorMetrics.spacing) {
             ReviewerAvatar(url: entry.actor.avatarURL, isTeam: entry.isTeam, size: InspectorMetrics.icon)
             Text(entry.actor.login).lineLimit(1).truncationMode(.middle)
@@ -135,12 +134,12 @@ struct ReviewerRow: View {
             } else if (isHovered || DebugUI.forcesHover) && hasControl {
                 control
             } else {
-                Image(systemName: style.symbol)
+                Image(systemName: entry.status.symbol)
                     .font(.callout.weight(.medium))
-                    .foregroundStyle(style.color)
+                    .foregroundStyle(entry.status.color)
                     .frame(width: 18)
-                    .help(style.title)
-                    .accessibilityLabel(style.title)
+                    .help(entry.status.title)
+                    .accessibilityLabel(entry.status.title)
             }
         }
         .frame(minHeight: 20)
@@ -178,21 +177,13 @@ extension ReviewerRow {
     }
 }
 
-/// A reviewer's status as the inspector shows it.
-private struct ReviewerStatusStyle {
-    let title: String
-    let symbol: String
-    let color: Color
-
-    init(_ status: ReviewerEntry.Status) {
-        switch status {
-        case .requested: (title, symbol, color) = ("Requested", "clock", .orange)
-        case .held: (title, symbol, color) = ("On publish", "paperplane", .secondary)
-        case .reviewed("APPROVED"): (title, symbol, color) = ("Approved", "checkmark", .statusGreen)
-        case .reviewed("APPROVAL_RECOMMENDED"): (title, symbol, color) = ("Recommended approval", "checkmark", .secondary)
-        case .reviewed("CHANGES_REQUESTED"): (title, symbol, color) = ("Changes requested", "exclamationmark.bubble", .red)
-        case .reviewed("DISMISSED"): (title, symbol, color) = ("Dismissed", "minus.circle", .secondary)
-        case .reviewed: (title, symbol, color) = ("Commented", "text.bubble", .secondary)
+private extension ReviewerEntry.Status {
+    var color: Color {
+        switch self {
+        case .requested: .orange
+        case .reviewed("APPROVED"): .statusGreen
+        case .reviewed("CHANGES_REQUESTED"): .red
+        case .held, .reviewed: .secondary
         }
     }
 }
@@ -358,7 +349,7 @@ private struct CandidateRow: View {
                     Label {
                         Text(reason).lineLimit(2)
                     } icon: {
-                        Image(systemName: sourceSymbol).foregroundStyle(sourceColor)
+                        Image(systemName: candidate.symbol).foregroundStyle(sourceColor)
                     }
                     .font(.caption)
                     .foregroundStyle(.secondary)
@@ -372,15 +363,6 @@ private struct CandidateRow: View {
         .background(isHighlighted ? Color.accentColor.opacity(0.18) : .clear, in: .rect(cornerRadius: 6))
         .padding(.horizontal, 4)
         .contentShape(.rect)
-    }
-
-    private var sourceSymbol: String {
-        switch candidate.source {
-        case .claude: "sparkles"
-        case .github: "arrow.triangle.pull"
-        case .maintainer: "clock.arrow.circlepath"
-        case .search: "person"
-        }
     }
 
     private var sourceColor: Color {

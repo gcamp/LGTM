@@ -28,7 +28,7 @@ that share notes across sessions.
   stack's other PRs. Merging one merges the open PRs below it too, all or none, through GitHub's stack merge.
 - **iPhone**: Settings › iPhone pairs an iPhone by QR code. The Mac publishes the sidebar and its reviews, sealed with
   the pairing key, to a relay (`Relay/`); the phone shows them in the same page and queues actions (comments, replies,
-  approve, merge, snooze, quick actions) that the Mac runs when it is awake, refusing a merge if the branch moved.
+  approve, merge, reviewers, snooze, quick actions) that the Mac runs when it is awake, refusing a merge if the branch moved.
   Notifications go through ntfy. See `docs/plans/mobile-app.md`.
 - **Snooze**, a "handled" mark for changes-requested PRs, a "my turn" mark for PRs awaiting review that actually wait on you, a menu bar list and a Dock badge for what needs you; Settings › Badge picks what they count.
 

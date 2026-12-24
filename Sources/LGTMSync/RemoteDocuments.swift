@@ -29,11 +29,16 @@ public enum DocumentID {
     public static let index = "index"
 
     /// A review's document, named by the key the Mac stores the review under (letters, digits, `_`, `-`, `.`).
-    public static func review(_ key: String) -> String {
-        "review." + String(key.unicodeScalars.map { scalar in
+    public static func review(_ key: String) -> String { "review." + safe(key) }
+
+    /// The people a repo's reviews can be asked of.
+    public static func people(_ repo: String) -> String { "people." + safe(repo.lowercased()) }
+
+    private static func safe(_ key: String) -> String {
+        String(String(key.unicodeScalars.map { scalar in
             scalar.isASCII && (scalar.properties.isAlphabetic || ("0"..."9").contains(scalar) || "_-.".unicodeScalars.contains(scalar))
                 ? Character(scalar) : "-"
-        }).prefix(180)
+        }).prefix(180))
     }
 }
 
@@ -551,13 +556,19 @@ public struct RemoteReview: Codable, Hashable, Sendable {
     public var timeline: JSONValue?
     /// The diff was too big to send; the conversation still is.
     public var diffOmitted: Bool
+    /// Nil when the user can't ask for reviews on it, and from an older Mac, which couldn't run the change.
+    public var reviewers: RemoteReviewers?
 
-    public init(key: String, headSha: String?, diff: JSONValue?, header: JSONValue?, timeline: JSONValue?, diffOmitted: Bool = false) {
+    public init(
+        key: String, headSha: String?, diff: JSONValue?, header: JSONValue?, timeline: JSONValue?, diffOmitted: Bool = false,
+        reviewers: RemoteReviewers? = nil
+    ) {
         self.key = key
         self.headSha = headSha
         self.diff = diff
         self.header = header
         self.timeline = timeline
         self.diffOmitted = diffOmitted
+        self.reviewers = reviewers
     }
 }

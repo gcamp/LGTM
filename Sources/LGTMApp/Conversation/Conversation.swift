@@ -29,18 +29,6 @@ enum ReviewPane: String, CaseIterable, Identifiable, Sendable {
     }
 }
 
-/// Someone on GitHub; bots are drawn more quietly.
-struct GitHubActor: Codable, Hashable, Sendable {
-    var login: String
-    var isBot: Bool
-    var avatarURL: String?
-    var id: String? = nil           // the node id, fetched only where a mutation needs it (assignees)
-
-    static func isBot(login: String, typename: String?) -> Bool {
-        typename == "Bot" || login.hasSuffix("[bot]")
-    }
-}
-
 /// Someone an `@` in a comment box can suggest.
 struct MentionCandidate: Encodable, Hashable, Sendable {
     var login: String
@@ -182,12 +170,6 @@ struct CheckEntry: Codable, Hashable, Sendable {
     var completedAt: Date?
     var description: String?    // a commit status's own line
     var logo: String?           // the app's logo, or the status's avatar
-}
-
-/// A reviewer and where they stand: their latest review's `GitHubClient.verdict`, or REQUESTED while a review is asked of them.
-struct ReviewerVerdict: Codable, Hashable, Sendable {
-    var reviewer: GitHubActor
-    var verdict: String
 }
 
 struct PRLabel: Codable, Hashable, Sendable {

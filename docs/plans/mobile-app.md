@@ -36,7 +36,7 @@ there queue up and run when the Mac wakes.
 **Phone → relay → Mac: actions**
 
 - Comment on a line, send a review to its session, reply in the conversation, approve, merge or enable auto-merge,
-  publish a trial or draft, snooze, mark done or handled, and the quick actions (Address review comments, Fix CI,
+  publish a trial or draft, add, remove or re-request a reviewer, snooze, mark done or handled, and the quick actions (Address review comments, Fix CI,
   Rebase and Fix Conflicts).
 - Each action has a UUID (the Mac remembers executed ids, so retries and replays never run twice) and the head SHA it
   was taken against:
@@ -96,6 +96,11 @@ After living with it a couple of weeks: decide on the $99 account, which would a
   limit, up to 100 unread ones topped up with read ones to 30. A patch over
   5 MB is left out; the conversation still goes. A review the user hasn't opened on the Mac is loaded only to upload it,
   then dropped; it reloads when its head, conversation, replies or draft change.
+- **Reviewers**: a review's document carries who is asked, who is held for publishing and who to suggest, and each repo's
+  people and teams go in a document of their own, refreshed daily, so the phone searches without GitHub. The rules are
+  the Mac's, shared in `LGTMSync/Reviewers.swift`. One difference, to save requests: the phone gets GitHub's suggestions
+  only for the user's own reviews nobody was asked to look at, and the files' committers only when GitHub suggests
+  nobody. The Mac loads them all when its picker opens.
 - **Retention**: the relay drops results, and the actions they answer, after 14 days, and unanswered actions and
   documents nobody refreshed after 30 (`LGTM_RELAY_RESULT_DAYS`, `LGTM_RELAY_STALE_DAYS`). The Mac remembers executed
   ids for 45 days, past anything the relay could replay.

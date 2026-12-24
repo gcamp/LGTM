@@ -151,6 +151,19 @@ final class PhoneModel {
         return await cachedReview(key)
     }
 
+    /// The repo's people as last fetched, for the reviewer search to start on.
+    func cachedPeople(_ repo: String) async -> RemotePeople? {
+        guard let pairing else { return nil }
+        return await Self.decode(RemotePeople.self, id: DocumentID.people(repo), cache: cache, pairing: pairing)
+    }
+
+    /// The repo's people as the relay has them now, else the cached ones.
+    func loadPeople(_ repo: String) async -> RemotePeople? {
+        let id = DocumentID.people(repo)
+        if let channel { _ = try? await fetch(id, on: channel, knownHash: cache.hash(of: id)) }
+        return await cachedPeople(repo)
+    }
+
     /// Stores what the relay has if it differs from `knownHash`; true when something new came.
     private func fetch(_ id: String, on channel: SyncChannel, knownHash: String?) async throws -> Bool {
         guard let (sealed, hash) = try await channel.client.document(id, knownHash: knownHash) else { return false }
@@ -246,6 +259,15 @@ final class PhoneModel {
     /// The Mac ran it before it wrote `index`, so the index shows it.
     private static func reached(_ read: QueuedAction, _ index: RemoteIndex) -> Bool {
         read.state.isFinished && read.updatedAt <= index.generatedAt
+    }
+
+    /// Reviewer changes made here that the published review doesn't show yet, oldest first.
+    func reviewerChanges(for key: String) -> [ReviewerChange] {
+        state.actions.reversed().compactMap { queued in
+            guard case .reviewer(let change) = queued.action.kind, queued.action.review == key,
+                  queued.state != .failed, queued.state != .refused, index.map({ !Self.reached(queued, $0) }) ?? true else { return nil }
+            return change
+        }
     }
 
     /// Marks an inbox thread done; it names no review.

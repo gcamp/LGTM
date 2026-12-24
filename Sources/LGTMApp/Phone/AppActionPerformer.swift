@@ -107,6 +107,8 @@ final class AppActionPerformer: RemoteActionPerforming {
             return try markRead(target)
         case .publish:
             return try await publish(target)
+        case .reviewer(let change):
+            return try await changeReviewer(change, of: target)
         case .markDone, .createProject, .dismissSuggestion, .group, .smartPublish:
             return ""
         }
@@ -223,6 +225,46 @@ final class AppActionPerformer: RemoteActionPerforming {
             return .submitReview(pullRequestId: id, event: event, body: body, threads: threads, commit: head)
         default: return mutation
         }
+    }
+
+    /// What the inspector's Reviewers section does: held on a trial or draft, else asked on GitHub right away.
+    private func changeReviewer(_ change: ReviewerChange, of target: ReviewTarget) async throws -> String {
+        let destination: ReviewerDestination
+        let request: PullRequestRef?
+        switch target {
+        case .trial(let id):
+            guard let trial = TrialStore.record(id) else { throw Stop.refused("It's no longer a trial.") }
+            (destination, request) = (.trial(id), trial.draftPullRequest)
+        case .pullRequest(let ref):
+            let conversation = try await freshConversation(target).1
+            guard conversation.can.update, ReviewerDestination.acceptsReviewers(conversation) else {
+                throw Stop.refused("GitHub doesn't let you change this pull request's reviewers.")
+            }
+            (destination, request) = (conversation.isDraft ? .draft(ref) : .pullRequest(ref), ref)
+        }
+        let model = hub.model(for: target)
+        let reviewers = model.reviewers
+        reviewers.readHeld(target)
+        let message: String
+        switch change {
+        case .add(let actor):
+            let candidate = ReviewerCandidate(login: actor.login, avatarURL: actor.avatarURL, source: .search)
+            await reviewers.add(candidate, to: destination, conversation: model.conversation)
+            message = destination.holdsReviewers
+                ? "\(actor.login) will be asked when it's published." : "Requested a review from \(actor.login)."
+        case .remove(let login):
+            await reviewers.remove(login, from: destination, ref: request, conversation: model.conversation)
+            message = "\(login) is no longer asked to review."
+        case .rerequest(let login):
+            guard let request else { throw Stop.refused("Only a pull request can ask for another review.") }
+            await reviewers.rerequest(login, on: request, conversation: model.conversation)
+            message = "Asked \(login) to review again."
+        }
+        if let error = reviewers.errorMessage {
+            reviewers.errorMessage = nil
+            throw Stop.failed(error)
+        }
+        return message
     }
 
     // MARK: - Reviews

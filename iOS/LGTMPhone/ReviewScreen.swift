@@ -15,6 +15,7 @@ struct ReviewScreen: View {
     @State private var confirmingAutoMerge = false
     @State private var confirmingDeploy = false
     @State private var confirmingPublish = false
+    @State private var choosingReviewers = false
     @State private var inboxOrder: [String]
 
     init(key: String, model: PhoneModel, inboxOrder: [String]) {
@@ -31,7 +32,7 @@ struct ReviewScreen: View {
             .toolbar { toolbar }
             .task(id: session.key) { await session.load() }
             .task(id: upcomingKey) { await prepareUpcoming() }
-            .onChange(of: model.index?.item(key: session.key)?.document?.hash) { Task { await session.load() } }
+            .onChange(of: session.version) { Task { await session.load() } }
             // The stack keeps this screen when its path changes under it, as a notification opening another review does.
             .onChange(of: key) { if key != session.key { session = ReviewSession(key: key, model: model) } }
             .sheet(isPresented: $composing) {
@@ -40,6 +41,7 @@ struct ReviewScreen: View {
                 }
             }
             .sheet(isPresented: $messaging) { MessageSheet(session: session) }
+            .sheet(isPresented: $choosingReviewers) { ReviewersSheet(session: session) }
             // The page asks too; these serve it only when the bar has no button for the dialog to point at.
             .modifier(MergeDialog(session: session, isPresented: unanchored($session.confirmingMerge, while: !can.merge)))
             .modifier(SnoozeDialog(session: session, isPresented: unanchored($session.choosingSnooze, while: session.item == nil)))
@@ -110,6 +112,14 @@ struct ReviewScreen: View {
         if session.canMessageClaude && !barIsFull {
             ToolbarItem(placement: .bottomBar) {
                 Button("Message Claude", systemImage: "text.bubble") { messaging = true }
+            }
+        }
+        // On someone else's PR the bar is for reviewing it; Reviewers stays in the menu.
+        if session.needsReviewer && !can.approve {
+            ToolbarItem(placement: .bottomBar) {
+                Button("No Reviewer", systemImage: "person.crop.circle.badge.exclamationmark") { choosingReviewers = true }
+                    .tint(.orange)
+                    .accessibilityHint("Picks who to ask for a review")
             }
         }
         ToolbarSpacer(.flexible, placement: .bottomBar)
@@ -209,12 +219,14 @@ struct ReviewScreen: View {
     private var githubURL: URL? { session.item?.url ?? model.index?.inboxEntry(reviewKey: session.key)?.url }
 
     private var hasMenu: Bool {
-        return (session.canMessageClaude && barIsFull) || (can.merge && can.autoMerge) || !can.quickActions.isEmpty || githubURL != nil
+        (session.canMessageClaude && barIsFull) || session.reviewers != nil || (can.merge && can.autoMerge)
+            || !can.quickActions.isEmpty || githubURL != nil
     }
 
     private var actionsMenu: some View {
         Menu("Actions", systemImage: "ellipsis.circle") {
             if session.canMessageClaude && barIsFull { Button("Message Claude", systemImage: "text.bubble") { messaging = true } }
+            if session.reviewers != nil { Button("Reviewers…", systemImage: "person.2") { choosingReviewers = true } }
             if can.merge && can.autoMerge { Button("Enable Auto-Merge…", systemImage: "clock.arrow.circlepath") { confirmingAutoMerge = true } }
             if !can.quickActions.isEmpty {
                 Section("Quick Actions") {

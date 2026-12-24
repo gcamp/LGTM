@@ -52,6 +52,13 @@ final class ReviewSession {
     /// Claude works on a trial's or pull request's branch; an inbox issue has none.
     var canMessageClaude: Bool { (item?.target ?? model.index?.inboxEntry(reviewKey: key)?.target) != nil }
     var hasConversation: Bool { review?.timeline != nil }
+    /// Nil when the user can't change who reviews it.
+    var reviewers: RemoteReviewers? { review?.reviewers }
+    var reviewerChanges: [ReviewerChange] { model.reviewerChanges(for: key) }
+    /// The user's own list shows it, it is out for review, and nobody was asked: the Mac's No Reviewer button.
+    var needsReviewer: Bool { item != nil && reviewers?.needsReviewer(changes: reviewerChanges) == true }
+    /// Changes when the review may have: its document's hash, or for an inbox thread with no row, every new index.
+    var version: String? { item?.document?.hash ?? model.index.map { "\($0.generatedAt.timeIntervalSince1970)" } }
     /// An inbox issue's document says it has no diff to switch to.
     var hasChanges: Bool { review?.diff?["diffless"] != .bool(true) }
 

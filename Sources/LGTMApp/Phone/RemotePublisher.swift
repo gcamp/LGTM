@@ -15,6 +15,8 @@ final class RemotePublisher {
     private var uploaded: [String: String]?
     /// What the phone got for each review the Mac hasn't loaded itself, kept in place of its diff.
     private var rendered: [ReviewTarget: Rendered] = [:]
+    /// The repo whose people each published review can ask, by review.
+    private var reviewerRepos: [ReviewTarget: String] = [:]
 
     /// A review rendered from a model that was dropped after upload: enough to skip it, and to fill its index row.
     struct Rendered {
@@ -34,6 +36,9 @@ final class RemotePublisher {
         var snooze: SnoozeRecord?
         var project: String?
         var hidingWhitespace: Bool
+        /// Reviewers picked for a trial or draft, and those GitHub lists: changing them moves nothing else here.
+        var heldReviewers: [String]
+        var reviewers: [ReviewerVerdict]?
     }
 
     init(store: AppStore, projects: ProjectStore, hub: ReviewHub, quickActions: QuickActionRunner, issues: IssueConversations) {
@@ -48,6 +53,7 @@ final class RemotePublisher {
     func reset() {
         uploaded = nil
         rendered = [:]
+        reviewerRepos = [:]
     }
 
     /// Loads what changed since the last publish, then uploads changed documents, drops gone ones and writes the index.
@@ -66,6 +72,8 @@ final class RemotePublisher {
         }
         let publishing = Set(targets)
         rendered = rendered.filter { publishing.contains($0.key) }
+        reviewerRepos = reviewerRepos.filter { publishing.contains($0.key) }
+        let people = try await publishPeople(to: channel, uploaded: &uploaded)
         var issueRefs: Set<PullRequestRef> = []
         for item in issueDocumentThreads() {
             guard case .issue(let ref) = InboxSubject(item), let key = InboxSubject(item).key else { continue }
@@ -74,7 +82,7 @@ final class RemotePublisher {
             published[key] = document
         }
         issues.keep(issueRefs)
-        let kept = Set(published.values.map(\.id)).union([DocumentID.index])
+        let kept = Set(published.values.map(\.id)).union(people).union([DocumentID.index])
         for id in uploaded.keys where !kept.contains(id) {
             try await channel.client.deleteDocument(id)
             uploaded[id] = nil
@@ -145,17 +153,57 @@ final class RemotePublisher {
             inputs = current
         }
         await GitHubWork.$purpose.withValue(.prefetch) { await refresh(model) }
-        guard let review = reviewDocument(model) else { return nil }
+        guard var review = reviewDocument(model) else { return nil }
+        review.reviewers = await reviewers(of: model)
+        reviewerRepos[target] = review.reviewers?.repo
         let document = try await upload(review, to: channel, uploaded: &uploaded)
-        if let inputs {
+        if var inputs {
+            // As they are now that the conversation loaded, so the next publish compares with what was sent.
+            inputs.heldReviewers = ReviewersModel.savedPicks(for: target)
+            inputs.reviewers = model.conversation.conversation?.reviewers
             rendered[target] = Rendered(inputs: inputs, document: document, head: model.diff?.tip, can: reviewAbilities(of: model))
         }
         return document
     }
 
+    /// The review's reviewers and who to suggest. The hub's model keeps them, as `model` may be a throwaway. GitHub is
+    /// only asked about the user's own reviews that nobody was asked to look at; on others the phone searches.
+    private func reviewers(of model: ReviewModel) async -> RemoteReviewers? {
+        guard let context = model.context else { return nil }
+        let reviewers = hub.model(for: model.target).reviewers
+        let conversation = model.conversation.conversation
+        reviewers.prepare(context)
+        guard let published = reviewers.published(context, conversation: conversation) else { return nil }
+        guard published.hasNobody(changes: []), conversation?.viewerDidAuthor ?? true else { return published }
+        await GitHubWork.$purpose.withValue(.prefetch) {
+            await reviewers.prefetchSuggestions(ref: model.pullRequestRef, files: model.files, head: model.diff?.tip)
+        }
+        return reviewers.published(context, conversation: conversation)
+    }
+
+    /// Uploads the people of each repo the phone can pick reviewers in; returns their documents' ids.
+    private func publishPeople(to channel: SyncChannel, uploaded: inout [String: String]) async throws -> Set<String> {
+        var ids: Set<String> = []
+        for repo in Set(reviewerRepos.values.map { $0.lowercased() }).sorted() {
+            let people = await GitHubWork.$surface.withValue(.reviewers) {
+                await GitHubWork.$purpose.withValue(.prefetch) { await ReviewerDirectory.shared.people(in: repo) }
+            }
+            let id = DocumentID.people(repo)
+            // Kept when GitHub can't say: the phone's last list still works.
+            ids.insert(id)
+            if let people { _ = try await upload(people, as: id, to: channel, uploaded: &uploaded) }
+        }
+        return ids
+    }
+
     private func upload(_ review: RemoteReview, to channel: SyncChannel, uploaded: inout [String: String]) async throws -> DocumentRef {
-        let id = DocumentID.review(review.key)
-        let (plaintext, hash) = try channel.encode(review)
+        try await upload(review, as: DocumentID.review(review.key), to: channel, uploaded: &uploaded)
+    }
+
+    private func upload(
+        _ value: some Encodable, as id: String, to channel: SyncChannel, uploaded: inout [String: String]
+    ) async throws -> DocumentRef {
+        let (plaintext, hash) = try channel.encode(value)
         if uploaded[id] != hash {
             try await channel.putDocument(id, plaintext: plaintext, hash: hash)
             uploaded[id] = hash
@@ -198,7 +246,9 @@ final class RemotePublisher {
         return RenderInputs(
             head: head, updatedAt: listed?.updatedAt ?? inboxItem(for: target)?.updatedAt, trial: trial,
             replies: store.replyStore.replies(for: target), draft: ReviewDraft.load(for: target), snooze: store.snooze(for: target),
-            project: store.project(for: target)?.id, hidingWhitespace: hidingWhitespace)
+            project: store.project(for: target)?.id, hidingWhitespace: hidingWhitespace,
+            heldReviewers: ReviewersModel.savedPicks(for: target),
+            reviewers: hub.model(for: target).conversation.conversation?.reviewers)
     }
 
     private var hidingWhitespace: Bool {

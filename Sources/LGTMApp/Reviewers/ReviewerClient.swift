@@ -91,8 +91,8 @@ enum ReviewerClient {
         """
 
     static let teamsQuery = """
-        query($owner: String!, $q: String!) {
-          organization(login: $owner) { teams(query: $q, first: 10) { nodes { combinedSlug name avatarUrl(size: 48) } } }
+        query($owner: String!, $q: String!, $limit: Int!) {
+          organization(login: $owner) { teams(query: $q, first: $limit) { nodes { combinedSlug name avatarUrl(size: 48) } } }
         }
         """
 
@@ -103,11 +103,41 @@ enum ReviewerClient {
         }
     }
 
+    static let allUsersQuery = """
+        query($owner: String!, $name: String!, $after: String) {
+          viewer { login }
+          repository(owner: $owner, name: $name) {
+            assignableUsers(first: 100, after: $after) { nodes { login name avatarUrl(size: 48) } pageInfo { hasNextPage endCursor } }
+          }
+        }
+        """
+
+    /// Past this a repo's people are cut off: the list goes to the phone whole.
+    static let allUsersPageLimit = 10
+
+    @concurrent static func allUsers(repo: String) async throws -> (viewer: String?, users: [ReviewerCandidate]) {
+        var users: [ReviewerCandidate] = []
+        var viewer: String?
+        var after: String?
+        for _ in 0..<allUsersPageLimit {
+            let variables: GraphQL.Variables = after.map { ["after": $0] } ?? [:]
+            let payload = try await GraphQL.query(AllUsersPayload.self, allUsersQuery, repo: repo, variables)
+            guard let page = payload?.repository?.assignableUsers else { throw GitHubError.graphQL("no repository \(repo)") }
+            viewer = payload?.viewer?.login
+            users += page.nodes.map {
+                ReviewerCandidate(login: $0.login, name: $0.name, avatarURL: $0.avatarUrl, source: .search)
+            }
+            guard page.pageInfo.hasNextPage, let cursor = page.pageInfo.endCursor else { break }
+            after = cursor
+        }
+        return (viewer, users)
+    }
+
     /// Throws for a personal repo or a token that can't read the org's teams. A typed "org/" prefix is dropped:
     /// GitHub matches teams by name and slug only.
-    @concurrent static func searchTeams(org: String, query: String) async throws -> [ReviewerCandidate] {
+    @concurrent static func searchTeams(org: String, query: String, limit: Int = 10) async throws -> [ReviewerCandidate] {
         let query = query.split(separator: "/", maxSplits: 1).last.map(String.init) ?? query
-        let payload = try await GraphQL.query(TeamsPayload.self, teamsQuery, ["owner": org, "q": query])
+        let payload = try await GraphQL.query(TeamsPayload.self, teamsQuery, ["owner": org, "q": query, "limit": limit])
         guard let teams = payload?.organization?.teams.nodes else { throw GitHubError.graphQL("no organization \(org)") }
         return teams.map {
             ReviewerCandidate(login: $0.combinedSlug, name: $0.name, avatarURL: $0.avatarUrl, isTeam: true, source: .search)
@@ -128,6 +158,8 @@ enum ReviewerClient {
     // MARK: - Maintainers
 
     static let maintainerFileLimit = 10
+    /// For suggestions sent to the phone ahead of need: each file is a request.
+    static let phoneMaintainerFileLimit = 3
 
     /// A commit on one of the changed files, by its GitHub author.
     struct FileCommit: Hashable, Sendable {
@@ -138,8 +170,10 @@ enum ReviewerClient {
     }
 
     /// Recent committers on the most-changed files, ranked; each labelled with the area they work in.
-    @concurrent static func maintainers(repo: String, files: [ChangedFile], excluding: Set<String>) async -> [ReviewerCandidate] {
-        let top = files.sorted { $0.changes > $1.changes }.prefix(maintainerFileLimit).map(\.path)
+    @concurrent static func maintainers(
+        repo: String, files: [ChangedFile], excluding: Set<String>, fileLimit: Int = maintainerFileLimit
+    ) async -> [ReviewerCandidate] {
+        let top = files.sorted { $0.changes > $1.changes }.prefix(fileLimit).map(\.path)
         let commits = await withTaskGroup(of: [FileCommit].self) { group in
             for path in top { group.addTask { (try? await fileCommits(repo: repo, path: path)) ?? [] } }
             var all: [FileCommit] = []
@@ -241,6 +275,21 @@ private struct UsersPayload: Decodable {
         var avatarUrl: String?
     }
     struct Repository: Decodable { var assignableUsers: Connection<User> }
+    var repository: Repository?
+}
+
+private struct AllUsersPayload: Decodable {
+    struct Viewer: Decodable { var login: String }
+    struct PageInfo: Decodable {
+        var hasNextPage: Bool
+        var endCursor: String?
+    }
+    struct Users: Decodable {
+        var nodes: [UsersPayload.User]
+        var pageInfo: PageInfo
+    }
+    struct Repository: Decodable { var assignableUsers: Users }
+    var viewer: Viewer?
     var repository: Repository?
 }
 

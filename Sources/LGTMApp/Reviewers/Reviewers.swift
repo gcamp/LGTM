@@ -1,157 +1,11 @@
 import Foundation
 import Observation
 
-/// Someone the Add Reviewer picker offers: a user login, or a team as "org/slug".
-struct ReviewerCandidate: Hashable, Sendable, Identifiable {
-    enum Source: Hashable, Sendable {
-        case claude, github, maintainer, search
-    }
-
-    var login: String
-    var name: String?
-    var avatarURL: String?
-    var isTeam: Bool
-    var reason: String?
-    var source: Source
-
-    var id: String { login.lowercased() }
-
-    /// GitHub serves any user's avatar at this address; teams have none.
-    static func avatarURL(for login: String) -> String? {
-        login.contains("/") ? nil : "https://github.com/\(login).png?size=48"
-    }
-
-    init(login: String, name: String? = nil, avatarURL: String? = nil, isTeam: Bool = false, reason: String? = nil, source: Source) {
-        self.login = login
-        self.name = name
-        self.avatarURL = avatarURL
-        self.isTeam = isTeam
-        self.reason = reason
-        self.source = source
-    }
-
+extension ReviewerCandidate {
     init(claude suggestion: SuggestedReviewer) {
         self.init(
             login: suggestion.login, avatarURL: Self.avatarURL(for: suggestion.login), isTeam: suggestion.login.contains("/"),
             reason: suggestion.reason, source: .claude)
-    }
-
-    /// A later source naming the same person can still supply their name and picture.
-    mutating func fill(from other: ReviewerCandidate) {
-        if name == nil { name = other.name }
-        if other.avatarURL != nil && (avatarURL == nil || avatarURL == Self.avatarURL(for: login)) { avatarURL = other.avatarURL }
-    }
-}
-
-enum ReviewerSuggestions {
-    /// The lists in priority order, each login once at its first place, minus excluded logins and bots.
-    /// Search hits already match the query; the suggestions are filtered by it here.
-    static func merge(_ lists: [[ReviewerCandidate]], excluding: Set<String>, query: String = "") -> [ReviewerCandidate] {
-        let excluded = Set(excluding.map { $0.lowercased() })
-        var merged: [ReviewerCandidate] = []
-        var positions: [String: Int] = [:]
-        for candidate in lists.joined() {
-            guard !excluded.contains(candidate.id), !GitHubActor.isBot(login: candidate.login, typename: nil) else { continue }
-            guard candidate.source == .search || matches(candidate, query: query) else { continue }
-            if let position = positions[candidate.id] {
-                merged[position].fill(from: candidate)
-            } else {
-                positions[candidate.id] = merged.count
-                merged.append(candidate)
-            }
-        }
-        return merged
-    }
-
-    static func matches(_ candidate: ReviewerCandidate, query: String) -> Bool {
-        let query = query.trimmingCharacters(in: .whitespaces)
-        guard !query.isEmpty else { return true }
-        return candidate.login.localizedCaseInsensitiveContains(query) || candidate.name?.localizedCaseInsensitiveContains(query) == true
-    }
-}
-
-/// A reviewer as the inspector lists them.
-struct ReviewerEntry: Hashable, Identifiable {
-    enum Status: Hashable {
-        case requested
-        case reviewed(String)   // the latest review's `GitHubClient.verdict`
-        case held               // chosen for a trial or draft, requested when it is published
-    }
-
-    var actor: GitHubActor
-    var status: Status
-    var isPending = false       // a change sent to GitHub and not yet confirmed
-
-    var id: String { actor.login.lowercased() }
-    var isTeam: Bool { actor.login.contains("/") }
-    var canRemove: Bool { !isPending && (status == .requested || status == .held) }
-
-    var canRerequest: Bool {
-        guard !isPending, !actor.isBot, !isTeam, case .reviewed = status else { return false }
-        return true
-    }
-
-    static func placeholder(_ login: String) -> GitHubActor {
-        GitHubActor(login: login, isBot: false, avatarURL: ReviewerCandidate.avatarURL(for: login))
-    }
-}
-
-/// A reviewer change sent to GitHub, shown before the refreshed conversation confirms it.
-enum ReviewerChange: Hashable, Sendable {
-    case add(GitHubActor)
-    case remove(String)
-    case rerequest(String)
-
-    var isAdd: Bool {
-        if case .add = self { return true }
-        return false
-    }
-
-    var login: String {
-        switch self {
-        case .add(let actor): actor.login
-        case .remove(let login), .rerequest(let login): login
-        }
-    }
-
-    var verb: String {
-        switch self {
-        case .add: "request a review from"
-        case .remove: "remove the review request for"
-        case .rerequest: "re-request a review from"
-        }
-    }
-}
-
-enum ReviewerRoster {
-    /// GitHub's reviewers, then the held picks it doesn't list yet, with the in-flight changes applied on top.
-    static func entries(github: [ReviewerVerdict], held: [String], changes: [ReviewerChange]) -> [ReviewerEntry] {
-        var entries = github.map { verdict in
-            ReviewerEntry(actor: verdict.reviewer, status: verdict.verdict == "REQUESTED" ? .requested : .reviewed(verdict.verdict))
-        }
-        for login in held where !entries.contains(where: { $0.id == login.lowercased() }) {
-            entries.append(ReviewerEntry(actor: ReviewerEntry.placeholder(login), status: .held))
-        }
-        for change in changes {
-            let index = entries.firstIndex { $0.id == change.login.lowercased() }
-            switch change {
-            case .add(let actor):
-                if let index {
-                    entries[index].status = .requested
-                    entries[index].isPending = true
-                } else {
-                    entries.append(ReviewerEntry(actor: actor, status: .requested, isPending: true))
-                }
-            case .remove:
-                if let index { entries.remove(at: index) }
-            case .rerequest:
-                if let index {
-                    entries[index].status = .requested
-                    entries[index].isPending = true
-                }
-            }
-        }
-        return entries
     }
 }
 
@@ -171,6 +25,11 @@ enum ReviewerDestination: Hashable {
     var holdsReviewers: Bool {
         if case .pullRequest = self { return false }
         return true
+    }
+
+    /// Whether the viewer can ask for reviews; true before GitHub said, and for a trial with no PR.
+    static func acceptsReviewers(_ conversation: PRConversation?) -> Bool {
+        conversation.map { $0.state == "OPEN" && $0.can.requestReviewers } ?? true
     }
 
     /// The repo whose people can be asked, for search; nil for a trial with no GitHub origin.
@@ -199,6 +58,8 @@ final class ReviewersModel {
     /// Runs a `gh` command; tests replace it.
     @ObservationIgnored var runCommand: @Sendable ([String]) async throws -> Void = { _ = try await Shell.run($0) }
     @ObservationIgnored private var suggestionsLoaded = false
+    /// The head `prefetchSuggestions` last ran for; "" when it had none.
+    @ObservationIgnored private var prefetchedHead: String?
     /// The last change in line: each waits for the one before, so concurrent `gh pr edit`s can't overwrite each other.
     @ObservationIgnored private var queue: Task<Void, Never>?
     @ObservationIgnored private var sent: Set<ReviewerChange> = []
@@ -213,10 +74,21 @@ final class ReviewersModel {
         repo = ReviewerDestination.repo(of: context)
         if let trial = context.trial {
             let record = TrialStore.record(trial.id) ?? trial
-            held = record.reviewers ?? []
             claude = (record.suggestedReviewers ?? []).map(ReviewerCandidate.init(claude:))
-        } else if let pullRequest = context.pullRequest {
-            held = PullRequestState.load(repo: pullRequest.repo, number: pullRequest.number).reviewers ?? []
+        }
+        readHeld(context.target)
+    }
+
+    /// Reads the held picks again, before changing them for a review that isn't on screen.
+    func readHeld(_ target: ReviewTarget) {
+        held = Self.savedPicks(for: target)
+    }
+
+    /// The picks a trial or draft keeps until it is published.
+    static func savedPicks(for target: ReviewTarget) -> [String] {
+        switch target {
+        case .trial(let id): TrialStore.record(id)?.reviewers ?? []
+        case .pullRequest(let ref): PullRequestState.load(repo: ref.repo, number: ref.number).reviewers ?? []
         }
     }
 
@@ -227,11 +99,18 @@ final class ReviewersModel {
 
     /// Who the picker leaves out: the author, the user, and everyone already listed.
     func excluded(_ entries: [ReviewerEntry], conversation: PRConversation?) -> Set<String> {
-        var logins = Set(entries.map(\.id))
-        for login in [viewer, author, conversation?.viewer, conversation?.author?.login] {
-            if let login, !login.isEmpty { logins.insert(login.lowercased()) }
-        }
-        return logins
+        ReviewerRoster.excluded(entries, people: [viewer, author, conversation?.viewer, conversation?.author?.login])
+    }
+
+    /// What the phone's Reviewers sheet gets; nil when the viewer can't ask for reviews, or a PR's conversation hasn't loaded.
+    func published(_ context: ReviewContext, conversation: PRConversation?) -> RemoteReviewers? {
+        guard conversation != nil || context.trial != nil, conversation?.can.update ?? true,
+              ReviewerDestination.acceptsReviewers(conversation),
+              let destination = ReviewerDestination.resolve(context, isDraft: conversation?.isDraft) else { return nil }
+        return RemoteReviewers(
+            github: conversation?.reviewers ?? [], held: destination.holdsReviewers ? held : [], holds: destination.holdsReviewers,
+            suggestions: ReviewerSuggestions.merge([claude, github, maintainers], excluding: []),
+            author: conversation?.author?.login ?? author, viewer: conversation?.viewer ?? viewer, repo: repo)
     }
 
     /// GitHub's suggestions for the PR, then the files' recent committers when Claude suggested nobody. Retried on the
@@ -243,16 +122,22 @@ final class ReviewersModel {
         if suggestionsLoaded {
             return WaitTracker.shared.record(.reviewers, subject, startedAt: started, outcome: .ready, source: .view)
         }
+        isLoadingSuggestions = true
         await GitHubWork.$surface.withValue(.reviewers) { await fetchSuggestions(ref: ref, files: files) }
+        isLoadingSuggestions = false
+        suggestionsLoaded = !claude.isEmpty || !github.isEmpty || !maintainers.isEmpty
         WaitTracker.shared.record(.reviewers, subject, startedAt: started, outcome: .loaded, source: nil)
     }
 
-    private func fetchSuggestions(ref: PullRequestRef?, files: [DiffFile]) async {
-        isLoadingSuggestions = true
-        defer {
-            isLoadingSuggestions = false
-            suggestionsLoaded = !claude.isEmpty || !github.isEmpty || !maintainers.isEmpty
-        }
+    /// Suggestions for the phone, once per head and with few requests: the files' committers only when nobody else is
+    /// suggested, from the most changed files. The Mac's picker still loads them all.
+    func prefetchSuggestions(ref: PullRequestRef?, files: [DiffFile], head: String?) async {
+        guard !suggestionsLoaded, !isLoadingSuggestions, claude.isEmpty, prefetchedHead != head ?? "" else { return }
+        prefetchedHead = head ?? ""
+        await GitHubWork.$surface.withValue(.reviewers) { await fetchSuggestions(ref: ref, files: files, forPhone: true) }
+    }
+
+    private func fetchSuggestions(ref: PullRequestRef?, files: [DiffFile], forPhone: Bool = false) async {
         var changed = files.map { ReviewerClient.ChangedFile(path: $0.path, changes: $0.adds + $0.dels) }
         do {
             if let ref {
@@ -267,9 +152,13 @@ final class ReviewersModel {
         } catch {
             NSLog("LGTM: reviewer suggestions failed: \(error.userMessage)")
         }
-        guard claude.isEmpty, let repo, !changed.isEmpty else { return }
+        guard claude.isEmpty, let repo, !changed.isEmpty, !forPhone || github.isEmpty else { return }
         let excluded = Set([viewer, author].compactMap(\.self))
-        maintainers = await ReviewerClient.maintainers(repo: repo, files: changed, excluding: excluded)
+        let found = await ReviewerClient.maintainers(
+            repo: repo, files: changed, excluding: excluded,
+            fileLimit: forPhone ? ReviewerClient.phoneMaintainerFileLimit : ReviewerClient.maintainerFileLimit)
+        // The picker may have opened meanwhile and loaded the full list.
+        if !forPhone || maintainers.isEmpty { maintainers = found }
     }
 
     func add(_ candidate: ReviewerCandidate, to destination: ReviewerDestination, conversation: ConversationModel) async {
@@ -387,6 +276,43 @@ final class ReviewerDirectory {
 
     private var results: [String: [ReviewerCandidate]] = [:]
     private var orgsWithoutTeams: Set<String> = []
+    private var everyone: [String: (people: RemotePeople?, checkedAt: Date)] = [:]
+    private var teams: [String: (teams: [ReviewerCandidate], checkedAt: Date)] = [:]
+    private static let peopleAge: TimeInterval = 86_400
+    private static let retryAge: TimeInterval = 900
+
+    /// Everyone who can be asked in `repo`, for the phone to search on its own; fetched again after a day.
+    func people(in repo: String) async -> RemotePeople? {
+        let key = repo.lowercased()
+        if let known = everyone[key], -known.checkedAt.timeIntervalSinceNow < (known.people == nil ? Self.retryAge : Self.peopleAge) {
+            return known.people
+        }
+        do {
+            let (viewer, users) = try await ReviewerClient.allUsers(repo: repo)
+            let teams = await allTeams(org: GitHubRepo.split(repo)?.owner.lowercased())
+            everyone[key] = (RemotePeople(repo: repo, viewer: viewer, people: users + teams), .now)
+        } catch {
+            NSLog("LGTM: listing the people of \(repo) failed: \(error.userMessage)")
+            // Keep the last list, and don't ask on every publish while GitHub refuses.
+            everyone[key] = (everyone[key]?.people, .now)
+        }
+        return everyone[key]?.people
+    }
+
+    /// An organization's teams, shared by its repos; none for a personal account.
+    private func allTeams(org: String?) async -> [ReviewerCandidate] {
+        guard let org, !orgsWithoutTeams.contains(org) else { return [] }
+        if let known = teams[org], -known.checkedAt.timeIntervalSinceNow < Self.peopleAge { return known.teams }
+        do {
+            let found = try await ReviewerClient.searchTeams(org: org, query: "", limit: 100)
+            teams[org] = (found, .now)
+            return found
+        } catch {
+            if ReviewerClient.isNotAnOrganization(error) { orgsWithoutTeams.insert(org) }
+            NSLog("LGTM: listing the teams of \(org) failed: \(error.userMessage)")
+            return teams[org]?.teams ?? []
+        }
+    }
 
     func search(repo: String, query: String) async -> [ReviewerCandidate] {
         let key = "\(repo.lowercased())\n\(query.lowercased())"

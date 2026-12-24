@@ -86,6 +86,8 @@ public struct RemoteAction: Codable, Hashable, Sendable, Identifiable {
         case markRead
         /// Pushes a trial and opens its PR, or marks a draft ready, only if the head is still the one the phone saw.
         case publish
+        /// Asks, re-asks or stops asking someone for a review; a trial or draft holds the pick until it is published.
+        case reviewer(ReviewerChange)
     }
 
     /// The `reply` thread of the review's main conversation; `ReviewModel.overallThreadID` on the Mac.
@@ -150,6 +152,9 @@ public struct RemoteAction: Codable, Hashable, Sendable, Identifiable {
         case .quickAction(let action): Self.quickActionTitles[action] ?? action
         case .markRead: "Mark as read"
         case .publish: "Publish"
+        case .reviewer(.add(let actor)): "Add \(actor.login) as Reviewer"
+        case .reviewer(.remove(let login)): "Remove \(login) as Reviewer"
+        case .reviewer(.rerequest(let login)): "Re-request Review from \(login)"
         }
     }
 
