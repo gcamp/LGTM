@@ -5,7 +5,7 @@ import WebKit
 
 /// The Mac's review page (Web/diff.html) in a web view, fed the documents the Mac rendered, and its messages passed on.
 @MainActor
-final class ReviewPage: NSObject, WKScriptMessageHandler, WKNavigationDelegate {
+final class ReviewPage: NSObject, WKScriptMessageHandler, WKNavigationDelegate, UIScrollViewDelegate {
     /// A message the page posted, as JSON; `type` says what it is.
     var onEvent: ((JSONValue) -> Void)?
     private(set) lazy var webView: WKWebView = makeWebView()
@@ -69,6 +69,7 @@ final class ReviewPage: NSObject, WKScriptMessageHandler, WKNavigationDelegate {
         webView.backgroundColor = .clear
         // The page scrolls inside #main, so an inset scroll view would stop it above the home indicator.
         webView.scrollView.contentInsetAdjustmentBehavior = .never
+        addStatusBarTapCatcher(to: webView)
         if let html = Self.html { webView.loadHTMLString(html, baseURL: nil) }
         return webView
     }
@@ -85,6 +86,27 @@ final class ReviewPage: NSObject, WKScriptMessageHandler, WKNavigationDelegate {
             return
         }
         onEvent?(event)
+    }
+
+    /// iOS sends a status bar tap only to a scroll view away from its top. The web view's own never moves, as #main is what
+    /// scrolls, so this one rests a point down behind the page to get the tap.
+    private func addStatusBarTapCatcher(to webView: WKWebView) {
+        webView.scrollView.scrollsToTop = false
+        // As wide as the page: iOS picks the scroll view under the tap.
+        let catcher = UIScrollView(frame: CGRect(x: 0, y: 0, width: webView.bounds.width, height: 1))
+        catcher.autoresizingMask = .flexibleWidth
+        catcher.contentInsetAdjustmentBehavior = .never
+        catcher.contentSize = CGSize(width: 0, height: 2)
+        catcher.contentOffset.y = 1
+        catcher.accessibilityElementsHidden = true
+        catcher.delegate = self
+        webView.insertSubview(catcher, at: 0)
+    }
+
+    /// The page scrolls instead, and the catcher stays put for the next tap.
+    func scrollViewShouldScrollToTop(_ scrollView: UIScrollView) -> Bool {
+        call("scrollToTop")
+        return false
     }
 
     /// Links leave the app: GitHub opens in Safari or GitHub's app.

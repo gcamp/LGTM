@@ -100,6 +100,21 @@ struct WebPageTests {
         #expect(found(nil, at: 1_025_000) == "none")
     }
 
+    /// The iPhone's status bar tap scrolls the page's own scroller, and a held notification event doesn't pull it back.
+    @Test func scrollToTopScrollsMainAndReleasesTheEvent() throws {
+        let page = try Self.page(phone: true)
+        page.exception = nil    // the stub page has no #main to listen to
+        page.evaluateScript("""
+            const scrolls = [];
+            document.getElementById = (id) => ({ scrollTo(options) { scrolls.push(id + ":" + options.top); } });
+            state.holdsEvent = true;
+            window.lgtm.scrollToTop();
+            """)
+        #expect(page.exception == nil)
+        #expect(page.evaluateScript("scrolls.join()")?.toString() == "main:0")
+        #expect(page.evaluateScript("state.holdsEvent")?.toBool() == false)
+    }
+
     @Test func githubAttachmentsLoadByTheirId() throws {
         let context = try #require(JSContext())
         context.evaluateScript(try #require(WebResources.text("markdown.js")))

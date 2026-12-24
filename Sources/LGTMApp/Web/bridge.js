@@ -190,6 +190,11 @@ window.lgtm = {
     document.getElementById("main").scrollTop = 0;
     startHeaderEdit();
   },
+  // The iPhone's status bar tap, which counts as touching the page.
+  scrollToTop() {
+    releaseEvent();
+    document.getElementById("main").scrollTo({ top: 0, behavior: "smooth" });
+  },
   jumpToFile(index) { jumpToFile(index); },
   jumpToComment(id) { jumpToComment(id); },
   stepFile(delta) {
