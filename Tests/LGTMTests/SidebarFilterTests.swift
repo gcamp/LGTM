@@ -242,38 +242,6 @@ struct SidebarFilterTests {
         #expect(folded.reviewOrder(selection: []) == [ready].map(\.target))
     }
 
-    /// The Mac List moves a row only within one ForEach: a selected one that left its list for another stayed drawn in place.
-    @Test func keepsASelectedRowInOneListWhenItWakes() {
-        let ready = ProjectItem.pullRequest(pr(.readyToMerge, number: 1))
-        let snoozed = ProjectItem.trial(trial("snoozed", nil))
-        let other = ProjectItem.pullRequest(pr(.awaitingReview, number: 2))
-        let sidebar = SidebarGrouping(groups: [group("a", [snoozed, ready, other])])
-        func rows(_ status: SidebarStatus, expanded: Set<String> = []) -> [SidebarLayout.Row.ID] {
-            let selection: Set<SidebarSelection> = [.review(snoozed.target)]
-            let statuses: [ReviewTarget: Set<SidebarStatus>] = [
-                ready.target: [.readyToMerge], other.target: [.awaitingReview], snoozed.target: [status],
-            ]
-            return SidebarLayout(
-                sidebar, statuses: statuses, needsUser: [], filter: SidebarFilter(), selection: selection, collapsed: [],
-                expandedTails: expanded
-            ).groups[0].listRows(selection: selection).map(\.id)
-        }
-        func review(_ item: ProjectItem) -> SidebarLayout.Row.ID { .review(.item(item.target)) }
-        #expect(rows(.snoozed) == [review(ready), .waitingToggle, review(snoozed)])
-        #expect(rows(.notReviewed) == [review(snoozed), review(ready), .waitingToggle])
-        #expect(rows(.snoozed, expanded: ["a"]) == [review(ready), .waitingToggle, review(snoozed), review(other)])
-    }
-
-    /// What a collapsed section keeps from the List's selection until its rows are back.
-    @Test func findsTheSectionOfASelection() {
-        let inProject = ProjectItem.pullRequest(pr(.draft, number: 1)), alone = ProjectItem.pullRequest(pr(.draft, number: 2))
-        let shipped = ReviewGroup(name: "G", members: ["o/r#2"])
-        let sidebar = SidebarGrouping(groups: [group("a", [inProject])], loose: [alone], looseReviewGroups: [shipped])
-        #expect(sidebar.section(holding: .review(inProject.target)) == .projects && sidebar.section(holding: .project("a")) == .projects)
-        #expect(sidebar.section(holding: .review(alone.target)) == .prs && sidebar.section(holding: .group(shipped.id)) == .prs)
-        #expect(sidebar.section(holding: .inbox("1")) == .inbox)
-    }
-
     private func order(
         _ sidebar: SidebarGrouping, _ statuses: [ReviewTarget: Set<SidebarStatus>], filter: SidebarFilter = SidebarFilter(),
         selection: Set<SidebarSelection> = [], expanded: Set<String> = []

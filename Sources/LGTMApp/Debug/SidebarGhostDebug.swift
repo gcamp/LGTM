@@ -2,7 +2,7 @@ import AppKit
 import SwiftUI
 
 /// `sidebar-ghosts`: made-up reviews in the sidebar offscreen, put through merges, snoozes, filters and clicks in random
-/// order, looking after each for a row the List removed but left drawn over the others. LGTM_HOME must be an empty folder.
+/// order, looking after each for rows drawn out of place, left over or missing. LGTM_HOME must be an empty folder.
 @MainActor
 enum SidebarGhostDebug {
     static func run(_ command: String, app: DebugApp) async -> Bool {
@@ -22,7 +22,7 @@ enum SidebarGhostDebug {
 
         var body: some View {
             NavigationSplitView {
-                Sidebar(selection: $hub.selectedItems, window: MainWindowState()).navigationSplitViewColumnWidth(290)
+                Sidebar(selection: $hub.selectedItems, window: MainWindowState()).navigationSplitViewColumnWidth(min: 240, ideal: 290, max: 400)
             } detail: {
                 Color.clear
             }
@@ -52,24 +52,25 @@ enum SidebarGhostDebug {
             for key in Self.settings { UserDefaults.standard.removeObject(forKey: key) }
             fill()
             app.hub.selectedItems = []
-            let window = DebugSnapshot.window(SidebarAlone(hub: app.hub).withStores(app), size: NSSize(width: 700, height: 920))
+            let window = DebugSnapshot.window(
+                SidebarAlone(hub: app.hub).withStores(app), size: NSSize(width: 700, height: 920), type: DebugSnapshot.KeyWindow.self)
             defer { window.orderOut(nil) }
             try? await Task.sleep(for: .seconds(1))
             guard let table = Self.table(in: window.contentView) else { return print("no sidebar table") }
-            for _ in 0..<40 {
+            for _ in 0..<80 {
                 step(table)
-                try? await Task.sleep(for: .milliseconds(200))
-                guard Self.ghosts(in: table).isEmpty else {
-                    try? await Task.sleep(for: .milliseconds(1500))
-                    let ghosts = Self.ghosts(in: table)
-                    guard !ghosts.isEmpty else { continue }
-                    print("seed \(seed): \(ghosts.count) ghost(s) after \(log.count) steps: \(log.suffix(6).joined(separator: " → "))")
-                    for ghost in ghosts { print("  \(ghost.frame) selected \(ghost.isSelected)") }
-                    fflush(stdout)
-                    return
-                }
+                // Often shorter than an animation, so the next step lands in the middle of it.
+                try? await Task.sleep(for: .milliseconds(Int.random(in: 10...300, using: &random)))
+                guard !problems(in: table).isEmpty else { continue }
+                try? await Task.sleep(for: .milliseconds(1200))
+                let problems = problems(in: table)
+                guard !problems.isEmpty else { continue }
+                print("seed \(seed): after \(log.count) steps: \(log.suffix(6).joined(separator: " → "))")
+                for problem in problems { print("  \(problem)") }
+                fflush(stdout)
+                return
             }
-            print("seed \(seed): no ghost in \(log.count) steps, \(table.numberOfRows) rows")
+            print("seed \(seed): fine after \(log.count) steps, \(table.numberOfRows) rows, \(Int(table.frame.width)) pt wide")
             fflush(stdout)
         }
 
@@ -103,7 +104,15 @@ enum SidebarGhostDebug {
 
         private func step(_ table: NSTableView) {
             let store = app.store
-            switch Int.random(in: 0..<10, using: &random) {
+            switch Int.random(in: 0..<18, using: &random) {
+            case 16:
+                let width = CGFloat(Int.random(in: 240...400, using: &random))
+                log.append("resize to \(width)")
+                Self.splitView(around: table)?.setPosition(width, ofDividerAt: 0)
+            case 17:
+                let y = CGFloat.random(in: -98...max(0, table.frame.height), using: &random)
+                log.append("scroll to \(Int(y))")
+                table.scrollToVisible(NSRect(x: 0, y: y, width: 1, height: 600))
             case 0...3:
                 let row = Int.random(in: 0..<max(1, table.numberOfRows), using: &random)
                 log.append("click row \(row)")
@@ -126,6 +135,31 @@ enum SidebarGhostDebug {
                 guard let key = keys.randomElement(using: &random) else { return }
                 log.append("wake \(key)")
                 store.snoozes[key]?.wokeAt = .now
+            case 9, 10:
+                let project = "p\(Int.random(in: 1...3, using: &random))"
+                let collapsed = UserDefaults.standard.string(forKey: "collapsedProjects") ?? ""
+                log.append("fold or unfold \(project)")
+                UserDefaults.standard.set(collapsed == project ? "" : project, forKey: "collapsedProjects")
+            case 11:
+                let section = Bool.random(using: &random) ? "projects" : ""
+                log.append("collapsed section: \(section)")
+                UserDefaults.standard.set(section, forKey: "collapsedSidebarSections")
+            case 12:
+                let key = [123, 124, 125, 126].randomElement(using: &random)!
+                log.append("arrow key \(key)")
+                Self.press(UInt16(key), in: table)
+            case 13:
+                guard let trial = store.localTrials.randomElement(using: &random) else { return }
+                let project = Int.random(in: 0...3, using: &random)
+                log.append("move \(trial.id) to project \(project)")
+                for index in store.projects.indices {
+                    store.projects[index].trialIds.removeAll { $0 == trial.id }
+                    if index + 1 == project { store.projects[index].trialIds.append(trial.id) }
+                }
+            case 14:
+                guard let group = store.savedGroups.indices.randomElement(using: &random) else { return }
+                log.append("ungroup \(group)")
+                store.savedGroups.remove(at: group)
             default:
                 guard let target = app.hub.selection else { return }
                 log.append("snooze the selected \(target.snoozeKey)")
@@ -133,19 +167,56 @@ enum SidebarGhostDebug {
             }
         }
 
+        private static func press(_ key: UInt16, in table: NSTableView) {
+            let character = [123: NSEvent.SpecialKey.leftArrow, 124: .rightArrow, 125: .downArrow, 126: .upArrow][Int(key)]!
+            let text = String(Character(character.unicodeScalar))
+            guard let event = NSEvent.keyEvent(
+                with: .keyDown, location: .zero, modifierFlags: [.numericPad, .function], timestamp: ProcessInfo.processInfo.systemUptime,
+                windowNumber: table.window?.windowNumber ?? 0, context: nil, characters: text, charactersIgnoringModifiers: text,
+                isARepeat: false, keyCode: key)
+            else { return }
+            table.keyDown(with: event)
+        }
+
+        /// What the table shows wrong: ghosts, rows out of place, rows other than the sidebar's, or another selection.
+        private func problems(in table: NSTableView) -> [String] {
+            var problems = Self.ghosts(in: table).map { "ghost at \($0.frame), selected \($0.isSelected)" }
+            table.enumerateAvailableRowViews { view, row in
+                let rect = table.rect(ofRow: row)
+                if abs(view.frame.minY - rect.minY) > 0.01 || abs(view.frame.height - rect.height) > 0.01 {
+                    problems.append("row \(row) at \(view.frame), not \(rect)")
+                }
+            }
+            // The visible rows must be there to be drawn, too.
+            let visible = table.rows(in: table.visibleRect)
+            for row in visible.lowerBound..<visible.upperBound where table.rowView(atRow: row, makeIfNecessary: false) == nil {
+                problems.append("row \(row) has no view")
+            }
+            guard let coordinator = table.delegate as? SidebarTable.Coordinator else { return problems }
+            if coordinator.rows != coordinator.table.rows { problems.append("rows not applied") }
+            var top = 0.0
+            for (index, row) in coordinator.rows.enumerated() where table.numberOfRows == coordinator.rows.count {
+                let y = table.rect(ofRow: index).minY
+                if abs(y - top) > 0.01 { problems.append("row \(index) starts at \(y), not \(top)") }
+                top += coordinator.measure(row)
+            }
+            let shown = Set(coordinator.rows.compactMap(\.selection))
+            let selected = Set(table.selectedRowIndexes.compactMap { coordinator.rows[$0].selection })
+            if selected != app.hub.selectedItems.intersection(shown) { problems.append("selected \(selected), not \(app.hub.selectedItems)") }
+            if table.numberOfRows != coordinator.rows.count { problems.append("\(table.numberOfRows) rows, not \(coordinator.rows.count)") }
+            return problems
+        }
+
         private static func click(_ row: Int, in table: NSTableView) {
             guard let window = table.window, row < table.numberOfRows else { return }
             table.scrollRowToVisible(row)
             let rect = table.rect(ofRow: row)
             let point = table.convert(NSPoint(x: rect.midX, y: rect.midY), to: nil)
-            func event(_ type: NSEvent.EventType) -> NSEvent? {
-                NSEvent.mouseEvent(
-                    with: type, location: point, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
-                    windowNumber: window.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 1)
-            }
-            guard let down = event(.leftMouseDown), let up = event(.leftMouseUp) else { return }
-            NSApp.postEvent(up, atStart: true)
-            window.sendEvent(down)
+            (window as? DebugSnapshot.KeyWindow)?.click(point)
+        }
+
+        private static func splitView(around view: NSView) -> NSSplitView? {
+            (view as? NSSplitView) ?? view.superview.flatMap { splitView(around: $0) }
         }
 
         /// The sidebar's table, the first in the window.

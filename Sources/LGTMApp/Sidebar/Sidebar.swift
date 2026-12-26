@@ -24,12 +24,6 @@ struct Sidebar: View {
     @State private var deleting: Project?
     @State private var renamingGroup: ReviewGroup?
     @FocusState private var searchFocused: Bool
-    /// The selection as of the last run loop turn. Rows kept for being selected stay until it catches up, so the List
-    /// never drops a row while it is still moving the selection off it: that left the dropped row drawn over its neighbor.
-    @State private var keptSelection: Set<SidebarSelection> = []
-    /// The collapsed sections as of the last run loop turn, whose rows the List doesn't have to select yet: a row it got
-    /// back already selected was drawn twice, and one copy stayed.
-    @State private var settledCollapsed: Set<SidebarSectionKey> = []
 
     var body: some View {
         let query = hub.sidebarQuery
@@ -50,84 +44,22 @@ struct Sidebar: View {
         let unreadInbox = showsInbox ? searchedInbox.count { $0.unread || replies.contains($0.id) } : 0
         let keepVisible = Set(kept.compactMap(Self.inboxId)).union(replies)
         let inboxList = filter.inbox(searchedInbox, selected: keepVisible)
-        let hidden = search.isActive ? [] : collapsedSections
-        List(selection: listedSelection(in: full)) {
-            // Headers are plain rows: a Section header gets macOS's own hover chevron beside ours.
-            if showsInbox && !inboxList.isEmpty {
-                SidebarSectionHeader(
-                    title: "Inbox", isExpanded: sectionExpansion(.inbox), count: inboxList.count, badge: unreadInbox,
-                    badgeHelp: "\(unreadInbox) unread of \(inboxList.count)")
-                if !collapsedSections.contains(.inbox) || search.isActive {
-                    // Claude's threads, unread ones, and the selected one so opening it doesn't move it; read ones fold below.
-                    let rows = InboxRows(
-                        inboxList, selected: keepVisible, active: hub.claudeActiveInbox(inboxList))
-                    let (top, read) = search.isActive ? (inboxList, []) : (rows.shown, rows.read)
-                    ForEach(top) { item in
-                        InboxSidebarRow(item: item, isSelected: selection.contains(.inbox(item.id))).tag(SidebarSelection.inbox(item.id))
-                    }
-                    if !search.isActive {
-                        InboxFooter(readCount: read.count, total: store.inboxList.count, showsRead: $showsReadInbox) {
-                            hub.confirmingAllInboxDone = true
-                        }
-                    }
-                    if showsReadInbox {
-                        ForEach(read) { item in
-                            InboxSidebarRow(item: item, isSelected: selection.contains(.inbox(item.id))).tag(SidebarSelection.inbox(item.id))
-                        }
-                    }
-                }
-            }
-            if showsInbox && store.inboxList.isEmpty && !search.isActive && inbox.lastRefreshed != nil && inbox.lastError == nil {
-                InboxZeroRow()
-            }
-            let suggestions = search.isActive ? [] : projects.suggestions
-            if !suggestions.isEmpty {
-                SidebarSectionHeader(
-                    title: "Suggested Projects", isExpanded: sectionExpansion(.suggestions), count: suggestions.count)
-                if !collapsedSections.contains(.suggestions) {
-                    ForEach(suggestions) { suggestion in
-                        SuggestionRow(suggestion: suggestion, titles: titles(of: suggestion, in: sidebar.loose))
-                    }
-                }
-            }
-            if !layout.groups.isEmpty {
-                SidebarSectionHeader(
-                    title: "Projects", isExpanded: sectionExpansion(.projects), count: layout.groups.count,
-                    badge: collapsedSections.contains(.projects) ? notifiedCount(sidebar.groups.flatMap(\.items), notified) : 0,
-                    badgeHelp: "PRs with unread notifications")
-                if !layout.groups.isEmpty && (!collapsedSections.contains(.projects) || search.isActive) {
-                    ForEach(layout.groups) { section in
-                        if let group = section.group {
-                            DisclosureGroup(isExpanded: search.isActive ? .constant(true) : expansion(of: group.id)) {
-                                rows(section)
-                            } label: {
-                                ProjectHeader(group: group, tail: section.tail, isSelected: selection.contains(.project(group.id)))
-                                    .tag(SidebarSelection.project(group.id))
-                            }
-                        }
-                    }
-                }
-            }
-            if let loose = layout.loose {
-                SidebarSectionHeader(
-                    title: "PRs", isExpanded: sectionExpansion(.prs), count: loose.tail.actionable.count,
-                    badge: loose.isCollapsed ? notifiedCount(sidebar.loose, notified) : 0,
-                    badgeHelp: "PRs with unread notifications")
-                if !loose.isCollapsed { rows(loose) }
-            }
-            let archived = store.projects.filter(\.archived).count
-            if archived > 0 {
-                Button(store.showsArchivedProjects ? "Hide Archived Projects" : "Show \(archived) Archived") {
-                    store.showsArchivedProjects.toggle()
-                }
-                .buttonStyle(.link)
-                .font(.caption)
-            }
-        }
-        .contextMenu(forSelectionType: SidebarSelection.self) { items in
-            menu(for: items)
-        } primaryAction: { items in
-            openInbox(items.compactMap(Self.inboxId))
+        let suggestions = search.isActive ? [] : projects.suggestions
+        let rows = inboxRows(inboxList, unread: unreadInbox, keepVisible: keepVisible, isSearching: search.isActive)
+            + suggestionRows(suggestions, in: sidebar.loose)
+            + layout.rows(
+                selection: kept, collapsedSections: search.isActive ? [] : collapsedSections, isSearching: search.isActive,
+                notified: notified)
+            + archivedRows
+        GeometryReader { geometry in
+            SidebarTable(
+                rows: rows, selection: $selection, animates: !search.isActive, bottomInset: geometry.safeAreaInsets.bottom,
+                content: { row, isSelected in AnyView(rowContent(row, isSelected: isSelected)) },
+                menu: { AnyView(menu(for: $0)) },
+                open: { openInbox($0.compactMap(Self.inboxId)) },
+                setExpanded: setExpanded
+            )
+            .ignoresSafeArea()
         }
         .searchable(text: queryBinding, placement: .sidebar, prompt: "Search")
         .searchFocused($searchFocused)
@@ -144,11 +76,10 @@ struct Sidebar: View {
                 SidebarFilterBar(filter: $filter, counts: SidebarStatusCounts(
                     statuses.values, priorities: full.items.compactMap(\.priority), unreadInbox: unreadInbox))
             }
+            .background { SidebarBottomFade() }
         }
         .onChange(of: layout.reviewOrder(selection: kept), initial: true) { _, order in hub.sidebarOrder = order }
         .sheet(item: snoozePromptBinding) { prompt in SnoozeSheet(prompt: prompt) }
-        .task(id: selection) { keptSelection = selection }
-        .task(id: hidden) { settledCollapsed = hidden }
         .onChange(of: selection) { old, new in
             for case .review(let target) in old.union(new) { store.markSnoozeSeen(target) }
         }
@@ -177,54 +108,79 @@ struct Sidebar: View {
         }
     }
 
-    /// A group's items the user can act on, then the toggle for those waiting on others and, when expanded, them.
-    /// A project's rows sit one step further in than the disclosure gives them, so they read as its children.
-    /// One ForEach, so a selected row that wakes or folds moves: between two, the List left its old row drawn in place.
-    private func rows(_ section: SidebarLayout.Section) -> some View {
-        let indent: CGFloat = section.group == nil ? 0 : 10
-        return ForEach(section.listRows(selection: kept)) { listed in
-            switch listed {
-            case .review(let review): row(review, indent: indent)
-            case .waitingToggle(let count):
-                WaitingTailToggle(count: count, expanded: section.isTailExpanded) { toggleTail(section.id) }
-                    .padding(.leading, indent)
+    /// The Inbox section: Claude's threads, unread ones, and the selected one so opening it doesn't move it; read ones fold
+    /// below its footer. A search lists every match.
+    private func inboxRows(_ items: [InboxItem], unread: Int, keepVisible: Set<InboxItem.ID>, isSearching: Bool) -> [SidebarRow] {
+        guard showsInbox else { return [] }
+        if store.inboxList.isEmpty && !isSearching && inbox.lastRefreshed != nil && inbox.lastError == nil {
+            return [SidebarRow(content: .inboxZero)]
+        }
+        guard !items.isEmpty else { return [] }
+        let isExpanded = !collapsedSections.contains(.inbox)
+        let header = SidebarRow(
+            content: .section(.inbox, count: items.count, badge: unread, badgeHelp: "\(unread) unread of \(items.count)"),
+            isExpanded: isExpanded)
+        if isSearching { return [header] + items.map { SidebarRow(content: .inbox($0)) } }
+        guard isExpanded else { return [header] }
+        let rows = InboxRows(items, selected: keepVisible, active: hub.claudeActiveInbox(items))
+        let footer = SidebarRow(
+            content: .inboxFooter(readCount: rows.read.count, total: store.inboxList.count), isExpanded: showsReadInbox)
+        return [header] + rows.shown.map { SidebarRow(content: .inbox($0)) } + [footer]
+            + (showsReadInbox ? rows.read.map { SidebarRow(content: .inbox($0)) } : [])
+    }
+
+    private func suggestionRows(_ suggestions: [ProjectSuggestion], in loose: [ProjectItem]) -> [SidebarRow] {
+        guard !suggestions.isEmpty else { return [] }
+        let isExpanded = !collapsedSections.contains(.suggestions)
+        let header = SidebarRow(content: .section(.suggestions, count: suggestions.count, badge: 0, badgeHelp: ""), isExpanded: isExpanded)
+        return [header] + (isExpanded ? suggestions.map { SidebarRow(content: .suggestion($0, titles: titles(of: $0, in: loose))) } : [])
+    }
+
+    private var archivedRows: [SidebarRow] {
+        let archived = store.projects.count(where: \.archived)
+        return archived > 0 ? [SidebarRow(content: .archivedToggle(count: archived, shown: store.showsArchivedProjects))] : []
+    }
+
+    @ViewBuilder private func rowContent(_ row: SidebarRow, isSelected: Bool) -> some View {
+        SidebarIndented(row: row, setExpanded: { setExpanded(row, $0) }) {
+            switch row.content {
+            case .section(let key, let count, let badge, let badgeHelp):
+                SidebarSectionHeader(
+                    title: key.title, isExpanded: sectionExpansion(key), count: count, badge: badge, badgeHelp: badgeHelp)
+            case .inbox(let item):
+                InboxSidebarRow(item: item, isSelected: isSelected)
+            case .inboxFooter(let readCount, let total):
+                InboxFooter(readCount: readCount, total: total, showsRead: $showsReadInbox) { hub.confirmingAllInboxDone = true }
+            case .inboxZero:
+                InboxZeroRow()
+            case .suggestion(let suggestion, let titles):
+                SuggestionRow(suggestion: suggestion, titles: titles)
+            case .project(let group, let tail):
+                ProjectHeader(group: group, tail: tail, isSelected: isSelected)
+            case .group(let group):
+                ReviewGroupHeader(group: group, isExpanded: row.isExpanded ?? true, isSelected: isSelected)
+            case .review(let item):
+                ItemRow(item: item, isSelected: isSelected)
+            case .waitingToggle(let section, let count):
+                WaitingTailToggle(count: count, expanded: row.isExpanded ?? false) { toggleTail(section) }
+            case .archivedToggle(let count, let shown):
+                Button(shown ? "Hide Archived Projects" : "Show \(count) Archived") { store.showsArchivedProjects.toggle() }
+                    .buttonStyle(.link)
+                    .font(.caption)
             }
         }
     }
 
-    @ViewBuilder private func row(_ row: ReviewListRow<ProjectItem>, indent: CGFloat) -> some View {
-        switch row {
-        case .item(let item): itemRow(item, indent: indent)
-        case .group(let group, let items):
-            let expansion = SidebarSearch(hub.sidebarQuery).isActive ? .constant(true) : groupExpansion(group.id)
-            DisclosureGroup(isExpanded: expansion) {
-                ForEach(items) { itemRow($0, indent: indent) }
-            } label: {
-                ReviewGroupHeader(
-                    group: group, isExpanded: expansion.wrappedValue, isSelected: selection.contains(.group(group.id)))
-                    .padding(.leading, indent).tag(SidebarSelection.group(group.id))
-            }
+    private func setExpanded(_ row: SidebarRow, _ isExpanded: Bool) {
+        switch row.id {
+        case .project(let id): expansion(of: id).wrappedValue = isExpanded
+        case .group(let id): groupExpansion(id).wrappedValue = isExpanded
+        default: break
         }
     }
 
-    private func itemRow(_ item: ProjectItem, indent: CGFloat) -> some View {
-        ItemRow(item: item, isSelected: selection.contains(.review(item.target)))
-            .padding(.leading, indent).tag(SidebarSelection.review(item.target))
-    }
-
-    /// The rows shown for being selected, themselves or with their group: the selection, and for one more turn what it
-    /// just left.
-    private var kept: Set<SidebarSelection> { store.sidebar.withGroupMembers(keptSelection.union(selection)) }
-
-    /// The selection without the rows of sections that are collapsed, or were until this turn.
-    private func listedSelection(in sidebar: SidebarGrouping) -> Binding<Set<SidebarSelection>> {
-        Binding(
-            get: {
-                guard !settledCollapsed.isEmpty else { return selection }
-                return selection.filter { !settledCollapsed.contains(sidebar.section(holding: $0)) }
-            },
-            set: { selection = $0 })
-    }
+    /// The rows shown for being selected, themselves or with their group.
+    private var kept: Set<SidebarSelection> { store.sidebar.withGroupMembers(selection) }
 
     // MARK: - Context menus
 
@@ -372,11 +328,6 @@ struct Sidebar: View {
         let name = ProjectMembership.suggestedName(titles: titles, sessionTitle: nil, firstPrompt: nil)
         guard let id = projects.create(name: name, members: members(targets)) else { return }
         hub.selectedProject = id
-    }
-
-    /// Rows in a collapsed section with an unread notification, for its header's badge.
-    private func notifiedCount(_ items: [ProjectItem], _ notified: Set<ReviewTarget>) -> Int {
-        items.filter { notified.contains($0.target) }.count
     }
 
     private func members(_ targets: [ReviewTarget]) -> [ProjectMember] {

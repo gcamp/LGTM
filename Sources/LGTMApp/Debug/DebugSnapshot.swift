@@ -74,10 +74,36 @@ enum DebugSnapshot {
         "/tmp/lgtm-snapshot-\(name).png"
     }
 
-    static func window(_ root: some View, size: NSSize = NSSize(width: 1500, height: 920)) -> NSWindow {
+    /// Takes clicks as the window in front does, though the app stays in the background.
+    final class KeyWindow: NSWindow {
+        override var isKeyWindow: Bool { true }
+
+        /// Presses and releases the mouse through the event queue. The first click only activates the window.
+        func click(_ point: NSPoint, modifiers: NSEvent.ModifierFlags = [], count: Int = 1) {
+            Self.pretendActive
+            for click in 1...count {
+                for type in [NSEvent.EventType.leftMouseDown, .leftMouseUp] {
+                    let event = NSEvent.mouseEvent(
+                        with: type, location: point, modifierFlags: modifiers, timestamp: ProcessInfo.processInfo.systemUptime,
+                        windowNumber: windowNumber, context: nil, eventNumber: 0, clickCount: click, pressure: 1)
+                    if let event { NSApplication.shared.postEvent(event, atStart: false) }
+                }
+            }
+        }
+
+        private static let pretendActive: Void = {
+            let isActive: @convention(block) (AnyObject) -> Bool = { _ in true }
+            let getter = class_getInstanceMethod(NSApplication.self, #selector(getter: NSApplication.isActive))
+            if let getter { method_setImplementation(getter, imp_implementationWithBlock(isActive)) }
+        }()
+    }
+
+    static func window(
+        _ root: some View, size: NSSize = NSSize(width: 1500, height: 920), type: NSWindow.Type = NSWindow.self
+    ) -> NSWindow {
         let hosting = NSHostingController(rootView: root)
         hosting.sceneBridgingOptions = .all
-        let window = NSWindow(
+        let window = type.init(
             contentRect: NSRect(origin: NSPoint(x: -4000, y: 0), size: size),
             styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView], backing: .buffered, defer: false)
         window.contentViewController = hosting

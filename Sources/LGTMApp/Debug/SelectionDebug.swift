@@ -81,12 +81,21 @@ enum SelectionDebug {
         }
         app.store.localTrials = original
         _ = await time {}
+        if let split = splitView(in: window.contentView) {
+            var resize = Samples()
+            for step in 0..<20 { resize.add(await time { split.setPosition(CGFloat(step % 2 == 0 ? 330 : 300), ofDividerAt: 0) }) }
+            resize.report("  sidebar resized:")
+        }
         let sidebar = app.store.sidebar
         let statuses = (sidebar.groups.flatMap(\.items) + sidebar.loose).map { "\($0.target.storageKey) \(app.hub.status(for: $0.target))" }
         var digest: UInt64 = 5381
         for byte in (statuses + app.hub.sidebarOrder.map(\.storageKey)).joined(separator: "\n").utf8 { digest = digest &* 33 &+ UInt64(byte) }
         print("fingerprint: \(digest), badge \(app.hub.badgeCount(inbox: .all, rows: .needsMe)), \(app.hub.sidebarOrder.count) rows")
         window.orderOut(nil)
+    }
+
+    private static func splitView(in view: NSView?) -> NSSplitView? {
+        (view as? NSSplitView) ?? view?.subviews.lazy.compactMap { splitView(in: $0) }.first
     }
 
     /// Works down the inbox in the real window scene: with ⇧⌘D through the menu bar, 120 ms apart, then marking threads

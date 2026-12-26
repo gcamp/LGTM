@@ -1,5 +1,49 @@
 import SwiftUI
 
+/// A row's content at its place under projects and groups, after a chevron when it folds. The chevron stays in the column
+/// the headers and inbox dots share.
+struct SidebarIndented<Content: View>: View {
+    let row: SidebarRow
+    let setExpanded: (Bool) -> Void
+    @ViewBuilder let content: Content
+    private static var chevronWidth: CGFloat { 13 }
+
+    var body: some View {
+        let chevronIndent = CGFloat(row.level) * 12
+        content
+            .padding(.leading, chevronIndent + (row.isInProject ? 10 : 0))
+            .overlay(alignment: .leading) {
+                if row.isFolder {
+                    Button { setExpanded(row.isExpanded == false) } label: {
+                        Image(systemName: "chevron.right")
+                            .font(.caption2.weight(.semibold))
+                            .foregroundStyle(.secondary)
+                            .rotationEffect(.degrees(row.isExpanded == false ? 0 : 90))
+                            .animation(.snappy(duration: 0.2), value: row.isExpanded)
+                            .frame(width: Self.chevronWidth)
+                            .frame(maxHeight: .infinity)
+                            .contentShape(.rect)
+                    }
+                    .buttonStyle(.plain)
+                    .disabled(row.isExpanded == nil)
+                    .accessibilityLabel(row.isExpanded == false ? "Expand" : "Collapse")
+                    .offset(x: chevronIndent - Self.chevronWidth)
+                }
+            }
+    }
+}
+
+/// Blurs the rows that scroll under the filter bar, as SwiftUI's own scroll views do under a `safeAreaBar`.
+struct SidebarBottomFade: View {
+    var body: some View {
+        Rectangle()
+            .fill(.ultraThinMaterial)
+            .mask { LinearGradient(colors: [.clear, .black], startPoint: .top, endPoint: .center) }
+            .ignoresSafeArea()
+            .allowsHitTesting(false)
+    }
+}
+
 /// A sidebar section's header: a quiet full-width toggle, a chevron shown on hover or while collapsed, its count or badge.
 struct SidebarSectionHeader: View {
     let title: String
@@ -14,7 +58,7 @@ struct SidebarSectionHeader: View {
 
     var body: some View {
         Button {
-            withAnimation(.snappy(duration: 0.2)) { isExpanded.toggle() }
+            isExpanded.toggle()
         } label: {
             HStack(spacing: 6) {
                 Text(title)
@@ -25,6 +69,7 @@ struct SidebarSectionHeader: View {
                     .font(.caption2.weight(.bold))
                     .foregroundStyle(.secondary)
                     .rotationEffect(.degrees(isExpanded ? 90 : 0))
+                    .animation(.snappy(duration: 0.2), value: isExpanded)
                     .frame(width: 12)
                     .opacity(isHovered || !isExpanded ? 1 : 0)
                 Spacer(minLength: 4)
@@ -198,7 +243,7 @@ struct InboxFooter: View {
         HStack(spacing: 0) {
             if readCount > 0 {
                 button(.toggle, help: showsRead ? "Hide threads you've read" : "Show threads you've read") {
-                    withAnimation(.snappy(duration: 0.2)) { showsRead.toggle() }
+                    showsRead.toggle()
                 } label: {
                     Image(systemName: showsRead ? "chevron.up" : "chevron.down")
                         .font(.caption2.weight(.semibold))
@@ -307,7 +352,7 @@ struct ItemRow: View {
                 .help(item.branch)
                 .font(.caption)
                 .foregroundStyle(.secondary)
-                // Always this one line: the List doesn't re-measure a row whose own observed state grows it.
+                // Always this one line: a row that grew with its own status would push the others around.
                 HStack(spacing: 8) {
                     if let priority = item.priority { PriorityLabel(priority: priority) }
                     if let run = quickActions.activeRun(for: item.target) {
