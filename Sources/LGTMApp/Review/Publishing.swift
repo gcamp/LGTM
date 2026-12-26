@@ -75,7 +75,7 @@ enum Publishing {
         if let ref = url.flatMap({ PullRequestRef.parse($0.absoluteString) }) {
             ProjectStore.recordPublished(trial, pullRequest: ref.key)
             // Before the trial is deleted, or snoozes waiting on it would read it as discarded and wake.
-            try? SnoozeRecords.trialPublished(trial.id, as: ref)
+            _ = try? SnoozeRecords.trialPublished(trial.id, as: ref)
         }
         try TrialStore.delete(trial.id)
         ReviewDraft.delete(for: context.target)
