@@ -12,7 +12,7 @@ struct ReviewHeader {
         guard let context = model.context else { return conversationHeader }
         let editsGitHub = model.editsTitleOnGitHub
         return DiffHeader(
-            key: model.target.storageKey, title: context.title, body: context.body, meta: metadata(context),
+            key: model.target.storageKey, title: context.title, body: context.body, meta: metadata(context), notes: context.notes,
             editNote: context.trial == nil && !editsGitHub ? "Kept in \(AppName.display) and applied to the PR when you publish." : nil,
             number: pullRequestPage(context).map { "#\($0.number)" }, numberURL: pullRequestPage(context)?.url.absoluteString,
             state: headerState(context),

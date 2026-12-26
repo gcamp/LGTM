@@ -10,7 +10,7 @@ The user reviews trial changes locally in the LGTM app instead of as GitHub draf
 ## Finishing a trial
 
 1. Commit everything on your branch; the working tree must be clean. Never leave work on `main`.
-2. Write the title and body **exactly as you would for the PR**, following the user's PR rules (title, body, size, voice).
+2. Write the title and body **exactly as you would for the PR**, following the user's PR rules (title, body, size, voice). Reviewers see only GitHub, so the title, body, commit messages and code comments never mention trials, LGTM, this session, the project or audit the work belongs to, or a branch that isn't on GitHub. What only the user needs, such as how it merges with other trials, goes in `--notes-file`: LGTM shows it above the description and never publishes it.
 3. Suggest 1–3 reviewers who maintain the code you touched, never the user or a bot: check `.github/CODEOWNERS`, then who committed to those files in the last year, mapped to GitHub logins:
 
 ```bash
@@ -40,7 +40,7 @@ MD
 
    It joins this session's project (or the followed PR's) by itself; `projectId` in its output says which.
 
-   If it must wait for another trial or PR to merge first, snooze it, besides saying so in the body; it wakes when that one merges or closes (a trial once it's published from LGTM):
+   If it must wait for another trial or PR to merge first, snooze it and say why in the notes; it wakes when that one merges or closes (a trial once it's published from LGTM):
 
 ```bash
 lgtm trial snooze <id> --until-trial <other trial id> --note 'pins its shared workflow'   # or --until-pr owner/name#12
@@ -85,7 +85,7 @@ A message starting with "Review from LGTM" is the user's own review, sent from t
 
 - If the branch's worktree is gone, add it back first, and remove it again when you're done (**Removing the worktree**).
 - Address every comment with **new commits** on the same branch. Never amend, rebase, squash or force-push.
-- For a local trial, don't push. If the change warrants it, update its title or body with `lgtm trial update <id> --title '…' --body-file -`; `--draft-pr <n>` links it to a GitHub draft the branch gained since.
+- For a local trial, don't push. If the change warrants it, update its title, body or notes with `lgtm trial update <id> --title '…' --body-file -` (`--notes-file` for the notes); `--draft-pr <n>` links it to a GitHub draft the branch gained since.
 - For a GitHub PR, push the new commits with a plain `git push` and update the title/body with `gh pr edit` if warranted.
 - If the message names an LGTM project, read and update its notes as **Project notes** says.
 - Then answer **every** comment with the `lgtm reply` command the message names, one call per comment id. Answer questions directly even when no code changes; when you changed code, say what and list the commits. LGTM shows each answer under its comment:

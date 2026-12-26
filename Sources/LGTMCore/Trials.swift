@@ -21,12 +21,13 @@ public struct LocalTrial: Codable, Identifiable, Hashable, Sendable {
     public var reviewers: [String]?                     // logins or "org/team", requested on Publish
     public var suggestedReviewers: [SuggestedReviewer]? // Claude's picks, written at registration
     public var priority: TrialPriority?
+    public var notes: String?          // Markdown for the user only, never published
 
     public init(
         id: TrialID, repoPath: String, worktreePath: String, branch: String, baseRef: String, title: String, body: String,
         sessionId: String? = nil, draftPRNumber: Int? = nil, draftPRRepo: String? = nil, reviewedHead: String? = nil,
         projectId: ProjectID? = nil, createdAt: Date, reviewers: [String]? = nil, suggestedReviewers: [SuggestedReviewer]? = nil,
-        priority: TrialPriority? = nil
+        priority: TrialPriority? = nil, notes: String? = nil
     ) {
         self.id = id
         self.repoPath = repoPath
@@ -44,6 +45,7 @@ public struct LocalTrial: Codable, Identifiable, Hashable, Sendable {
         self.reviewers = reviewers
         self.suggestedReviewers = suggestedReviewers
         self.priority = priority
+        self.notes = notes
     }
 
     /// The GitHub draft this trial mirrors, when recorded.
@@ -86,11 +88,12 @@ public struct TrialRegistration: Hashable, Sendable {
     public var draftPRRepo: String?
     public var suggestedReviewers: [SuggestedReviewer]?
     public var priority: TrialPriority?
+    public var notes: String?          // empty clears them
 
     public init(
         repoPath: String, worktreePath: String, branch: String, baseRef: String, title: String? = nil, body: String? = nil,
         sessionId: String? = nil, draftPRNumber: Int? = nil, draftPRRepo: String? = nil, suggestedReviewers: [SuggestedReviewer]? = nil,
-        priority: TrialPriority? = nil
+        priority: TrialPriority? = nil, notes: String? = nil
     ) {
         self.repoPath = repoPath
         self.worktreePath = worktreePath
@@ -103,6 +106,7 @@ public struct TrialRegistration: Hashable, Sendable {
         self.draftPRRepo = draftPRRepo
         self.suggestedReviewers = suggestedReviewers
         self.priority = priority
+        self.notes = notes
     }
 
     public var id: TrialID { LocalTrial.id(repoPath: repoPath, branch: branch) }
@@ -174,6 +178,7 @@ public enum TrialRecords {
             }
             if let suggested = registration.suggestedReviewers { trial.suggestedReviewers = suggested }
             if let priority = registration.priority { trial.priority = priority }
+            if let notes = registration.notes { trial.notes = notes.isEmpty ? nil : notes }
             try insertOrUpdate(trial, in: db)
             return trial
         }
@@ -181,12 +186,12 @@ public enum TrialRecords {
         return trial
     }
 
-    /// Changes a registered trial's title, body, GitHub draft or priority, as Claude does after a review.
-    /// Nil keeps a field; `.some(nil)` clears the priority.
+    /// Changes a registered trial's title, body, GitHub draft, priority or notes, as Claude does after a review.
+    /// Nil keeps a field; `.some(nil)` clears the priority and empty notes clear them.
     @discardableResult
     public static func update(
         _ id: TrialID, title: String? = nil, body: String? = nil, draftPRNumber: Int? = nil, draftPRRepo: String? = nil,
-        priority: TrialPriority?? = nil, in db: Database = .shared
+        priority: TrialPriority?? = nil, notes: String? = nil, in db: Database = .shared
     ) throws -> LocalTrial {
         let trial = try db.transaction {
             guard var trial = try record(id, in: db) else { throw TrialError.notFound(id) }
@@ -197,6 +202,7 @@ public enum TrialRecords {
                 trial.draftPRRepo = draftPRRepo ?? trial.draftPRRepo
             }
             if let priority { trial.priority = priority }
+            if let notes { trial.notes = notes.isEmpty ? nil : notes }
             try insertOrUpdate(trial, in: db)
             return trial
         }
@@ -208,19 +214,20 @@ public enum TrialRecords {
         try db.execute(
             """
             INSERT INTO trials (id, repo_path, worktree_path, branch, base_ref, title, body, session_id, draft_pr_number,
-                draft_pr_repo, reviewed_head, project_id, created_at, reviewers, suggested_reviewers, priority)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                draft_pr_repo, reviewed_head, project_id, created_at, reviewers, suggested_reviewers, priority, notes)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             ON CONFLICT (id) DO UPDATE SET repo_path = excluded.repo_path, worktree_path = excluded.worktree_path,
                 branch = excluded.branch, base_ref = excluded.base_ref, title = excluded.title, body = excluded.body,
                 session_id = excluded.session_id, draft_pr_number = excluded.draft_pr_number,
                 draft_pr_repo = excluded.draft_pr_repo, reviewed_head = excluded.reviewed_head,
                 project_id = excluded.project_id, created_at = excluded.created_at, reviewers = excluded.reviewers,
-                suggested_reviewers = excluded.suggested_reviewers, priority = excluded.priority
+                suggested_reviewers = excluded.suggested_reviewers, priority = excluded.priority,
+                notes = excluded.notes
             """,
             trial.id, trial.repoPath, trial.worktreePath, trial.branch, trial.baseRef, trial.title, trial.body, trial.sessionId,
             trial.draftPRNumber, trial.draftPRRepo, trial.reviewedHead, trial.projectId, trial.createdAt,
             try trial.reviewers.map(StateCoding.json), try trial.suggestedReviewers.map(StateCoding.json),
-            trial.priority?.rawValue)
+            trial.priority?.rawValue, trial.notes)
     }
 
     private static func trial(_ row: Row) -> LocalTrial {
@@ -232,6 +239,6 @@ public enum TrialRecords {
             projectId: row.string("project_id"), createdAt: row.date("created_at") ?? .distantPast,
             reviewers: row.json([String].self, "reviewers"),
             suggestedReviewers: row.json([SuggestedReviewer].self, "suggested_reviewers"),
-            priority: row.string("priority").flatMap(TrialPriority.init(rawValue:)))
+            priority: row.string("priority").flatMap(TrialPriority.init(rawValue:)), notes: row.string("notes"))
     }
 }

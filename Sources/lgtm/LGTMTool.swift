@@ -104,9 +104,10 @@ struct Tool {
         var worktree: String?
         var branch: String?
         var priority: String?
+        var notes: String?
 
         private enum CodingKeys: String, CodingKey {
-            case title, body, base, draftPR, follows, suggestedReviewers, session, worktree, branch, priority
+            case title, body, base, draftPR, follows, suggestedReviewers, session, worktree, branch, priority, notes
         }
 
         init() {}
@@ -128,6 +129,7 @@ struct Tool {
             worktree = try container.decodeIfPresent(String.self, forKey: .worktree)
             branch = try container.decodeIfPresent(String.self, forKey: .branch)
             priority = try container.decodeIfPresent(String.self, forKey: .priority)
+            notes = try container.decodeIfPresent(String.self, forKey: .notes)
         }
     }
 
@@ -135,12 +137,15 @@ struct Tool {
         let command = "trial register"
         let arguments = try Arguments(
             args, command: command,
-            options: ["title", "body", "body-file", "base", "draft-pr", "follows", "session", "worktree", "branch", "priority", "json"],
+            options: ["title", "body", "body-file", "base", "draft-pr", "follows", "session", "worktree", "branch", "priority", "notes",
+                      "notes-file", "json"],
             lists: ["suggest"])
         try arguments.noOperands(command: command)
         var input = RegisterInput()
         if let source = arguments.value("json") {
-            guard source != "-" || arguments.value("body-file") != "-" else { throw UsageError("--json - and --body-file - can't both read stdin") }
+            guard source != "-" || (arguments.value("body-file") != "-" && arguments.value("notes-file") != "-") else {
+                throw UsageError("--json - and --body-file - or --notes-file - can't both read stdin")
+            }
             do {
                 input = try JSONDecoder().decode(RegisterInput.self, from: Data(try read(source).utf8))
             } catch let error as DecodingError {
@@ -158,9 +163,10 @@ struct Tool {
         let priority = try (arguments.value("priority") ?? input.priority).map(Self.priority)
         let registration = TrialRegistration(
             repoPath: checkout.repoPath, worktreePath: checkout.worktreePath, branch: branch ?? "", baseRef: base ?? "origin/main",
-            title: arguments.value("title") ?? input.title, body: try body(arguments) ?? input.body,
+            title: arguments.value("title") ?? input.title, body: try text("body", in: arguments) ?? input.body,
             sessionId: arguments.value("session") ?? input.session ?? session, draftPRNumber: draft?.number,
-            draftPRRepo: draft?.repo, suggestedReviewers: suggested, priority: priority)
+            draftPRRepo: draft?.repo, suggestedReviewers: suggested, priority: priority,
+            notes: try text("notes", in: arguments) ?? input.notes)
         let follows = arguments.value("follows") ?? input.follows
         if let follows, PullRequestRef.parse(follows) == nil { throw UsageError("--follows takes owner/name#n, not \(follows)") }
         let db = try openDatabase()
@@ -174,18 +180,19 @@ struct Tool {
 
     private func updateTrial(_ args: [String]) throws -> String {
         let command = "trial update"
-        let arguments = try Arguments(args, command: command, options: ["title", "body", "body-file", "draft-pr", "priority"])
+        let arguments = try Arguments(args, command: command, options: ["title", "body", "body-file", "draft-pr", "priority", "notes", "notes-file"])
         let id = try arguments.operand("id", command: command)
         let title = arguments.value("title")
-        let body = try body(arguments)
+        let body = try text("body", in: arguments)
+        let notes = try text("notes", in: arguments)
         let draft = try arguments.value("draft-pr").map(Self.draftPR)
         let priority: TrialPriority?? = try arguments.value("priority").map { $0 == "none" ? nil : try Self.priority($0) }
-        guard title != nil || body != nil || draft != nil || priority != nil else {
-            throw UsageError("Nothing to update: pass --title, --body-file, --body, --draft-pr or --priority")
+        guard title != nil || body != nil || draft != nil || priority != nil || notes != nil else {
+            throw UsageError("Nothing to update: pass --title, --body-file, --body, --draft-pr, --priority, --notes-file or --notes")
         }
         return try Self.json(TrialRecords.update(
             id, title: title, body: body, draftPRNumber: draft?.number, draftPRRepo: draft?.repo, priority: priority,
-            in: openDatabase()))
+            notes: notes, in: openDatabase()))
     }
 
     /// Removes the record only; the app sees it go as it would a discard, logging it to History and waking snoozes on it.
@@ -490,7 +497,7 @@ struct Tool {
         let key = try arguments.operand("review-key", command: command)
         let comment = arguments.value("comment")
         guard (comment == nil) == arguments.isSet("overall") else { throw UsageError("Pass either --comment <id> or --overall") }
-        guard let body = try body(arguments) else { throw UsageError("Pass the answer with --body-file <path|-> or --body <text>") }
+        guard let body = try text("body", in: arguments) else { throw UsageError("Pass the answer with --body-file <path|-> or --body <text>") }
         let reply = try ReplyRecords.add(to: key, comment: comment, body: body, commits: arguments.list("commit") ?? [], in: openDatabase())
         return try Self.json(ReplyOutput(reply))
     }
@@ -513,13 +520,13 @@ struct Tool {
 
     // MARK: - Helpers
 
-    /// `--body <text>`, or `--body-file <path|->`.
-    private func body(_ arguments: Arguments) throws -> String? {
-        if let text = arguments.value("body") {
-            guard arguments.value("body-file") == nil else { throw UsageError("Pass --body or --body-file, not both") }
+    /// `--<option> <text>`, or `--<option>-file <path|->`.
+    private func text(_ option: String, in arguments: Arguments) throws -> String? {
+        if let text = arguments.value(option) {
+            guard arguments.value("\(option)-file") == nil else { throw UsageError("Pass --\(option) or --\(option)-file, not both") }
             return text
         }
-        return try arguments.value("body-file").map(read)
+        return try arguments.value("\(option)-file").map(read)
     }
 
     private func read(_ source: String) throws -> String {

@@ -98,6 +98,7 @@ struct DiffHeader: Encodable, Equatable {
     var title: String
     var body: String
     var meta: [Item]
+    var notes: String?          // for the user only, shown above the description
     var editNote: String?
     var number: String?         // "#16315", muted after the title
     var numberURL: String?      // the PR's page, which the number links to

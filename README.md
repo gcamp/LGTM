@@ -11,6 +11,8 @@ that share notes across sessions.
   Conversation view of the PR's timeline, checks and reviewers.
 - **Priority**: mark a trial critical, high, medium or low from its context menu, or let Claude do it with `lgtm`, and
   filter the sidebar by it from the filter popover, or sort by it there or in View › Sort By.
+- **Private notes**: what Claude wants you alone to know about a trial (`lgtm trial register --notes-file`), shown above its
+  description. Its PR keeps them in LGTM after publishing.
 - **Inbox**: GitHub notifications, opened in place and marked done from the app.
 - **Projects**: trials, PRs and sessions grouped by the work they belong to, with a shared `NOTES.md`.
 - **Groups**: trials and PRs with one goal that ship together, as one sidebar row showing how far along they are ("1 of 3

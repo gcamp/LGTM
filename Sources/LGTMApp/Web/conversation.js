@@ -532,7 +532,7 @@ function renderHeader() {
   const edit = header.editable === false ? ""
     : `<button class="icon-btn h-edit" data-action="edit-header" title="Edit the title and description">${octicon("pencil")}</button>`;
   element.innerHTML = `<h1 class="h-title">${escapeHTML(header.title)}${numberHTML(header)}${edit}</h1>
-    <div class="h-meta">${statePillHTML(header)}${stackPillHTML()}${items}</div>${readinessHTML()}${descriptionHTML(header)}`;
+    <div class="h-meta">${statePillHTML(header)}${stackPillHTML()}${items}</div>${readinessHTML()}${notesHTML(header)}${descriptionHTML(header)}`;
   clampBodies(element);
   watchMetaWrapping(element.querySelector(".h-meta"));
 }
@@ -580,6 +580,13 @@ function stackEntryHTML(entry, current) {
   return `<button class="${current ? "current" : ""}" data-action="open-pr" data-url="${escapeHTML(entry.url)}">` +
     `${octicon(STATE_ICONS[state], 16, "pr-" + state)}<span><b>${escapeHTML(entry.title)}</b>` +
     `<span>#${entry.number} · ${escapeHTML(entry.headRef)}</span></span></button>`;
+}
+
+// Claude's notes for the user, which never leave LGTM.
+function notesHTML(header) {
+  if (!header.notes || !header.notes.trim()) return "";
+  return `<div class="h-desc h-private"><div class="tl-card"><div class="tl-head"><span class="who"><b>Private notes</b>` +
+    `<span class="what"> Never published</span></span></div><div class="tl-body"><div class="md">${markdownHTML(header.notes)}</div></div></div></div>`;
 }
 
 // The description, as the Overview shows it: a card headed by who created it.

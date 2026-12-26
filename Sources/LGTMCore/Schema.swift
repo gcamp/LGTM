@@ -3,7 +3,13 @@ import Foundation
 /// The database schema, versioned by `PRAGMA user_version`: migration N moves version N to N + 1.
 /// Forward-only, so never edit one that shipped; add the next.
 enum Schema {
-    static let migrations: [String] = [version1, version2, version3, version4, version5, version6, version7, version8, version9, version10, version11, version12, version13, version14, version15, version16]
+    static let migrations: [String] = [version1, version2, version3, version4, version5, version6, version7, version8, version9, version10, version11, version12, version13, version14, version15, version16, version17]
+
+    /// Notes for the user, never published; a trial's move to its PR.
+    private static let version17 = """
+        ALTER TABLE trials ADD COLUMN notes TEXT;
+        ALTER TABLE pull_requests ADD COLUMN notes TEXT;
+        """
 
     /// The other reviews a run works on besides `target`, NULL when there are none.
     private static let version16 = "ALTER TABLE quick_action_runs ADD COLUMN also_targets TEXT;"

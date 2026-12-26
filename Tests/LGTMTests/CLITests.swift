@@ -100,6 +100,17 @@ struct ToolTests {
         #expect(outside.status == 2 && outside.error?.contains("isn't a usable git checkout") == true)
     }
 
+    @Test func notesStayBesideTheBody() async throws {
+        let id = "myrepo-gcamp-fix"
+        let first = try decodeTrial(await run(["trial", "register", "--title", "T", "--body", "B", "--notes-file", "-"], stdin: "After x"))
+        #expect(first.notes == "After x" && first.body == "B")
+        #expect(try decodeTrial(await run(["trial", "register", "--title", "T2"])).notes == "After x")
+        #expect(try decodeTrial(await run(["trial", "update", id, "--notes", "Before y"])).notes == "Before y")
+        #expect(try decodeTrial(await run(["trial", "register", "--json", "-"], stdin: #"{"notes": "Z"}"#)).notes == "Z")
+        #expect(try decodeTrial(await run(["trial", "update", id, "--notes", ""])).notes == nil)
+        #expect(await run(["trial", "update", id, "--notes", "a", "--notes-file", "-"]).status == 2)
+    }
+
     @Test func updatesAndListsTrials() async throws {
         _ = await run(["trial", "register", "--title", "T"])
         let updated = try decodeTrial(await run(["trial", "update", "myrepo-gcamp-fix", "--body", "New body"]))

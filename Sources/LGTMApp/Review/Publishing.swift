@@ -20,7 +20,7 @@ enum Publishing {
         let reviewers = state.reviewers ?? []
         let failure = await requestReviewers(reviewers, number: pullRequest.number, repo: pullRequest.repo, in: nil)
         ReviewDraft.delete(for: context.target)
-        PullRequestState.delete(repo: pullRequest.repo, number: pullRequest.number)
+        PullRequestState.forgetDraft(repo: pullRequest.repo, number: pullRequest.number)
         if let failure { throw PublishingError.reviewersNotRequested(reviewers, url: pullRequest.url, failure) }
         return pullRequest.url
     }
@@ -76,11 +76,19 @@ enum Publishing {
             ProjectStore.recordPublished(trial, pullRequest: ref.key)
             // Before the trial is deleted, or snoozes waiting on it would read it as discarded and wake.
             _ = try? SnoozeRecords.trialPublished(trial.id, as: ref)
+            keepNotes(of: trial, for: ref)
         }
         try TrialStore.delete(trial.id)
         ReviewDraft.delete(for: context.target)
         if let failure { throw PublishingError.reviewersNotRequested(reviewers, url: url, failure) }
         return url
+    }
+
+    private static func keepNotes(of trial: LocalTrial, for ref: PullRequestRef) {
+        guard let notes = TrialStore.record(trial.id)?.notes ?? trial.notes else { return }
+        var state = PullRequestState.load(repo: ref.repo, number: ref.number)
+        state.notes = notes
+        try? state.save(repo: ref.repo, number: ref.number)
     }
 
     /// GitHub refuses a PR into a branch it doesn't have, such as an unpublished trial's. Pushing it shows nothing the

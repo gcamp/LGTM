@@ -31,6 +31,9 @@ struct ReviewContext: Hashable, Sendable {
     /// The T3 thread the last review went to, which later ones follow even before its Claude session is known.
     var threadId: String? = nil
 
+    /// For the user only: the trial's notes, which its PR keeps.
+    var notes: String? = nil
+
     var baseBranch: String { Publishing.baseBranch(baseRef) }
 
     static func resolve(_ target: ReviewTarget) async throws -> ReviewContext {
@@ -52,7 +55,7 @@ struct ReviewContext: Hashable, Sendable {
             baseRef: trial.baseRef, repoPath: trial.repoPath,
             workingDirectory: worktreeExists ? trial.worktreePath : trial.repoPath,
             sessionId: trial.sessionId, reviewedHead: trial.reviewedHead, pullRequest: nil, trial: trial,
-            projectId: project?.id, projectName: project?.name)
+            projectId: project?.id, projectName: project?.name, notes: trial.notes)
     }
 
     private static func forPullRequest(_ ref: PullRequestRef) async throws -> ReviewContext {
@@ -74,7 +77,8 @@ struct ReviewContext: Hashable, Sendable {
             target: .pullRequest(ref), title: state.title ?? view.title,
             body: state.body ?? view.body, branch: view.headRefName, baseRef: "origin/\(view.baseRefName)",
             repoPath: clone, workingDirectory: sessionDirectory ?? clone, sessionId: session?.sessionId,
-            reviewedHead: state.reviewedHead, pullRequest: info, trial: nil, projectId: project?.id, projectName: project?.name)
+            reviewedHead: state.reviewedHead, pullRequest: info, trial: nil, projectId: project?.id, projectName: project?.name,
+            notes: state.notes)
     }
 
     private struct PullRequestView: Decodable {
