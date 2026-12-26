@@ -18,6 +18,7 @@ import Foundation
 /// - `snapshot:settings`: each pane of the Settings window, and the Agents pane with T3 Code picked
 /// - `dock-menu`: the Dock icon's menu
 /// - `t3-connect`, `t3-connection`, `t3-disconnect`: LGTM's connection to T3 Code for auto mode
+/// - `snapshot:thread:<target>[,<target>]`: the Thread inspector on each review, signing in to T3 if needed
 /// - `claude-health`: the Claude Code and T3 Code checks and the Claude Code Settings section
 /// - `live-actions`: with LGTM_DEBUG_LIVE=<owner/name>, really runs every conversation action on a throwaway PR and
 ///   issue in that repo, the only one it writes to, then closes them and deletes its branches
@@ -60,6 +61,7 @@ enum DebugCommands {
         if await SidebarGhostDebug.run(command, app: app) { return true }
         if await SidebarTableDebug.run(command) { return true }
         if await T3Debug.run(command) { return true }
+        if await ThreadDebug.run(command, app: app) { return true }
         if await SettingsDebug.run(command) { return true }
         if command == "dock-menu" {
             await app.loadProjectState()

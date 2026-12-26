@@ -8,6 +8,7 @@ struct MainWindow: View {
     @Environment(ReviewHub.self) private var hub
     @Environment(InboxPoller.self) private var inbox
     @Environment(\.controlActiveState) private var controlActiveState
+    @Environment(\.colorScheme) private var colorScheme
     @State private var window: MainWindowState
     @State private var shown: ShownPane?
 
@@ -24,7 +25,8 @@ struct MainWindow: View {
             detail
                 .inspector(isPresented: inspectorBinding) {
                     inspector
-                        .inspectorColumnWidth(min: 220, ideal: 290, max: 460)
+                        // T3 lays a thread out for a phone below 768 pt, and needs a phone's width.
+                        .inspectorColumnWidth(min: showsThread ? 380 : 220, ideal: showsThread ? 460 : 290, max: 760)
                 }
                 .overlay(alignment: .top) { ToolbarBand() }
         }
@@ -42,6 +44,7 @@ struct MainWindow: View {
             hub.prefetches = true
             hub.reviewsChanged()
         }
+        .onChange(of: colorScheme, initial: true) { _, scheme in window.threadPage.follow(scheme) }
         .onChange(of: hub.targets) { hub.reviewsChanged() }
         .onChange(of: store.projects) { hub.reviewsChanged() }
         .onChange(of: store.savedGroups) { hub.reviewsChanged() }
@@ -144,7 +147,27 @@ struct MainWindow: View {
     }
 
     @ViewBuilder private var inspector: some View {
+        @Bindable var window = window
         if let model = pane.review {
+            reviewInspector(model)
+                .safeAreaInset(edge: .top, spacing: 0) {
+                    if T3Home.isInstalled { InspectorTabs(pane: window.pane(for: model), tab: $window.inspectorTab) }
+                }
+        } else if case .thread(let item, _) = pane, InboxSubject(item) != .summary {
+            InboxInspector(item: item, threads: hub.inboxThreads)
+        } else {
+            ContentUnavailableView(
+                "Nothing to Inspect", systemImage: "sidebar.trailing",
+                description: Text("Select a PR or trial to see its files and details."))
+        }
+    }
+
+    private var showsThread: Bool { T3Home.isInstalled && pane.review != nil && window.inspectorTab == .thread }
+
+    @ViewBuilder private func reviewInspector(_ model: ReviewModel) -> some View {
+        if showsThread {
+            ThreadInspector(model: model, page: window.threadPage) { window.sheet = .send }
+        } else {
             if window.pane(for: model) == .conversation {
                 ConversationInspector(model: model)
                     .environment(\.openURL, OpenURLAction { url in
@@ -154,12 +177,6 @@ struct MainWindow: View {
             } else {
                 FileInspector(model: model, page: window.page)
             }
-        } else if case .thread(let item, _) = pane, InboxSubject(item) != .summary {
-            InboxInspector(item: item, threads: hub.inboxThreads)
-        } else {
-            ContentUnavailableView(
-                "Nothing to Inspect", systemImage: "sidebar.trailing",
-                description: Text("Select a PR or trial to see its files and details."))
         }
     }
 

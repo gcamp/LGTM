@@ -52,14 +52,21 @@ struct ToolTests {
         try await Shell.run(["git", "worktree", "add", "-q", "-b", "gcamp/fix", worktree.path], in: path)
     }
 
-    private func run(_ args: [String], session: String? = "s1", stdin: String = "", in directory: String? = nil) async -> ToolResult {
-        let environment = session.map { ["CLAUDE_CODE_SESSION_ID": $0] } ?? [:]
+    private func run(_ args: [String], session: String? = "s1", stdin: String = "", in directory: String? = nil, thread: String? = nil) async -> ToolResult {
+        var environment = session.map { ["CLAUDE_CODE_SESSION_ID": $0] } ?? [:]
+        environment["T3CODE_THREAD_ID"] = thread
         let tool = Tool(environment: environment, directory: directory ?? worktree.path, input: .text(stdin), database: db)
         return await tool.run(args)
     }
 
     private func decodeTrial(_ result: ToolResult) throws -> LocalTrial {
         try StateCoding.decoder().decode(LocalTrial.self, from: Data(result.output.utf8))
+    }
+
+    @Test func recordsTheT3ThreadOfTheCallingSessionOnly() async throws {
+        let register = ["trial", "register", "--title", "T"]
+        #expect(try decodeTrial(await run(register, thread: "mcp:a")).threadId == "mcp:a")
+        #expect(try decodeTrial(await run(register + ["--session", "other"], thread: "mcp:a")).threadId == nil)
     }
 
     @Test func registersTheCheckedOutBranchIdempotently() async throws {

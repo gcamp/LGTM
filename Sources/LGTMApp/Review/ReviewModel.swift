@@ -115,10 +115,10 @@ final class ReviewModel {
 
     var backgroundState: BackgroundState? { deliveryJobId.flatMap { runTracker?.states[$0] } }
 
-    /// The T3 thread the next review goes to, if its session is one; reads T3's database.
+    /// The T3 thread the next review goes to, if any; reads T3's database.
     var deliveryThreadId: String? {
         if let threadId = draft.delivery?.run?.threadId { return threadId }
-        return (deliverySessionId ?? context?.sessionId).flatMap { try? T3SessionMap.threadId(ofSession: $0) }
+        return context.flatMap { try? LiveSessionDelivery.thread(of: deliveryContext($0), live: nil) }
     }
 
     /// Why T3 can't say what the delivery's thread is doing.
@@ -530,8 +530,9 @@ final class ReviewModel {
     /// Later sends go back to the session the last one reached, which may be a background copy.
     private func deliveryContext(_ context: ReviewContext) -> ReviewContext {
         var context = context
+        let threadId = draft.delivery?.run?.threadId
+        if deliverySessionId != nil || threadId != nil { context.threadId = threadId }
         if let sessionId = deliverySessionId { context.sessionId = sessionId }
-        context.threadId = draft.delivery?.run?.threadId
         return context
     }
 

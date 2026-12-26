@@ -45,6 +45,11 @@ struct Tool {
         environment["CLAUDE_CODE_SESSION_ID"].flatMap { $0.isEmpty ? nil : $0 }
     }
 
+    /// The T3 Code thread the calling session runs in, which T3 sets.
+    private var thread: String? {
+        environment["T3CODE_THREAD_ID"].flatMap { $0.isEmpty ? nil : $0 }
+    }
+
     func run(_ args: [String]) async -> ToolResult {
         do {
             return ToolResult(output: try await dispatch(args))
@@ -161,12 +166,13 @@ struct Tool {
         let draft = try (arguments.value("draft-pr") ?? input.draftPR).map(Self.draftPR)
         let suggested = try arguments.list("suggest").map { try $0.map(Self.suggestedReviewer) } ?? input.suggestedReviewers
         let priority = try (arguments.value("priority") ?? input.priority).map(Self.priority)
+        let sessionId = arguments.value("session") ?? input.session ?? session
         let registration = TrialRegistration(
             repoPath: checkout.repoPath, worktreePath: checkout.worktreePath, branch: branch ?? "", baseRef: base ?? "origin/main",
             title: arguments.value("title") ?? input.title, body: try text("body", in: arguments) ?? input.body,
-            sessionId: arguments.value("session") ?? input.session ?? session, draftPRNumber: draft?.number,
+            sessionId: sessionId, draftPRNumber: draft?.number,
             draftPRRepo: draft?.repo, suggestedReviewers: suggested, priority: priority,
-            notes: try text("notes", in: arguments) ?? input.notes)
+            notes: try text("notes", in: arguments) ?? input.notes, threadId: sessionId == session ? thread : nil)
         let follows = arguments.value("follows") ?? input.follows
         if let follows, PullRequestRef.parse(follows) == nil { throw UsageError("--follows takes owner/name#n, not \(follows)") }
         let db = try openDatabase()

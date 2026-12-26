@@ -130,6 +130,8 @@ struct PullRequestState: Hashable, Sendable {
     var conversationSeenAt: Date?   // when the user last looked at the PR's conversation
     var reviewers: [String]?        // chosen while a draft, requested when it is marked ready
     var notes: String?              // the published trial's, for the user only
+    var sessionId: String?          // the published trial's Claude session
+    var threadId: String?           // and the T3 thread it ran in
 
     static func load(repo: String, number: Int, in db: Database = .shared) -> PullRequestState {
         let rows = try? db.query("SELECT * FROM pull_requests WHERE repo = ? AND number = ?", repo, number)
@@ -137,7 +139,7 @@ struct PullRequestState: Hashable, Sendable {
         return PullRequestState(
             reviewedHead: row.string("reviewed_head"), title: row.string("title"), body: row.string("body"),
             conversationSeenAt: row.date("conversation_seen_at"), reviewers: row.json([String].self, "reviewers"),
-            notes: row.string("notes"))
+            notes: row.string("notes"), sessionId: row.string("session_id"), threadId: row.string("thread_id"))
     }
 
     /// The commit the user last reviewed, for every PR reviewed.
@@ -154,20 +156,23 @@ struct PullRequestState: Hashable, Sendable {
     func save(repo: String, number: Int, in db: Database = .shared) throws {
         try db.execute(
             """
-            INSERT INTO pull_requests (repo, number, reviewed_head, title, body, conversation_seen_at, reviewers, notes)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+            INSERT INTO pull_requests (repo, number, reviewed_head, title, body, conversation_seen_at, reviewers, notes,
+                session_id, thread_id)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             ON CONFLICT (repo, number) DO UPDATE SET reviewed_head = excluded.reviewed_head, title = excluded.title,
                 body = excluded.body, conversation_seen_at = excluded.conversation_seen_at, reviewers = excluded.reviewers,
-                notes = excluded.notes
+                notes = excluded.notes, session_id = excluded.session_id, thread_id = excluded.thread_id
             """,
-            repo, number, reviewedHead, title, body, conversationSeenAt, try reviewers.map(StateCoding.json), notes)
+            repo, number, reviewedHead, title, body, conversationSeenAt, try reviewers.map(StateCoding.json), notes,
+            sessionId, threadId)
     }
 
-    /// Once published or discarded, only the notes still matter.
+    /// Once published or discarded, only the notes and who wrote it still matter.
     static func forgetDraft(repo: String, number: Int, in db: Database = .shared) {
-        let notes = load(repo: repo, number: number, in: db).notes
+        let state = load(repo: repo, number: number, in: db)
+        let kept = PullRequestState(notes: state.notes, sessionId: state.sessionId, threadId: state.threadId)
         delete(repo: repo, number: number, in: db)
-        if let notes { try? PullRequestState(notes: notes).save(repo: repo, number: number, in: db) }
+        if kept != PullRequestState() { try? kept.save(repo: repo, number: number, in: db) }
     }
 
     static func delete(repo: String, number: Int, in db: Database = .shared) {

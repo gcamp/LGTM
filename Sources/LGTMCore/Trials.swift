@@ -13,6 +13,7 @@ public struct LocalTrial: Codable, Identifiable, Hashable, Sendable {
     public var title: String
     public var body: String
     public var sessionId: String?      // Claude Code session that produced it
+    public var threadId: String?       // the T3 Code thread that session ran in, if any
     public var draftPRNumber: Int?     // set when the trial mirrors an existing GitHub draft
     public var draftPRRepo: String?    // "owner/name" of that draft, when known
     public var reviewedHead: String?   // commit the user last reviewed, for the "since last review" diff
@@ -27,7 +28,7 @@ public struct LocalTrial: Codable, Identifiable, Hashable, Sendable {
         id: TrialID, repoPath: String, worktreePath: String, branch: String, baseRef: String, title: String, body: String,
         sessionId: String? = nil, draftPRNumber: Int? = nil, draftPRRepo: String? = nil, reviewedHead: String? = nil,
         projectId: ProjectID? = nil, createdAt: Date, reviewers: [String]? = nil, suggestedReviewers: [SuggestedReviewer]? = nil,
-        priority: TrialPriority? = nil, notes: String? = nil
+        priority: TrialPriority? = nil, notes: String? = nil, threadId: String? = nil
     ) {
         self.id = id
         self.repoPath = repoPath
@@ -46,6 +47,7 @@ public struct LocalTrial: Codable, Identifiable, Hashable, Sendable {
         self.suggestedReviewers = suggestedReviewers
         self.priority = priority
         self.notes = notes
+        self.threadId = threadId
     }
 
     /// The GitHub draft this trial mirrors, when recorded.
@@ -89,11 +91,12 @@ public struct TrialRegistration: Hashable, Sendable {
     public var suggestedReviewers: [SuggestedReviewer]?
     public var priority: TrialPriority?
     public var notes: String?          // empty clears them
+    public var threadId: String?       // the T3 Code thread `sessionId` runs in
 
     public init(
         repoPath: String, worktreePath: String, branch: String, baseRef: String, title: String? = nil, body: String? = nil,
         sessionId: String? = nil, draftPRNumber: Int? = nil, draftPRRepo: String? = nil, suggestedReviewers: [SuggestedReviewer]? = nil,
-        priority: TrialPriority? = nil, notes: String? = nil
+        priority: TrialPriority? = nil, notes: String? = nil, threadId: String? = nil
     ) {
         self.repoPath = repoPath
         self.worktreePath = worktreePath
@@ -107,6 +110,7 @@ public struct TrialRegistration: Hashable, Sendable {
         self.suggestedReviewers = suggestedReviewers
         self.priority = priority
         self.notes = notes
+        self.threadId = threadId
     }
 
     public var id: TrialID { LocalTrial.id(repoPath: repoPath, branch: branch) }
@@ -171,7 +175,11 @@ public enum TrialRecords {
             }
             if let title = registration.title, !title.isEmpty { trial.title = title }
             if let body = registration.body { trial.body = body }
-            if let sessionId = registration.sessionId { trial.sessionId = sessionId }
+            // The thread belongs to its session, so a new session never keeps the old one's.
+            if let sessionId = registration.sessionId {
+                if sessionId != trial.sessionId || registration.threadId != nil { trial.threadId = registration.threadId }
+                trial.sessionId = sessionId
+            }
             if let number = registration.draftPRNumber {
                 trial.draftPRNumber = number
                 trial.draftPRRepo = registration.draftPRRepo ?? trial.draftPRRepo
@@ -214,20 +222,20 @@ public enum TrialRecords {
         try db.execute(
             """
             INSERT INTO trials (id, repo_path, worktree_path, branch, base_ref, title, body, session_id, draft_pr_number,
-                draft_pr_repo, reviewed_head, project_id, created_at, reviewers, suggested_reviewers, priority, notes)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                draft_pr_repo, reviewed_head, project_id, created_at, reviewers, suggested_reviewers, priority, notes, thread_id)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             ON CONFLICT (id) DO UPDATE SET repo_path = excluded.repo_path, worktree_path = excluded.worktree_path,
                 branch = excluded.branch, base_ref = excluded.base_ref, title = excluded.title, body = excluded.body,
                 session_id = excluded.session_id, draft_pr_number = excluded.draft_pr_number,
                 draft_pr_repo = excluded.draft_pr_repo, reviewed_head = excluded.reviewed_head,
                 project_id = excluded.project_id, created_at = excluded.created_at, reviewers = excluded.reviewers,
                 suggested_reviewers = excluded.suggested_reviewers, priority = excluded.priority,
-                notes = excluded.notes
+                notes = excluded.notes, thread_id = excluded.thread_id
             """,
             trial.id, trial.repoPath, trial.worktreePath, trial.branch, trial.baseRef, trial.title, trial.body, trial.sessionId,
             trial.draftPRNumber, trial.draftPRRepo, trial.reviewedHead, trial.projectId, trial.createdAt,
             try trial.reviewers.map(StateCoding.json), try trial.suggestedReviewers.map(StateCoding.json),
-            trial.priority?.rawValue, trial.notes)
+            trial.priority?.rawValue, trial.notes, trial.threadId)
     }
 
     private static func trial(_ row: Row) -> LocalTrial {
@@ -239,6 +247,7 @@ public enum TrialRecords {
             projectId: row.string("project_id"), createdAt: row.date("created_at") ?? .distantPast,
             reviewers: row.json([String].self, "reviewers"),
             suggestedReviewers: row.json([SuggestedReviewer].self, "suggested_reviewers"),
-            priority: row.string("priority").flatMap(TrialPriority.init(rawValue:)), notes: row.string("notes"))
+            priority: row.string("priority").flatMap(TrialPriority.init(rawValue:)), notes: row.string("notes"),
+            threadId: row.string("thread_id"))
     }
 }

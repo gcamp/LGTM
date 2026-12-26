@@ -28,7 +28,7 @@ struct ReviewContext: Hashable, Sendable {
     var trial: LocalTrial?
     var projectId: ProjectID? = nil
     var projectName: String? = nil
-    /// The T3 thread the last review went to, which later ones follow even before its Claude session is known.
+    /// The T3 thread that wrote the branch, or the one its last review went to; reviews go there.
     var threadId: String? = nil
 
     /// For the user only: the trial's notes, which its PR keeps.
@@ -55,7 +55,7 @@ struct ReviewContext: Hashable, Sendable {
             baseRef: trial.baseRef, repoPath: trial.repoPath,
             workingDirectory: worktreeExists ? trial.worktreePath : trial.repoPath,
             sessionId: trial.sessionId, reviewedHead: trial.reviewedHead, pullRequest: nil, trial: trial,
-            projectId: project?.id, projectName: project?.name, notes: trial.notes)
+            projectId: project?.id, projectName: project?.name, threadId: trial.threadId, notes: trial.notes)
     }
 
     private static func forPullRequest(_ ref: PullRequestRef) async throws -> ReviewContext {
@@ -70,7 +70,8 @@ struct ReviewContext: Hashable, Sendable {
             baseRefName: view.baseRefName, isDraft: view.isDraft)
         let state = PullRequestState.load(repo: repo, number: number)
         let clone = RepoLocator.clone(of: repo)
-        let session = await SessionLocator.session(ofPullRequest: ref.key, branch: view.headRefName)
+        let origin = await T3Origin.find(ref, branch: view.headRefName, state: state)
+        let session = origin.session
         let sessionDirectory = session?.cwd.flatMap { FileManager.default.fileExists(atPath: $0) ? $0 : nil }
         let project = ProjectMembership.project(forPullRequest: ref.key, creator: session?.sessionId, in: ProjectStore.loadProjects())
         return ReviewContext(
@@ -78,7 +79,7 @@ struct ReviewContext: Hashable, Sendable {
             body: state.body ?? view.body, branch: view.headRefName, baseRef: "origin/\(view.baseRefName)",
             repoPath: clone, workingDirectory: sessionDirectory ?? clone, sessionId: session?.sessionId,
             reviewedHead: state.reviewedHead, pullRequest: info, trial: nil, projectId: project?.id, projectName: project?.name,
-            notes: state.notes)
+            threadId: origin.threadId, notes: state.notes)
     }
 
     private struct PullRequestView: Decodable {

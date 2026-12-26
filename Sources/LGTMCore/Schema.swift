@@ -3,7 +3,14 @@ import Foundation
 /// The database schema, versioned by `PRAGMA user_version`: migration N moves version N to N + 1.
 /// Forward-only, so never edit one that shipped; add the next.
 enum Schema {
-    static let migrations: [String] = [version1, version2, version3, version4, version5, version6, version7, version8, version9, version10, version11, version12, version13, version14, version15, version16, version17]
+    static let migrations: [String] = [version1, version2, version3, version4, version5, version6, version7, version8, version9, version10, version11, version12, version13, version14, version15, version16, version17, version18]
+
+    /// The T3 thread that wrote the branch, and its Claude session, which a published trial hands to its PR.
+    private static let version18 = """
+        ALTER TABLE trials ADD COLUMN thread_id TEXT;
+        ALTER TABLE pull_requests ADD COLUMN thread_id TEXT;
+        ALTER TABLE pull_requests ADD COLUMN session_id TEXT;
+        """
 
     /// Notes for the user, never published; a trial's move to its PR.
     private static let version17 = """

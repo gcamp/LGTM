@@ -13,6 +13,9 @@ enum T3Home {
     static var stateDatabase: URL { userdata.appendingPathComponent("statev2.sqlite") }
     static var serverRuntime: URL { userdata.appendingPathComponent("server-runtime.json") }
 
+    /// Whether T3 Code has run on this Mac.
+    static let isInstalled = environmentId() != nil
+
     /// The id T3's thread links name this machine's environment by.
     static func environmentId() -> String? {
         let text = try? String(contentsOf: userdata.appendingPathComponent("environment-id"), encoding: .utf8)

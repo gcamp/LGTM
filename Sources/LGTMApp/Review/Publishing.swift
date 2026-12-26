@@ -76,7 +76,7 @@ enum Publishing {
             ProjectStore.recordPublished(trial, pullRequest: ref.key)
             // Before the trial is deleted, or snoozes waiting on it would read it as discarded and wake.
             _ = try? SnoozeRecords.trialPublished(trial.id, as: ref)
-            keepNotes(of: trial, for: ref)
+            handOver(trial, to: ref)
         }
         try TrialStore.delete(trial.id)
         ReviewDraft.delete(for: context.target)
@@ -84,11 +84,17 @@ enum Publishing {
         return url
     }
 
-    private static func keepNotes(of trial: LocalTrial, for ref: PullRequestRef) {
-        guard let notes = TrialStore.record(trial.id)?.notes ?? trial.notes else { return }
-        var state = PullRequestState.load(repo: ref.repo, number: ref.number)
-        state.notes = notes
-        try? state.save(repo: ref.repo, number: ref.number)
+    /// The PR keeps the trial's notes and the session and T3 thread that wrote it, which its reviews go back to.
+    static func handOver(_ trial: LocalTrial, to ref: PullRequestRef, in db: Database = .shared) {
+        let record = (try? TrialRecords.record(trial.id, in: db)) ?? trial
+        var state = PullRequestState.load(repo: ref.repo, number: ref.number, in: db)
+        state.notes = record.notes ?? state.notes
+        if record.sessionId != nil || record.threadId != nil {
+            state.sessionId = record.sessionId
+            state.threadId = record.threadId
+        }
+        guard state != PullRequestState() else { return }
+        try? state.save(repo: ref.repo, number: ref.number, in: db)
     }
 
     /// Puts Claude's cleanup in place of what the review says, squashing a branch whose commit messages can't go out.

@@ -92,10 +92,15 @@ struct T3SessionMapTests {
         let url = FileManager.default.temporaryDirectory.appendingPathComponent("t3-state-\(UUID().uuidString).sqlite")
         let db = try Database(path: url.path)
         try db.executeScript("""
-            CREATE TABLE orchestration_v2_projection_threads (thread_id TEXT, active_provider_thread_id TEXT, deleted_at TEXT);
+            CREATE TABLE orchestration_v2_projection_threads (thread_id TEXT, active_provider_thread_id TEXT, deleted_at TEXT,
+                created_at TEXT, payload_json TEXT);
             CREATE TABLE orchestration_v2_projection_provider_threads (provider_thread_id TEXT PRIMARY KEY, payload_json TEXT);
             INSERT INTO orchestration_v2_projection_threads VALUES
-                ('mcp:a', 'p2', NULL), ('mcp:gone', 'p3', '2026-12-01'), ('mcp:broken', 'p4', NULL);
+                ('mcp:a', 'p2', NULL, '2', '{"pullRequests":[{"repository":"acme/infra","number":7}]}'),
+                ('mcp:gone', 'p3', '2026-12-01', '0', '{"pullRequests":[{"repository":"acme/infra","number":7}]}'),
+                ('mcp:broken', 'p4', NULL, '0', 'not json'),
+                ('mcp:first', 'p5', NULL, '1', '{"pullRequests":[{"repository":"acme/infra","number":7},{"repository":"acme/infra","number":8}]}'),
+                ('mcp:child', 'p6', NULL, '0', '{"lineage":{"relationshipToParent":"subagent"},"pullRequests":[{"repository":"acme/infra","number":7}]}');
             INSERT INTO orchestration_v2_projection_provider_threads VALUES
                 ('p1', '{"nativeThreadRef":{"nativeId":"old-session"}}'),
                 ('p2', '{"nativeThreadRef":{"nativeId":"session-a"}}'),
@@ -117,6 +122,14 @@ struct T3SessionMapTests {
     @Test func listsWhichSessionsT3Runs() async throws {
         let url = try fixture()
         #expect(await T3SessionMap.t3Sessions(among: ["session-a", "plain-claude", "session-gone"], in: url) == ["session-a"])
+    }
+
+    @Test func findsTheThreadsLinkedToAPullRequest() throws {
+        let url = try fixture()
+        #expect(try T3SessionMap.threads(linkedTo: PullRequestRef(repo: "Acme/infra", number: 7), in: url) == ["mcp:first", "mcp:a"])
+        #expect(try T3SessionMap.threads(linkedTo: PullRequestRef(repo: "acme/infra", number: 9), in: url).isEmpty)
+        #expect(try T3SessionMap.has("mcp:a", in: url))
+        #expect(try !T3SessionMap.has("mcp:gone", in: url))
     }
 
     @Test func findsNothingWithoutT3() throws {
@@ -142,7 +155,7 @@ struct AgentAppStorageTests {
     @Test func runsRecordedBeforeT3StayClaudeAfterTheMigration() throws {
         let db = try TestDatabase.make()
         try SchemaTests.rewindSnoozeBlockers(db)
-        try db.executeScript("ALTER TABLE quick_action_runs DROP COLUMN agent_app; ALTER TABLE quick_action_runs DROP COLUMN verification; ALTER TABLE quick_action_runs DROP COLUMN also_targets; ALTER TABLE trials DROP COLUMN priority; ALTER TABLE trials DROP COLUMN notes; ALTER TABLE pull_requests DROP COLUMN notes; PRAGMA user_version = 3;")
+        try db.executeScript("ALTER TABLE quick_action_runs DROP COLUMN agent_app; ALTER TABLE quick_action_runs DROP COLUMN verification; ALTER TABLE quick_action_runs DROP COLUMN also_targets; ALTER TABLE trials DROP COLUMN priority; ALTER TABLE trials DROP COLUMN notes; ALTER TABLE pull_requests DROP COLUMN notes; ALTER TABLE trials DROP COLUMN thread_id; ALTER TABLE pull_requests DROP COLUMN thread_id; ALTER TABLE pull_requests DROP COLUMN session_id; PRAGMA user_version = 3;")
         try db.execute(
             """
             INSERT INTO quick_action_runs (job_id, action, target, title, directory, started_at, phase)

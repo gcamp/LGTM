@@ -20,6 +20,26 @@ enum T3SessionMap {
         try rows("\(threadsQuery) AND \(sessionColumn) = ?", [sessionId], in: database).first?.string("thread_id")
     }
 
+    static func has(_ threadId: String, in database: URL = T3Home.stateDatabase) throws -> Bool {
+        let sql = "SELECT 1 AS found FROM orchestration_v2_projection_threads WHERE deleted_at IS NULL AND thread_id = ?"
+        return try !rows(sql, [threadId], in: database).isEmpty
+    }
+
+    /// The threads T3 linked to the PR, oldest first, without subagents'.
+    static func threads(linkedTo ref: PullRequestRef, in database: URL = T3Home.stateDatabase) throws -> [String] {
+        let payload = "CASE WHEN json_valid(t.payload_json) THEN t.payload_json ELSE '{}' END"
+        let sql = """
+            SELECT DISTINCT t.thread_id AS thread_id, t.created_at
+            FROM orchestration_v2_projection_threads t, json_each(\(payload), '$.pullRequests') pr
+            WHERE t.deleted_at IS NULL
+                AND coalesce(json_extract(\(payload), '$.lineage.relationshipToParent'), '') <> 'subagent'
+                AND json_extract(pr.value, '$.repository') = ? COLLATE NOCASE
+                AND json_extract(pr.value, '$.number') = CAST(? AS INTEGER)
+            ORDER BY t.created_at
+            """
+        return try rows(sql, [ref.repo, String(ref.number)], in: database).compactMap { $0.string("thread_id") }
+    }
+
     /// Which of `sessionIds` T3 runs, in one read, for lists of sessions.
     @concurrent static func t3Sessions(among sessionIds: [String], in database: URL = T3Home.stateDatabase) async -> Set<String> {
         let all = (try? rows(threadsQuery, [], in: database)) ?? []

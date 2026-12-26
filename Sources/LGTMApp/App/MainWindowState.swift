@@ -33,7 +33,12 @@ final class MainWindowState {
     /// GitHub pages opened from a review's links, shown in place of that review until Back to Review.
     let reviewBrowser = GitHubBrowser()
     private(set) var webPageTarget: ReviewTarget?
+    /// T3's page for the selected review's thread, one for the window so switching reviews keeps it loaded.
+    let threadPage = T3ThreadPage()
     var showsInspector = true
+    var inspectorTab = UserDefaults.standard.string(forKey: Preferences.inspectorTabKey).flatMap(InspectorTab.init) ?? .details {
+        didSet { UserDefaults.standard.set(inspectorTab.rawValue, forKey: Preferences.inspectorTabKey) }
+    }
     var sheet: ReviewSheet?
     /// Set by the Publish menu command; the review publishes at once, with no confirmation.
     var publishRequested = false
@@ -60,6 +65,14 @@ final class MainWindowState {
     func show(_ pane: ReviewPane, for model: ReviewModel) {
         chosenPanes[model.target] = pane
         if webPageTarget == model.target { webPageTarget = nil }
+    }
+
+    var showsThread: Bool { showsInspector && inspectorTab == .thread }
+
+    /// Opens the thread beside the review, or goes back to its files.
+    func toggleThread() {
+        inspectorTab = showsThread ? .details : .thread
+        showsInspector = true
     }
 
     func isShowingWebPage(of model: ReviewModel) -> Bool {

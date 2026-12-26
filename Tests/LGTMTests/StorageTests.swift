@@ -33,11 +33,12 @@ struct ReviewStorageTests {
 
     @Test func pullRequestStateIgnoresTheRepoCase() throws {
         let db = try TestDatabase.make()
-        let state = PullRequestState(reviewedHead: "abc", title: nil, body: "B", conversationSeenAt: TestDatabase.date, reviewers: ["a"], notes: "N")
+        let state = PullRequestState(reviewedHead: "abc", title: nil, body: "B", conversationSeenAt: TestDatabase.date, reviewers: ["a"], notes: "N",
+            sessionId: "s", threadId: "mcp:a")
         try state.save(repo: "Acme/infra", number: 1, in: db)
         #expect(PullRequestState.load(repo: "acme/infra", number: 1, in: db) == state)
         PullRequestState.forgetDraft(repo: "Acme/infra", number: 1, in: db)
-        #expect(PullRequestState.load(repo: "Acme/infra", number: 1, in: db) == PullRequestState(notes: "N"))
+        #expect(PullRequestState.load(repo: "Acme/infra", number: 1, in: db) == PullRequestState(notes: "N", sessionId: "s", threadId: "mcp:a"))
         PullRequestState.delete(repo: "Acme/infra", number: 1, in: db)
         #expect(PullRequestState.load(repo: "Acme/infra", number: 1, in: db) == PullRequestState())
     }
@@ -132,7 +133,7 @@ struct ChangeReloadTests {
                 try ReplyRecords.add(to: target.storageKey, comment: nil, body: body, in: db)
             }
         }
-        try db.executeScript("DROP TABLE reply_reads; ALTER TABLE quick_action_runs DROP COLUMN also_targets; ALTER TABLE trials DROP COLUMN priority; ALTER TABLE trials DROP COLUMN notes; ALTER TABLE pull_requests DROP COLUMN notes; PRAGMA user_version = 9")
+        try db.executeScript("DROP TABLE reply_reads; ALTER TABLE quick_action_runs DROP COLUMN also_targets; ALTER TABLE trials DROP COLUMN priority; ALTER TABLE trials DROP COLUMN notes; ALTER TABLE pull_requests DROP COLUMN notes; ALTER TABLE trials DROP COLUMN thread_id; ALTER TABLE pull_requests DROP COLUMN thread_id; ALTER TABLE pull_requests DROP COLUMN session_id; PRAGMA user_version = 9")
         let store = ReplyStore(db: try Database(path: db.path))
         store.start()
         #expect(store.unreadCount(for: .trial("true")) == 0)

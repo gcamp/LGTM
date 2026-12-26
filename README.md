@@ -53,6 +53,10 @@ that share notes across sessions.
 - **T3 Code**: with Settings › Agent Work set to T3 Code, new quick actions and review sessions start as T3 threads in
   LGTM's worktree. A session T3 runs gets reviews through `t3 thread send` and opens in T3, whatever the setting.
   Threads start in auto mode once you connect LGTM to T3 there and approve it with Auto access; otherwise supervised.
+- **Thread panel**: the inspector's Thread tab (⌃⌘T) shows the T3 thread a review goes to, live, in T3's own page. That is
+  the thread the last review went to, else the one that registered the trial, which its PR keeps once published, else one
+  T3 linked to the PR. Sign In to T3 there once; it only gets to read and message threads. It is Mac only: the page
+  comes from T3's server on the Mac, which the phone can't reach.
 
 ## State
 
