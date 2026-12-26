@@ -7,6 +7,7 @@ struct DeliveryBanner: View {
 
     let model: ReviewModel
     let phase: DeliveryPhase
+    let showThread: () -> Void
     let showLog: () -> Void
     @Environment(ClaudeHealthMonitor.self) private var health: ClaudeHealthMonitor?
 
@@ -85,7 +86,10 @@ struct DeliveryBanner: View {
                 Button("Try Again") { Task { await model.retryFailedDelivery() } }
                 Button("Mark as Sent") { model.markFailedReviewSent() }
             } else if !phase.isSending {
-                if model.canShowInAgentApp {
+                if model.deliveryApp == .t3 {
+                    Button("Show Thread", action: showThread)
+                        .help("Show the T3 thread beside the review")
+                } else if model.canShowInAgentApp {
                     Button(model.deliveryApp.openTitle) { Task { await model.showInAgentApp() } }
                         .help("\(model.deliveryApp.openHelp) (\(Self.openShortcutHint))")
                 }

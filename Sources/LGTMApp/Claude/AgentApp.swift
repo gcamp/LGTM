@@ -32,7 +32,7 @@ enum AgentApp: String, Codable, CaseIterable, Hashable, Sendable {
     func answerHint(jobId: String) -> String {
         switch self {
         case .claude: "Run `claude attach \(jobId)` in a terminal to answer."
-        case .t3: "Open in T3 to answer."
+        case .t3: "Open the thread to answer."
         }
     }
 

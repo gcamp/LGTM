@@ -97,7 +97,9 @@ struct ReviewDetail: View {
                 VStack(spacing: 6) {
                     if model.isPublishing { PublishingBanner(label: publishingLabel) }
                     if let phase = model.deliveryPhase {
-                        DeliveryBanner(model: model, phase: phase) { window.sheet = .log }
+                        DeliveryBanner(
+                            model: model, phase: phase, showThread: { window.showThread(of: model.target) },
+                            showLog: { window.sheet = .log })
                     } else if model.hasDeliveryReplies, let warning = health?.report?.warning {
                         Label(warning, systemImage: "exclamationmark.triangle.fill")
                             .font(.callout)
@@ -108,7 +110,9 @@ struct ReviewDetail: View {
                     if let launch = quickActions.launches[model.target] {
                         QuickActionLaunchBanner(target: model.target, launch: launch)
                     } else if let run = quickActions.latestRun(for: model.target) {
-                        QuickActionBanner(run: run) { window.sheet = .runLog }
+                        QuickActionBanner(
+                            run: run, showThread: { window.showThread(run.jobId, of: model.target) },
+                            showLog: { window.sheet = .runLog })
                     }
                     if pane == .conversation { ConversationErrorBanner(model: model.conversation) }
                     if let pr = store.listedPR(model.target), pr.myTurn { MyTurnBanner(pr: pr) }
@@ -256,7 +260,13 @@ struct ReviewDetail: View {
                 Menu("Quick Actions", systemImage: "bolt") { QuickActionMenu(target: model.target) }
             }
         }
-        ToolbarItem(placement: .primaryAction) {
+        ToolbarItemGroup(placement: .primaryAction) {
+            if T3Home.isInstalled {
+                Button(window.showsThread ? "Hide Thread" : "Show Thread", systemImage: "text.bubble") {
+                    window.toggleThread()
+                }
+                .help("Show or hide the T3 thread working on this review (⌃⌘T)")
+            }
             let noun = window.pane(for: model) == .conversation ? "Summary" : "Files"
             Button(window.showsInspector ? "Hide \(noun)" : "Show \(noun)", systemImage: "sidebar.trailing") {
                 window.showsInspector.toggle()

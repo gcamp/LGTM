@@ -23,7 +23,8 @@ enum Preferences {
     static let claudeAccessKey = "reviewClaudeAccess"
     /// The app new agent runs start in: "claude" (default) or "t3".
     static let agentAppKey = "agentApp"
-    static let inspectorTabKey = "inspectorTab"
+    static let showsThreadKey = "showsThread"
+    static let threadWidthKey = "threadWidth"
     /// Whether diffs leave out whitespace-only changes, like GitHub's "Hide whitespace".
     static let hidesWhitespaceKey = "hidesWhitespace"
 

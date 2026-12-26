@@ -32,6 +32,39 @@ struct T3ThreadPageTests {
     }
 }
 
+@MainActor
+struct ThreadPanelTests {
+    private let review = ReviewTarget.trial("t1")
+
+    @Test func theReviewKeepsItsWidthBeforeTheThread() {
+        #expect(ThreadColumn.width(460, in: .infinity) == 460)
+        #expect(ThreadColumn.width(900, in: .infinity) == 760)
+        #expect(ThreadColumn.width(700, in: 1000) == 600)
+        #expect(ThreadColumn.width(700, in: 500) == 380)
+    }
+
+    @Test func aPickedThreadStaysWithItsReviewUntilTheReviewsOwnIsAsked() {
+        let defaults = UserDefaults.standard
+        let saved = defaults.object(forKey: Preferences.showsThreadKey)
+        defer { defaults.set(saved, forKey: Preferences.showsThreadKey) }
+        let state = MainWindowState()
+        state.showThread("action", of: review)
+        #expect(state.showsThread && state.showsInspector)
+        #expect(state.pickedThreadId(of: review) == "action")
+        #expect(state.pickedThreadId(of: .trial("t2")) == nil)
+        state.showThread(of: review)
+        #expect(state.showsThread && state.pickedThreadId(of: review) == nil)
+        state.showThread("action", of: review)
+        state.toggleThread()
+        #expect(!state.showsThread && state.showsInspector && state.pickedThreadId(of: review) == nil)
+        #expect(state.minWidth == 1000)
+        state.toggleThread()
+        #expect(state.minWidth == 1360)
+        state.showsInspector = false
+        #expect(state.minWidth == 1070)
+    }
+}
+
 struct TrialThreadTests {
     private func trial(_ thread: String?, session: String?, in db: Database) throws -> LocalTrial {
         try TrialRecords.register(

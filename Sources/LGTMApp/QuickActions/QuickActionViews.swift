@@ -252,6 +252,7 @@ struct QuickActionLaunchBanner: View {
 struct QuickActionBanner: View {
     @Environment(QuickActionRunner.self) private var quickActions
     let run: QuickActionRun
+    let showThread: () -> Void
     let showLog: () -> Void
     @State private var openError: String?
 
@@ -264,8 +265,11 @@ struct QuickActionBanner: View {
             }
             Spacer(minLength: 8)
             HStack(spacing: 8) {
-                // The desktop app can't open a session while its background job runs; T3 opens a thread any time.
-                if run.owner == .t3 || (run.sessionId != nil && !run.isActive) {
+                // The desktop app can't open a session while its background job runs; T3 shows a thread any time.
+                if run.owner == .t3 {
+                    Button("Show Thread", action: showThread)
+                        .help("Show the T3 thread beside the review")
+                } else if run.sessionId != nil, !run.isActive {
                     Button(run.owner.openTitle) { Task { await showInAgentApp() } }
                         .help(run.owner.openHelp)
                 }
@@ -311,7 +315,7 @@ struct QuickActionBanner: View {
 
     private func showInAgentApp() async {
         do {
-            try await SessionOpener.open(sessionId: run.sessionId, threadId: run.owner == .t3 ? run.jobId : nil)
+            try await SessionOpener.open(sessionId: run.sessionId, threadId: nil)
             openError = nil
         } catch {
             openError = error.userMessage

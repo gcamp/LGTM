@@ -146,8 +146,8 @@ enum DebugSnapshot {
         var webViews = webViews(in: frameView)
         if let webView, webView.window === window, !webViews.contains(webView) { webViews.append(webView) }
         for webView in webViews where !webView.isHiddenOrHasHiddenAncestor {
-            // Only the part the enclosing scroll view shows, e.g. of a project's notes.
-            let visible = webView.visibleRect
+            // Only the part the enclosing scroll view shows, e.g. of a project's notes; unclipped, it reaches past the view.
+            let visible = webView.visibleRect.intersection(webView.bounds)
             guard !visible.isEmpty else { continue }
             let configuration = WKSnapshotConfiguration()
             configuration.rect = visible

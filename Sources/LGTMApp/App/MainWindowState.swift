@@ -36,8 +36,15 @@ final class MainWindowState {
     /// T3's page for the selected review's thread, one for the window so switching reviews keeps it loaded.
     let threadPage = T3ThreadPage()
     var showsInspector = true
-    var inspectorTab = UserDefaults.standard.string(forKey: Preferences.inspectorTabKey).flatMap(InspectorTab.init) ?? .details {
-        didSet { UserDefaults.standard.set(inspectorTab.rawValue, forKey: Preferences.inspectorTabKey) }
+    var showsThread = UserDefaults.standard.bool(forKey: Preferences.showsThreadKey) {
+        didSet { UserDefaults.standard.set(showsThread, forKey: Preferences.showsThreadKey) }
+    }
+    /// A quick action's thread picked from its banner, shown in place of the review's own.
+    private(set) var pickedThread: PickedThread?
+
+    struct PickedThread: Equatable {
+        var target: ReviewTarget
+        var threadId: String
     }
     var sheet: ReviewSheet?
     /// Set by the Publish menu command; the review publishes at once, with no confirmation.
@@ -67,12 +74,25 @@ final class MainWindowState {
         if webPageTarget == model.target { webPageTarget = nil }
     }
 
-    var showsThread: Bool { showsInspector && inspectorTab == .thread }
+    /// Opens the panel on `threadId`, or on the thread the review's messages go to.
+    func showThread(_ threadId: String? = nil, of target: ReviewTarget) {
+        pickedThread = threadId.map { PickedThread(target: target, threadId: $0) }
+        showsThread = true
+    }
 
-    /// Opens the thread beside the review, or goes back to its files.
+    /// Room for the review beside its sidebar and whichever panels are open.
+    var minWidth: CGFloat {
+        guard showsThread else { return 1000 }
+        return 290 + ThreadColumn.reviewMinWidth + ThreadColumn.widths.lowerBound + (showsInspector ? 290 : 0)
+    }
+
     func toggleThread() {
-        inspectorTab = showsThread ? .details : .thread
-        showsInspector = true
+        pickedThread = nil
+        showsThread.toggle()
+    }
+
+    func pickedThreadId(of target: ReviewTarget) -> String? {
+        pickedThread?.target == target ? pickedThread?.threadId : nil
     }
 
     func isShowingWebPage(of model: ReviewModel) -> Bool {

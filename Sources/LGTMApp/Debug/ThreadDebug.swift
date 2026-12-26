@@ -2,7 +2,7 @@ import AppKit
 import Foundation
 import SwiftUI
 
-/// `snapshot:thread:<target>[,<target>]`: the Thread inspector on each review, signing in to T3 first if needed, and how
+/// `snapshot:thread:<target>[,<target>]`: the thread panel on each review, signing in to T3 first if needed, and how
 /// long T3 takes to show the first thread and then the next. Needs LGTM_HOME.
 @MainActor
 enum ThreadDebug {
@@ -26,7 +26,7 @@ enum ThreadDebug {
         GitHubWrites.dryRun = true
         app.store.localTrials = TrialStore.loadRecords()
         let state = MainWindowState()
-        state.inspectorTab = .thread
+        state.showsThread = true
         let page = state.threadPage
         // WebKit stops laying out a page in a window nobody can see, which leaves T3's messages blank.
         let occlusion = Selector(("_setWindowOcclusionDetectionEnabled:"))
@@ -54,10 +54,12 @@ enum ThreadDebug {
                 + "width \(Int(page.webView.bounds.width))")
             let probe = "document.visibilityState + ', text ' + document.body.innerText.length + ', rows ' + document.querySelectorAll('[data-message-id],[data-index]').length"
             print("  \((try? await page.webView.evaluateJavaScript(probe)) ?? "-")")
+            let buttons = "[...document.querySelectorAll('header button, button:has(> .lucide-panel-bottom)')].map(b => (b.ariaLabel || b.innerText) + (b.offsetWidth ? '' : ' (hidden)')).join(' | ')"
+            print("  \((try? await page.webView.evaluateJavaScript(buttons)) ?? "-")")
             try await DebugSnapshot.capture(window, name: "thread-\(index)")
         }
         try await timeAppearance(window, page: page)
-        try await flipTabs(state, page: page)
+        try await togglePanels(state, page: page)
         window.orderOut(nil)
         if let target = targets.first { try await snapshotAlone(app.hub.model(for: target), page: page) }
     }
@@ -76,23 +78,22 @@ enum ThreadDebug {
         }
     }
 
-    /// Going back and forth resizes the column, which AppKit's split view has crashed on.
-    private static func flipTabs(_ state: MainWindowState, page: T3ThreadPage) async throws {
+    /// Opens and closes each panel beside the other, which AppKit's split view has crashed on.
+    private static func togglePanels(_ state: MainWindowState, page: T3ThreadPage) async throws {
         for _ in 0..<10 {
             state.toggleThread()
             try await Task.sleep(for: .milliseconds(120))
+            state.showsInspector.toggle()
+            try await Task.sleep(for: .milliseconds(120))
         }
-        print("flipped 10 times, shows thread: \(state.showsThread), width \(Int(page.webView.bounds.width))")
+        print("toggled both 10 times, shows thread: \(state.showsThread), width \(Int(page.webView.bounds.width))")
     }
 
-    /// The inspector by itself, whose native controls the main window's offscreen drawing leaves out: signed in, then not.
+    /// The panel by itself, whose native controls the main window's offscreen drawing leaves out: signed in, then not.
     private static func snapshotAlone(_ model: ReviewModel, page: T3ThreadPage) async throws {
         for (name, page) in [("thread-alone", page), ("thread-sign-in", T3ThreadPage(dataStore: .nonPersistent()))] {
             let window = DebugSnapshot.window(
-                VStack(spacing: 0) {
-                    InspectorTabs(pane: .changes, tab: .constant(.thread))
-                    ThreadInspector(model: model, page: page) {}
-                }, size: NSSize(width: 400, height: 760))
+                ThreadPanel(model: model, page: page, picked: page.threadId, showOwn: {}, sendReview: {}), size: NSSize(width: 400, height: 760))
             try await Task.sleep(for: .seconds(2))
             print("\(name): \(page.phase)")
             try await DebugSnapshot.capture(window, name: name)

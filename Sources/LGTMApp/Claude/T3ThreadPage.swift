@@ -21,8 +21,11 @@ final class T3ThreadPage: NSObject, WKNavigationDelegate, WKUIDelegate {
     private(set) var phase = Phase.checking
     private(set) var isLoading = false
     private(set) var threadId: String?
+    /// T3's own background, for what LGTM draws around the page.
+    private(set) var background: NSColor?
     @ObservationIgnored private(set) lazy var webView: WKWebView = makeWebView()
     @ObservationIgnored private var loading: NSKeyValueObservation?
+    @ObservationIgnored private var coloring: NSKeyValueObservation?
     @ObservationIgnored private var origin: URL?
 
     /// `dataStore` stands in for the signed-in one in snapshots.
@@ -80,7 +83,7 @@ final class T3ThreadPage: NSObject, WKNavigationDelegate, WKUIDelegate {
         await show(threadId)
     }
 
-    /// The inspector's glass has an appearance of its own, which can stay light in a dark window.
+    /// The page keeps the appearance it loaded with unless told.
     func follow(_ scheme: ColorScheme) {
         webView.appearance = NSAppearance(named: scheme == .dark ? .darkAqua : .aqua)
     }
@@ -89,6 +92,15 @@ final class T3ThreadPage: NSObject, WKNavigationDelegate, WKUIDelegate {
     static func noticeScript(environmentId: String) -> String {
         "try { localStorage.setItem(\(String(reflecting: "t3code:permission-update:v1:\(environmentId)")), 'true') } catch {}"
     }
+
+    /// T3's terminal needs an access LGTM doesn't ask for, so its button and drawer are left out.
+    static let hideTerminalScript = """
+        {
+          const sheet = new CSSStyleSheet();
+          sheet.replaceSync('button:has(> .lucide-panel-bottom), [data-thread-terminal-drawer] { display: none !important }');
+          document.adoptedStyleSheets = [...document.adoptedStyleSheets, sheet];
+        }
+        """
 
     static func pairingArguments(origin: URL) -> [String] {
         ["auth", "pairing", "create", "--ttl", "5m", "--label", "LGTM thread panel", "--base-url", origin.absoluteString]
@@ -148,16 +160,19 @@ final class T3ThreadPage: NSObject, WKNavigationDelegate, WKUIDelegate {
     private func makeWebView() -> WKWebView {
         let configuration = WKWebViewConfiguration()
         configuration.websiteDataStore = dataStore
-        if let environmentId = T3Home.environmentId() {
-            configuration.userContentController.addUserScript(WKUserScript(
-                source: Self.noticeScript(environmentId: environmentId), injectionTime: .atDocumentStart, forMainFrameOnly: true,
-                in: .page))
+        let scripts = [Self.hideTerminalScript] + (T3Home.environmentId().map { [Self.noticeScript(environmentId: $0)] } ?? [])
+        for script in scripts {
+            configuration.userContentController.addUserScript(
+                WKUserScript(source: script, injectionTime: .atDocumentStart, forMainFrameOnly: true, in: .page))
         }
         let webView = WKWebView(frame: .zero, configuration: configuration)
         webView.navigationDelegate = self
         webView.uiDelegate = self
         loading = webView.observe(\.isLoading) { [weak self] webView, _ in
             MainActor.assumeIsolated { self?.isLoading = webView.isLoading }
+        }
+        coloring = webView.observe(\.underPageBackgroundColor) { [weak self] webView, _ in
+            MainActor.assumeIsolated { self?.background = webView.underPageBackgroundColor }
         }
         return webView
     }

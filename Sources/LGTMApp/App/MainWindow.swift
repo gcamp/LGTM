@@ -11,6 +11,7 @@ struct MainWindow: View {
     @Environment(\.colorScheme) private var colorScheme
     @State private var window: MainWindowState
     @State private var shown: ShownPane?
+    @State private var detailWidth: CGFloat = .infinity
 
     init(state: MainWindowState = MainWindowState()) {
         _window = State(initialValue: state)
@@ -22,17 +23,16 @@ struct MainWindow: View {
             Sidebar(selection: $hub.selectedItems, window: window)
                 .navigationSplitViewColumnWidth(min: 230, ideal: 290, max: 420)
         } detail: {
-            detail
+            detailAndThread
                 .inspector(isPresented: inspectorBinding) {
                     inspector
-                        // T3 lays a thread out for a phone below 768 pt, and needs a phone's width.
-                        .inspectorColumnWidth(min: showsThread ? 380 : 220, ideal: showsThread ? 460 : 290, max: 760)
+                        .inspectorColumnWidth(min: 220, ideal: 290, max: 460)
                 }
                 .overlay(alignment: .top) { ToolbarBand() }
         }
         .toolbarBackgroundVisibility(.hidden, for: .windowToolbar)
         .navigationTitle(AppName.display)
-        .frame(minWidth: 1000, minHeight: 560)
+        .frame(minWidth: window.minWidth, minHeight: 560)
         .focusedSceneValue(\.mainWindow, window)
         .onAppear {
             window.page.onEvent = { [window, hub] event in window.handle(event, hub: hub) }
@@ -86,6 +86,16 @@ struct MainWindow: View {
         }
         .sheet(item: mergePromptBinding) { prompt in MergeSheet(prompt: prompt) }
         .modifier(PublishNoticeAlert(window: window))
+    }
+
+    private var detailAndThread: some View {
+        HStack(spacing: 0) {
+            detail.frame(maxWidth: .infinity, maxHeight: .infinity)
+            if window.showsThread, T3Home.isInstalled, let model = pane.review {
+                ThreadColumn(model: model, window: window, available: detailWidth)
+            }
+        }
+        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { detailWidth = $0 }
     }
 
     @ViewBuilder private var detail: some View {
@@ -147,27 +157,7 @@ struct MainWindow: View {
     }
 
     @ViewBuilder private var inspector: some View {
-        @Bindable var window = window
         if let model = pane.review {
-            reviewInspector(model)
-                .safeAreaInset(edge: .top, spacing: 0) {
-                    if T3Home.isInstalled { InspectorTabs(pane: window.pane(for: model), tab: $window.inspectorTab) }
-                }
-        } else if case .thread(let item, _) = pane, InboxSubject(item) != .summary {
-            InboxInspector(item: item, threads: hub.inboxThreads)
-        } else {
-            ContentUnavailableView(
-                "Nothing to Inspect", systemImage: "sidebar.trailing",
-                description: Text("Select a PR or trial to see its files and details."))
-        }
-    }
-
-    private var showsThread: Bool { T3Home.isInstalled && pane.review != nil && window.inspectorTab == .thread }
-
-    @ViewBuilder private func reviewInspector(_ model: ReviewModel) -> some View {
-        if showsThread {
-            ThreadInspector(model: model, page: window.threadPage) { window.sheet = .send }
-        } else {
             if window.pane(for: model) == .conversation {
                 ConversationInspector(model: model)
                     .environment(\.openURL, OpenURLAction { url in
@@ -177,6 +167,12 @@ struct MainWindow: View {
             } else {
                 FileInspector(model: model, page: window.page)
             }
+        } else if case .thread(let item, _) = pane, InboxSubject(item) != .summary {
+            InboxInspector(item: item, threads: hub.inboxThreads)
+        } else {
+            ContentUnavailableView(
+                "Nothing to Inspect", systemImage: "sidebar.trailing",
+                description: Text("Select a PR or trial to see its files and details."))
         }
     }
 
