@@ -7,6 +7,7 @@ extension TrialPriority {
 
 struct ListFilterBar: View {
     @Environment(\.colorScheme) private var scheme
+    @Environment(\.isSearching) private var isSearching
     @Binding var filter: SidebarFilter
     @Binding var sort: SidebarSort
     @State private var showingFilters = false
@@ -22,8 +23,10 @@ struct ListFilterBar: View {
         .sheet(isPresented: $showingFilters) {
             FilterSheet(filter: $filter, sort: $sort, index: index)
         }
+        // The system search field's own cap in landscape and margins in portrait, where it widens above the keyboard.
+        .frame(maxWidth: 440)
         .glassEffect(.regular, in: .capsule)
-        .padding(.horizontal, 16)
+        .padding(.horizontal, isSearching ? 8 : 28)
         .padding(.bottom, 4)
     }
 
