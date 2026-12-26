@@ -54,17 +54,17 @@ private struct SmartPublishForm: View {
             // Only a group takes PRs that are already published.
             canStart: targets.count > 1 && targets.allSatisfy { store.isPublishable($0) || (published.contains($0) && goal != nil) }
                 && hub.publishing.isDisjoint(with: targets)
-        ) { instructions in
-            let problems = await quickActions.smartPublish(targets, goal: goal, instructions: instructions, hub: hub)
+        ) { instructions, asIs in
+            let result = await quickActions.smartPublish(targets, goal: goal, instructions: instructions, asIs: asIs, hub: hub)
             Task { await poller.refresh() }
-            return problems
+            return result
         }
     }
 
     private func summary(of count: Int, published: Int) -> String {
         let link = "Claude edits each PR's description to link the others."
         if published == count { return "All \(count) are published. \(link)" }
-        return "Publishes \(published == 0 ? "these \(count) items" : "\(count - published) of these \(count)"), then \(link)"
+        return "Claude removes internal references, LGTM publishes \(published == 0 ? "these \(count) items" : "\(count - published) of these \(count)"), then \(link)"
     }
 }
 
@@ -82,8 +82,8 @@ private struct SmartDeployForm: View {
             action: .smartDeploy, goal: goal, summary: ShipProgress.deploySummary(ready: ready.count, of: targets.count),
             rows: targets.map { .init(id: $0, title: store.title(of: $0), note: ready.contains($0) ? nil : blocker(of: $0)) },
             startTitle: "Deploy", runningTitle: "Starting Claude…", canStart: ready.count > 1
-        ) { instructions in
-            await quickActions.smartDeploy(targets, goal: goal, instructions: instructions, store: store)
+        ) { instructions, _ in
+            SmartActionResult(problems: await quickActions.smartDeploy(targets, goal: goal, instructions: instructions, store: store))
         }
     }
 
@@ -115,13 +115,13 @@ private struct SmartActionForm: View {
     let startTitle: String
     let runningTitle: String
     let canStart: Bool
-    /// Returns what went wrong.
-    let run: (_ instructions: String) async -> [String]
+    /// `asIs` publishes without Claude's cleanup.
+    let run: (_ instructions: String, _ asIs: Bool) async -> SmartActionResult
     /// What it was opened on; read once it starts, since the reviews' own state then changes.
     @State private var started: (summary: String, rows: [Row], startTitle: String)?
     @State private var instructions = ""
     @State private var isRunning = false
-    @State private var problems: [String]?
+    @State private var result: SmartActionResult?
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
@@ -147,9 +147,9 @@ private struct SmartActionForm: View {
                 .font(.body)
                 .frame(height: 90)
                 .border(.separator)
-                .disabled(isRunning || problems != nil)
-            if let problems {
-                Text(problems.joined(separator: "\n\n"))
+                .disabled(isRunning || result != nil)
+            if let result {
+                Text(result.problems.joined(separator: "\n\n"))
                     .font(.callout)
                     .foregroundStyle(.red)
                     .textSelection(.enabled)
@@ -166,7 +166,11 @@ private struct SmartActionForm: View {
         HStack {
             if isRunning { ProgressView(runningTitle).controlSize(.small) }
             Spacer()
-            if problems != nil {
+            if let result {
+                if result.canRunAsIs {
+                    Button("Publish As Is") { start(asIs: true) }
+                    Button("Try Again") { start() }
+                }
                 Button("Close") { dismiss() }.keyboardShortcut(.defaultAction)
             } else {
                 Button("Cancel", role: .cancel) { dismiss() }
@@ -181,13 +185,14 @@ private struct SmartActionForm: View {
     }
 
     /// Keeps going if the window closes; what failed only shows while it stays open.
-    private func start() {
-        started = (summary, rows, startTitle)
+    private func start(asIs: Bool = false) {
+        started = started ?? (summary, rows, startTitle)
+        result = nil
         isRunning = true
         Task {
-            let problems = await run(instructions)
+            let result = await run(instructions, asIs)
             isRunning = false
-            if problems.isEmpty { dismiss() } else { self.problems = problems }
+            if result.problems.isEmpty { dismiss() } else { self.result = result }
         }
     }
 }

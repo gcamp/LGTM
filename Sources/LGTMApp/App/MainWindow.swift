@@ -82,11 +82,7 @@ struct MainWindow: View {
             Text("They are marked done on GitHub too.")
         }
         .sheet(item: mergePromptBinding) { prompt in MergeSheet(prompt: prompt) }
-        .alert("Published", isPresented: publishWarningBinding, presenting: window.publishWarning) { _ in
-            Button("OK") {}
-        } message: { warning in
-            Text(warning)
-        }
+        .modifier(PublishNoticeAlert(window: window))
     }
 
     @ViewBuilder private var detail: some View {
@@ -176,8 +172,30 @@ struct MainWindow: View {
         Binding(get: { store.mergePrompt }, set: { store.mergePrompt = $0 })
     }
 
-    private var publishWarningBinding: Binding<Bool> {
-        Binding(get: { window.publishWarning != nil }, set: { if !$0 { window.publishWarning = nil } })
+}
+
+/// What a publish left to say; one Claude couldn't clean up can go out as it is.
+private struct PublishNoticeAlert: ViewModifier {
+    @Environment(ReviewHub.self) private var hub
+    @Environment(PRPoller.self) private var poller
+    let window: MainWindowState
+
+    func body(content: Content) -> some View {
+        content.alert(window.publishNotice?.title ?? "", isPresented: isPresented, presenting: window.publishNotice) { notice in
+            if notice.uncleaned.isEmpty {
+                Button("OK") {}
+            } else {
+                Button("Try Again") { window.publish(notice.uncleaned, hub: hub, poller: poller) }
+                Button("Publish As Is") { window.publish(notice.uncleaned, asIs: true, hub: hub, poller: poller) }
+                Button("Cancel", role: .cancel) {}
+            }
+        } message: { notice in
+            Text(notice.message)
+        }
+    }
+
+    private var isPresented: Binding<Bool> {
+        Binding(get: { window.publishNotice != nil }, set: { if !$0 { window.publishNotice = nil } })
     }
 }
 

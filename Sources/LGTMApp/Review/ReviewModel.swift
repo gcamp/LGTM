@@ -28,6 +28,12 @@ final class ReviewModel {
     @ObservationIgnored private(set) var diffLoadedBy: GitHubWork.Purpose?
     private(set) var isBusy = false
     private(set) var isPublishing = false
+    /// The first step of publishing: Claude is reading what the PR says.
+    private(set) var isCleaningUp = false
+    /// Why Claude couldn't, which stopped the publish; whoever started it takes this to offer Publish As Is.
+    var cleanupFailure: String?
+    /// Claude's cleanup, held for the publish right after it.
+    @ObservationIgnored private var cleanup: PublishCleanup?
     /// Where the review being sent is going, while it is.
     private(set) var sendingTo: ReviewDestination?
     var isSending: Bool { sendingTo != nil }
@@ -630,22 +636,74 @@ final class ReviewModel {
         }
     }
 
-    /// The PR's URL once published, and a warning when it was published but something after failed.
+    /// Has Claude read what the PR would say and keeps its cleanup for `publish`; false, with `cleanupFailure`, if it can't.
+    /// `names` saves loading them for each of many reviews.
+    func cleanUp(names: [NamedBranch]? = nil) async -> Bool {
+        isBusy = true
+        isPublishing = true
+        isCleaningUp = true
+        defer { isBusy = false; isPublishing = false; isCleaningUp = false }
+        cleanup = nil
+        cleanupFailure = nil
+        do {
+            // A trial is read again, since its record is local and may have changed since the review opened.
+            if context == nil || context?.trial != nil { context = try await ReviewContext.resolve(target) }
+            guard let context else { return false }
+            let known = if let names { names } else { await NamedBranch.load() }
+            cleanup = try await PublishCleanup.run(context, names: known)
+            return true
+        } catch {
+            cleanupFailure = error.userMessage
+            return false
+        }
+    }
+
+    func dropCleanup() {
+        cleanup = nil
+    }
+
+    /// The PR's URL once published, and a warning when it was published but something needs a look.
+    /// Claude cleans up what it says first, unless `asIs` or `cleanUp` did already; nothing goes out if that fails.
     /// Resolves the context first when the review was never opened, as when publishing from the sidebar.
-    func publish() async -> (url: URL, warning: String?)? {
+    func publish(asIs: Bool = false) async -> (url: URL, warning: String?)? {
+        if !asIs, cleanup == nil, await !cleanUp() { return nil }
         isBusy = true
         isPublishing = true
         defer { isBusy = false; isPublishing = false }
+        let cleanup = asIs ? nil : self.cleanup
+        self.cleanup = nil
+        var warnings: [String] = []
         do {
             if context == nil { context = try await ReviewContext.resolve(target) }
+            if let cleanup { warnings = try await apply(cleanup) }
             guard let context else { return nil }
-            return try await Publishing.publish(context).map { ($0, nil) }
+            return try await Publishing.publish(context).map { ($0, warnings.isEmpty ? nil : warnings.joined(separator: "\n\n")) }
         } catch PublishingError.reviewersNotRequested(let logins, let url?, let message) {
-            return (url, PublishingError.reviewersNotRequested(logins, url: url, message).description)
+            warnings.insert(PublishingError.reviewersNotRequested(logins, url: url, message).description, at: 0)
+            return (url, warnings.joined(separator: "\n\n"))
+        } catch PublishCleanupError.changed {
+            cleanupFailure = PublishCleanupError.changed.description
+            return nil
         } catch {
             errorMessage = error.userMessage
             return nil
         }
+    }
+
+    /// Returns what Claude found and LGTM couldn't clean.
+    private func apply(_ cleanup: PublishCleanup) async throws -> [String] {
+        var warnings: [String] = []
+        if let trial = context?.trial {
+            warnings = try await Publishing.apply(cleanup, to: trial)
+            context = try await ReviewContext.resolve(target)
+        } else {
+            // A draft is on GitHub already, commits included.
+            warnings += [cleanup.commitWarning].compactMap(\.self)
+            if cleanup.title != context?.title || cleanup.body != context?.body {
+                saveTitleAndBody(title: cleanup.title, body: cleanup.body)
+            }
+        }
+        return warnings + [cleanup.codeWarning].compactMap(\.self)
     }
 
     func discard(_ options: Publishing.DiscardOptions) async -> Bool {

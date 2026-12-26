@@ -462,26 +462,72 @@ final class ReviewHub {
     struct PublishOutcome {
         var published: [RemotePR] = []
         var problems: [String] = []
+        /// What stayed unpublished because Claude couldn't clean it up, and can go out as it is.
+        var uncleaned: [ReviewTarget] = []
     }
 
-    /// Publishes each in sidebar order, after the trial it is stacked on.
-    func publish(_ targets: [ReviewTarget]) async -> PublishOutcome {
+    /// Publishes each in sidebar order, after the trial it is stacked on. Claude first cleans up what they all say, unless
+    /// `asIs`; if it can't for one, none goes out. A review published alone keeps the selection as its PR.
+    func publish(_ targets: [ReviewTarget], asIs: Bool = false) async -> PublishOutcome {
         let targets = basesFirst(inSidebarOrder(targets.filter { !publishing.contains($0) }))
         publishing.formUnion(targets)
         defer { publishing.subtract(targets) }
         var outcome = PublishOutcome()
+        if !asIs {
+            let failures = await cleanUp(targets)
+            guard failures.isEmpty else {
+                outcome.problems = failures
+                outcome.uncleaned = targets
+                return outcome
+            }
+        }
         for target in targets {
             let model = model(for: target)
-            guard let (url, warning) = await model.publish(), let context = model.context else {
-                let title = store.sidebarItem(target)?.title ?? target.storageKey
-                outcome.problems.append("\(title): \(model.errorMessage ?? "not published")")
+            let isShownAlone = targets.count == 1 && selection == target
+            guard let (url, warning) = await model.publish(asIs: asIs), let context = model.context else {
+                if let failure = model.cleanupFailure {
+                    outcome.uncleaned.append(target)
+                    outcome.problems.append(problem(target, failure))
+                } else {
+                    outcome.problems.append(problem(target, model.errorMessage ?? "not published"))
+                }
+                model.cleanupFailure = nil
+                model.errorMessage = nil
                 continue
             }
-            if let pr = published(target, context: context, at: url) { outcome.published.append(pr) }
-            if let warning { outcome.problems.append(warning) }
+            if let pr = published(target, context: context, at: url) {
+                outcome.published.append(pr)
+                if isShownAlone { selection = pr.target }
+            }
+            if let warning { outcome.problems.append(targets.count == 1 ? warning : problem(target, title: context.title, warning)) }
         }
         return outcome
     }
+
+    private func problem(_ target: ReviewTarget, title: String? = nil, _ message: String) -> String {
+        "\(title ?? store.sidebarItem(target)?.title ?? target.storageKey): \(message)"
+    }
+
+    /// A few at a time, each its own `claude`. Returns why any failed, and then keeps no cleanup.
+    private func cleanUp(_ targets: [ReviewTarget]) async -> [String] {
+        let names = await NamedBranch.load()
+        let models = targets.map(model(for:))
+        await withTaskGroup(of: Void.self) { group in
+            for (index, model) in models.enumerated() {
+                if index >= Self.cleanupsAtOnce { await group.next() }
+                group.addTask { _ = await model.cleanUp(names: names) }
+            }
+        }
+        var failures: [String] = []
+        for model in models {
+            if let failure = model.cleanupFailure { failures.append(problem(model.target, failure)) }
+            model.cleanupFailure = nil
+        }
+        if !failures.isEmpty { models.forEach { $0.dropCleanup() } }
+        return failures
+    }
+
+    private static let cleanupsAtOnce = 4
 
     /// GitHub refuses a PR whose base branch isn't pushed yet, so a stack goes out from the bottom.
     func basesFirst(_ targets: [ReviewTarget]) -> [ReviewTarget] {

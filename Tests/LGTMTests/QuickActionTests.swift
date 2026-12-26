@@ -107,6 +107,8 @@ struct QuickActionTests {
         #expect(text.contains("gh pr edit <number> -R <owner/repo> --body-file"))
         #expect(text.hasSuffix("\n\nMention the rollout."))
         #expect(!prompt.text().contains("## The user's instructions"))
+        #expect(text.contains("don't mention LGTM, trials") && !text.contains("group's name"))
+        #expect(SmartPublishPrompt(pullRequests: [pr, stacked], goal: "Audit").text().contains("don't quote the group's name"))
         #expect(!QuickAction.smartPublish.isAvailable(for: .pullRequest(pr), inProject: true))
     }
 

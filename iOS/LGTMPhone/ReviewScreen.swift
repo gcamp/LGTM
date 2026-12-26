@@ -139,6 +139,9 @@ struct ReviewScreen: View {
                     .buttonStyle(.borderedProminent)
                     .confirmationDialog("Publish \(session.title)?", isPresented: $confirmingPublish, titleVisibility: .visible) {
                         Button("Publish") { session.queue(.publish) }
+                        if model.publishFailed(on: session.key) {
+                            Button("Publish As Is") { session.queue(.publishAsIs) }
+                        }
                     } message: {
                         Text(publishExplanation)
                     }
@@ -171,9 +174,9 @@ struct ReviewScreen: View {
 
     private var publishExplanation: String {
         let what = if case .trial = session.item?.target {
-            "The Mac pushes this branch and opens a pull request"
+            "Claude removes internal references, then the Mac pushes this branch and opens a pull request"
         } else {
-            "The Mac marks this draft ready for review"
+            "Claude removes internal references, then the Mac marks this draft ready for review"
         }
         return "\(what), only if the branch hasn't moved since this copy."
     }

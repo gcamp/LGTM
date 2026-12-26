@@ -111,12 +111,14 @@ struct SmartPublishSheet: View {
         SmartActionSheet(
             title: "Smart Publish", group: group, items: items,
             footer: unpublished.isEmpty ? "Claude edits each PR's description to link the others."
-                : "Publishes \(unpublished.count) of \(items.count), then Claude edits each PR's description to link the others.",
-            startTitle: unpublished.isEmpty ? "Link" : "Publish", acting: unpublished, canStart: items.count > 1
+                : "Claude removes internal references, the Mac publishes \(unpublished.count) of \(items.count), then Claude edits each PR's description to link the others.",
+            startTitle: unpublished.isEmpty ? "Link" : "Publish", acting: unpublished, canStart: items.count > 1,
+            offersAsIs: !unpublished.isEmpty && model.publishFailed(on: "", group: id)
         ) { item in
             item.can.publish ? nil : "Published"
-        } start: { branches, instructions in
-            .smartPublish(.init(group: id, members: items.map(\.target), publishing: branches, instructions: instructions))
+        } start: { branches, instructions, asIs in
+            .smartPublish(.init(
+                group: id, members: items.map(\.target), publishing: branches, instructions: instructions, asIs: asIs))
         }
     }
 }
@@ -135,7 +137,7 @@ struct SmartDeploySheet: View {
             canStart: ready.count > 1
         ) { item in
             ready.contains(item) ? nil : item.can.publish ? "Not published" : item.status ?? "Not ready"
-        } start: { branches, instructions in
+        } start: { branches, instructions, _ in
             .smartDeploy(.init(group: id, deploying: branches, instructions: instructions))
         }
     }
@@ -162,10 +164,13 @@ private struct SmartActionSheet: View {
     /// The reviews whose branches the Mac checks haven't moved.
     let acting: [RemoteIndex.Item]
     let canStart: Bool
+    /// The last try failed, so Claude's cleanup can be skipped.
+    var offersAsIs = false
     /// Why a review is treated apart from the others.
     let note: (RemoteIndex.Item) -> String?
-    let start: (_ branches: [RemoteAction.SmartPublish.Branch], _ instructions: String) -> RemoteAction.Kind
+    let start: (_ branches: [RemoteAction.SmartPublish.Branch], _ instructions: String, _ asIs: Bool) -> RemoteAction.Kind
     @State private var instructions = ""
+    @State private var asIs = false
 
     var body: some View {
         let unread = acting.contains { $0.headSha == nil }
@@ -186,6 +191,11 @@ private struct SmartActionSheet: View {
                     Text(unread ? "The Mac hasn't read every branch yet. Try again in a moment." : footer)
                 }
                 Section { TextField("Instructions for Claude (optional)", text: $instructions, axis: .vertical).lineLimit(3...) }
+                if offersAsIs {
+                    Section { Toggle("Publish As Is", isOn: $asIs) } footer: {
+                        Text("Skips removing internal references, which can stop a publish when Claude fails.")
+                    }
+                }
             }
             .navigationTitle(title)
             .navigationBarTitleDisplayMode(.inline)
@@ -194,7 +204,7 @@ private struct SmartActionSheet: View {
                 ToolbarItem(placement: .confirmationAction) {
                     Button(startTitle) {
                         let branches = acting.map { RemoteAction.SmartPublish.Branch(target: $0.target, headSha: $0.headSha) }
-                        model.queue(start(branches, instructions), on: "", title: group?.group.name ?? "")
+                        model.queue(start(branches, instructions, asIs), on: "", title: group?.group.name ?? "")
                         dismiss()
                     }
                     .disabled(!canStart || unread)

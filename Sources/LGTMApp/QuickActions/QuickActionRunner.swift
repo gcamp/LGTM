@@ -224,17 +224,23 @@ final class QuickActionRunner {
         return run
     }
 
-    /// Publishes the trials and drafts among `targets`, then starts a session that links every target's PR to the others;
-    /// returns what went wrong. `goal` is their group's name.
-    func smartPublish(_ targets: [ReviewTarget], goal: String? = nil, instructions: String, hub: ReviewHub) async -> [String] {
+    /// Publishes the trials and drafts among `targets`, then starts a session that links every target's PR to the others.
+    /// `asIs` skips Claude's cleanup of what they say, which publishes nothing when it fails. `goal` is their group's name.
+    func smartPublish(
+        _ targets: [ReviewTarget], goal: String? = nil, instructions: String, asIs: Bool = false, hub: ReviewHub
+    ) async -> SmartActionResult {
         let unpublished = targets.filter(hub.store.isPublishable)
         let open = targets.filter { !unpublished.contains($0) }.compactMap(hub.store.listedPR)
-        let outcome = await hub.publish(unpublished)
+        let outcome = await hub.publish(unpublished, asIs: asIs)
+        guard outcome.uncleaned.isEmpty else {
+            let lead = outcome.published.isEmpty ? "Claude couldn't clean this up, so nothing was published." : "Claude couldn't clean up everything."
+            return SmartActionResult(problems: [lead] + outcome.problems, canRunAsIs: true)
+        }
         let prs = outcome.published + open
         var problems = outcome.problems
         guard prs.count > 1 else {
             problems.append("Claude didn't start: fewer than two PRs are published, so there is nothing to link.")
-            return problems
+            return SmartActionResult(problems: problems)
         }
         do {
             // Claude edits the PRs through `gh` and leaves the checkout alone, so any repo's clone does.
@@ -245,7 +251,7 @@ final class QuickActionRunner {
         } catch {
             problems.append("Claude didn't start: \(error.userMessage)")
         }
-        return problems
+        return SmartActionResult(problems: problems)
     }
 
     /// The PRs among `targets` that can go out now: approved, checks passed, no conflicts, and no run on them already.
@@ -378,6 +384,13 @@ final class QuickActionRunner {
     private func save() {
         QuickActionRuns.save(runs, in: db)
     }
+}
+
+/// What came of a smart action.
+struct SmartActionResult {
+    var problems: [String] = []
+    /// Only Claude's cleanup stopped it.
+    var canRunAsIs = false
 }
 
 extension AppStore {

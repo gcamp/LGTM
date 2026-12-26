@@ -1,12 +1,14 @@
 import AppKit
 import Foundation
 
-/// `review:<target>`, `snapshot:<target>`, `send:<cwd>:<text>` and `deliver:<session id>:<cwd>:<text>`.
+/// `review:<target>`, `cleanup:<target>`, `snapshot:<target>`, `send:<cwd>:<text>` and `deliver:<session id>:<cwd>:<text>`.
 @MainActor
 enum ReviewDebug {
     static func run(_ command: String, app: DebugApp) async -> Bool {
         if let target = DebugCommands.target(in: command, after: "review:") {
             await printReview(for: target)
+        } else if let target = DebugCommands.target(in: command, after: "cleanup:") {
+            await printCleanup(of: target)
         } else if let target = DebugCommands.target(in: command, after: "snapshot:") {
             do {
                 try await snapshot(target, app: app)
@@ -40,6 +42,20 @@ enum ReviewDebug {
                 threads: draft.comments, access: ClaudeAccess.chosen(for: target) ?? .edit))
         } catch {
             print("error: \(error)")
+        }
+    }
+
+    private static func printCleanup(of target: ReviewTarget) async {
+        do {
+            let context = try await ReviewContext.resolve(target)
+            let cleanup = try await PublishCleanup.run(context, names: await NamedBranch.load())
+            print("known names:\n\(cleanup.material.names.map { $0.line(from: cleanup.material.repo) }.joined(separator: "\n"))")
+            print("title: \(cleanup.title == context.title ? "unchanged" : cleanup.title)")
+            print("body: \(cleanup.body == context.body ? "unchanged" : "\n" + cleanup.body)")
+            print("commit mentions: \(cleanup.answer.commitMentions)\ncode mentions: \(cleanup.answer.codeMentions)")
+            print("squash message:\n\(cleanup.squashMessage ?? "-")")
+        } catch {
+            print("error: \(error.userMessage)")
         }
     }
 

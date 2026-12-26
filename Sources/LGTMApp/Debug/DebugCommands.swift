@@ -4,6 +4,7 @@ import Foundation
 /// render offscreen to /tmp/lgtm-snapshot-*.png; nothing writes to GitHub except `live-actions`. <target> is trial:<id> or pr:<owner/name>#<n>.
 ///
 /// - `review:<target>`: the diffs and the formatted review
+/// - `cleanup:<target>`: what publishing would make Claude change in its text and commits, changing nothing
 /// - `snapshot:<target>`: the main window on it (a PR's Conversation, then Changes; a comment typed on a trial)
 /// - `snapshot:inspector:<target>`: the review's inspectors alone, Conversation and Changes
 /// - `snapshot:project[:<id>]`: a project page, its notes whole, its waiting tails and the filter popover

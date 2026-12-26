@@ -115,7 +115,12 @@ struct RemoteActionExecutorTests {
     }
 
     @Test func aTrialPublishesOnlyAtTheHeadThePhoneSaw() async throws {
-        let trial = RemoteAction(review: "repo-branch", target: .trial("repo-branch"), headSha: "abc1234def", kind: .publish)
+        try await publishesOnlyAtTheHeadThePhoneSaw(.publish)
+        try await publishesOnlyAtTheHeadThePhoneSaw(.publishAsIs)
+    }
+
+    private func publishesOnlyAtTheHeadThePhoneSaw(_ kind: RemoteAction.Kind) async throws {
+        let trial = RemoteAction(review: "repo-branch", target: .trial("repo-branch"), headSha: "abc1234def", kind: kind)
         let moved = RecordingPerformer(head: "fff0000aaa")
         let refused = await RemoteActionExecutor(log: RemoteActionLog(db: try TestDatabase.make()), performer: moved).run(trial)
         #expect(refused.result.outcome == .refused)
@@ -125,6 +130,23 @@ struct RemoteActionExecutorTests {
         let ran = await RemoteActionExecutor(log: RemoteActionLog(db: try TestDatabase.make()), performer: same).run(trial)
         #expect(ran.result.outcome == .done)
         #expect(same.performed == [trial.id])
+    }
+
+    @Test func anOlderPhonesSmartPublishStillCleansUp() throws {
+        let group = UUID()
+        let request = RemoteAction.SmartPublish(group: group, members: [], publishing: [], instructions: "", asIs: true)
+        var json = try #require(JSONSerialization.jsonObject(with: JSONEncoder().encode(request)) as? [String: Any])
+        json["asIs"] = nil
+        let old = try JSONDecoder().decode(RemoteAction.SmartPublish.self, from: JSONSerialization.data(withJSONObject: json))
+        #expect(old.asIs == nil && old.group == group)
+    }
+
+    @Test func onlyAPublishOfTheSameThingOffersPublishAsIs() {
+        let group = UUID()
+        let smart = Self.action(.smartPublish(.init(group: group, members: [], publishing: [], instructions: "")))
+        #expect(smart.publishes(group: group) && !smart.publishes(group: UUID()) && !smart.publishes())
+        #expect(Self.action(.publish).publishes() && Self.action(.publishAsIs).publishes())
+        #expect(!Self.action(.publish).publishes(group: group) && !Self.action(.markRead).publishes())
     }
 
     @Test func aTrialCanNeitherMergeNorDeploy() async throws {

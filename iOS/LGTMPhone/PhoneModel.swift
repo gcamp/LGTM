@@ -34,6 +34,12 @@ final class PhoneModel {
         actions.filter { $0.action.review == key }
     }
 
+    /// Whether the last try at publishing the review, or `group`, failed, so Publish As Is is offered.
+    func publishFailed(on key: String, group: ReviewGroup.ID? = nil) -> Bool {
+        let tries = actions(for: key).filter { $0.action.publishes(group: group) }
+        return tries.max { $0.action.createdAt < $1.action.createdAt }?.state == .failed
+    }
+
     var waitingCount: Int { actions.count { !$0.state.isFinished } }
 
     // MARK: - Pairing

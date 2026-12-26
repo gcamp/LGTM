@@ -51,12 +51,17 @@ public struct RemoteAction: Codable, Hashable, Sendable, Identifiable {
         public var members: [RemoteTarget]
         public var publishing: [Branch]
         public var instructions: String
+        /// Skips Claude's cleanup of what they say, once it failed; nil from a phone that doesn't know it.
+        public var asIs: Bool?
 
-        public init(group: ReviewGroup.ID, members: [RemoteTarget], publishing: [Branch], instructions: String) {
+        public init(
+            group: ReviewGroup.ID, members: [RemoteTarget], publishing: [Branch], instructions: String, asIs: Bool? = nil
+        ) {
             self.group = group
             self.members = members
             self.publishing = publishing
             self.instructions = instructions
+            self.asIs = asIs
         }
     }
 
@@ -99,8 +104,11 @@ public struct RemoteAction: Codable, Hashable, Sendable, Identifiable {
         case quickAction(String)
         /// The phone opened the review: marks it read as opening it on the Mac does.
         case markRead
-        /// Pushes a trial and opens its PR, or marks a draft ready, only if the head is still the one the phone saw.
+        /// Pushes a trial and opens its PR, or marks a draft ready, only if the head is still the one the phone saw. Claude
+        /// cleans up what it says first; if it can't, nothing goes out.
         case publish
+        /// The same without Claude's cleanup.
+        case publishAsIs
         /// Asks, re-asks or stops asking someone for a review; a trial or draft holds the pick until it is published.
         case reviewer(ReviewerChange)
     }
@@ -168,6 +176,7 @@ public struct RemoteAction: Codable, Hashable, Sendable, Identifiable {
         case .quickAction(let action): Self.quickActionTitles[action] ?? action
         case .markRead: "Mark as read"
         case .publish: "Publish"
+        case .publishAsIs: "Publish As Is"
         case .reviewer(.add(let actor)): "Add \(actor.login) as Reviewer"
         case .reviewer(.remove(let login)): "Remove \(login) as Reviewer"
         case .reviewer(.rerequest(let login)): "Re-request Review from \(login)"
@@ -179,6 +188,15 @@ public struct RemoteAction: Codable, Hashable, Sendable, Identifiable {
         "fixCI": "Fix CI", "addressReviews": "Address Review Comments", "updateBase": "Update with Base Branch",
         "rebase": "Rebase and Fix Conflicts", "deploy": "Deploy",
     ]
+
+    /// Whether it publishes a review, or `group`'s: once one failed, the phone offers to publish as is.
+    public func publishes(group: ReviewGroup.ID? = nil) -> Bool {
+        switch kind {
+        case .publish, .publishAsIs: group == nil
+        case .smartPublish(let request): request.group == group
+        default: false
+        }
+    }
 
     /// Bookkeeping the phone sends on its own, kept out of its action list and the Mac's "actions ran" ping.
     public var isReadMark: Bool {

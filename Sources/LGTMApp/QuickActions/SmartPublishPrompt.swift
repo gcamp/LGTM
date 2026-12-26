@@ -37,6 +37,9 @@ struct SmartPublishPrompt: Hashable, Sendable {
         short section linking every other PR as `owner/repo#n`, one line each on how it relates, with the merge order \
         when there is one. If the body already has such a section, replace it instead of adding a second.
 
+        Reviewers see only GitHub: don't mention LGTM, trials, this session, unpublished branches or a private project, \
+        \(goal == nil ? "" : "don't quote the group's name, ")and don't link anything that isn't on GitHub.
+
         Change only the descriptions: not titles, code, branches, reviewers or labels, and post no comments, unless the \
         user's instructions ask for it. Leave this checkout as it is. End with one line per PR saying what you added.
         """

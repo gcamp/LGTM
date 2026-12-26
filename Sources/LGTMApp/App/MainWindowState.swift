@@ -1,6 +1,22 @@
 import AppKit
 import SwiftUI
 
+/// What a publish left to say: why something stayed unpublished, or what to look at in what went out.
+struct PublishNotice {
+    var title: String
+    var message: String
+    /// What can still go out without Claude's cleanup.
+    var uncleaned: [ReviewTarget] = []
+
+    init?(_ outcome: ReviewHub.PublishOutcome) {
+        guard !outcome.problems.isEmpty else { return nil }
+        let stopped = outcome.published.isEmpty
+        title = stopped ? (outcome.uncleaned.isEmpty ? "Not Published" : "Claude Couldn't Clean It Up") : "Published"
+        message = ((stopped && !outcome.uncleaned.isEmpty ? ["Nothing was published."] : []) + outcome.problems).joined(separator: "\n\n")
+        uncleaned = outcome.uncleaned
+    }
+}
+
 enum ReviewSheet: String, Identifiable {
     case send, approve, discard, log, runLog
     var id: String { rawValue }
@@ -21,23 +37,22 @@ final class MainWindowState {
     var sheet: ReviewSheet?
     /// Set by the Publish menu command; the review publishes at once, with no confirmation.
     var publishRequested = false
-    /// Why a publish only partly worked, e.g. reviewers not requested.
-    var publishWarning: String?
+    var publishNotice: PublishNotice?
     /// Conversation or Changes, per review, as the user last picked it this session.
     var chosenPanes: [ReviewTarget: ReviewPane] = [:]
 
     /// While a sheet or dialog is up, menu shortcuts must not reach the review behind it.
-    var isPresenting: Bool { sheet != nil || publishWarning != nil }
+    var isPresenting: Bool { sheet != nil || publishNotice != nil }
 
     func pane(for model: ReviewModel) -> ReviewPane {
         ReviewPane.resolve(for: model.target, hasConversation: model.pullRequestRef != nil, chosen: chosenPanes[model.target])
     }
 
-    /// Publishes several reviews one after another; what failed or only partly worked shows once all are done.
-    func publish(_ targets: [ReviewTarget], hub: ReviewHub, poller: PRPoller) {
+    /// Publishes the reviews one after another; what failed or only partly worked shows once all are done.
+    func publish(_ targets: [ReviewTarget], asIs: Bool = false, hub: ReviewHub, poller: PRPoller) {
         Task {
-            let problems = await hub.publish(targets).problems
-            if !problems.isEmpty { publishWarning = problems.joined(separator: "\n\n") }
+            let outcome = await hub.publish(targets, asIs: asIs)
+            if let notice = PublishNotice(outcome) { publishNotice = notice }
             await poller.refresh()
         }
     }

@@ -107,7 +107,9 @@ final class AppActionPerformer: RemoteActionPerforming {
         case .markRead:
             return try markRead(target)
         case .publish:
-            return try await publish(target)
+            return try await publish(target, asIs: false)
+        case .publishAsIs:
+            return try await publish(target, asIs: true)
         case .reviewer(let change):
             return try await changeReviewer(change, of: target)
         case .markDone, .createProject, .dismissSuggestion, .group, .smartPublish, .smartDeploy:
@@ -334,11 +336,15 @@ final class AppActionPerformer: RemoteActionPerforming {
     }
 
     /// What the window's Publish button does: pushes a trial and opens its PR, or marks a draft ready.
-    private func publish(_ target: ReviewTarget) async throws -> String {
+    private func publish(_ target: ReviewTarget, asIs: Bool) async throws -> String {
         guard store.isPublishable(target) else { throw Stop.refused("It's no longer a trial or draft.") }
         let model = hub.model(for: target)
         guard !model.isPublishing, !hub.publishing.contains(target) else { throw Stop.refused("It's already publishing.") }
-        guard let (url, warning) = await model.publish(), let context = model.context else {
+        guard let (url, warning) = await model.publish(asIs: asIs), let context = model.context else {
+            if let failure = model.cleanupFailure {
+                model.cleanupFailure = nil
+                throw Stop.failed("Claude couldn't clean it up, so nothing was published: \(failure)")
+            }
             throw Stop.failed(takeError(of: model) ?? "It wasn't published.")
         }
         _ = hub.published(target, context: context, at: url)
@@ -381,7 +387,8 @@ final class AppActionPerformer: RemoteActionPerforming {
         }
         guard hub.publishing.isDisjoint(with: targets), !targets.contains(where: { hub.loadedModel(for: $0)?.isPublishing == true })
         else { throw Stop.refused("It's already publishing.") }
-        let problems = await quickActions.smartPublish(targets, goal: group.name, instructions: request.instructions, hub: hub)
+        let problems = await quickActions.smartPublish(
+            targets, goal: group.name, instructions: request.instructions, asIs: request.asIs == true, hub: hub).problems
         await poller.refresh()
         if !problems.isEmpty { throw Stop.failed(problems.joined(separator: "\n")) }
         return request.publishing.isEmpty ? "Claude is linking the PRs." : "Published. Claude is linking the PRs."

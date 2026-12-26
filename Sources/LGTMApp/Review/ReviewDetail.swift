@@ -65,7 +65,7 @@ struct ReviewDetail: View {
             .onChange(of: window.publishRequested) { _, requested in
                 guard requested else { return }
                 window.publishRequested = false
-                if model.canPublish && !model.isBusy { Task { await publish() } }
+                if model.canPublish && !model.isBusy { publish() }
             }
             .alert(AppName.display, isPresented: errorBinding) {
                 Button("OK") { model.errorMessage = nil }
@@ -95,7 +95,7 @@ struct ReviewDetail: View {
             ReviewActionBar(model: model)
             GlassEffectContainer(spacing: 6) {
                 VStack(spacing: 6) {
-                    if model.isPublishing { PublishingBanner(opensPR: model.context?.trial != nil) }
+                    if model.isPublishing { PublishingBanner(label: publishingLabel) }
                     if let phase = model.deliveryPhase {
                         DeliveryBanner(model: model, phase: phase) { window.sheet = .log }
                     } else if model.hasDeliveryReplies, let warning = health?.report?.warning {
@@ -226,7 +226,7 @@ struct ReviewDetail: View {
                 if model.isPublishing {
                     ProgressView().controlSize(.small).help(publishingLabel)
                 } else {
-                    Button("Publish", systemImage: "checkmark.seal") { Task { await publish() } }
+                    Button("Publish", systemImage: "checkmark.seal") { publish() }
                         .help("\(publishExplanation) (⇧⌘P)")
                         .disabled(!model.canPublish || model.isBusy)
                 }
@@ -293,29 +293,24 @@ struct ReviewDetail: View {
     }
 
     private var publishingLabel: String {
-        PublishingBanner.label(opensPR: model.context?.trial != nil)
+        if model.isCleaningUp { return "Claude is removing internal references…" }
+        return model.context?.trial != nil ? "Pushing and opening the PR…" : "Marking the PR ready for review…"
     }
 
     private var publishExplanation: String {
         guard let context = model.context else { return "" }
+        let cleanup = "Claude removes internal references, then LGTM"
         if let trial = context.trial {
-            return trial.draftPRNumber.map { "Pushes \(context.branch) and marks draft #\($0) ready." }
-                ?? "Pushes \(context.branch) to origin and opens a PR against \(context.baseBranch)."
+            return trial.draftPRNumber.map { "\(cleanup) pushes \(context.branch) and marks draft #\($0) ready." }
+                ?? "\(cleanup) pushes \(context.branch) to origin and opens a PR against \(context.baseBranch)."
         }
-        return "Runs gh pr ready on #\(context.pullRequest?.number ?? 0)."
+        return "\(cleanup) runs gh pr ready on #\(context.pullRequest?.number ?? 0)."
     }
 
     /// Opens the published PR in place of the trial or draft, listed at once though search lags.
-    private func publish() async {
-        let target = model.target
-        guard let (url, warning) = await model.publish(), let context = model.context else { return }
-        if let pr = hub.published(target, context: context, at: url) {
-            hub.selection = pr.target
-        } else {
-            openURL(url)
-        }
-        window.publishWarning = warning
-        await poller.refresh()
+    private func publish() {
+        guard !hub.publishing.contains(model.target) else { return }
+        window.publish([model.target], hub: hub, poller: poller)
     }
 
     private func discard(_ options: Publishing.DiscardOptions) {
@@ -326,18 +321,14 @@ struct ReviewDetail: View {
     }
 }
 
-/// Shown while a publish pushes and opens or readies the PR, which takes seconds.
+/// Shown while a publish cleans up, pushes and opens or readies the PR, which takes seconds.
 private struct PublishingBanner: View {
-    let opensPR: Bool
-
-    static func label(opensPR: Bool) -> String {
-        opensPR ? "Pushing and opening the PR…" : "Marking the PR ready for review…"
-    }
+    let label: String
 
     var body: some View {
         HStack(spacing: 8) {
             ProgressView().controlSize(.small).frame(width: 22)
-            Text(Self.label(opensPR: opensPR))
+            Text(label)
             Spacer()
         }
         .bannerStrip(.accentColor)

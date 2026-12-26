@@ -52,7 +52,7 @@ final class RemoteActionExecutor {
         case .smartDeploy(let request): return await moved(request.deploying, verb: "deployed")
         case .merge: verb = "merged"
         case .quickAction(let raw) where raw == QuickAction.deploy.rawValue: verb = "deployed"
-        case .publish: verb = "published"
+        case .publish, .publishAsIs: verb = "published"
         default: return nil
         }
         guard let target = action.target else { return "It doesn't name a review, so it wasn't \(verb)." }

@@ -91,6 +91,27 @@ enum Publishing {
         try? state.save(repo: ref.repo, number: ref.number)
     }
 
+    /// Puts Claude's cleanup in place of what the review says, squashing a branch whose commit messages can't go out.
+    /// Returns what it couldn't clean. Refuses when the trial changed since Claude read it.
+    static func apply(_ cleanup: PublishCleanup, to trial: LocalTrial) async throws -> [String] {
+        let read = cleanup.material
+        guard var now = TrialStore.record(trial.id), now.title == read.title, now.body == read.body, let tip = read.tip,
+              try await BranchSquash.tip(of: now.branch, in: now.repoPath) == tip
+        else { throw PublishCleanupError.changed }
+        var warnings: [String] = []
+        if let message = cleanup.squashMessage {
+            let isBase = TrialStore.loadRecords().contains { $0.repoPath == now.repoPath && baseBranch($0.baseRef) == now.branch }
+            let squashed = isBase ? nil : try await BranchSquash.squash(
+                now.branch, from: tip, onto: now.baseRef, message: message, in: now.repoPath)
+            if squashed == nil { warnings += [cleanup.commitWarning].compactMap(\.self) }
+            if let squashed, now.reviewedHead == tip { now.reviewedHead = squashed }
+        }
+        now.title = cleanup.title
+        now.body = cleanup.body
+        try TrialStore.save(now)
+        return warnings
+    }
+
     /// GitHub refuses a PR into a branch it doesn't have, such as an unpublished trial's. Pushing it shows nothing the
     /// stacked branch doesn't. One that had a PR was deleted once merged, so it stays gone and GitHub's refusal shows.
     static func pushMissingBase(_ base: String, in directory: String, hadPullRequest: @Sendable () async throws -> Bool) async throws {
