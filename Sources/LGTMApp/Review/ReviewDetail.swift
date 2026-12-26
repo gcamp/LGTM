@@ -262,8 +262,12 @@ struct ReviewDetail: View {
         }
         ToolbarItemGroup(placement: .primaryAction) {
             if T3Home.isInstalled {
-                Button(window.showsThread ? "Hide Thread" : "Show Thread", systemImage: "text.bubble") {
-                    window.toggleThread()
+                Button(action: window.toggleThread) {
+                    Label {
+                        Text(window.showsThread ? "Hide Thread" : "Show Thread")
+                    } icon: {
+                        Text("T3").font(.system(size: 15, weight: .semibold, design: .rounded)).fixedSize()
+                    }
                 }
                 .help("Show or hide the T3 thread working on this review (⌃⌘T)")
             }
