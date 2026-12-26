@@ -5,6 +5,18 @@ enum SidebarSectionKey: String, CaseIterable {
     case inbox, suggestions, projects, prs
 }
 
+extension SidebarGrouping {
+    /// The section `selection`'s row is in.
+    func section(holding selection: SidebarSelection) -> SidebarSectionKey {
+        switch selection {
+        case .inbox: .inbox
+        case .project: .projects
+        case .group(let id): looseReviewGroups.contains { $0.id == id } ? .prs : .projects
+        case .review(let target): loose.contains { $0.target == target } ? .prs : .projects
+        }
+    }
+}
+
 /// The sidebar below the inbox as it is shown: filtered, split into tails, with each disclosure's state.
 /// The rows and Next/Previous Review both read it, so keyboard navigation walks exactly the visible rows.
 struct SidebarLayout: Equatable {

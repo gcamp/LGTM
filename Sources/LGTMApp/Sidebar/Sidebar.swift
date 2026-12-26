@@ -27,6 +27,9 @@ struct Sidebar: View {
     /// The selection as of the last run loop turn. Rows kept for being selected stay until it catches up, so the List
     /// never drops a row while it is still moving the selection off it: that left the dropped row drawn over its neighbor.
     @State private var keptSelection: Set<SidebarSelection> = []
+    /// The collapsed sections as of the last run loop turn, whose rows the List doesn't have to select yet: a row it got
+    /// back already selected was drawn twice, and one copy stayed.
+    @State private var settledCollapsed: Set<SidebarSectionKey> = []
 
     var body: some View {
         let query = hub.sidebarQuery
@@ -47,7 +50,8 @@ struct Sidebar: View {
         let unreadInbox = showsInbox ? searchedInbox.count { $0.unread || replies.contains($0.id) } : 0
         let keepVisible = Set(kept.compactMap(Self.inboxId)).union(replies)
         let inboxList = filter.inbox(searchedInbox, selected: keepVisible)
-        List(selection: $selection) {
+        let hidden = search.isActive ? [] : collapsedSections
+        List(selection: listedSelection(in: full)) {
             // Headers are plain rows: a Section header gets macOS's own hover chevron beside ours.
             if showsInbox && !inboxList.isEmpty {
                 SidebarSectionHeader(
@@ -144,6 +148,7 @@ struct Sidebar: View {
         .onChange(of: layout.reviewOrder(selection: kept), initial: true) { _, order in hub.sidebarOrder = order }
         .sheet(item: snoozePromptBinding) { prompt in SnoozeSheet(prompt: prompt) }
         .task(id: selection) { keptSelection = selection }
+        .task(id: hidden) { settledCollapsed = hidden }
         .onChange(of: selection) { old, new in
             for case .review(let target) in old.union(new) { store.markSnoozeSeen(target) }
         }
@@ -210,6 +215,16 @@ struct Sidebar: View {
     /// The rows shown for being selected, themselves or with their group: the selection, and for one more turn what it
     /// just left.
     private var kept: Set<SidebarSelection> { store.sidebar.withGroupMembers(keptSelection.union(selection)) }
+
+    /// The selection without the rows of sections that are collapsed, or were until this turn.
+    private func listedSelection(in sidebar: SidebarGrouping) -> Binding<Set<SidebarSelection>> {
+        Binding(
+            get: {
+                guard !settledCollapsed.isEmpty else { return selection }
+                return selection.filter { !settledCollapsed.contains(sidebar.section(holding: $0)) }
+            },
+            set: { selection = $0 })
+    }
 
     // MARK: - Context menus
 

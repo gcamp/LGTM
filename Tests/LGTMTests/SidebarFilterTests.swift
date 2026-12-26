@@ -264,6 +264,16 @@ struct SidebarFilterTests {
         #expect(rows(.snoozed, expanded: ["a"]) == [review(ready), .waitingToggle, review(snoozed), review(other)])
     }
 
+    /// What a collapsed section keeps from the List's selection until its rows are back.
+    @Test func findsTheSectionOfASelection() {
+        let inProject = ProjectItem.pullRequest(pr(.draft, number: 1)), alone = ProjectItem.pullRequest(pr(.draft, number: 2))
+        let shipped = ReviewGroup(name: "G", members: ["o/r#2"])
+        let sidebar = SidebarGrouping(groups: [group("a", [inProject])], loose: [alone], looseReviewGroups: [shipped])
+        #expect(sidebar.section(holding: .review(inProject.target)) == .projects && sidebar.section(holding: .project("a")) == .projects)
+        #expect(sidebar.section(holding: .review(alone.target)) == .prs && sidebar.section(holding: .group(shipped.id)) == .prs)
+        #expect(sidebar.section(holding: .inbox("1")) == .inbox)
+    }
+
     private func order(
         _ sidebar: SidebarGrouping, _ statuses: [ReviewTarget: Set<SidebarStatus>], filter: SidebarFilter = SidebarFilter(),
         selection: Set<SidebarSelection> = [], expanded: Set<String> = []
