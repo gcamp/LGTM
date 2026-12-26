@@ -9,6 +9,7 @@ struct MainWindow: View {
     @Environment(InboxPoller.self) private var inbox
     @Environment(\.controlActiveState) private var controlActiveState
     @Environment(\.colorScheme) private var colorScheme
+    @AppStorage(Preferences.agentAppKey) private var agentApp = AgentApp.claude
     @State private var window: MainWindowState
     @State private var shown: ShownPane?
     @State private var detailWidth: CGFloat = .infinity
@@ -32,7 +33,7 @@ struct MainWindow: View {
         }
         .toolbarBackgroundVisibility(.hidden, for: .windowToolbar)
         .navigationTitle(AppName.display)
-        .frame(minWidth: window.minWidth, minHeight: 560)
+        .frame(minWidth: window.minWidth(hasThreadPanel: agentApp.hasThreadPanel), minHeight: 560)
         .focusedSceneValue(\.mainWindow, window)
         .onAppear {
             window.page.onEvent = { [window, hub] event in window.handle(event, hub: hub) }
@@ -91,7 +92,7 @@ struct MainWindow: View {
     private var detailAndThread: some View {
         HStack(spacing: 0) {
             detail.frame(maxWidth: .infinity, maxHeight: .infinity)
-            if window.showsThread, T3Home.isInstalled, let model = pane.review {
+            if window.showsThread, agentApp.hasThreadPanel, let model = pane.review {
                 ThreadColumn(model: model, window: window, available: detailWidth)
             }
         }

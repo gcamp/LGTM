@@ -57,11 +57,17 @@ struct ThreadPanelTests {
         state.showThread("action", of: review)
         state.toggleThread()
         #expect(!state.showsThread && state.showsInspector && state.pickedThreadId(of: review) == nil)
-        #expect(state.minWidth == 1000)
+        #expect(state.minWidth(hasThreadPanel: true) == 1000)
         state.toggleThread()
-        #expect(state.minWidth == 1360)
+        #expect(state.minWidth(hasThreadPanel: true) == 1360)
         state.showsInspector = false
-        #expect(state.minWidth == 1070)
+        #expect(state.minWidth(hasThreadPanel: true) == 1070)
+        #expect(state.minWidth(hasThreadPanel: false) == 1000)
+    }
+
+    @Test func claudeWorkHasNoThreadPanel() {
+        #expect(!AgentApp.claude.hasThreadPanel)
+        #expect(AgentApp.t3.hasThreadPanel == T3Home.isInstalled)
     }
 }
 

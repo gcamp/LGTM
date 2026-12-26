@@ -15,6 +15,7 @@ struct LGTMCommands: Commands {
     @FocusedValue(\.mainWindow) private var focusedWindow
     @AppStorage(SidebarFilter.storageKey) private var filter = SidebarFilter()
     @AppStorage(Preferences.hidesWhitespaceKey) private var hidesWhitespace = Preferences.defaultHidesWhitespace
+    @AppStorage(Preferences.agentAppKey) private var agentApp = AgentApp.claude
     @Environment(\.openWindow) private var openWindow
 
     /// The main window's state while it has the keyboard; a debug run stands one in, as it never comes to the front.
@@ -69,9 +70,11 @@ struct LGTMCommands: Commands {
             Button(window?.showsInspector == false ? "Show Files" : "Hide Files") { window?.showsInspector.toggle() }
                 .keyboardShortcut("0", modifiers: [.command, .option])
                 .disabled(window == nil)
-            Button(window?.showsThread == true ? "Hide Thread" : "Show Thread") { window?.toggleThread() }
-                .keyboardShortcut("t", modifiers: [.command, .control])
-                .disabled(window == nil || model == nil || !T3Home.isInstalled)
+            if agentApp.hasThreadPanel {
+                Button(window?.showsThread == true ? "Hide Thread" : "Show Thread") { window?.toggleThread() }
+                    .keyboardShortcut("t", modifiers: [.command, .control])
+                    .disabled(window == nil || model == nil)
+            }
             Divider()
             Button("Refresh Pull Requests") {
                 Task { await Refresh.all(poller: poller, inbox: inbox, hub: hub) }

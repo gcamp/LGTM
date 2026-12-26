@@ -23,7 +23,7 @@ enum ClaudeHealthDebug {
                 ClaudeCodeSettingsSection(health: ClaudeHealthMonitor(report: broken))
             }
             .formStyle(.grouped)
-            DeliveryBanner(model: model, phase: .live(name: "debug-session"), showThread: {}, showLog: {})
+            DeliveryBanner(model: model, phase: .live(name: "debug-session"), showThread: nil, showLog: {})
                 .environment(ClaudeHealthMonitor(report: broken))
         }
         let window = DebugSnapshot.window(view, size: NSSize(width: 560, height: 640))

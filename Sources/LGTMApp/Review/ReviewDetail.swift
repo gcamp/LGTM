@@ -12,6 +12,7 @@ struct ReviewDetail: View {
     @Environment(\.controlActiveState) private var controlActiveState
     @Environment(\.openURL) private var openURL
     @AppStorage(Preferences.hidesWhitespaceKey) private var hidesWhitespace = Preferences.defaultHidesWhitespace
+    @AppStorage(Preferences.agentAppKey) private var agentApp = AgentApp.claude
     let model: ReviewModel
     @Bindable var window: MainWindowState
     var inboxItem: InboxItem? = nil
@@ -98,7 +99,7 @@ struct ReviewDetail: View {
                     if model.isPublishing { PublishingBanner(label: publishingLabel) }
                     if let phase = model.deliveryPhase {
                         DeliveryBanner(
-                            model: model, phase: phase, showThread: { window.showThread(of: model.target) },
+                            model: model, phase: phase, showThread: agentApp.hasThreadPanel ? { window.showThread(of: model.target) } : nil,
                             showLog: { window.sheet = .log })
                     } else if model.hasDeliveryReplies, let warning = health?.report?.warning {
                         Label(warning, systemImage: "exclamationmark.triangle.fill")
@@ -111,7 +112,8 @@ struct ReviewDetail: View {
                         QuickActionLaunchBanner(target: model.target, launch: launch)
                     } else if let run = quickActions.latestRun(for: model.target) {
                         QuickActionBanner(
-                            run: run, showThread: { window.showThread(run.jobId, of: model.target) },
+                            run: run,
+                            showThread: agentApp.hasThreadPanel ? { window.showThread(run.jobId, of: model.target) } : nil,
                             showLog: { window.sheet = .runLog })
                     }
                     if pane == .conversation { ConversationErrorBanner(model: model.conversation) }
@@ -261,7 +263,7 @@ struct ReviewDetail: View {
             }
         }
         ToolbarItemGroup(placement: .primaryAction) {
-            if T3Home.isInstalled {
+            if agentApp.hasThreadPanel {
                 Button(action: window.toggleThread) {
                     Label {
                         Text(window.showsThread ? "Hide Thread" : "Show Thread")

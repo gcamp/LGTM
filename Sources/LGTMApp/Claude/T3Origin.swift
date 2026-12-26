@@ -6,8 +6,8 @@ struct T3Origin: Sendable {
     var session: ClaudeSessionLocation?
     var threadId: String?
 
-    /// What the published trial recorded while T3 still has it, else the session found from transcripts, else a thread
-    /// T3 linked to the PR.
+    /// What the published trial recorded while T3 still has it, else the session found from transcripts, else, when new
+    /// work goes to T3, a thread T3 linked to the PR.
     static func find(_ ref: PullRequestRef, branch: String, state: PullRequestState) async -> T3Origin {
         if let threadId = state.threadId, (try? T3SessionMap.has(threadId)) == true {
             return T3Origin(session: state.sessionId.flatMap(SessionLocator.location), threadId: threadId)
@@ -20,7 +20,7 @@ struct T3Origin: Sendable {
         if let session, let threadId = try? T3SessionMap.threadId(ofSession: session.sessionId) {
             return T3Origin(session: session, threadId: threadId)
         }
-        return T3Origin(session: session, threadId: linkedThread(of: ref))
+        return T3Origin(session: session, threadId: AgentApp.preferred == .t3 ? linkedThread(of: ref) : nil)
     }
 
     /// The first thread T3 linked to the PR, apart from LGTM's runs that only ship it.

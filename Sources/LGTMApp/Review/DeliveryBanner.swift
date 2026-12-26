@@ -7,7 +7,8 @@ struct DeliveryBanner: View {
 
     let model: ReviewModel
     let phase: DeliveryPhase
-    let showThread: () -> Void
+    /// Nil without a thread panel; the session then opens in its own app.
+    let showThread: (() -> Void)?
     let showLog: () -> Void
     @Environment(ClaudeHealthMonitor.self) private var health: ClaudeHealthMonitor?
 
@@ -86,7 +87,7 @@ struct DeliveryBanner: View {
                 Button("Try Again") { Task { await model.retryFailedDelivery() } }
                 Button("Mark as Sent") { model.markFailedReviewSent() }
             } else if !phase.isSending {
-                if model.deliveryApp == .t3 {
+                if model.deliveryApp == .t3, let showThread {
                     Button("Show Thread", action: showThread)
                         .help("Show the T3 thread beside the review")
                 } else if model.canShowInAgentApp {

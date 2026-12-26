@@ -28,11 +28,14 @@ enum AgentApp: String, Codable, CaseIterable, Hashable, Sendable {
         }
     }
 
+    /// The thread panel comes with T3; while new work goes to Claude, a session opens in its own app instead.
+    var hasThreadPanel: Bool { self == .t3 && T3Home.isInstalled }
+
     /// What to do about a session waiting for input; `jobId` is a `claude --bg` job's short id.
     func answerHint(jobId: String) -> String {
         switch self {
         case .claude: "Run `claude attach \(jobId)` in a terminal to answer."
-        case .t3: "Open the thread to answer."
+        case .t3: "Answer in its T3 thread."
         }
     }
 

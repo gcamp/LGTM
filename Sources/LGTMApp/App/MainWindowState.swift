@@ -81,8 +81,8 @@ final class MainWindowState {
     }
 
     /// Room for the review beside its sidebar and whichever panels are open.
-    var minWidth: CGFloat {
-        guard showsThread else { return 1000 }
+    func minWidth(hasThreadPanel: Bool) -> CGFloat {
+        guard showsThread, hasThreadPanel else { return 1000 }
         return 290 + ThreadColumn.reviewMinWidth + ThreadColumn.widths.lowerBound + (showsInspector ? 290 : 0)
     }
 
