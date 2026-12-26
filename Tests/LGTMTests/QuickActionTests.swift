@@ -75,15 +75,31 @@ struct QuickActionTests {
     @Test func reviewPromptSeparatesBotsFromHumans() {
         var feedback = ReviewFeedback()
         feedback.threads = [ReviewThread(
-            path: "a.cpp", line: 83, isOutdated: false,
+            id: "PRRT_1", path: "a.cpp", line: 83, isOutdated: false,
             comments: [FeedbackComment(author: "github-actions", isBot: true, body: "Nit:\ndrop it", url: "u1")])]
         feedback.reviews = [.init(state: "COMMENTED", comment: FeedbackComment(author: "juan", isBot: false, body: "Why?", url: "u2"))]
         let text = QuickActionPrompt(action: .addressReviews, subject: .pullRequest(pr), details: .feedback(feedback)).text()
         #expect(text.contains("you may reply to bot comments"))
         #expect(text.contains("Never post a reply, comment or review addressed to a human"))
         #expect(text.contains("draft reply for each human comment"))
-        #expect(text.contains("### a.cpp:83\n- @github-actions (bot) u1\n  > Nit:\n  > drop it"))
+        #expect(text.contains("### a.cpp:83 — bot thread `PRRT_1`\n- @github-actions (bot) u1\n  > Nit:\n  > drop it"))
         #expect(text.contains("## Reviews\n\n- @juan (human, COMMENTED) u2\n  > Why?"))
+    }
+
+    @Test func reviewPromptResolvesOnlyBotThreads() {
+        let bot = FeedbackComment(author: "review-bot", isBot: true, body: "Nit", url: "u1")
+        let mine = FeedbackComment(author: "me", isBot: false, isViewer: true, body: "Fixed", url: "u2")
+        let human = FeedbackComment(author: "juan", isBot: false, body: "Agreed", url: "u3")
+        var feedback = ReviewFeedback()
+        feedback.threads = [[bot, mine], [bot, human], [human, bot], [mine, bot]].enumerated().map { index, comments in
+            ReviewThread(id: "PRRT_\(index)", path: "a.cpp", line: index, isOutdated: false, comments: comments)
+        }
+        #expect(feedback.threads.map(\.isBotThread) == [true, false, false, false])
+        let text = QuickActionPrompt(action: .addressReviews, subject: .pullRequest(pr), details: .feedback(feedback)).text()
+        #expect(text.contains("resolveReviewThread(input: {threadId: $thread})"))
+        #expect(text.contains("-f thread=<thread id>`"))
+        #expect(text.contains("### a.cpp:0 — bot thread `PRRT_0`"))
+        #expect(!text.contains("PRRT_1") && !text.contains("PRRT_2") && !text.contains("PRRT_3"))
     }
 
     @Test func trialPromptNeverPushes() {
@@ -148,15 +164,17 @@ struct QuickActionTests {
         let json = """
             {"data":{"repository":{"pullRequest":{
               "reviewThreads":{"nodes":[
-                {"isResolved":false,"isOutdated":true,"path":"a.cpp","line":null,
-                 "comments":{"nodes":[{"author":{"login":"renovate[bot]"},"body":"x","url":"u"}]}},
-                {"isResolved":true,"isOutdated":false,"path":"b.cpp","line":3,"comments":{"nodes":[]}}]},
+                {"id":"PRRT_1","isResolved":false,"isOutdated":true,"path":"a.cpp","line":null,
+                 "comments":{"nodes":[{"author":{"login":"renovate[bot]"},"body":"x","url":"u"},{"author":{"login":"me","__typename":"User"},"viewerDidAuthor":true,"body":"y","url":"v"}]}},
+                {"id":"PRRT_2","isResolved":true,"isOutdated":false,"path":"b.cpp","line":3,"comments":{"nodes":[]}}]},
               "reviews":{"nodes":[{"author":{"login":"juan","__typename":"User"},"state":"APPROVED","body":" ","url":"r"}]},
               "comments":{"nodes":[{"author":null,"body":"hi","url":"c"}]}}}}}
             """
         let feedback = try QuickActionGathering.parseFeedback(Data(json.utf8))
         #expect(feedback.threads.map(\.path) == ["a.cpp"])
-        #expect(feedback.threads[0].comments[0].isBot)
+        #expect(feedback.threads[0].id == "PRRT_1")
+        #expect(feedback.threads[0].comments.map(\.isBot) == [true, false])
+        #expect(feedback.threads[0].comments.map(\.isViewer) == [false, true])
         #expect(feedback.reviews.isEmpty)
         #expect(feedback.comments.map(\.author) == ["ghost"])
     }

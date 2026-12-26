@@ -134,15 +134,20 @@ struct FailingCheck: Hashable, Sendable {
 struct FeedbackComment: Hashable, Sendable {
     var author: String
     var isBot: Bool
+    var isViewer = false
     var body: String
     var url: String?
 }
 
 struct ReviewThread: Hashable, Sendable {
+    var id: String
     var path: String
     var line: Int?
     var isOutdated: Bool
     var comments: [FeedbackComment]
+
+    /// A bot opened it and nobody but bots and the user wrote in it, so Claude may resolve it.
+    var isBotThread: Bool { comments.first?.isBot == true && comments.allSatisfy { $0.isBot || $0.isViewer } }
 }
 
 /// Unresolved threads, reviews with a body, and conversation comments on a PR.
@@ -293,6 +298,11 @@ struct QuickActionPrompt: Hashable, Sendable {
                 Replies on GitHub: you may reply to bot comments (CI and review bots). Never post a reply, comment or \
                 review addressed to a human. Instead, end your final message with a draft reply for each human comment, \
                 under its URL, for the user to post.
+
+                Resolve each thread marked "bot thread" below once it is settled: its fix is pushed, or you replied why \
+                nothing changes. Replying doesn't resolve it, so also run \
+                `gh api graphql -f query='\(ConversationMutation.resolveThread)' -f thread=<thread id>`. \
+                Leave it open if it still needs the user's decision, and never resolve any other thread.
                 """
         case .updateBase:
             return """
@@ -378,6 +388,7 @@ struct QuickActionPrompt: Hashable, Sendable {
     private static func format(_ thread: ReviewThread) -> String {
         let location = thread.line.map { "\(thread.path):\($0)" } ?? thread.path
         let heading = "### \(location)\(thread.isOutdated ? " (outdated)" : "")"
+            + (thread.isBotThread ? " — bot thread `\(thread.id)`" : "")
         return ([heading] + thread.comments.map { "- \(format($0, note: nil))" }).joined(separator: "\n")
     }
 

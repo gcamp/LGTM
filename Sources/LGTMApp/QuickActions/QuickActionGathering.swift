@@ -49,8 +49,8 @@ enum QuickActionGathering {
             pullRequest(number: $number) {
               reviewThreads(first: 100) {
                 nodes {
-                  isResolved isOutdated path line
-                  comments(first: 20) { nodes { author { login __typename } body url } }
+                  id isResolved isOutdated path line
+                  comments(first: 20) { nodes { author { login __typename } viewerDidAuthor body url } }
                 }
               }
               reviews(last: 30) { nodes { author { login __typename } state body url } }
@@ -71,7 +71,7 @@ enum QuickActionGathering {
         var feedback = ReviewFeedback()
         feedback.threads = pr.reviewThreads.nodes.filter { !$0.isResolved }.map { thread in
             ReviewThread(
-                path: thread.path, line: thread.line, isOutdated: thread.isOutdated,
+                id: thread.id, path: thread.path, line: thread.line, isOutdated: thread.isOutdated,
                 comments: thread.comments.nodes.map(\.comment))
         }
         feedback.reviews = pr.reviews.nodes.filter { !$0.body.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
@@ -150,16 +150,18 @@ private enum FeedbackResponse {
     }
     struct Comment: Decodable {
         var author: Author?
+        var viewerDidAuthor: Bool?
         var body: String
         var url: String?
 
         var comment: FeedbackComment {
             let login = author?.login ?? "ghost"
             let isBot = author?.__typename == "Bot" || login.hasSuffix("[bot]")
-            return FeedbackComment(author: login, isBot: isBot, body: body, url: url)
+            return FeedbackComment(author: login, isBot: isBot, isViewer: viewerDidAuthor == true, body: body, url: url)
         }
     }
     struct Thread: Decodable {
+        var id: String
         var isResolved: Bool
         var isOutdated: Bool
         var path: String
