@@ -232,6 +232,28 @@ final class InboxPoller {
         }
     }
 
+    /// What opening a review acknowledges: its notifications, Claude's replies and its return from a snooze.
+    func markRead(_ target: ReviewTarget) throws {
+        try store.replyStore.markRead(target)
+        let unread = store.rowNotifications(target).filter(\.unread)
+        if !unread.isEmpty { markRead(unread) }
+        store.markSnoozeSeen(target)
+    }
+
+    /// For a sidebar row that got something new while it was selected.
+    func markRead(_ row: SidebarSelection) {
+        switch row {
+        case .review(let target):
+            try? markRead(target)
+        case .inbox(let id):
+            guard let item = item(id) else { return }
+            if item.unread { markRead([item]) }
+            if let target = InboxSubject(item).reviewTarget { try? store.replyStore.markRead(target) }
+        case .project, .group:
+            break
+        }
+    }
+
     @discardableResult
     func markDone(_ items: [InboxItem]) -> Task<Void, Never> {
         for item in items { overrides.done[item.id] = item.updatedAt }

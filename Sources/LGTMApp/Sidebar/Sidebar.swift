@@ -56,6 +56,7 @@ struct Sidebar: View {
                 rows: rows, selection: $selection, animates: !search.isActive, bottomInset: geometry.safeAreaInsets.bottom,
                 content: { row, isSelected in AnyView(rowContent(row, isSelected: isSelected)) },
                 menu: { AnyView(menu(for: $0)) },
+                reselect: { inbox.markRead($0) },
                 open: { openInbox($0.compactMap(Self.inboxId)) },
                 setExpanded: setExpanded
             )

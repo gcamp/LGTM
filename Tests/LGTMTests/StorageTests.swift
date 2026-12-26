@@ -107,6 +107,21 @@ struct ChangeReloadTests {
         #expect(reopened.unreadCount(for: other) == 1)
     }
 
+    @Test @MainActor func clickingASelectedRowAgainReadsWhatArrivedMeanwhile() throws {
+        let db = try TestDatabase.make()
+        let store = AppStore(db: db)
+        let target = ReviewTarget.trial("one")
+        try ReviewDraft().save(for: target, in: db)
+        let inbox = InboxPoller(store: store)
+        for reply in ["First", "Second"] {
+            try ReplyRecords.add(to: target.storageKey, comment: nil, body: reply, in: db)
+            store.replyStore.reload()
+            #expect(store.replyStore.unreadCount(for: target) == 1)
+            inbox.markRead(SidebarSelection.review(target))
+            #expect(store.replyStore.unreadCount(for: target) == 0)
+        }
+    }
+
     @Test func upgradeKeepsOnlyPreviouslyVisibleReplyNotifications() throws {
         let db = try TestDatabase.make()
         for dismissed in [true, false] {

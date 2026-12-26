@@ -20,6 +20,7 @@ final class SidebarTableDebug {
         var rows: [SidebarRow] = []
         var selection: Set<SidebarSelection> = []
         var opened: [Set<SidebarSelection>] = []
+        var reselected: [SidebarSelection] = []
         var expanded: [SidebarRow.ID: Bool] = [:]
         var pressed: [SidebarRow.ID] = []
     }
@@ -32,7 +33,7 @@ final class SidebarTableDebug {
                 rows: model.rows, selection: $model.selection,
                 content: { row, _ in AnyView(RowContent(row: row, model: model)) },
                 menu: { items in AnyView(Button("\(items.count) selected") {}) },
-                open: { model.opened.append($0) },
+                reselect: { model.reselected.append($0) }, open: { model.opened.append($0) },
                 setExpanded: { model.expanded[$0.id] = $1 })
         }
     }
@@ -78,6 +79,9 @@ final class SidebarTableDebug {
     private func run() async {
         await click(row: 1)
         check("a click selects its row", model.selection == [.inbox("one")])
+        check("which isn't a click on the selected row", model.reselected == [])
+        await click(row: 1)
+        check("a click on the selected row says so", model.reselected == [.inbox("one")] && model.selection == [.inbox("one")])
         await click(row: 3, modifiers: .command)
         check("⌘-click adds a row", model.selection == [.inbox("one"), .inbox("three")])
         await click(row: 1)
@@ -86,6 +90,7 @@ final class SidebarTableDebug {
         window.click(NSPoint(x: 100, y: 20))
         await settle()
         check("a click below the rows keeps the selection", model.selection.count == 3)
+        check("nor is a click with a modifier or on one of several", model.reselected == [.inbox("one")])
         model.selection = []
         await settle()
 

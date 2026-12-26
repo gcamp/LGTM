@@ -18,6 +18,8 @@ struct SidebarTable: NSViewRepresentable {
     var bottomInset: CGFloat = 0
     let content: (SidebarRow, _ isSelected: Bool) -> AnyView
     let menu: (Set<SidebarSelection>) -> AnyView
+    /// A plain click on the only selected row, which changes no selection. The phone needs none: a tap there always opens.
+    let reselect: (SidebarSelection) -> Void
     /// Return or a double-click.
     let open: (Set<SidebarSelection>) -> Void
     /// The arrow keys on a project or group.
@@ -323,6 +325,10 @@ struct SidebarTable: NSViewRepresentable {
             table.open([clicked])
         }
 
+        fileprivate func clickedAgain(row: Int) {
+            if let clicked = rows[safe: row]?.selection { table.reselect(clicked) }
+        }
+
         func openSelected() { table.open(table.selection) }
 
         /// The arrow keys, as in an outline: right unfolds, left folds or goes to the row it is under.
@@ -366,6 +372,14 @@ final class SidebarTableView: NSTableView {
             }
         }
         super.keyDown(with: event)
+    }
+
+    override func mouseDown(with event: NSEvent) {
+        let clicked = row(at: convert(event.locationInWindow, from: nil))
+        let isPlain = event.clickCount == 1 && event.modifierFlags.isDisjoint(with: [.command, .shift, .control])
+        let wasSelected = clicked >= 0 && selectedRowIndexes == [clicked]
+        super.mouseDown(with: event)
+        if isPlain, wasSelected { coordinator?.clickedAgain(row: clicked) }
     }
 
     override func menu(for event: NSEvent) -> NSMenu? {
