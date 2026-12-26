@@ -24,6 +24,13 @@ public enum Shell {
         public var description: String { "\(command) exited \(status): \(message)" }
     }
 
+    public struct TimedOut: Error, CustomStringConvertible {
+        public let command: String
+        public let after: Duration
+
+        public var description: String { "\(command) took longer than \(after.formatted(.units(allowed: [.minutes, .seconds], width: .wide)))" }
+    }
+
     public enum Environment {
         case inherited
         /// Without the variables a Claude session sets, so a `claude` started from one isn't taken for its child.
@@ -64,17 +71,19 @@ public enum Shell {
         return parts[1].split(separator: ":").map(String.init)
     }
 
+    /// Past `timeout` the process is terminated, which throws `TimedOut`.
     /// A `gh` call fails with `GitHubRateLimit.Paused`, without running, while GitHub rate-limits its budget.
     @discardableResult
     public static func run(
-        _ args: [String], in directory: String? = nil, stdin: String? = nil, environment kind: Environment = .inherited
+        _ args: [String], in directory: String? = nil, stdin: String? = nil, environment kind: Environment = .inherited,
+        timeout: Duration? = nil
     ) async throws -> String {
         let budgets = GitHubRateLimit.resources(of: args)
-        guard !budgets.isEmpty else { return try await execute(args, in: directory, stdin: stdin, environment: kind) }
+        guard !budgets.isEmpty else { return try await execute(args, in: directory, stdin: stdin, environment: kind, timeout: timeout) }
         try await GitHubRateLimit.shared.admit(budgets)
         Telemetry.noteRequest()
         do {
-            let output = try await execute(args, in: directory, stdin: stdin, environment: kind)
+            let output = try await execute(args, in: directory, stdin: stdin, environment: kind, timeout: timeout)
             await GitHubRateLimit.shared.succeeded()
             return output
         } catch let failure as Failure {
@@ -93,7 +102,8 @@ public enum Shell {
     }
 
     static func execute(
-        _ args: [String], in directory: String? = nil, stdin: String? = nil, environment kind: Environment = .inherited
+        _ args: [String], in directory: String? = nil, stdin: String? = nil, environment kind: Environment = .inherited,
+        timeout: Duration? = nil
     ) async throws -> String {
         let process = Process()
         process.executableURL = URL(fileURLWithPath: "/usr/bin/env")
@@ -116,19 +126,35 @@ public enum Shell {
         let exit = ExitGate()
         process.terminationHandler = { _ in exit.open() }
         try process.run()
-        if let input, let stdin {
-            input.fileHandleForWriting.write(Data(stdin.utf8))
-            try input.fileHandleForWriting.close()
+        let deadline = timeout.map { timeout in
+            Task.detached {
+                guard (try? await Task.sleep(for: timeout)) != nil else { return false }
+                process.terminate()
+                return true
+            }
         }
+        if let input, let stdin { feed(stdin, to: input.fileHandleForWriting) }
         // Drain both pipes while the process runs; reading only at exit deadlocks past the 64 KB pipe buffer.
         async let stdoutData = Task.detached { out.fileHandleForReading.readDataToEndOfFile() }.value
         async let stderrData = Task.detached { err.fileHandleForReading.readDataToEndOfFile() }.value
         let (stdout, stderr) = await (String(decoding: stdoutData, as: UTF8.self), String(decoding: stderrData, as: UTF8.self))
         await exit.wait()
+        deadline?.cancel()
+        if let timeout, await deadline?.value == true { throw TimedOut(command: args.first ?? "", after: timeout) }
         guard process.terminationStatus == 0 else {
             throw Failure(command: args.joined(separator: " "), status: process.terminationStatus, stderr: stderr, stdout: stdout)
         }
         return stdout
+    }
+
+    /// Writes beside the readers, since more than a pipe holds would block; a process that quit early must not kill the app
+    /// with SIGPIPE.
+    private static func feed(_ text: String, to handle: FileHandle) {
+        _ = fcntl(handle.fileDescriptor, F_SETNOSIGPIPE, 1)
+        Task.detached {
+            try? handle.write(contentsOf: Data(text.utf8))
+            try? handle.close()
+        }
     }
 
     /// `args` as one shell line for a dry run, each multi-line argument folded onto it.
