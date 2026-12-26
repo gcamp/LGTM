@@ -49,6 +49,8 @@ struct RemotePR: Codable, Identifiable, Hashable {
     var stack: StackSlot?
 
     var needsAttention: Bool { (section.needsAttention && !handled) || myTurn }
+    /// What Smart Deploy takes: approved, checks passed, no conflicts.
+    var isReadyToDeploy: Bool { section == .readyToMerge && !hasConflicts }
     /// Open for review, but nobody was asked to review it, though the user could ask someone.
     var needsReviewer: Bool { hasNoReviewers && !isDraft }
 }

@@ -110,6 +110,38 @@ struct QuickActionTests {
         #expect(!QuickAction.smartPublish.isAvailable(for: .pullRequest(pr), inProject: true))
     }
 
+    @Test func smartDeployPromptListsEveryPRItsCloneAndWhatIsLeftOut() {
+        var ready = pr
+        ready.section = .readyToMerge
+        ready.headOid = "abc123"
+        var infra = ready
+        infra.repo = "Acme/infra"
+        infra.number = 7
+        var conflicted = ready
+        conflicted.number = 8
+        conflicted.hasConflicts = true
+        let prompt = SmartDeployPrompt(
+            pullRequests: [ready, infra], clones: ["Acme/widgetLib": "/dev/widgetLib", "Acme/infra": "/dev/infra"],
+            leftOut: [.pullRequest(conflicted), .trial(trial)], goal: "GET only", project: project)
+        let text = prompt.text(instructions: " Infra first. ")
+        #expect(text.hasPrefix("Smart Deploy from LGTM: deploy these 2 PRs, which ship together as “GET only”."))
+        #expect(text.contains("“Drop legacy endpoints”: `gcamp/get-only` into `main`, at `abc123`"))
+        #expect(text.contains("- Clone of Acme/infra: /dev/infra\n- Clone of Acme/widgetLib: /dev/widgetLib"))
+        #expect(text.contains("don't deploy them:\n\n- Acme/widgetLib#8 “Drop legacy endpoints”: Conflicts\n- Trial `widgetLib-gcamp-lint`"))
+        #expect(text.contains("never with admin override"))
+        #expect(text.contains("\n\nInfra first.\n\n## Project notes ("))
+        #expect(!SmartDeployPrompt(pullRequests: [ready, infra], clones: [:]).text().contains("not ready"))
+        #expect(!QuickAction.smartDeploy.isAvailable(for: .pullRequest(ready), inProject: true))
+    }
+
+    @Test func aRunShowsOnEveryPRItCovers() {
+        let targets = [1, 2, 3].map { ReviewTarget.pullRequest(PullRequestRef(repo: "o/r", number: $0)) }
+        let run = QuickActionRun(
+            jobId: "a", sessionId: nil, action: .smartDeploy, target: targets[0], title: "", url: nil, directory: "/r",
+            startedAt: .now, phase: .working, alsoTargets: [targets[1]])
+        #expect(targets.map(run.covers) == [true, true, false])
+    }
+
     @Test func parsesReviewFeedbackAndDropsResolvedThreads() throws {
         let json = """
             {"data":{"repository":{"pullRequest":{

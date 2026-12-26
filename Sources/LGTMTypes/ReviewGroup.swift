@@ -93,4 +93,11 @@ public struct ShipProgress: Codable, Hashable, Sendable {
     public var publishTitle: String { unpublished > 0 ? "Smart Publish…" : "Link PR Descriptions…" }
     /// Linking needs two PRs.
     public var canPublish: Bool { total > 1 }
+
+    /// What Smart Deploy does with `ready` of `total` reviews, on both devices. Deploying one alone is plain Deploy.
+    public static func deploySummary(ready: Int, of total: Int) -> String {
+        if ready < 2 { return "Smart Deploy needs at least two PRs ready to deploy." }
+        let what = ready == total ? "these \(total) PRs" : "the ready ones, \(ready) of these \(total),"
+        return "Claude deploys \(what) in the order they need and follows each rollout."
+    }
 }

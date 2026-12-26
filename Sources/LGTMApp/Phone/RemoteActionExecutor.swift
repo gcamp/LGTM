@@ -48,13 +48,8 @@ final class RemoteActionExecutor {
     func refusal(for action: RemoteAction) async -> String? {
         let verb: String
         switch action.kind {
-        case .smartPublish(let request):
-            for branch in request.publishing {
-                if let refusal = await moved(branch.target, from: branch.headSha, verb: "published") {
-                    return "\(branch.target.label): \(refusal)"
-                }
-            }
-            return nil
+        case .smartPublish(let request): return await moved(request.publishing, verb: "published")
+        case .smartDeploy(let request): return await moved(request.deploying, verb: "deployed")
         case .merge: verb = "merged"
         case .quickAction(let raw) where raw == QuickAction.deploy.rawValue: verb = "deployed"
         case .publish: verb = "published"
@@ -63,6 +58,14 @@ final class RemoteActionExecutor {
         guard let target = action.target else { return "It doesn't name a review, so it wasn't \(verb)." }
         if case .trial = target, verb != "published" { return "Only a pull request can be \(verb)." }
         return await moved(target, from: action.headSha, verb: verb)
+    }
+
+    /// Why one of several can't be acted on, which stops them all.
+    private func moved(_ branches: [RemoteAction.SmartPublish.Branch], verb: String) async -> String? {
+        for branch in branches {
+            if let refusal = await moved(branch.target, from: branch.headSha, verb: verb) { return "\(branch.target.label): \(refusal)" }
+        }
+        return nil
     }
 
     /// Why the branch can't be acted on: its head isn't the one the phone saw, or nobody can tell.

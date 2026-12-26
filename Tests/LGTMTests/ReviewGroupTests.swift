@@ -19,7 +19,7 @@ struct ReviewGroupTests {
         store = AppStore(db: db)
         projects = ProjectStore(store: store, db: db)
         hub = ReviewHub(store: store)
-        actions = QuickActionRunner(projects: projects)
+        actions = QuickActionRunner(projects: projects, db: db)
     }
 
     private func trial(_ id: String, draft: Int? = nil, base: String = "origin/main", age: Double = 0) -> LocalTrial {
@@ -161,6 +161,62 @@ struct ReviewGroupTests {
         // The failing one merged or closed: the rest still ship together.
         store.remotePRs = [pr(1, .readyToMerge), pr(3, .readyToMerge)]
         #expect(try progress().isReady)
+    }
+
+    @Test func bothDevicesOfferSmartDeployForTheReadyPRs() async throws {
+        var conflicted = pr(3, .readyToMerge)
+        conflicted.hasConflicts = true
+        try list(trials: [trial("a")], prs: [pr(1, .readyToMerge), pr(2, .ciFailing), conflicted])
+        let targets = [target(1), target(2), target(3), .trial("a")]
+        let id = try projects.createGroup(of: targets)
+        func phone() throws -> RemoteIndex.Group {
+            let sent = try JSONDecoder().decode(RemoteIndex.self, from: JSONEncoder().encode(index()))
+            return try #require(sent.sections[0].groups?.first { $0.id == id })
+        }
+        #expect(actions.deployable(targets, in: store).map(\.number) == [1])
+        #expect(try phone().deployable == [target(1).storageKey] && !phone().canDeploy)
+        // One alone starts nothing.
+        #expect(await actions.smartDeploy(targets, instructions: "", store: store).count == 1 && actions.runs.isEmpty)
+
+        store.remotePRs = [pr(1, .readyToMerge), pr(2, .readyToMerge), conflicted]
+        #expect(actions.deployable(targets, in: store).map(\.number) == [1, 2])
+        #expect(try phone().deployable == [1, 2].map { target($0).storageKey } && phone().canDeploy)
+        // An edit on the phone leaves it to the Mac to say again.
+        let edited = index().applying(.remove(members: [.pullRequest(repo: "O/R", number: 1)]))
+        #expect(edited.sections[0].groups?.first?.deployable == nil)
+        #expect(ShipProgress.deploySummary(ready: 2, of: 4) == "Claude deploys the ready ones, 2 of these 4, in the order they need and follows each rollout.")
+    }
+
+    @Test func aDeployingPRIsNotDeployedAgain() throws {
+        QuickActionRuns.save([QuickActionRun(
+            jobId: "j", sessionId: nil, action: .smartDeploy, target: target(1), title: "", url: nil, directory: "/r",
+            startedAt: Self.day, phase: .working, alsoTargets: [target(2)])], in: db)
+        try list(prs: [pr(1, .readyToMerge), pr(2, .readyToMerge), pr(3, .readyToMerge)])
+        let runner = QuickActionRunner(projects: projects, db: db)
+        #expect(runner.deployable([1, 2, 3].map(target), in: store).map(\.number) == [3])
+        #expect(runner.latestRun(for: target(2))?.jobId == "j")
+        runner.dismiss(try #require(runner.activeRun(for: target(2))))
+        #expect(runner.deployable([1, 2, 3].map(target), in: store).count == 3)
+    }
+
+    @Test func thePhoneRefusesToDeployAGroupThatChanged() async throws {
+        try list(prs: [pr(1, .readyToMerge), pr(2, .readyToMerge), pr(3, .awaitingReview)])
+        let id = try projects.createGroup(of: [target(1), target(2), target(3)])
+        func deploy(_ numbers: [Int]) throws -> RemoteAction {
+            let action = Self.action(.smartDeploy(.init(
+                group: id, deploying: numbers.map { .init(target: .pullRequest(repo: "O/R", number: $0), headSha: "abc") }, instructions: "")))
+            return try JSONDecoder().decode(RemoteAction.self, from: JSONEncoder().encode(action))
+        }
+        let performer = performer()
+        for stale in [[1, 2, 3], [1], [1, 3]] {
+            let result = await performer.perform(try deploy(stale))
+            #expect(result.outcome == .refused && result.message.contains("changed since you looked"))
+        }
+        let moved = RemoteActionExecutor(log: RemoteActionLog(db: db), performer: RecordingPerformer(head: "def"))
+        let refusal = await moved.refusal(for: try deploy([1, 2]))
+        #expect(refusal?.hasPrefix("O/R#1: The branch moved") == true && refusal?.hasSuffix("so it wasn't deployed.") == true)
+        let current = RemoteActionExecutor(log: RemoteActionLog(db: db), performer: RecordingPerformer(head: "abc"))
+        #expect(await current.refusal(for: try deploy([1, 2])) == nil)
     }
 
     @Test func aTrialMirroringAGroupedDraftTakesItsPlace() throws {

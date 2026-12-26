@@ -103,21 +103,78 @@ struct NewGroupSheet: View {
 /// What the Mac's Smart Publish window does, for a group: publishes what isn't out, then Claude links the PRs.
 struct SmartPublishSheet: View {
     @Environment(PhoneModel.self) private var model
-    @Environment(\.dismiss) private var dismiss
     let id: ReviewGroup.ID
+
+    var body: some View {
+        let (group, items) = model.group(id)
+        let unpublished = items.filter(\.can.publish)
+        SmartActionSheet(
+            title: "Smart Publish", group: group, items: items,
+            footer: unpublished.isEmpty ? "Claude edits each PR's description to link the others."
+                : "Publishes \(unpublished.count) of \(items.count), then Claude edits each PR's description to link the others.",
+            startTitle: unpublished.isEmpty ? "Link" : "Publish", acting: unpublished, canStart: items.count > 1
+        ) { item in
+            item.can.publish ? nil : "Published"
+        } start: { branches, instructions in
+            .smartPublish(.init(group: id, members: items.map(\.target), publishing: branches, instructions: instructions))
+        }
+    }
+}
+
+/// What the Mac's Smart Deploy window does, for a group: Claude deploys the ready PRs in the order they need.
+struct SmartDeploySheet: View {
+    @Environment(PhoneModel.self) private var model
+    let id: ReviewGroup.ID
+
+    var body: some View {
+        let (group, items) = model.group(id)
+        let ready = items.filter { group?.deployable?.contains($0.key) == true }
+        SmartActionSheet(
+            title: "Smart Deploy", group: group, items: items,
+            footer: ShipProgress.deploySummary(ready: ready.count, of: items.count), startTitle: "Deploy", acting: ready,
+            canStart: ready.count > 1
+        ) { item in
+            ready.contains(item) ? nil : item.can.publish ? "Not published" : item.status ?? "Not ready"
+        } start: { branches, instructions in
+            .smartDeploy(.init(group: id, deploying: branches, instructions: instructions))
+        }
+    }
+}
+
+extension PhoneModel {
+    /// A group and its reviews as the Mac last published them.
+    fileprivate func group(_ id: ReviewGroup.ID) -> (RemoteIndex.Group?, [RemoteIndex.Item]) {
+        let section = index?.sections.first { $0.groups?.contains { $0.id == id } == true }
+        let group = section?.groups?.first { $0.id == id }
+        return (group, group?.group.members.compactMap { key in section?.items.first { $0.key == key } } ?? [])
+    }
+}
+
+/// A group's reviews, a field for optional instructions, and the button that queues the action.
+private struct SmartActionSheet: View {
+    @Environment(PhoneModel.self) private var model
+    @Environment(\.dismiss) private var dismiss
+    let title: String
+    let group: RemoteIndex.Group?
+    let items: [RemoteIndex.Item]
+    let footer: String
+    let startTitle: String
+    /// The reviews whose branches the Mac checks haven't moved.
+    let acting: [RemoteIndex.Item]
+    let canStart: Bool
+    /// Why a review is treated apart from the others.
+    let note: (RemoteIndex.Item) -> String?
+    let start: (_ branches: [RemoteAction.SmartPublish.Branch], _ instructions: String) -> RemoteAction.Kind
     @State private var instructions = ""
 
     var body: some View {
-        let section = model.index?.sections.first { $0.groups?.contains { $0.id == id } == true }
-        let group = section?.groups?.first { $0.id == id }
-        let items = group?.group.members.compactMap { key in section?.items.first { $0.key == key } } ?? []
-        let unpublished = items.filter(\.can.publish)
+        let unread = acting.contains { $0.headSha == nil }
         NavigationStack {
             Form {
                 Section {
                     ForEach(items) { item in
                         LabeledContent {
-                            if !item.can.publish { Text("Published").font(.caption) }
+                            if let note = note(item) { Text(note).font(.caption) }
                         } label: {
                             Text(item.title).lineLimit(2)
                             Text(item.subtitle).font(.caption)
@@ -126,26 +183,21 @@ struct SmartPublishSheet: View {
                 } header: {
                     Text(group?.group.name ?? "")
                 } footer: {
-                    Text(unpublished.contains { $0.headSha == nil }
-                        ? "The Mac hasn't read every branch yet. Try again in a moment."
-                        : unpublished.isEmpty ? "Claude edits each PR's description to link the others."
-                        : "Publishes \(unpublished.count) of \(items.count), then Claude edits each PR's description to link the others.")
+                    Text(unread ? "The Mac hasn't read every branch yet. Try again in a moment." : footer)
                 }
                 Section { TextField("Instructions for Claude (optional)", text: $instructions, axis: .vertical).lineLimit(3...) }
             }
-            .navigationTitle("Smart Publish")
+            .navigationTitle(title)
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
                 ToolbarItem(placement: .confirmationAction) {
-                    Button(unpublished.isEmpty ? "Link" : "Publish") {
-                        model.queue(.smartPublish(.init(
-                            group: id, members: items.map(\.target),
-                            publishing: unpublished.map { .init(target: $0.target, headSha: $0.headSha) }, instructions: instructions)),
-                            on: "", title: group?.group.name ?? "")
+                    Button(startTitle) {
+                        let branches = acting.map { RemoteAction.SmartPublish.Branch(target: $0.target, headSha: $0.headSha) }
+                        model.queue(start(branches, instructions), on: "", title: group?.group.name ?? "")
                         dismiss()
                     }
-                    .disabled(items.count < 2 || unpublished.contains { $0.headSha == nil })
+                    .disabled(!canStart || unread)
                 }
             }
         }

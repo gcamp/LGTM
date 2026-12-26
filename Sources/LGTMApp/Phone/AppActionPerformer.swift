@@ -59,6 +59,7 @@ final class AppActionPerformer: RemoteActionPerforming {
         if case .markDone(let thread) = action.kind { return await markDone(thread) }
         if case .group(let edit) = action.kind { return try change(edit) }
         if case .smartPublish(let request) = action.kind { return try await smartPublish(request) }
+        if case .smartDeploy(let request) = action.kind { return try await smartDeploy(request) }
         if case .createProject(let id, let members, let name) = action.kind {
             guard let suggestion = projects.suggestions.first(where: { $0.id == id }),
                   Set(suggestion.members.map(\.key)) == Set(members) else {
@@ -109,7 +110,7 @@ final class AppActionPerformer: RemoteActionPerforming {
             return try await publish(target)
         case .reviewer(let change):
             return try await changeReviewer(change, of: target)
-        case .markDone, .createProject, .dismissSuggestion, .group, .smartPublish:
+        case .markDone, .createProject, .dismissSuggestion, .group, .smartPublish, .smartDeploy:
             return ""
         }
     }
@@ -384,6 +385,23 @@ final class AppActionPerformer: RemoteActionPerforming {
         await poller.refresh()
         if !problems.isEmpty { throw Stop.failed(problems.joined(separator: "\n")) }
         return request.publishing.isEmpty ? "Claude is linking the PRs." : "Published. Claude is linking the PRs."
+    }
+
+    private func smartDeploy(_ request: RemoteAction.SmartDeploy) async throws -> String {
+        guard let group = store.allProjects.reviewGroup(request.group) else { throw Stop.refused(ReviewGroupError.gone.description) }
+        let targets = store.items(of: group).map(\.target)
+        let ready = quickActions.deployable(targets, in: store).map(\.target)
+        guard ready.count > 1, Set(ready) == Set(request.deploying.map { Self.reviewTarget($0.target) }) else {
+            throw Stop.refused("What is ready in the group changed since you looked, so nothing was deployed.")
+        }
+        for target in ready {
+            if let reason = Self.notDeployable(ReviewWork(conversation: try await freshConversation(target).1, handleable: false)) {
+                throw Stop.refused("\(target.storageKey): \(reason), so nothing was deployed.")
+            }
+        }
+        let problems = await quickActions.smartDeploy(targets, goal: group.name, instructions: request.instructions, store: store)
+        if !problems.isEmpty { throw Stop.failed(problems.joined(separator: "\n")) }
+        return "Claude is deploying \(ready.count) PRs."
     }
 
     // MARK: - Inbox and quick actions

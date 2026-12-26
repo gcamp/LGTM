@@ -333,8 +333,11 @@ final class RemotePublisher {
         func published(_ groups: [ReviewGroup]) -> [RemoteIndex.Group] {
             groups.map { group in
                 var shown = group
-                shown.members = store.items(of: group).map(\.target.storageKey)
-                return RemoteIndex.Group(group: shown, progress: store.progress(of: group))
+                let targets = store.items(of: group).map(\.target)
+                shown.members = targets.map(\.storageKey)
+                return RemoteIndex.Group(
+                    group: shown, progress: store.progress(of: group),
+                    deployable: quickActions.deployable(targets, in: store).map(\.target.storageKey))
             }
         }
         var sections = sidebar.groups.map { group in

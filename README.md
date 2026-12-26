@@ -16,7 +16,9 @@ that share notes across sessions.
 - **Groups**: trials and PRs with one goal that ship together, as one sidebar row showing how far along they are ("1 of 3
   published", "Ready to merge"). A group sits inside one project or outside all of them; moving some of its reviews to
   another project takes them out, moving all of them moves it. Right-click reviews on the Mac, or long-press one on the
-  iPhone, to group them. **Smart Publish** on a group publishes what isn't out yet and has Claude link all its PRs. The
+  iPhone, to group them. **Smart Publish** on a group publishes what isn't out yet and has Claude link all its PRs. **Smart Deploy** shows up
+  once two of its PRs are approved, green and free of conflicts: Claude deploys the ready ones in the order they need and
+  follows each rollout. On the Mac both also work on reviews selected in the sidebar without a group. The
   Mac also gives a group a page and moves it between projects; the iPhone edits it from its row, as it does everything.
 - **Quick actions**: "Address review comments" and "Fix CI" start a background Claude session in a worktree.
 - **Cleanup**: File → Show Cleanup scans known repositories for LGTM worktrees, sorted by disk usage. Inspect them

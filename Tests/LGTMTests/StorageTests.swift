@@ -61,8 +61,12 @@ struct AppStateStorageTests {
         let second = QuickActionRun(
             jobId: "a", sessionId: nil, action: .custom, target: .trial("t"), title: "Custom", url: nil, directory: "/t",
             sessionDirectory: nil, projectId: nil, startedAt: TestDatabase.date, phase: .working, finishedAt: nil, dismissed: nil)
-        QuickActionRuns.save([first, second], in: db)
-        #expect(QuickActionRuns.load(in: db) == [first, second])
+        var several = second
+        several.jobId = "c"
+        several.action = .smartDeploy
+        several.alsoTargets = [.pullRequest(PullRequestRef(repo: "o/r", number: 2))]
+        QuickActionRuns.save([first, second, several], in: db)
+        #expect(QuickActionRuns.load(in: db) == [first, second, several])
     }
 
     @Test func repoPathsAndDismissalsRoundTrip() throws {
@@ -111,7 +115,7 @@ struct ChangeReloadTests {
                 try ReplyRecords.add(to: target.storageKey, comment: nil, body: body, in: db)
             }
         }
-        try db.executeScript("DROP TABLE reply_reads; ALTER TABLE trials DROP COLUMN priority; PRAGMA user_version = 9")
+        try db.executeScript("DROP TABLE reply_reads; ALTER TABLE quick_action_runs DROP COLUMN also_targets; ALTER TABLE trials DROP COLUMN priority; PRAGMA user_version = 9")
         let store = ReplyStore(db: try Database(path: db.path))
         store.start()
         #expect(store.unreadCount(for: .trial("true")) == 0)

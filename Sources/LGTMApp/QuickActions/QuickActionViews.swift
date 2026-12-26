@@ -166,7 +166,7 @@ struct QuickActionWindow: View {
         switch action {
         case .fixCI: "Fetching the failing checks and their logs…"
         case .addressReviews: "Fetching the review threads…"
-        case .updateBase, .rebase, .deploy, .continueProject, .custom, .smartPublish: "Finding the checkout…"
+        case .updateBase, .rebase, .deploy, .continueProject, .custom, .smartPublish, .smartDeploy: "Finding the checkout…"
         }
     }
 

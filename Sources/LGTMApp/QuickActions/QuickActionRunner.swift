@@ -34,6 +34,10 @@ struct QuickActionRun: AgentOwned, Codable, Hashable, Identifiable, Sendable {
     var dismissed: Bool?
     /// The app running the session, whose thread id `jobId` is for T3; nil for runs recorded before T3, all Claude.
     var app: AgentApp? = nil
+    /// The other reviews it works on, for a Smart Deploy.
+    var alsoTargets: [ReviewTarget]? = nil
+
+    func covers(_ review: ReviewTarget) -> Bool { target == review || alsoTargets?.contains(review) == true }
 
     var isActive: Bool { phase == .working || phase == .blocked }
 
@@ -93,11 +97,11 @@ final class QuickActionRunner {
 
     /// The newest run on `target` the user hasn't dismissed.
     func latestRun(for target: ReviewTarget) -> QuickActionRun? {
-        runs.last { $0.target == target && $0.dismissed != true }
+        runs.last { $0.covers(target) && $0.dismissed != true }
     }
 
     func activeRun(for target: ReviewTarget) -> QuickActionRun? {
-        runs.last { $0.target == target && $0.isActive }
+        runs.last { $0.covers(target) && $0.isActive }
     }
 
     func project(for subject: QuickActionSubject) -> Project? {
@@ -233,32 +237,75 @@ final class QuickActionRunner {
             return problems
         }
         do {
-            try await startSmartPublish(prs, goal: goal, instructions: instructions)
+            // Claude edits the PRs through `gh` and leaves the checkout alone, so any repo's clone does.
+            let clone = try await Self.clone(ofAny: prs)
+            let owner = prs.first { activeRun(for: $0.target) == nil } ?? prs[0]
+            let prompt = SmartPublishPrompt(pullRequests: prs, goal: goal).text(instructions: instructions)
+            try await start(.smartPublish, prompt: prompt, on: prs, owner: owner, goal: goal, clone: clone)
         } catch {
             problems.append("Claude didn't start: \(error.userMessage)")
         }
         return problems
     }
 
-    /// Runs in the clone of the first repo found; Claude edits the PRs through `gh` and leaves the checkout alone.
-    private func startSmartPublish(_ prs: [RemotePR], goal: String?, instructions: String) async throws {
-        let clone = try await Self.clone(ofAny: prs)
-        let owner = prs.first { activeRun(for: $0.target) == nil } ?? prs[0]
+    /// The PRs among `targets` that can go out now: approved, checks passed, no conflicts, and no run on them already.
+    func deployable(_ targets: [ReviewTarget], in store: AppStore) -> [RemotePR] {
+        targets.compactMap(store.listedPR).filter { $0.isReadyToDeploy && !isBusy($0.target) }
+    }
+
+    /// Starts one session that deploys the ready PRs among `targets` in the order they need, and says which it left out;
+    /// returns what went wrong. `goal` is their group's name.
+    func smartDeploy(_ targets: [ReviewTarget], goal: String? = nil, instructions: String, store: AppStore) async -> [String] {
+        let prs = deployable(targets, in: store)
+        guard prs.count > 1 else { return ["Claude didn't start: fewer than two of the PRs are ready to deploy."] }
+        let ready = Set(prs.map(\.target))
+        let leftOut = targets.filter { !ready.contains($0) }.compactMap(store.sidebarItem)
+        // Holds every PR until the run is recorded, so none can be deployed twice.
+        for target in ready { launches[target] = QuickActionLaunch(action: .smartDeploy) }
+        defer { for target in ready { launches[target] = nil } }
+        do {
+            let clones = try await Self.clones(of: prs)
+            let homes = Set(prs.map { projects.project(forPullRequest: $0.id)?.id })
+            let project = homes.count == 1 ? projects.project(forPullRequest: prs[0].id).map(brief(of:)) : nil
+            let prompt = SmartDeployPrompt(pullRequests: prs, clones: clones, leftOut: leftOut, goal: goal, project: project)
+            try await start(
+                .smartDeploy, prompt: prompt.text(instructions: instructions), on: prs, owner: prs[0], goal: goal,
+                clone: clones[prs[0].repo] ?? "", covering: prs.dropFirst().map(\.target))
+            return []
+        } catch {
+            return ["Claude didn't start: \(error.userMessage)"]
+        }
+    }
+
+    /// Starts and records a session on several PRs, in `clone`; the run shows on `owner` and the PRs it is `covering`.
+    private func start(
+        _ action: QuickAction, prompt: String, on prs: [RemotePR], owner: RemotePR, goal: String?, clone: String,
+        covering others: [ReviewTarget]? = nil
+    ) async throws {
         let title = goal ?? prs.map(\.title).joined(separator: " · ")
         let started = try await (agentApp ?? AgentApp.preferred).start(
-            message: SmartPublishPrompt(pullRequests: prs, goal: goal).text(instructions: instructions), worktree: clone,
-            branch: owner.headRef, clone: clone, name: "\(QuickAction.smartPublish.title): \(title)", model: model)
+            message: prompt, worktree: clone, branch: owner.headRef, clone: clone, name: "\(action.title): \(title)", model: model)
         let project = projects.project(forPullRequest: owner.id)
         if let project, let sessionId = started.sessionId {
             projects.addSession(sessionId, to: project.id)
         }
         let run = QuickActionRun(
-            jobId: started.jobId, sessionId: started.sessionId, action: .smartPublish, target: owner.target, title: title,
+            jobId: started.jobId, sessionId: started.sessionId, action: action, target: owner.target, title: title,
             url: owner.url, directory: clone, sessionDirectory: started.directory, projectId: project?.id, startedAt: .now,
-            phase: .working, app: started.app)
+            phase: .working, app: started.app, alsoTargets: others)
         runs = Array((runs + [run]).suffix(Self.keptRuns))
         save()
         startPolling()
+    }
+
+    /// Each repo's clone; deploying reads all of them, so one missing stops it.
+    @concurrent private static func clones(of prs: [RemotePR]) async throws -> [String: String] {
+        var clones: [String: String] = [:]
+        for repo in Set(prs.map(\.repo)).sorted() {
+            guard let found = RepoLocator.clone(of: repo) else { throw QuickActionError.noClone(repo) }
+            clones[repo] = FilePaths.canonical(found)
+        }
+        return clones
     }
 
     @concurrent private static func clone(ofAny prs: [RemotePR]) async throws -> String {

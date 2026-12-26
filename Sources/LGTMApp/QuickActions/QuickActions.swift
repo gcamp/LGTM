@@ -5,6 +5,8 @@ enum QuickAction: String, Codable, CaseIterable, Identifiable, Sendable {
     case fixCI, addressReviews, updateBase, rebase, deploy, continueProject, custom
     /// Publishes several trials or drafts, then links their PRs to each other; started from the sidebar, never this menu.
     case smartPublish
+    /// Deploys several ready PRs in the order they need; started from the sidebar or a group too.
+    case smartDeploy
 
     var id: String { rawValue }
 
@@ -18,6 +20,7 @@ enum QuickAction: String, Codable, CaseIterable, Identifiable, Sendable {
         case .continueProject: "Continue Project"
         case .custom: "Custom Prompt"
         case .smartPublish: "Smart Publish"
+        case .smartDeploy: "Smart Deploy"
         }
     }
 
@@ -30,7 +33,7 @@ enum QuickAction: String, Codable, CaseIterable, Identifiable, Sendable {
         case .addressReviews: "text.bubble"
         case .updateBase: "arrow.triangle.merge"
         case .rebase: "arrow.triangle.branch"
-        case .deploy: "paperplane"
+        case .deploy, .smartDeploy: "paperplane"
         case .continueProject: "folder"
         case .custom: "text.cursor"
         case .smartPublish: "link"
@@ -47,6 +50,7 @@ enum QuickAction: String, Codable, CaseIterable, Identifiable, Sendable {
         case .continueProject: "Continuing the project…"
         case .custom: "Running a custom prompt…"
         case .smartPublish: "Linking the published PRs…"
+        case .smartDeploy: "Deploying the PRs together…"
         }
     }
 
@@ -62,7 +66,7 @@ enum QuickAction: String, Codable, CaseIterable, Identifiable, Sendable {
         case .deploy: subject.pullRequest.map { !$0.isDraft } ?? false
         case .continueProject: inProject
         case .custom: true
-        case .smartPublish: false
+        case .smartPublish, .smartDeploy: false
         }
     }
 }
@@ -167,6 +171,19 @@ struct ProjectBrief: Hashable, Sendable {
     var name: String
     var notesPath: String
     var notes: String
+
+    /// The line of a prompt's header that names the project.
+    var headerLine: String {
+        "- Project: `\(id)` (\(name)). Its notes are in \(notesPath), copied at the end: "
+            + "read them first, and before finishing update that file with durable facts a later session needs "
+            + "(decisions, gotchas, what is left), not a log of this run."
+    }
+
+    /// The notes as a prompt's last section.
+    var section: String {
+        let notes = notes.trimmingCharacters(in: .whitespacesAndNewlines)
+        return "## Project notes (\(notesPath))\n\n\(notes.isEmpty ? "(empty so far)" : notes)"
+    }
 }
 
 /// Builds the first message of a quick action's session.
@@ -183,10 +200,7 @@ struct QuickActionPrompt: Hashable, Sendable {
     func text(instructions: String = "") -> String {
         var sections = [header, rules, "## Task\n\n\(task(instructions))"]
         if let detailSection { sections.append(detailSection) }
-        if let project {
-            let notes = project.notes.trimmingCharacters(in: .whitespacesAndNewlines)
-            sections.append("## Project notes (\(project.notesPath))\n\n\(notes.isEmpty ? "(empty so far)" : notes)")
-        }
+        if let project { sections.append(project.section) }
         return sections.joined(separator: "\n\n")
     }
 
@@ -203,12 +217,7 @@ struct QuickActionPrompt: Hashable, Sendable {
             lines.append("- Trial: `\(trial.id)` “\(trial.title)”, registered in LGTM (`lgtm trial update \(trial.id)` changes its title/body)")
             lines.append("- Branch: `\(trial.branch)`, base `\(trial.baseRef)`")
         }
-        if let project {
-            lines.append(
-                "- Project: `\(project.id)` (\(project.name)). Its notes are in \(project.notesPath), copied at the end: "
-                    + "read them first, and before finishing update that file with durable facts a later session needs "
-                    + "(decisions, gotchas, what is left), not a log of this run.")
-        }
+        if let project { lines.append(project.headerLine) }
         return lines.joined(separator: "\n")
     }
 
@@ -329,7 +338,7 @@ struct QuickActionPrompt: Hashable, Sendable {
                 """
         case .continueProject:
             return "Continue this project's work, starting from its notes. The user's instructions:\n\n\(instructions)"
-        case .custom, .smartPublish:
+        case .custom, .smartPublish, .smartDeploy:
             return instructions
         }
     }

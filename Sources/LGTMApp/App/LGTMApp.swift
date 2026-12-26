@@ -202,9 +202,9 @@ struct LGTM: App {
         .defaultLaunchBehavior(.suppressed)
         .restorationBehavior(.disabled)
 
-        WindowGroup(QuickAction.smartPublish.title, id: SmartPublishWindow.id, for: SmartPublishRequest.self) { $request in
+        WindowGroup("Smart Action", id: SmartActionWindow.id, for: SmartActionRequest.self) { $request in
             if let request {
-                SmartPublishWindow(request: request)
+                SmartActionWindow(request: request)
                     .environment(store)
                     .environment(hub)
                     .environment(poller)

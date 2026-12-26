@@ -21,10 +21,13 @@ struct ReviewGroupHeader: View {
                 ShipProgressLabel(progress: progress).font(.caption)
             }
             Spacer(minLength: 4)
-            SmartPublishGroupButton(group: group, progress: progress)
-                .labelStyle(.iconOnly)
-                .buttonStyle(.borderless)
-                .revealed(isHovered && progress.canPublish)
+            HStack(spacing: 6) {
+                SmartDeployGroupButton(group: group)
+                SmartPublishGroupButton(group: group, progress: progress)
+            }
+            .labelStyle(.iconOnly)
+            .buttonStyle(.borderless)
+            .revealed(isHovered && progress.canPublish)
             if !isExpanded {
                 let unread = store.items(of: group).contains { store.rowNotifications($0.target).contains(where: \.unread) }
                 SidebarCountBadge(count: progress.total, unread: unread)
@@ -56,11 +59,29 @@ struct SmartPublishGroupButton: View {
 
     var body: some View {
         Button(progress.publishTitle, systemImage: QuickAction.smartPublish.symbol) {
-            openWindow(id: SmartPublishWindow.id, value: SmartPublishRequest(group: group.id))
+            openWindow(id: SmartActionWindow.id, value: SmartActionRequest(action: .smartPublish, group: group.id))
             NSApp.activate()
         }
         .disabled(!progress.canPublish || !hub.publishing.isDisjoint(with: store.items(of: group).map(\.target)))
         .help(progress.publishTitle)
+    }
+}
+
+/// Opens Smart Deploy on the group; there only once two of its PRs are ready to deploy.
+struct SmartDeployGroupButton: View {
+    @Environment(AppStore.self) private var store
+    @Environment(QuickActionRunner.self) private var quickActions
+    @Environment(\.openWindow) private var openWindow
+    let group: ReviewGroup
+
+    var body: some View {
+        if quickActions.deployable(store.items(of: group).map(\.target), in: store).count > 1 {
+            Button("Smart Deploy…", systemImage: QuickAction.smartDeploy.symbol) {
+                openWindow(id: SmartActionWindow.id, value: SmartActionRequest(action: .smartDeploy, group: group.id))
+                NSApp.activate()
+            }
+            .help("Smart Deploy…")
+        }
     }
 }
 
@@ -94,7 +115,12 @@ struct ReviewGroupPage: View {
                         .font(.callout)
                     }
                     HStack {
-                        SmartPublishGroupButton(group: group, progress: progress).buttonStyle(.borderedProminent)
+                        SmartDeployGroupButton(group: group).buttonStyle(.borderedProminent)
+                        if progress.unpublished > 0 {
+                            SmartPublishGroupButton(group: group, progress: progress).buttonStyle(.borderedProminent)
+                        } else {
+                            SmartPublishGroupButton(group: group, progress: progress)
+                        }
                         Button("Ungroup") { hub.ungroup(group, in: projects) }
                     }
                     VStack(alignment: .leading, spacing: 8) {

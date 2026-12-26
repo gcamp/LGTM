@@ -49,11 +49,16 @@ public struct RemoteIndex: Codable, Hashable, Sendable {
         public var group: ReviewGroup
         /// Nil for one made on the phone, until the Mac publishes it.
         public var progress: ShipProgress?
+        /// The keys of the members Smart Deploy would take. Nil until the Mac says, and from one that has no Smart Deploy.
+        public var deployable: [String]?
+        /// Deploying one alone is plain Deploy.
+        public var canDeploy: Bool { (deployable?.count ?? 0) > 1 }
         public var id: ReviewGroup.ID { group.id }
 
-        public init(group: ReviewGroup, progress: ShipProgress?) {
+        public init(group: ReviewGroup, progress: ShipProgress?, deployable: [String]? = nil) {
             self.group = group
             self.progress = progress
+            self.deployable = deployable
         }
     }
 
@@ -516,7 +521,7 @@ extension RemoteIndex.Section {
             guard let group = groups?.first(where: { $0.id == id })?.group else { return }
             let added = keys(of: members).filter { !group.members.contains($0) }
             detach(added)
-            change(id) { $0.group.members += added; $0.progress = nil }
+            change(id) { $0.group.members += added; $0.progress = nil; $0.deployable = nil }
         case .remove(let members):
             detach(keys(of: members))
         case .rename(let id, let name):
@@ -538,7 +543,11 @@ extension RemoteIndex.Section {
     private mutating func detach(_ keys: [String]) {
         let leaving = Set(keys)
         for group in groups ?? [] where !leaving.isDisjoint(with: group.group.members) {
-            change(group.id) { $0.group.members.removeAll(where: leaving.contains); $0.progress = nil }
+            change(group.id) {
+                $0.group.members.removeAll(where: leaving.contains)
+                $0.progress = nil
+                $0.deployable = nil
+            }
             if group.group.members.count - leaving.intersection(group.group.members).count < 2 {
                 groups?.removeAll { $0.id == group.id }
             }

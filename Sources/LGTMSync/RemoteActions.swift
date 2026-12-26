@@ -60,6 +60,19 @@ public struct RemoteAction: Codable, Hashable, Sendable, Identifiable {
         }
     }
 
+    /// Runs only if `deploying` are still what is ready in the group, at those heads.
+    public struct SmartDeploy: Codable, Hashable, Sendable {
+        public var group: ReviewGroup.ID
+        public var deploying: [SmartPublish.Branch]
+        public var instructions: String
+
+        public init(group: ReviewGroup.ID, deploying: [SmartPublish.Branch], instructions: String) {
+            self.group = group
+            self.deploying = deploying
+            self.instructions = instructions
+        }
+    }
+
     public enum Kind: Codable, Hashable, Sendable {
         /// Approves at the head the phone saw.
         case approve(body: String)
@@ -80,6 +93,8 @@ public struct RemoteAction: Codable, Hashable, Sendable, Identifiable {
         case group(GroupEdit)
         /// Publishes a group's trials and drafts, then has Claude link all its PRs.
         case smartPublish(SmartPublish)
+        /// Has Claude deploy a group's ready PRs in the order they need.
+        case smartDeploy(SmartDeploy)
         /// A `QuickAction` raw value, e.g. "fixCI".
         case quickAction(String)
         /// The phone opened the review: marks it read as opening it on the Mac does.
@@ -149,6 +164,7 @@ public struct RemoteAction: Codable, Hashable, Sendable, Identifiable {
             case .ungroup: "Ungroup"
             }
         case .smartPublish: "Smart Publish"
+        case .smartDeploy: "Smart Deploy"
         case .quickAction(let action): Self.quickActionTitles[action] ?? action
         case .markRead: "Mark as read"
         case .publish: "Publish"

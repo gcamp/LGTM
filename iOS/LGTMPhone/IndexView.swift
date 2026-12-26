@@ -16,6 +16,7 @@ struct IndexView: View {
     @AppStorage("collapsedGroups") private var collapsedGroupList = ""
     @State private var grouping: GroupingRequest?
     @State private var publishing: RemoteIndex.Group?
+    @State private var deploying: RemoteIndex.Group?
     @State private var renaming: RemoteIndex.Group?
     @State private var newName = ""
     @AppStorage("expandedWaitingTails") private var expandedTailList = ""
@@ -78,6 +79,7 @@ struct IndexView: View {
             .sheet(isPresented: $model.showsActivity) { ActivityView() }
             .sheet(item: $grouping) { request in NewGroupSheet(request: request) }
             .sheet(item: $publishing) { group in SmartPublishSheet(id: group.id) }
+            .sheet(item: $deploying) { group in SmartDeploySheet(id: group.id) }
             .alert("Rename Group", isPresented: renamingBinding, presenting: renaming) { group in
                 TextField("Name", text: $newName)
                 Button("Rename") {
@@ -200,6 +202,7 @@ struct IndexView: View {
     }
 
     @ViewBuilder private func groupMenu(_ group: RemoteIndex.Group) -> some View {
+        if group.canDeploy { Button("Smart Deploy…", systemImage: "paperplane") { deploying = group } }
         if let progress = group.progress {
             Button(progress.publishTitle, systemImage: "link") { publishing = group }.disabled(!progress.canPublish)
         }

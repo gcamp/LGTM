@@ -10,7 +10,7 @@ enum QuickActionGathering {
         switch action {
         case .fixCI: return .failingChecks(try await failingChecks(repo: pr.repo, number: pr.number))
         case .addressReviews: return .feedback(try await feedback(repo: pr.repo, number: pr.number))
-        case .updateBase, .rebase, .deploy, .continueProject, .custom, .smartPublish: return .none
+        case .updateBase, .rebase, .deploy, .continueProject, .custom, .smartPublish, .smartDeploy: return .none
         }
     }
 

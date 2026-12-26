@@ -14,12 +14,13 @@ enum QuickActionRuns {
                     try db.execute(
                         """
                         INSERT OR REPLACE INTO quick_action_runs (job_id, session_id, action, target, title, url, directory,
-                            session_directory, project_id, started_at, phase, finished_at, dismissed, agent_app)
-                        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                            session_directory, project_id, started_at, phase, finished_at, dismissed, agent_app, also_targets)
+                        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                         """,
                         run.jobId, run.sessionId, run.action.rawValue, try StateCoding.json(run.target), run.title,
                         run.url?.absoluteString, run.directory, run.sessionDirectory, run.projectId, run.startedAt,
-                        run.phase.rawValue, run.finishedAt, run.dismissed, run.app?.rawValue)
+                        run.phase.rawValue, run.finishedAt, run.dismissed, run.app?.rawValue,
+                        try run.alsoTargets.map { try StateCoding.json($0) })
                 }
             }
         } catch {
@@ -36,6 +37,7 @@ enum QuickActionRuns {
             url: row.string("url").flatMap(URL.init(string:)), directory: row.string("directory") ?? "",
             sessionDirectory: row.string("session_directory"), projectId: row.string("project_id"),
             startedAt: row.date("started_at") ?? .distantPast, phase: phase, finishedAt: row.date("finished_at"),
-            dismissed: row.bool("dismissed"), app: row.string("agent_app").flatMap(AgentApp.init(rawValue:)))
+            dismissed: row.bool("dismissed"), app: row.string("agent_app").flatMap(AgentApp.init(rawValue:)),
+            alsoTargets: row.json([ReviewTarget].self, "also_targets"))
     }
 }

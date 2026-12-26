@@ -255,9 +255,13 @@ struct Sidebar: View {
             }
             .disabled(!hub.publishing.isDisjoint(with: reviews))
             if reviews.count > 1 {
-                Button("Smart Publish…", systemImage: QuickAction.smartPublish.symbol) { smartPublish(reviews) }
+                Button("Smart Publish…", systemImage: QuickAction.smartPublish.symbol) { openSmartAction(.smartPublish, on: reviews) }
                     .disabled(!hub.publishing.isDisjoint(with: reviews))
             }
+            Divider()
+        }
+        if reviews.count > 1, reviews.count == items.count, quickActions.deployable(reviews, in: store).count == reviews.count {
+            Button("Smart Deploy…", systemImage: QuickAction.smartDeploy.symbol) { openSmartAction(.smartDeploy, on: reviews) }
             Divider()
         }
         if !reviews.isEmpty, reviews.count == items.count {
@@ -285,6 +289,7 @@ struct Sidebar: View {
 
     @ViewBuilder private func groupMenu(_ group: ReviewGroup) -> some View {
         let items = store.items(of: group)
+        SmartDeployGroupButton(group: group)
         SmartPublishGroupButton(group: group, progress: store.progress(of: group))
         Divider()
         SnoozeMenu(targets: items.map(\.target))
@@ -307,8 +312,8 @@ struct Sidebar: View {
         }
     }
 
-    private func smartPublish(_ targets: [ReviewTarget]) {
-        openWindow(id: SmartPublishWindow.id, value: SmartPublishRequest(targets: hub.inSidebarOrder(targets)))
+    private func openSmartAction(_ action: QuickAction, on targets: [ReviewTarget]) {
+        openWindow(id: SmartActionWindow.id, value: SmartActionRequest(action: action, targets: hub.inSidebarOrder(targets)))
         NSApp.activate()
     }
 
