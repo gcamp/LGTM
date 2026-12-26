@@ -174,18 +174,17 @@ struct Sidebar: View {
 
     /// A group's items the user can act on, then the toggle for those waiting on others and, when expanded, them.
     /// A project's rows sit one step further in than the disclosure gives them, so they read as its children.
-    @ViewBuilder private func rows(_ section: SidebarLayout.Section) -> some View {
-        let tail = section.tail
+    /// One ForEach, so a selected row that wakes or folds moves: between two, the List left its old row drawn in place.
+    private func rows(_ section: SidebarLayout.Section) -> some View {
         let indent: CGFloat = section.group == nil ? 0 : 10
-        let rows = section.rows(selection: kept)
-        ForEach(rows.top) { row($0, indent: indent) }
-        let expanded = section.isTailExpanded
-        let hidden = tail.hiddenCount(expanded: expanded, selection: kept)
-        if !tail.waiting.isEmpty && (expanded || hidden > 0) {
-            WaitingTailToggle(count: expanded ? tail.waiting.count : hidden, expanded: expanded) { toggleTail(section.id) }
-                .padding(.leading, indent)
+        return ForEach(section.listRows(selection: kept)) { listed in
+            switch listed {
+            case .review(let review): row(review, indent: indent)
+            case .waitingToggle(let count):
+                WaitingTailToggle(count: count, expanded: section.isTailExpanded) { toggleTail(section.id) }
+                    .padding(.leading, indent)
+            }
         }
-        ForEach(rows.waiting) { row($0, indent: indent) }
     }
 
     @ViewBuilder private func row(_ row: ReviewListRow<ProjectItem>, indent: CGFloat) -> some View {

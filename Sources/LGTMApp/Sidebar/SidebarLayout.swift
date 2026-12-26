@@ -25,6 +25,14 @@ struct SidebarLayout: Equatable {
             return (rows[0], rows[1])
         }
 
+        /// Everything under its header, top to bottom, the waiting toggle included when it shows.
+        func listRows(selection: Set<SidebarSelection>) -> [Row] {
+            let (top, waiting) = rows(selection: selection)
+            let hidden = tail.hiddenCount(expanded: isTailExpanded, selection: selection)
+            let count = isTailExpanded ? tail.waiting.count : hidden
+            return top.map(Row.review) + (count > 0 ? [.waitingToggle(count: count)] : []) + waiting.map(Row.review)
+        }
+
         /// Its review rows top to bottom: none while collapsed, the waiting ones after the actionable ones.
         func shownItems(selection: Set<SidebarSelection>) -> [ProjectItem] {
             guard !isCollapsed else { return [] }
@@ -34,6 +42,24 @@ struct SidebarLayout: Equatable {
                 case .item(let item): [item]
                 case .group(let group, let items): collapsedGroups.contains(group.id) ? [] : items
                 }
+            }
+        }
+    }
+
+    /// A row under a section's header. A review keeps its identity on either side of the waiting toggle.
+    enum Row: Identifiable {
+        case review(ReviewListRow<ProjectItem>)
+        case waitingToggle(count: Int)
+
+        enum ID: Hashable {
+            case review(ReviewListRow<ProjectItem>.ID)
+            case waitingToggle
+        }
+
+        var id: ID {
+            switch self {
+            case .review(let row): .review(row.id)
+            case .waitingToggle: .waitingToggle
             }
         }
     }

@@ -47,6 +47,8 @@ enum DebugEnvironment {
     /// LGTM_DEBUG_ROUNDS=<n>: how many times `bench:selection` walks the projects, or how many threads
     /// `bench:inbox-done` marks (default 3).
     static var rounds: Int { number("LGTM_DEBUG_ROUNDS").map(Int.init) ?? 3 }
+    /// LGTM_DEBUG_SEED=<n>: the first random walk `sidebar-ghosts` takes (default 1); LGTM_DEBUG_ROUNDS is how many.
+    static var seed: Int { number("LGTM_DEBUG_SEED").map(Int.init) ?? 1 }
     /// LGTM_DEBUG_FROM=project or review: `bench:selection` times only projects selected after that; both by default.
     static var benchFrom: String { values["LGTM_DEBUG_FROM"] ?? "both" }
 

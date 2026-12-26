@@ -32,6 +32,8 @@ import Foundation
 /// - `bench:sidebar`: what a trial edit, a refresh and a filter change cost the main thread, and a fingerprint of the rows
 /// - `bench:inbox-done`: whether ⇧⌘D pressed quickly down the inbox ever beeps, and how long each Done takes; LGTM_HOME
 ///   on a copy whose `inbox_done` rows were deleted lists enough threads
+/// - `sidebar-ghosts`: random walks through merges, snoozes, filters and clicks, looking for rows the sidebar's List left
+///   drawn over others; LGTM_HOME on an empty folder, LGTM_DEBUG_SEED and LGTM_DEBUG_ROUNDS pick the walks
 @MainActor
 enum DebugCommands {
     static func run(_ command: String, app: DebugApp) {
@@ -52,6 +54,7 @@ enum DebugCommands {
         if await LiveActionsDebug.run(command, app: app) { return true }
         if await LaunchDebug.run(command, app: app) { return true }
         if await SelectionDebug.run(command, app: app) { return true }
+        if await SidebarGhostDebug.run(command, app: app) { return true }
         if await T3Debug.run(command) { return true }
         if await SettingsDebug.run(command) { return true }
         if command == "dock-menu" {

@@ -54,7 +54,7 @@ struct DebugApp {
 }
 
 extension View {
-    fileprivate func withStores(_ app: DebugApp) -> some View {
+    func withStores(_ app: DebugApp) -> some View {
         environment(app.store).environment(app.poller).environment(app.inbox).environment(app.hub).environment(app.projects)
             .environment(app.quickActions)
     }
