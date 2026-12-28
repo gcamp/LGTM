@@ -29,6 +29,7 @@ struct WebPageTests {
         let mac = try Self.page(phone: false)
         #expect(mac.evaluateScript("numCellsHTML({ old: 4, new: 5 })")?.toString() == #"<td class="num">4</td><td class="num">5</td>"#)
         #expect(mac.evaluateScript("newCommentHTML()")?.toString().contains("⌘↩ saves; shift-click") == true)
+        #expect(mac.evaluateScript("fileHTML({ path: 'a/b/c.swift', lines: [] }, 0)")?.toString().contains("a/<wbr>b/<wbr>c.swift") == true)
         let phone = try Self.page(phone: true)
         #expect(phone.evaluateScript("numCellsHTML({ old: 4, new: 5 })")?.toString() == #"<td class="num">5</td>"#)
         #expect(phone.evaluateScript("numCellsHTML({ old: 4, new: null })")?.toString() == #"<td class="num">4</td>"#)

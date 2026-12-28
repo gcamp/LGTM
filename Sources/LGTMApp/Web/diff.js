@@ -364,13 +364,13 @@ function diffstatHTML(adds, dels) {
 function fileHTML(file, index) {
   const collapsed = state.collapsed.has(file.path);
   const commentCount = state.comments.filter((c) => c.path === file.path).length;
-  const renamed = file.status === "R" && file.oldPath ? `<span class="muted">${escapeHTML(file.oldPath)} →</span> ` : "";
+  const renamed = file.status === "R" && file.oldPath ? `<span class="muted">${slashBreaksHTML(file.oldPath)} →</span> ` : "";
   const badge = commentCount ? `<span class="badge">${plural(commentCount, "comment")}</span>` : "";
   const generated = isGenerated(file.path) ? `<span class="badge" title="Folded by default, as GitHub does">Generated</span>` : "";
   return `<section class="file${collapsed ? " collapsed" : ""}" id="file-${index}">
     <div class="file-header" data-action="toggle-file" data-f="${index}">
       <span class="chevron">${octicon("triangle-down")}</span><span class="status-${file.status}">${file.status}</span>
-      <span class="path">${renamed}${PHONE ? splitPathHTML(file.path) : escapeHTML(file.path)}</span>${copyPathHTML(file)}${badge}<span class="spacer"></span>
+      <span class="path">${renamed}${PHONE ? splitPathHTML(file.path) : slashBreaksHTML(file.path)}</span>${copyPathHTML(file)}${badge}<span class="spacer"></span>
       ${openFileHTML(file, index)}${generated}
       <span class="add-count">+${file.adds}</span><span class="del-count">−${file.dels}</span>${diffstatHTML(file.adds, file.dels)}
     </div>

@@ -50,6 +50,9 @@ button.primary:disabled { opacity: .5; }
 .file-header .path { min-width: 0; overflow-wrap: anywhere; font-weight: 600; color: var(--fg); }
 .file-header .path + .file-tools { margin-left: -4px; }
 .file-header .spacer { flex: 1; }
+.file-header > :not(.path, .spacer) { flex: none; white-space: nowrap; }
+/* In a narrow window the path needs the blocks' room more; the counts beside them say the same. */
+@media (max-width: 640px) { .file-header .diffstat { display: none; } }
 .file-tools { display: inline-flex; gap: 2px; visibility: hidden; }
 .file-header:hover .file-tools { visibility: visible; }
 .add-count { color: var(--added); font-weight: 600; } .del-count { color: var(--danger); font-weight: 600; }
