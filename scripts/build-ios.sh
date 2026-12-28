@@ -1,6 +1,6 @@
 #!/bin/zsh
 # Builds the iPhone app for a device and installs it over the network with devicectl. Free provisioning expires after
-# 7 days, so run this with every ship, and again after a quiet week.
+# 7 days; LGTM on the Mac renews it with renew-ios.sh.
 #   LGTM_TEAM_ID    the Apple ID team to sign with, default the personal team CKR7YSMTB9
 #   LGTM_BUNDLE_ID  an app id nobody else registered, default me.gcamp.lgtm.phone
 #   LGTM_DEVICE     devicectl's identifier or name for the iPhone, default the first paired iPhone
@@ -18,23 +18,12 @@ if [ "${1:-}" = "--simulator" ]; then
 fi
 LGTM_TEAM_ID="${LGTM_TEAM_ID:-CKR7YSMTB9}"
 # A build for the phone itself, not a generic one, is what registers it with a free team.
-LIST=$(mktemp)
-trap 'rm -f "$LIST"' EXIT
-xcrun devicectl list devices --quiet --json-output "$LIST" >/dev/null
-read -r DEVICE UDID <<<"$(python3 -I -c '
-import json, sys
-wanted = sys.argv[2]
-for d in json.load(open(sys.argv[1]))["result"]["devices"]:
-    hardware = d.get("hardwareProperties", {})
-    names = {d["identifier"], hardware.get("udid"), d.get("deviceProperties", {}).get("name")}
-    if hardware.get("reality") == "physical" and hardware.get("deviceType") == "iPhone" and (not wanted or wanted in names):
-        print(d["identifier"], hardware["udid"])
-        break
-' "$LIST" "${LGTM_DEVICE:-}")"
-[ -n "${DEVICE:-}" ] || { echo "No paired iPhone found; connect it once by cable, or set LGTM_DEVICE" >&2; exit 1; }
+UDID=$(scripts/ios-device.sh)
+# Xcode signs with its cached profile until that expires, so an app shipped on day 6 would last a day.
+scripts/renew-ios.sh --mint || echo "warning: couldn't mint a new profile, signing with what Xcode has" >&2
 xcodebuild -project iOS/LGTMPhone.xcodeproj -scheme LGTMPhone -configuration Release -destination "id=$UDID" \
   -derivedDataPath "$DERIVED" -allowProvisioningUpdates -allowProvisioningDeviceRegistration -quiet \
   DEVELOPMENT_TEAM="$LGTM_TEAM_ID" PRODUCT_BUNDLE_IDENTIFIER="${LGTM_BUNDLE_ID:-me.gcamp.lgtm.phone}" build
 APP="$DERIVED/Build/Products/Release-iphoneos/LGTM.app"
-xcrun devicectl device install app --device "$DEVICE" "$APP"
-echo "Installed LGTM on $DEVICE"
+xcrun devicectl device install app --device "$UDID" "$APP"
+echo "Installed LGTM on $UDID"

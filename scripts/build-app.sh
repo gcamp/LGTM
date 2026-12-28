@@ -15,6 +15,8 @@ cp "$BIN/LGTMApp" "$APP/Contents/MacOS/$EXECUTABLE"
 # Bundle.module looks in Bundle.main.resourceURL, i.e. Contents/Resources.
 cp -R "$BIN/LGTM_LGTMApp.bundle" "$APP/Contents/Resources/"
 find "$APP/Contents/Resources/LGTM_LGTMApp.bundle" -name diff.html | grep -q . || { echo "diff.html missing from the resource bundle" >&2; exit 1; }
+# What PhoneRenewal runs.
+cp scripts/renew-ios.sh scripts/ios-device.sh "$APP/Contents/Resources/"
 # A stable identity keeps macOS permissions (notifications, badge) across rebuilds; ad-hoc resets them.
 IDENTITY="${LGTM_SIGN_IDENTITY:-$(security find-identity -v -p codesigning | sed -n 's/.*"\(Apple Development: .*\)"/\1/p' | head -1)}"
 if [ -z "$IDENTITY" ]; then

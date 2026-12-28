@@ -84,7 +84,10 @@ scripts/build-ios.sh --simulator              # only checks it builds
 (cd Relay && swift run lgtm-relay)            # the relay; LGTM_RELAY_PORT, LGTM_RELAY_DB and others configure it
 ```
 
-Free provisioning lasts 7 days, so rerun `build-ios.sh` at least weekly. It needs `brew install xcodegen`.
+Free provisioning lasts 7 days. While a phone is paired, LGTM on the Mac checks every 6 hours and, once the phone's
+profile is 3 days old, runs `scripts/renew-ios.sh`, which installs a new profile without touching the app. The phone has
+to be reachable from the Mac at least once in the 4 days left. The certificate lasts a year; after it changes, run
+`build-ios.sh`. Both scripts need `brew install xcodegen`.
 
 ## Tests and debug runs
 

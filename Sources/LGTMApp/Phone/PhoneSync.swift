@@ -21,6 +21,7 @@ final class PhoneSync {
     @ObservationIgnored private let publisher: RemotePublisher
     @ObservationIgnored private let executor: RemoteActionExecutor
     @ObservationIgnored private let log: RemoteActionLog
+    @ObservationIgnored private let renewal = PhoneRenewal()
     @ObservationIgnored private var publishLoop: Task<Void, Never>?
     @ObservationIgnored private var actionLoop: Task<Void, Never>?
     @ObservationIgnored private var pause: Task<Void, Never>?
@@ -111,6 +112,7 @@ final class PhoneSync {
         guard pairing != nil, !asleep else { return }
         if publishLoop == nil { publishLoop = Task { await self.runPublishing() } }
         if actionLoop == nil { actionLoop = Task { await self.runActions() } }
+        renewal.start()
     }
 
     private func suspend() {
@@ -118,6 +120,7 @@ final class PhoneSync {
         publishLoop = nil
         actionLoop?.cancel()
         actionLoop = nil
+        renewal.stop()
         pause?.cancel()
     }
 
