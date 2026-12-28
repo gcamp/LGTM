@@ -185,7 +185,7 @@ final class PhoneSync {
             }
             let (result, ranNow) = await executor.run(action)
             if ranNow { ran += 1 }
-            if ranNow, !action.isReadMark { noted += 1 }
+            if ranNow, !action.isQuiet { noted += 1 }
             // A result that fails to post leaves the action pending; the next read posts the remembered one.
             try? await channel.post(result)
         }

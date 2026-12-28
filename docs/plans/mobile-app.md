@@ -111,8 +111,13 @@ After living with it a couple of weeks: decide on the $99 account, which would a
   only for the user's own reviews nobody was asked to look at, and the files' committers only when GitHub suggests
   nobody. The Mac loads them all when its picker opens.
 - **T3 threads**: a review's document names the thread its messages go to, and its row the one of its latest quick
-  action. Open in T3 opens them in the T3 Code app with T3's own `https://app.t3.codes/threads/…` links, which show T3's
-  page in Safari without the app.
+  action. The Actions menu shows them in a sheet with T3's own page, as the Mac's panel does, and under the same Agent
+  Work setting. The page comes from the HTTPS address `tailscale serve` gives T3's server, which the index carries;
+  LGTM only reads that setup. Signing in asks the Mac for a one-time link through the relay: it lasts 5 minutes, grants
+  what the Mac's panel has (read and message threads), and isn't kept in the Mac's action log. T3 lists the phone as
+  "LGTM on iPhone" among its sessions, where it can be revoked. Unlike the Mac, the phone offers no thread for a review
+  that has none, since Message Claude is in its bar. Without the address, and from the sheet, Open in T3 opens the T3
+  Code app with T3's own `https://app.t3.codes/threads/…` links, which show T3's page in Safari without the app.
 - **Retention**: the relay drops results, and the actions they answer, after 14 days, and unanswered actions and
   documents nobody refreshed after 30 (`LGTM_RELAY_RESULT_DAYS`, `LGTM_RELAY_STALE_DAYS`). The Mac remembers executed
   ids for 45 days, past anything the relay could replay.

@@ -44,6 +44,10 @@ final class AppActionPerformer: RemoteActionPerforming {
 
     func perform(_ action: RemoteAction) async -> RemoteActionResult {
         do {
+            if action.kind == .signInToT3 {
+                let link = try await signInToT3(askedAt: action.createdAt)
+                return RemoteActionResult(id: action.id, outcome: .done, message: "Signed in to T3.", link: link)
+            }
             let message = try await run(action)
             return RemoteActionResult(id: action.id, outcome: .done, message: message)
         } catch Stop.refused(let message) {
@@ -112,7 +116,7 @@ final class AppActionPerformer: RemoteActionPerforming {
             return try await publish(target, asIs: true)
         case .reviewer(let change):
             return try await changeReviewer(change, of: target)
-        case .markDone, .createProject, .dismissSuggestion, .group, .smartPublish, .smartDeploy:
+        case .markDone, .createProject, .dismissSuggestion, .group, .smartPublish, .smartDeploy, .signInToT3:
             return ""
         }
     }
@@ -136,6 +140,17 @@ final class AppActionPerformer: RemoteActionPerforming {
     private func markRead(_ target: ReviewTarget) throws -> String {
         try inbox.markRead(target)
         return "Marked as read."
+    }
+
+    /// How long the phone waits for its sign-in link; a request older than that has nobody to use it.
+    static let signInPatience: TimeInterval = 60
+
+    private func signInToT3(askedAt date: Date) async throws -> URL {
+        guard Date.now.timeIntervalSince(date) < Self.signInPatience else { throw Stop.refused("The Mac got it too late. Try again.") }
+        guard let origin = await T3Server.tailnetOrigin() else {
+            throw Stop.refused("T3 Code isn't running on the Mac, or Tailscale Serve doesn't share it.")
+        }
+        return try await T3Server.pairingLink(to: origin, label: "LGTM on iPhone")
     }
 
     static func reviewTarget(_ target: RemoteTarget) -> ReviewTarget {

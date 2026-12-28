@@ -8,6 +8,7 @@ import LGTMSync
 @MainActor
 final class RecordingPerformer: RemoteActionPerforming {
     var head: String?
+    var link: URL?
     private(set) var performed: [UUID] = []
     private(set) var headLookups = 0
 
@@ -22,7 +23,7 @@ final class RecordingPerformer: RemoteActionPerforming {
 
     func perform(_ action: RemoteAction) async -> RemoteActionResult {
         performed.append(action.id)
-        return RemoteActionResult(id: action.id, outcome: .done, message: "ran", finishedAt: Date(timeIntervalSince1970: 1_800_000_000))
+        return RemoteActionResult(id: action.id, outcome: .done, message: "ran", finishedAt: Date(timeIntervalSince1970: 1_800_000_000), link: link)
     }
 }
 
@@ -43,6 +44,19 @@ struct RemoteActionExecutorTests {
         #expect(performer.performed == [action.id])
         #expect(first.ranNow && !second.ranNow)
         #expect(second.result == first.result)
+    }
+
+    @Test func aSignInLinkIsAnsweredOnceAndNotKept() async throws {
+        let performer = RecordingPerformer()
+        performer.link = URL(string: "https://mac.ts.net/pair#token=abc")
+        let executor = RemoteActionExecutor(log: RemoteActionLog(db: try TestDatabase.make()), performer: performer)
+        let action = RemoteAction(review: "", target: nil, headSha: nil, kind: .signInToT3)
+        #expect(action.isQuiet && !action.isReadMark)
+        #expect(try SyncCoding.decoder.decode(RemoteAction.self, from: SyncCoding.encoder.encode(action)).kind == .signInToT3)
+        let first = await executor.run(action).result
+        #expect(first.link == performer.link)
+        #expect(try SyncCoding.decoder.decode(RemoteActionResult.self, from: SyncCoding.encoder.encode(first)).link == first.link)
+        #expect(await executor.run(action).result.link == nil)
     }
 
     @Test func theMemoryOutlivesTheExecutor() async throws {

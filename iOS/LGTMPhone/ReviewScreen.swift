@@ -16,7 +16,16 @@ struct ReviewScreen: View {
     @State private var confirmingDeploy = false
     @State private var confirmingPublish = false
     @State private var choosingReviewers = false
+    @State private var shownThread: ShownThread?
     @State private var inboxOrder: [String]
+
+    /// A thread the sheet shows, and what it is called there.
+    private struct ShownThread: Identifiable {
+        var title: String
+        var thread: T3Thread
+        var origin: URL
+        var id: T3Thread { thread }
+    }
 
     init(key: String, model: PhoneModel, inboxOrder: [String]) {
         _inboxOrder = State(initialValue: inboxOrder)
@@ -41,6 +50,7 @@ struct ReviewScreen: View {
                 }
             }
             .sheet(isPresented: $messaging) { MessageSheet(session: session) }
+            .sheet(item: $shownThread) { T3ThreadSheet(title: $0.title, thread: $0.thread, origin: $0.origin) }
             .sheet(isPresented: $choosingReviewers) { ReviewersSheet(session: session) }
             // The page asks too; these serve it only when the bar has no button for the dialog to point at.
             .modifier(MergeDialog(session: session, isPresented: unanchored($session.confirmingMerge, while: !can.merge)))
@@ -229,6 +239,8 @@ struct ReviewScreen: View {
 
     private var actionsMenu: some View {
         Menu("Actions", systemImage: "ellipsis.circle") {
+            // Not in the bar: beside the view picker it would overlap on a 390 pt screen.
+            threadItems
             if session.canMessageClaude && barIsFull { Button("Message Claude", systemImage: "text.bubble") { messaging = true } }
             if session.reviewers != nil { Button("Reviewers…", systemImage: "person.2") { choosingReviewers = true } }
             if can.merge && can.autoMerge { Button("Enable Auto-Merge…", systemImage: "clock.arrow.circlepath") { confirmingAutoMerge = true } }
@@ -239,18 +251,37 @@ struct ReviewScreen: View {
                     }
                 }
             }
-            Section {
+            if let url = githubURL {
+                Section { Link(destination: url) { Label("Open on GitHub", systemImage: "safari") } }
+            }
+        }
+        .confirmationDialog("Enable auto-merge?", isPresented: $confirmingAutoMerge, titleVisibility: .visible) {
+            Button("Enable Auto-Merge") { session.queue(.merge(auto: true)) }
+        }
+    }
+
+    /// The review's T3 threads: live in a sheet when the phone reaches the Mac's T3, else in the T3 Code app.
+    private var threadItems: some View {
+        Section {
+            if let origin = model.index?.t3Origin {
+                if let thread = session.thread {
+                    Button("Show T3 Thread", systemImage: "text.bubble") {
+                        shownThread = ShownThread(title: "Thread", thread: thread, origin: origin)
+                    }
+                }
+                if let thread = session.actionThread {
+                    Button("Show \(thread.action) Thread", systemImage: "bolt") {
+                        shownThread = ShownThread(title: thread.action, thread: thread.thread, origin: origin)
+                    }
+                }
+            } else {
                 if let url = session.thread?.phoneURL {
                     Link(destination: url) { Label("Open in T3", systemImage: "arrow.up.forward.app") }
                 }
                 if let thread = session.actionThread, let url = thread.thread.phoneURL {
                     Link(destination: url) { Label("Open \(thread.action) in T3", systemImage: "bolt") }
                 }
-                if let url = githubURL { Link(destination: url) { Label("Open on GitHub", systemImage: "safari") } }
             }
-        }
-        .confirmationDialog("Enable auto-merge?", isPresented: $confirmingAutoMerge, titleVisibility: .visible) {
-            Button("Enable Auto-Merge") { session.queue(.merge(auto: true)) }
         }
     }
 

@@ -68,6 +68,72 @@ enum T3Server {
         else { throw T3Error.serverNotRunning }
         return origin
     }
+
+    // MARK: - Signing in
+
+    /// A one-time link that signs a web view in to the server, as `t3 pair` does for a browser. `origin` is where the web
+    /// view reaches it.
+    static func pairingLink(to origin: URL, label: String) async throws -> URL {
+        let output = try await T3Threads.t3(pairingArguments(origin: origin, label: label))
+        guard let link = pairingLink(in: output, origin: origin) else { throw T3Error.unexpected("no pairing link") }
+        return link
+    }
+
+    static func pairingArguments(origin: URL, label: String) -> [String] {
+        ["auth", "pairing", "create", "--ttl", "5m", "--label", label, "--base-url", origin.absoluteString]
+            + T3Page.scopes.flatMap { ["--scope", $0] }
+    }
+
+    /// The link `t3 auth pairing create` prints, only when it is for `origin`.
+    static func pairingLink(in output: String, origin: URL) -> URL? {
+        output.split(whereSeparator: \.isWhitespace).lazy.compactMap { URL(string: String($0)) }
+            .first { T3Page.isPairingLink($0, of: origin) }
+    }
+
+    // MARK: - From the phone
+
+    /// Where the phone reaches the running server: the HTTPS address Tailscale Serve gives it, nil when it gives none.
+    static func tailnetOrigin() async -> URL? {
+        guard let origin = try? origin() else { return nil }
+        for tailscale in ["tailscale", "/Applications/Tailscale.app/Contents/MacOS/Tailscale"] {
+            // Without the variable, the app's binary may open the app instead of answering.
+            let command = ["TAILSCALE_BE_CLI=1", tailscale, "serve", "status", "--json"]
+            guard let output = try? await Shell.run(command, timeout: .seconds(5)) else { continue }
+            return tailnetOrigin(serving: origin, inServeStatus: output)
+        }
+        return nil
+    }
+
+    private struct ServeStatus: Decodable {
+        struct Site: Decodable {
+            struct Handler: Decodable {
+                var proxy: String?
+                enum CodingKeys: String, CodingKey { case proxy = "Proxy" }
+            }
+            var handlers: [String: Handler]?
+            enum CodingKeys: String, CodingKey { case handlers = "Handlers" }
+        }
+        struct Port: Decodable {
+            var https: Bool?
+            enum CodingKeys: String, CodingKey { case https = "HTTPS" }
+        }
+        var sites: [String: Site]?
+        var ports: [String: Port]?
+        enum CodingKeys: String, CodingKey { case sites = "Web", ports = "TCP" }
+    }
+
+    /// The HTTPS site whose root `tailscale serve status --json` says goes to `origin`. T3's page needs the root.
+    static func tailnetOrigin(serving origin: URL, inServeStatus output: String) -> URL? {
+        guard let status = try? JSONDecoder().decode(ServeStatus.self, from: Data(output.utf8)) else { return nil }
+        for (site, served) in (status.sites ?? [:]).sorted(by: { $0.key < $1.key }) {
+            guard let proxy = served.handlers?["/"]?.proxy.flatMap(URL.init(string:)), proxy.port == origin.port,
+                  ["127.0.0.1", "localhost"].contains(proxy.host()),
+                  let port = site.split(separator: ":").last.map(String.init), status.ports?[port]?.https == true
+            else { continue }
+            return URL(string: "https://" + (port == "443" ? String(site.dropLast(4)) : site))
+        }
+        return nil
+    }
 }
 
 /// What `t3 thread show --json` prints.
