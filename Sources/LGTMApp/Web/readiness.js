@@ -16,8 +16,11 @@ function readinessHTML() {
   let buttons = "";
   if (conv.isDraft && can.update) buttons += `<button data-action="pr-ready">Ready for review</button>`;
   if (requested && can.review) buttons += `<button data-action="rd-review">Start your review</button>`;
-  // GitHub merges a stack all or none, so there is nothing to merge until the PRs below are ready.
-  if (can.merge && !conv.isDraft && !stackBlockedBelow(conv).length) {
+  // GitHub merges a stack all or none, so there is nothing to merge until the PRs below are ready. The Mac's merge sheet
+  // says what each waits for; the iPhone has none.
+  if (can.merge && !conv.isDraft && stackBlockedBelow(conv).length) {
+    if (!PHONE) buttons += `<button data-action="pr-merge" title="What keeps the stack from merging (⇧⌘M)">View merge status</button>`;
+  } else if (can.merge && !conv.isDraft) {
     const below = stackOpenBelow(conv);
     const label = below ? `Merge ${below + 1} pull requests…` : "Merge pull request…";
     const help = below ? "Merge it with the open PRs below it in its stack, all or none (⇧⌘M)" : "Merge with the repo’s method (⇧⌘M)";
@@ -100,7 +103,7 @@ function readinessStatus(conv) {
 
 function cellHTML(key, action, title, detail, segments, trailing) {
   const shown = segments.filter(([count]) => count > 0);
-  const bar = shown.length ? shown.map(([count, tone]) => `<span class="${tone}" style="flex: ${count}"></span>`).join("") : `<span style="flex: 1"></span>`;
+  const bar = shown.length ? shown.map(([count, tone]) => `<span class="${tone}" style="flex: ${count}"></span>`).join("") : `<span class="empty" style="flex: 1"></span>`;
   return `<button class="rd-cell${readiness.panel === key ? " on" : ""}" data-action="${action}" data-panel="${key}">` +
     `<span class="rd-label"><b>${title}</b>${detail ? `<span>${detail}</span>` : ""}<span class="spacer"></span>${octicon(trailing, 14)}</span>` +
     `<span class="rd-bar">${bar}</span></button>`;
@@ -108,7 +111,7 @@ function cellHTML(key, action, title, detail, segments, trailing) {
 
 function checksCellHTML(conv) {
   const c = checkCounts(conv);
-  const detail = c.requiredFailed ? `${c.requiredFailed} required failing` : c.failed ? `${c.failed} failing` : c.pending ? `${c.pending} in progress` : (conv.checks || []).length ? "" : "None";
+  const detail = c.requiredFailed ? `${c.requiredFailed} required failing` : c.failed ? `${c.failed} failing` : c.pending ? `${c.pending} in progress` : "";
   return cellHTML("checks", "rd-toggle", "Checks", detail,
     [[c.passed, "success"], [c.failed, "danger"], [c.pending, "attention"], [c.skipped, "neutral"]],
     readiness.panel === "checks" ? "chevron-down" : "chevron-right");
@@ -129,10 +132,11 @@ function verdictCount(conv, verdict) {
 function approvalsCellHTML(conv) {
   const [approved, changes, requested] = ["APPROVED", "CHANGES_REQUESTED", "REQUESTED"].map((verdict) => verdictCount(conv, verdict));
   const required = conv.reviewDecision === "REVIEW_REQUIRED";
-  const stillRequired = required && !requested ? 1 : 0;
-  const detail = changes ? `${changes} requested changes` : requested ? `${requested} pending` : stillRequired ? "1 still required" : "";
+  // As on GitHub, the approval the branch still needs stands for whoever was asked to give it.
+  const pending = required ? 0 : requested;
+  const detail = changes ? `${changes} requested changes` : required ? "1 still required" : pending ? `${pending} pending` : "";
   return cellHTML("approvals", "rd-toggle", "Approvals", detail,
-    [[approved, "success"], [changes, "danger"], [requested, "neutral"], [stillRequired, "attention"]],
+    [[approved, "success"], [changes, "danger"], [pending, "neutral"], [required ? 1 : 0, "neutral"]],
     readiness.panel === "approvals" ? "chevron-down" : "chevron-right");
 }
 

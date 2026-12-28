@@ -187,10 +187,10 @@ struct StackTests {
         #expect(info.assessment.canMergeNow)
     }
 
-    /// Both devices show this page.
+    /// Both devices show this page; `phone` marks it as the iPhone app does.
     @Test func thePageOffersTheMergeOnlyOnceThePRsBelowAreReady() throws {
-        let context = try page()
-        func box(_ conversation: PRConversation) throws -> String {
+        func box(_ conversation: PRConversation, phone: Bool = false) throws -> String {
+            let context = try page(phone: phone)
             let encoder = JSONEncoder()
             encoder.dateEncodingStrategy = .millisecondsSince1970
             context.evaluateScript("state.timeline = { conversation: \(String(decoding: try encoder.encode(conversation), as: UTF8.self)) };")
@@ -199,9 +199,25 @@ struct StackTests {
         let blocked = try box(blockedConversation())
         #expect(blocked.contains("Blocked by a downstack pull request"))
         #expect(blocked.contains(#"data-action="open-pr" data-url="https://github.com/O/R/pull/1998""#) && blocked.contains("#2001"))
-        #expect(!blocked.contains("Ready to merge") && !blocked.contains("pr-merge"))
+        #expect(!blocked.contains("Ready to merge") && !blocked.contains("pull requests…"))
+        // The sheet it opens says why, and only the Mac has one.
+        #expect(blocked.contains("View merge status"))
+        #expect(try !box(blockedConversation(), phone: true).contains("pr-merge"))
         let ready = try box(blockedConversation(belowApproved: true))
         #expect(ready.contains("Ready to merge") && ready.contains("Merge 3 pull requests…"))
+    }
+
+    @Test func theApprovalStillRequiredStandsForThoseAsked() throws {
+        let context = try page()
+        func cell(_ decision: String, _ verdicts: [String]) throws -> String {
+            let reviewers = verdicts.map { "{ verdict: '\($0)', reviewer: { login: 'r' } }" }.joined(separator: ",")
+            return try #require(context.evaluateScript("approvalsCellHTML({ reviewDecision: '\(decision)', reviewers: [\(reviewers)] })")?.toString())
+        }
+        // Transit-Site#2004 and #2003 on GitHub.
+        let required = try cell("REVIEW_REQUIRED", ["REQUESTED", "REQUESTED"])
+        #expect(required.contains("1 still required") && !required.contains("pending"))
+        #expect(try cell("APPROVED", ["APPROVED", "REQUESTED"]).contains("1 pending"))
+        #expect(context.evaluateScript("checksCellHTML({ checks: [] })")?.toString().contains(#"class="empty""#) == true)
     }
 
     // MARK: - The sidebar
@@ -246,9 +262,9 @@ struct StackTests {
     // MARK: - The header
 
     /// The page's scripts, without a page.
-    private func page() throws -> JSContext {
+    private func page(phone: Bool = false) throws -> JSContext {
         let context = try #require(JSContext())
-        context.evaluateScript("var document = { addEventListener() {}, getElementById() { return null; } };" +
+        context.evaluateScript("var document = { documentElement: { classList: { contains() { return \(phone); } } }, addEventListener() {}, getElementById() { return null; } };" +
             "var window = { addEventListener() {}, webkit: { messageHandlers: {} } }; var ResizeObserver = function () {};")
         let page = try #require(WebResources.text("diff.html"))
         for name in page.matches(of: /<script src="(?<name>[\w.-]+)"><\/script>/).map({ String($0.name) }) {

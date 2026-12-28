@@ -34,8 +34,8 @@ that share notes across sessions.
 - **Merge**: merge or enable auto-merge with the repo's settings, then remove the worktrees LGTM made for the PR.
 - **Stacks**: a stacked PR shows its place in the stack ("2/3") in the sidebar and its header, whose menu opens the
   stack's other PRs. Merging one merges the open PRs below it too, all or none, through GitHub's stack merge,
-  so an approved PR isn't ready to merge or deploy until those below it are: it reads "Blocked by #12". The Mac's merge
-  sheet still opens on it to say why; the iPhone, which has no sheet, leaves Merge out. Trials
+  so an approved PR isn't ready to merge or deploy until those below it are: it reads "Blocked by #12". On the
+  Mac, View merge status opens the merge sheet, which says why; the iPhone, which has no sheet, leaves it out. Trials
   stack too: one whose base (`lgtm trial register --base`) is the branch of another trial or of your PR is on top of it,
   and the pill and menu show trials and PRs together. Publishing one adds its PR to the GitHub stack, or starts it. GitHub
   only adds to a stack's top, so publish from the bottom; several selected trials go out in that order by themselves.

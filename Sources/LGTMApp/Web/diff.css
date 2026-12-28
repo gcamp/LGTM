@@ -192,6 +192,8 @@ body:not(.view-conversation) #pr-header .readiness { display: none; }
 .rd-bar > span:only-child { border-radius: 9999px; }
 .rd-bar > .success { background: var(--success-em); } .rd-bar > .danger { background: var(--danger-em); }
 .rd-bar > .attention { background: var(--attention-em); } .rd-bar > .neutral { background: var(--neutral-em); }
+/* Nothing to count, hatched as on GitHub so it doesn't read as something pending. */
+.rd-bar > .empty { border: 1px solid var(--border-muted); background: repeating-linear-gradient(135deg, transparent 0 2px, var(--bg) 2px 4px), var(--chip-bg); }
 .rd-panel { max-height: 280px; overflow: auto; padding: 6px 16px; border-top: 1px solid var(--border); background: var(--bg); }
 .rd-row { display: flex; align-items: center; gap: 8px; padding: 4px 0; font-size: 14px; }
 .rd-row .name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
