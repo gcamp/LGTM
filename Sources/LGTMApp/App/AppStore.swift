@@ -8,6 +8,7 @@ final class AppStore {
     var localTrials: [LocalTrial] = [] {
         didSet {
             groupingCache = nil
+            stacksCache = nil
             trialIndexCache = nil
             recordGoneTrials(oldValue)
         }
@@ -15,6 +16,7 @@ final class AppStore {
     var remotePRs: [RemotePR] = [] {
         didSet {
             groupingCache = nil
+            stacksCache = nil
             pullRequestIndexCache = nil
             onPullRequestsChanged?()
             let closed = Set(oldValue.map(\.id)).subtracting(remotePRs.map(\.id))
@@ -56,6 +58,9 @@ final class AppStore {
     /// `sidebar` as last computed; every view update asked for it several times.
     @ObservationIgnored private var groupingCache: SidebarGrouping? { didSet { if groupingCache == nil { foldingCache = nil } } }
     @ObservationIgnored private var foldingCache: InboxFolding?
+    @ObservationIgnored private var stacksCache: ReviewStacks?
+    /// What each trial's checkout says of GitHub, by `LocalTrial.repoPath`; read once, since every stack asks for it.
+    @ObservationIgnored private var origins: [String: ReviewStacks.Origin] = [:]
     /// Where each trial and PR is in its list: every sidebar row looks its own up, several times per update.
     @ObservationIgnored private var trialIndexCache: [TrialID: Int]?
     @ObservationIgnored private var pullRequestIndexCache: [PullRequestRef: Int]?
@@ -101,7 +106,7 @@ final class AppStore {
         if let groupingCache { return groupingCache }
         let grouping = ProjectMembership.grouping(
             projects: projects, trials: trials, pullRequests: pullRequests, index: index, includeArchived: includeArchived,
-            sort: sort, reviewGroups: saved)
+            sort: sort, reviewGroups: saved, stacks: stacks)
         groupingCache = grouping
         return grouping
     }
@@ -110,7 +115,18 @@ final class AppStore {
     var allProjects: SidebarGrouping {
         ProjectMembership.grouping(
             projects: projects, trials: localTrials, pullRequests: remotePRs, index: sessionIndex, includeArchived: true,
-            reviewGroups: savedGroups)
+            reviewGroups: savedGroups, stacks: stacks)
+    }
+
+    /// The stacks trials are in, with the PRs published from them.
+    var stacks: ReviewStacks {
+        // Reading every input first keeps the views that use the stacks observing them.
+        let (trials, pullRequests) = (localTrials, remotePRs)
+        if let stacksCache { return stacksCache }
+        for path in Set(trials.map(\.repoPath)) where origins[path] == nil { origins[path] = ReviewStacks.Origin.read(path) }
+        let stacks = ReviewStacks(trials: trials, pullRequests: pullRequests, origins: origins)
+        stacksCache = stacks
+        return stacks
     }
 
     /// The open PR behind `target`, as last polled.

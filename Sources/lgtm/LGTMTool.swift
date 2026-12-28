@@ -162,6 +162,9 @@ struct Tool {
         var branch = arguments.value("branch") ?? input.branch
         if branch == nil { branch = try await checkout.currentBranch() }
         var base = arguments.value("base") ?? input.base
+        let db = try openDatabase()
+        // Registering again without a base keeps the trial on its stack.
+        if base == nil, let branch { base = try TrialRecords.record(LocalTrial.id(repoPath: checkout.repoPath, branch: branch), in: db)?.baseRef }
         if base == nil { base = await checkout.defaultBase() }
         let draft = try (arguments.value("draft-pr") ?? input.draftPR).map(Self.draftPR)
         let suggested = try arguments.list("suggest").map { try $0.map(Self.suggestedReviewer) } ?? input.suggestedReviewers
@@ -175,7 +178,6 @@ struct Tool {
             notes: try text("notes", in: arguments) ?? input.notes, threadId: sessionId == session ? thread : nil)
         let follows = arguments.value("follows") ?? input.follows
         if let follows, PullRequestRef.parse(follows) == nil { throw UsageError("--follows takes owner/name#n, not \(follows)") }
-        let db = try openDatabase()
         var trial = try TrialRecords.register(registration, in: db)
         if trial.projectId == nil, let project = try ProjectRecords.find(session: trial.sessionId, pullRequest: follows, in: db) {
             try ProjectRecords.join(project.id, trials: [trial.id], in: db)
@@ -186,18 +188,19 @@ struct Tool {
 
     private func updateTrial(_ args: [String]) throws -> String {
         let command = "trial update"
-        let arguments = try Arguments(args, command: command, options: ["title", "body", "body-file", "draft-pr", "priority", "notes", "notes-file"])
+        let arguments = try Arguments(args, command: command, options: ["title", "body", "body-file", "base", "draft-pr", "priority", "notes", "notes-file"])
         let id = try arguments.operand("id", command: command)
         let title = arguments.value("title")
         let body = try text("body", in: arguments)
         let notes = try text("notes", in: arguments)
         let draft = try arguments.value("draft-pr").map(Self.draftPR)
         let priority: TrialPriority?? = try arguments.value("priority").map { $0 == "none" ? nil : try Self.priority($0) }
-        guard title != nil || body != nil || draft != nil || priority != nil || notes != nil else {
-            throw UsageError("Nothing to update: pass --title, --body-file, --body, --draft-pr, --priority, --notes-file or --notes")
+        let base = arguments.value("base")
+        guard title != nil || body != nil || base != nil || draft != nil || priority != nil || notes != nil else {
+            throw UsageError("Nothing to update: pass --title, --body-file, --body, --base, --draft-pr, --priority, --notes-file or --notes")
         }
         return try Self.json(TrialRecords.update(
-            id, title: title, body: body, draftPRNumber: draft?.number, draftPRRepo: draft?.repo, priority: priority,
+            id, title: title, body: body, baseRef: base, draftPRNumber: draft?.number, draftPRRepo: draft?.repo, priority: priority,
             notes: notes, in: openDatabase()))
     }
 

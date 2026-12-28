@@ -415,10 +415,16 @@ struct ReviewRow: View {
         // The Mac includes the priority name at the start of a trial's status.
         // Keep it and the bars ahead of branch names that can take both lines.
         if let priority = item.priority {
-            return Text("\(priority.bars) \(item.status ?? priority.title) · \(item.subtitle)")
+            return Text("\(priority.bars) \(item.status ?? priority.title) · \(place)")
         }
-        guard let status = item.status else { return Text(item.subtitle) }
-        return Text("\(item.subtitle) · \(status)")
+        guard let status = item.status else { return place }
+        return Text("\(place) · \(status)")
+    }
+
+    /// Its repo and number or branch, then where it sits in its stack: "2/3", as on the Mac.
+    private var place: Text {
+        guard let stack = item.stack else { return Text(item.subtitle) }
+        return Text("\(item.subtitle) \(Image(systemName: "square.3.layers.3d")) \(stack.label)")
     }
 
     var body: some View {

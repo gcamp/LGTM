@@ -341,10 +341,11 @@ struct ItemRow: View {
                         Text(URL(fileURLWithPath: trial.repoPath).lastPathComponent).lineLimit(1)
                         Text("·")
                         Text(trial.branch).lineLimit(1).truncationMode(.middle).layoutPriority(-1)
+                        if let slot { StackSlotLabel(slot: slot) }
                     case .pullRequest(let pr):
                         Text(pr.shortRepo).lineLimit(1).truncationMode(.middle)
                         Text(verbatim: "#\(pr.number)").fixedSize().padding(.leading, -4)
-                        if let stack = pr.stack { StackSlotLabel(slot: stack) }
+                        if let slot { StackSlotLabel(slot: slot) }
                     }
                     Spacer(minLength: 4)
                     Text(item.date.shortAge).lineLimit(1).fixedSize()
@@ -401,6 +402,7 @@ struct ItemRow: View {
     }
 
     private var snooze: SnoozeRecord? { store.snooze(for: item.target) }
+    private var slot: StackSlot? { store.stacks.slot(of: item) }
 
     private var sectionTitle: String? {
         if case .pullRequest(let pr) = item, pr.section != .draft { return pr.section.title }
@@ -445,7 +447,7 @@ struct NoReviewerIcon: View {
     static let explanation = "No reviewer requested: nobody will review this PR"
 }
 
-/// Where a PR sits in its GitHub stack, as GitHub's pill shows it: "2/3".
+/// Where a review sits in its stack, as GitHub's pill shows it: "2/3".
 struct StackSlotLabel: View {
     let slot: StackSlot
 
@@ -455,7 +457,8 @@ struct StackSlotLabel: View {
             Text(slot.label).monospacedDigit()
         }
         .fixedSize()
-        .help("PR \(slot.position) of \(slot.size) in stack #\(String(slot.number))")
+        .help(slot.number.map { "PR \(slot.position) of \(slot.size) in stack #\(String($0))" }
+            ?? "\(slot.position) of \(slot.size) in its stack, trials included")
     }
 }
 

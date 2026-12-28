@@ -142,10 +142,14 @@ enum ReviewDebug {
         await hub.refresh()
         try await Task.sleep(for: .seconds(1.5))
         print("files: \(model.files.count), current file: \(model.currentFileIndex.map(String.init) ?? "-"), status: \(hub.status(for: target))")
-        if case .trial = target {
+        if case .trial = target, !DebugEnvironment.opensStackMenu {
             let cards = try await state.page.webView.callAsyncJavaScript(
                 simulatedComment, arguments: ["commentText": DebugEnvironment.comment], contentWorld: .page)
             print("comment cards on page: \(cards ?? "nil"), model comments: \(model.comments.map(\.location))")
+        }
+        if DebugEnvironment.opensStackMenu {
+            _ = try await state.page.webView.callAsyncJavaScript(
+                "document.getElementById('main').scrollTop = 0; openMenu('stack')", arguments: [:], contentWorld: .page)
         }
         if model.pullRequestRef != nil {
             try await snapshotPanes(model, window: window, state: state)

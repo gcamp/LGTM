@@ -21,7 +21,7 @@ enum ProjectMembership {
     /// Every trial and PR, grouped; PRs a trial mirrors are left out since the trial stands for them.
     static func grouping(
         projects: [Project], trials: [LocalTrial], pullRequests: [RemotePR], index: SessionIndex, includeArchived: Bool,
-        sort: SidebarSort = .newest, reviewGroups: [ReviewGroup] = []
+        sort: SidebarSort = .newest, reviewGroups: [ReviewGroup] = [], stacks: ReviewStacks = ReviewStacks()
     ) -> SidebarGrouping {
         var itemsByProject: [ProjectID: [ProjectItem]] = [:]
         var loose: [ProjectItem] = []
@@ -46,13 +46,15 @@ enum ProjectMembership {
         let groups = projects.filter { includeArchived || !$0.archived }
             .map {
                 ProjectGroup(
-                    project: $0, items: sidebarOrder(itemsByProject[$0.id] ?? [], by: sort), reviewGroups: placed[$0.id] ?? [])
+                    project: $0, items: sidebarOrder(itemsByProject[$0.id] ?? [], by: sort, stacks: stacks),
+                    reviewGroups: placed[$0.id] ?? [])
             }
             .sorted {
                 let (left, right) = sort == .priority ? ($0.priorityRank, $1.priorityRank) : (0, 0)
                 return left != right ? left < right : ($0.lastActivity, $0.project.name) > ($1.lastActivity, $1.project.name)
             }
-        return SidebarGrouping(groups: groups, loose: sidebarOrder(loose, by: sort), looseReviewGroups: placed[ProjectID?.none] ?? [])
+        return SidebarGrouping(
+            groups: groups, loose: sidebarOrder(loose, by: sort, stacks: stacks), looseReviewGroups: placed[ProjectID?.none] ?? [])
     }
 
     /// Each group where most of its listed members are, the earliest member's place on a tie, so none spans projects
@@ -86,12 +88,14 @@ enum ProjectMembership {
         items.sorted { $0.date > $1.date }
     }
 
-    /// Newest first, or by priority and then newest, with each stack's PRs kept together.
-    static func sidebarOrder(_ items: [ProjectItem], by sort: SidebarSort = .newest) -> [ProjectItem] {
+    /// Newest first, or by priority and then newest, with each stack's reviews kept together.
+    static func sidebarOrder(
+        _ items: [ProjectItem], by sort: SidebarSort = .newest, stacks: ReviewStacks = ReviewStacks()
+    ) -> [ProjectItem] {
         switch sort {
-        case .newest: keepingStacksTogether(sortedItems(items))
+        case .newest: stacks.keepingTogether(sortedItems(items))
         case .priority:
-            keepingStacksTogether(items.sorted {
+            stacks.keepingTogether(items.sorted {
                 $0.priorityRank != $1.priorityRank ? $0.priorityRank < $1.priorityRank : $0.date > $1.date
             })
         }

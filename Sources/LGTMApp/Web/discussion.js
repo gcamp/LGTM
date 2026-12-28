@@ -412,6 +412,10 @@ function handleDiscussionAction(element) {
       return true;
     case "pr-merge": post({ type: "merge" }); return true;
     case "open-pr": closeMenus(); if (!element.classList.contains("current")) post({ type: "openPullRequest", text: element.dataset.url }); return true;
+    case "open-review":
+      closeMenus();
+      if (!element.classList.contains("current")) post({ type: "openReview", text: element.dataset.key });
+      return true;
     case "attach-pick": pickFiles(element.dataset.field); return true;
     case "cm-filter": commentView.filter = element.dataset.filter; renderTimeline(); return true;
     case "cm-toggle": commentView[element.dataset.key] = !commentView[element.dataset.key]; renderTimeline(); return true;

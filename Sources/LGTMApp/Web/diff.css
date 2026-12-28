@@ -138,7 +138,7 @@ button.State:hover { filter: brightness(1.08); }
 .stack-menu > button b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .stack-menu > button.current { background: var(--btn-hover); cursor: default; }
 .stack-menu .octicon.pr-open { color: var(--added); } .stack-menu .octicon.pr-merged { color: var(--done); }
-.stack-menu .octicon.pr-closed { color: var(--danger); } .stack-menu .octicon.pr-draft { color: var(--muted); }
+.stack-menu .octicon.pr-closed { color: var(--danger); } .stack-menu .octicon.pr-draft, .stack-menu .octicon.pr-trial { color: var(--muted); }
 .stack-menu .stack-base { display: flex; align-items: center; gap: 8px; padding: 6px 16px 2px; color: var(--muted); }
 .branch { font: 12px/20px ui-monospace, SFMono-Regular, Menlo, monospace; color: var(--accent); background: var(--accent-muted);
   padding: 0 6px; border-radius: 6px; }

@@ -84,6 +84,9 @@ struct ToolTests {
         let again = try decodeTrial(await run(["trial", "register", "--title", "Fix it better", "--base", "origin/dev"]))
         #expect(again.title == "Fix it better" && again.body == "Body\n" && again.baseRef == "origin/dev")
         #expect(again.createdAt == trial.createdAt && again.reviewedHead == "abc" && again.reviewers == ["alice"])
+        // A stacked trial stays on its base until told otherwise.
+        #expect(try decodeTrial(await run(["trial", "register", "--title", "T"])).baseRef == "origin/dev")
+        #expect(try decodeTrial(await run(["trial", "update", trial.id, "--base", "gcamp/below"])).baseRef == "gcamp/below")
     }
 
     @Test func registrationJoinsTheSessionsProject() async throws {

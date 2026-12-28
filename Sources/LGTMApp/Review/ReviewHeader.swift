@@ -17,7 +17,7 @@ struct ReviewHeader {
             number: pullRequestPage(context).map { "#\($0.number)" }, numberURL: pullRequestPage(context)?.url.absoluteString,
             state: headerState(context),
             editable: model.conversation.conversation.map { inboxItem == nil ? $0.can.update || !editsGitHub : $0.can.update && editsGitHub },
-            hasConversation: model.pullRequestRef != nil)
+            hasConversation: model.pullRequestRef != nil, stack: hub.stackDocument(of: model.target))
     }
 
     /// Until the context resolves, which takes a request, what the conversation knows; nothing in it can be edited yet.
@@ -30,7 +30,8 @@ struct ReviewHeader {
         if let author = conversation.author { meta.append(.init(text: author.login, avatar: author.avatarURL)) }
         return DiffHeader(
             key: model.target.storageKey, title: conversation.title, body: conversation.body, meta: meta, number: "#\(ref.number)",
-            numberURL: conversation.url, state: InboxThreadHeader.state(of: conversation), editable: false, hasConversation: true)
+            numberURL: conversation.url, state: InboxThreadHeader.state(of: conversation), editable: false, hasConversation: true,
+            stack: hub.stackDocument(of: model.target))
     }
 
     /// The PR on GitHub: the review's own, or the draft a trial mirrors.

@@ -225,6 +225,9 @@ public struct RemoteIndex: Codable, Hashable, Sendable {
         public var isWaiting: Bool
         /// Snoozed only until others of its group merge, so it stays with them. Nil from an older Mac.
         public var isSnoozedOnGroup: Bool?
+        /// Where it sits in its stack, and what every review of that stack shares. Nil from an older Mac.
+        public var stack: StackSlot?
+        public var stackKey: String?
         public var id: String { key }
 
         public var statuses: Set<SidebarStatus> {
@@ -277,6 +280,7 @@ public struct RemoteIndex: Codable, Hashable, Sendable {
         private enum CodingKeys: String, CodingKey {
             case key, target, title, subtitle, searchFields, priority, status, needsAttention, snoozedUntil, isSnoozed, headSha, url, updatedAt, document, can
             case statusNames = "statuses", unreadReplies, notified, notifications, event, backFromSnooze, isWaiting, isSnoozedOnGroup
+            case stack, stackKey
         }
 
         /// An older Mac's index has none of the unread and status fields; they read as empty.
@@ -305,6 +309,8 @@ public struct RemoteIndex: Codable, Hashable, Sendable {
             backFromSnooze = try container.decodeIfPresent(Bool.self, forKey: .backFromSnooze) ?? false
             isWaiting = try container.decodeIfPresent(Bool.self, forKey: .isWaiting) ?? false
             isSnoozedOnGroup = try container.decodeIfPresent(Bool.self, forKey: .isSnoozedOnGroup)
+            stack = try container.decodeIfPresent(StackSlot.self, forKey: .stack)
+            stackKey = try container.decodeIfPresent(String.self, forKey: .stackKey)
         }
     }
 
@@ -397,6 +403,15 @@ public struct RemoteIndex: Codable, Hashable, Sendable {
         sections.lazy.flatMap(\.items).first { $0.key == key }
     }
 
+    /// Whether publishing the review would add it to a stack on GitHub: a PR is in its stack already.
+    public func isStackedWithPullRequest(_ item: Item) -> Bool {
+        guard let stack = item.stackKey else { return false }
+        return sections.lazy.flatMap(\.items).contains { other in
+            guard other.stackKey == stack, other.key != item.key, case .pullRequest = other.target else { return false }
+            return true
+        }
+    }
+
     /// The inbox thread that opens the review `key`, for reviews that have no row of their own.
     public func inboxEntry(reviewKey key: String) -> InboxEntry? {
         inbox.first { $0.reviewKey == key }
@@ -482,8 +497,8 @@ public struct RemoteIndex: Codable, Hashable, Sendable {
             .applying(filter, sort: sort)
     }
 
-    /// The publisher supplies newest order with PR stacks
-    /// together, so a stable priority sort leaves those stacks intact and loose reviews stay last.
+    /// The publisher supplies newest order with stacks together. By priority, a stack goes where its most urgent review
+    /// does, as on the Mac.
     public func applying(_ filter: SidebarFilter, sort: SidebarSort) -> RemoteIndex {
         var index = self
         index.sections = sections.compactMap { section in
@@ -493,7 +508,13 @@ public struct RemoteIndex: Codable, Hashable, Sendable {
                 if section.items.isEmpty { return nil }
             }
             if sort == .priority {
-                section.items.sort { ($0.priority?.rank ?? Int.max) < ($1.priority?.rank ?? Int.max) }
+                let urgentFirst = section.items.sorted {
+                    let (left, right) = ($0.priority?.rank ?? Int.max, $1.priority?.rank ?? Int.max)
+                    return left != right ? left < right : $0.updatedAt > $1.updatedAt
+                }
+                section.items = StackSlot.keepingTogether(urgentFirst) { item in
+                    item.stackKey.map { ($0, item.stack?.position ?? 0) }
+                }
             }
             return section
         }

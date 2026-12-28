@@ -21,7 +21,7 @@ done | grep -vx -e "$ME" -e '.*\[bot\]' | sort | uniq -c | sort -rn | head
 ```
 
    Give each a one-line reason naming what they own ("Wrote most of RealTime/DataSources this year"). Suggest nobody if nobody stands out.
-4. Register the branch from its worktree. Add `--base <ref>` when the PR wouldn't target origin's default branch, `--draft-pr <n>` when the branch already has a GitHub draft, `--follows owner/name#n` when it follows up another PR, and `--priority <level>` for how much it matters, which the user can sort by:
+4. Register the branch from its worktree. Add `--base <ref>` when the PR wouldn't target origin's default branch, as for a stack (see **Stacks**), `--draft-pr <n>` when the branch already has a GitHub draft, `--follows owner/name#n` when it follows up another PR, and `--priority <level>` for how much it matters, which the user can sort by:
 
    - `critical`: in production now, someone outside the company can abuse it with little or no access (read or change other people's data, move money, get credentials, run code, take a service down), or data is being lost or wrong for users right now. Keep this list short, about 5 to 10% of trials.
    - `high`: serious, but needs some access, luck or a second flaw; or a bug users hit now, a crash outside input can cause, or a trial that other trials wait for
@@ -50,6 +50,18 @@ lgtm trial snooze <id> --until-trial <other trial id> --note 'pins its shared wo
 7. Remove the branch's worktree once no agent, review pass or build still needs it, as **Removing the worktree** says. Don't wait for the user's review.
 
 A trial that's abandoned or superseded comes out of LGTM with `lgtm trial delete <id>`; it doesn't touch git, so delete the branch and worktree yourself if they should go too.
+
+## Stacks
+
+When work splits into parts that each need the one before, make it a stack: one branch per part, each started from the branch below, as with `gh stack`. Register them bottom up, each one above the first with the branch below as its base:
+
+```bash
+lgtm trial register --base gcamp/parser-errors --title '…' …   # the branch below: a trial's, or a published PR's
+```
+
+LGTM shows them as one stack ("2/3"). When the user publishes one, its PR joins the stack on GitHub, so never run `gh stack submit`, `link` or `push` for trials. Independent parts aren't a stack: each goes on the default branch.
+
+After new commits on one, bring the branches above it up to date, from the bottom. To put a trial on another base, move its branch, then run `lgtm trial update <id> --base <ref>`.
 
 ## Removing the worktree
 

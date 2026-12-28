@@ -40,6 +40,7 @@ final class RemotePublisher {
         /// Reviewers picked for a trial or draft, and those GitHub lists: changing them moves nothing else here.
         var heldReviewers: [String]
         var reviewers: [ReviewerVerdict]?
+        var stack: StackDocument?
     }
 
     init(store: AppStore, projects: ProjectStore, hub: ReviewHub, quickActions: QuickActionRunner, issues: IssueConversations) {
@@ -249,7 +250,7 @@ final class RemotePublisher {
             replies: store.replyStore.replies(for: target), draft: ReviewDraft.load(for: target), snooze: store.snooze(for: target),
             project: store.project(for: target)?.id, hidingWhitespace: hidingWhitespace,
             heldReviewers: ReviewersModel.savedPicks(for: target),
-            reviewers: hub.model(for: target).conversation.conversation?.reviewers)
+            reviewers: hub.model(for: target).conversation.conversation?.reviewers, stack: hub.stackDocument(of: target))
     }
 
     private var hidingWhitespace: Bool {
@@ -421,6 +422,8 @@ final class RemotePublisher {
         }
         result.searchFields = item.searchFields
         result.priority = item.priority
+        result.stack = store.stacks.slot(of: item)
+        result.stackKey = store.stacks.key(of: item)
         result.statuses = statuses
         result.unreadReplies = store.replyStore.unreadCount(for: target)
         result.notified = rows.notified.contains(target)

@@ -678,10 +678,18 @@ final class ReviewModel {
             if context == nil { context = try await ReviewContext.resolve(target) }
             if let cleanup { warnings = try await apply(cleanup) }
             guard let context else { return nil }
-            return try await Publishing.publish(context).map { ($0, warnings.isEmpty ? nil : warnings.joined(separator: "\n\n")) }
-        } catch PublishingError.reviewersNotRequested(let logins, let url?, let message) {
-            warnings.insert(PublishingError.reviewersNotRequested(logins, url: url, message).description, at: 0)
-            return (url, warnings.joined(separator: "\n\n"))
+            var published: URL?
+            do {
+                published = try await Publishing.publish(context)
+            } catch PublishingError.reviewersNotRequested(let logins, let url?, let message) {
+                warnings.insert(PublishingError.reviewersNotRequested(logins, url: url, message).description, at: 0)
+                published = url
+            }
+            guard let url = published else { return nil }
+            if let ref = PullRequestRef.parse(url.absoluteString), let warning = await StackLinking.link(ref, branch: context.branch) {
+                warnings.append(warning)
+            }
+            return (url, warnings.isEmpty ? nil : warnings.joined(separator: "\n\n"))
         } catch PublishCleanupError.changed {
             cleanupFailure = PublishCleanupError.changed.description
             return nil

@@ -319,8 +319,9 @@ struct ReviewDetail: View {
         guard let context = model.context else { return "" }
         let cleanup = "Claude removes internal references, then LGTM"
         if let trial = context.trial {
-            return trial.draftPRNumber.map { "\(cleanup) pushes \(context.branch) and marks draft #\($0) ready." }
-                ?? "\(cleanup) pushes \(context.branch) to origin and opens a PR against \(context.baseBranch)."
+            let stack = store.stacks.chain(of: model.target).contains { $0.pullRequest != nil } ? " It joins its stack on GitHub." : ""
+            return (trial.draftPRNumber.map { "\(cleanup) pushes \(context.branch) and marks draft #\($0) ready." }
+                ?? "\(cleanup) pushes \(context.branch) to origin and opens a PR against \(context.baseBranch).") + stack
         }
         return "\(cleanup) runs gh pr ready on #\(context.pullRequest?.number ?? 0)."
     }

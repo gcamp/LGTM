@@ -194,17 +194,18 @@ public enum TrialRecords {
         return trial
     }
 
-    /// Changes a registered trial's title, body, GitHub draft, priority or notes, as Claude does after a review.
+    /// Changes a registered trial's title, body, base, GitHub draft, priority or notes, as Claude does after a review.
     /// Nil keeps a field; `.some(nil)` clears the priority and empty notes clear them.
     @discardableResult
     public static func update(
-        _ id: TrialID, title: String? = nil, body: String? = nil, draftPRNumber: Int? = nil, draftPRRepo: String? = nil,
-        priority: TrialPriority?? = nil, notes: String? = nil, in db: Database = .shared
+        _ id: TrialID, title: String? = nil, body: String? = nil, baseRef: String? = nil, draftPRNumber: Int? = nil,
+        draftPRRepo: String? = nil, priority: TrialPriority?? = nil, notes: String? = nil, in db: Database = .shared
     ) throws -> LocalTrial {
         let trial = try db.transaction {
             guard var trial = try record(id, in: db) else { throw TrialError.notFound(id) }
             if let title, !title.isEmpty { trial.title = title }
             if let body { trial.body = body }
+            if let baseRef, !baseRef.isEmpty { trial.baseRef = baseRef }
             if let draftPRNumber {
                 trial.draftPRNumber = draftPRNumber
                 trial.draftPRRepo = draftPRRepo ?? trial.draftPRRepo

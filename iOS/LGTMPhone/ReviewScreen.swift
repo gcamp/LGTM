@@ -178,7 +178,8 @@ struct ReviewScreen: View {
         } else {
             "Claude removes internal references, then the Mac marks this draft ready for review"
         }
-        return "\(what), only if the branch hasn't moved since this copy."
+        let stack = session.item.flatMap { model.index?.isStackedWithPullRequest($0) } == true ? " It joins its stack on GitHub." : ""
+        return "\(what), only if the branch hasn't moved since this copy.\(stack)"
     }
 
     /// The next inbox thread the list shows that opens here.

@@ -559,20 +559,35 @@ function statePillHTML(header) {
     `${label}${octicon("triangle-down")}</button>${menu}</span>`;
 }
 
-// Where the PR sits in its GitHub stack, "2/3", opening the stack's PRs top first over its base, as GitHub shows it.
+// Where the review sits in its stack, "2/3", opening the stack's reviews top first over its base, as GitHub shows it.
+// Swift sends the stack when trials are in it; GitHub's comes with the conversation.
 function stackPillHTML() {
+  const local = state.header && state.header.stack;
+  if (local) return stackMenuHTML(local.title, local.label, local.entries.map(localStackEntryHTML), local.base);
   const conv = conversationDoc();
   const stack = conv && !conv.isIssue && conv.stack;
   const index = stack ? stack.entries.findIndex((entry) => entry.url === conv.url) : -1;
   if (index < 0) return "";
-  const title = `Stack #${stack.number}`;
+  return stackMenuHTML(`Stack #${stack.number}`, `${index + 1}/${stack.entries.length}`,
+    stack.entries.map((entry) => stackEntryHTML(entry, entry.url === conv.url)), stack.base);
+}
+
+// `entries` bottom first.
+function stackMenuHTML(title, label, entries, base) {
   const menu = discussion.menu === "stack"
-    ? `<div class="menu stack-menu"><div class="stack-title">${escapeHTML(title)}</div>` +
-      stack.entries.map((entry) => stackEntryHTML(entry, entry.url === conv.url)).reverse().join("") +
-      `<div class="stack-base">${octicon("git-branch")}<span class="branch base">${escapeHTML(stack.base)}</span></div></div>`
+    ? `<div class="menu stack-menu"><div class="stack-title">${escapeHTML(title)}</div>${[...entries].reverse().join("")}` +
+      `<div class="stack-base">${octicon("git-branch")}<span class="branch base">${escapeHTML(base)}</span></div></div>`
     : "";
   return `<span class="menu-wrap stack-wrap"><button class="stack-pill" data-action="menu" data-menu="stack" title="${escapeHTML(title)}">` +
-    `${octicon("stack")}${index + 1}/${stack.entries.length}${octicon("triangle-down")}</button>${menu}</span>`;
+    `${octicon("stack")}${escapeHTML(label)}${octicon("triangle-down")}</button>${menu}</span>`;
+}
+
+function localStackEntryHTML(entry) {
+  const open = entry.key ? `data-action="open-review" data-key="${escapeHTML(entry.key)}"`
+    : `data-action="open-pr" data-url="${escapeHTML(entry.url || "")}"`;
+  return `<button class="${entry.isCurrent ? "current" : ""}" ${open}>` +
+    `${octicon(STATE_ICONS[entry.state] || "git-pull-request", 16, "pr-" + entry.state)}<span><b>${escapeHTML(entry.title)}</b>` +
+    `<span>${escapeHTML(entry.subtitle)}</span></span></button>`;
 }
 
 function stackEntryHTML(entry, current) {

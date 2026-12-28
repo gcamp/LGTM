@@ -33,7 +33,10 @@ that share notes across sessions.
   Merges through LGTM follow the merge sheet’s separate worktree and branch removal choice.
 - **Merge**: merge or enable auto-merge with the repo's settings, then remove the worktrees LGTM made for the PR.
 - **Stacks**: a stacked PR shows its place in the stack ("2/3") in the sidebar and its header, whose menu opens the
-  stack's other PRs. Merging one merges the open PRs below it too, all or none, through GitHub's stack merge.
+  stack's other PRs. Merging one merges the open PRs below it too, all or none, through GitHub's stack merge. Trials
+  stack too: one whose base (`lgtm trial register --base`) is the branch of another trial or of your PR is on top of it,
+  and the pill and menu show trials and PRs together. Publishing one adds its PR to the GitHub stack, or starts it. GitHub
+  only adds to a stack's top, so publish from the bottom; several selected trials go out in that order by themselves.
 - **iPhone**: Settings › iPhone pairs an iPhone by QR code. The Mac publishes the sidebar and its reviews, sealed with
   the pairing key, to a relay (`Relay/`); the phone shows them in the same page and queues actions (comments, replies,
   approve, merge, reviewers, snooze, quick actions) that the Mac runs when it is awake, refusing a merge if the branch moved.

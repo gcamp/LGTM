@@ -128,6 +128,8 @@ final class MainWindowState {
             Pasteboard.copy(text)
         } else if event.type == "openPullRequest", let url = event.text.flatMap(URL.init(string:)) {
             openPullRequest(url, hub: hub)
+        } else if event.type == "openReview", let key = event.text {
+            hub.selectListed(key: key)
         } else if event.type == "openFile", let path = event.text,
                   let directory = hub.model(key: event.key)?.context?.workingDirectory {
             Editor.open(URL(fileURLWithPath: directory).appending(path: path).path, line: event.index)
@@ -171,6 +173,8 @@ final class MainWindowState {
             if case .pullRequest(let ref) = model.subject { store.promptMerge(ref, title: model.conversation?.title ?? "") }
         case "openPullRequest":
             if let url = event.text.flatMap(URL.init(string:)) { openPullRequest(url, hub: hub) }
+        case "openReview":
+            if let key = event.text { hub.selectListed(key: key) }
         default:
             break
         }

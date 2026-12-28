@@ -5,7 +5,7 @@ enum Help {
 
         Usage:
           lgtm trial register      Register the current branch as a trial for review
-          lgtm trial update <id>   Change a trial's title, body, GitHub draft, priority or notes
+          lgtm trial update <id>   Change a trial's title, body, base, GitHub draft, priority or notes
           lgtm trial list          List registered trials
           lgtm trial delete <id>   Remove a trial from LGTM, e.g. after deleting its branch
           lgtm trial snooze <id>   Hide a trial until PRs or another trial merge, or until a date
@@ -42,7 +42,8 @@ enum Help {
 
           --title <title>            The PR title (required the first time)
           --body-file <path|->       The PR body, from a file or stdin; --body <text> passes it inline
-          --base <ref>               What the PR would merge into (default: origin's default branch, e.g. origin/main)
+          --base <ref>               What the PR would merge into (default: the one registered before, else origin's default
+                                     branch, e.g. origin/main). The branch of another trial or PR stacks it on that one
           --draft-pr <n|owner/name#n>  The GitHub draft this branch already has
           --follows <owner/name#n>   The PR this branch follows up, to join its project
           --suggest <login[: reason]>…  Reviewers to suggest, each with a one-line reason
@@ -58,10 +59,11 @@ enum Help {
         """
 
     static let trialUpdate = """
-        Usage: lgtm trial update <id> [--title <title>] [--body-file <path|-> | --body <text>] [--draft-pr <n|owner/name#n>]
-                                      [--priority <level>] [--notes-file <path|-> | --notes <text>]
+        Usage: lgtm trial update <id> [--title <title>] [--body-file <path|-> | --body <text>] [--base <ref>]
+                                      [--draft-pr <n|owner/name#n>] [--priority <level>] [--notes-file <path|-> | --notes <text>]
 
-        Changes the trial's title, body, linked GitHub draft, priority or notes and prints it.
+        Changes the trial's title, body, base, linked GitHub draft, priority or notes and prints it.
+          --base <ref>                 What the PR would merge into; another trial's branch stacks it on that trial
           --draft-pr <n|owner/name#n>  The GitHub draft this branch has, to link the trial to it
           --priority <level>           critical, high, medium or low; none clears it
           --notes-file <path|->        Notes for the user alone, never published; empty clears them

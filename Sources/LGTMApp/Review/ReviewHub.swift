@@ -224,6 +224,19 @@ final class ReviewHub {
         return true
     }
 
+    /// A review picked from a stack's menu, by its `ReviewTarget.storageKey`.
+    func selectListed(key: String) {
+        if let item = store.sidebar.items.first(where: { $0.target.storageKey == key }) { selection = item.target }
+    }
+
+    /// The review's stack for its header, nil when no trial is in it.
+    func stackDocument(of target: ReviewTarget) -> StackDocument? {
+        let stacks = store.stacks
+        guard let bottom = stacks.chain(of: target).first else { return nil }
+        let gitHub = bottom.pullRequest.flatMap { model(for: $0.target).conversation.conversation?.stack }
+        return StackDocument(of: target, in: stacks, gitHub: gitHub)
+    }
+
     /// Selects the row now, or once it is listed if it shows up within a minute.
     func open(_ item: SidebarSelection) {
         selectionToRestore = nil

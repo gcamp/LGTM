@@ -120,6 +120,11 @@ enum ProjectItem: Hashable, Identifiable {
         }
     }
 
+    var pullRequest: RemotePR? {
+        guard case .pullRequest(let pr) = self else { return nil }
+        return pr
+    }
+
     var member: ProjectMember {
         switch self {
         case .trial(let trial): .trial(trial.id)

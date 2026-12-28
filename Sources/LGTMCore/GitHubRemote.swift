@@ -28,6 +28,14 @@ public enum GitHubRemote {
         }
         return nil
     }
+
+    /// "main", as `git clone` recorded origin's default branch; nil when it didn't.
+    public static func defaultBranch(ofCheckout path: String) -> String? {
+        let head = URL(fileURLWithPath: path).appendingPathComponent(".git/refs/remotes/origin/HEAD")
+        let prefix = "ref: refs/remotes/origin/"
+        guard let text = try? String(contentsOf: head, encoding: .utf8), text.hasPrefix(prefix) else { return nil }
+        return text.dropFirst(prefix.count).trimmingCharacters(in: .whitespacesAndNewlines)
+    }
 }
 
 extension LocalTrial {

@@ -24,6 +24,8 @@ enum DebugEnvironment {
     static var expandsConversation: Bool { flag("LGTM_DEBUG_EXPAND") }
     /// LGTM_DEBUG_SCROLL=<px>: scrolls the Conversation view before its snapshot.
     static var scroll: String? { values["LGTM_DEBUG_SCROLL"] }
+    /// LGTM_DEBUG_STACK=1: opens the header's stack menu before a review's snapshot.
+    static var opensStackMenu: Bool { flag("LGTM_DEBUG_STACK") }
     /// LGTM_DEBUG_WEBPANE=1: also opens the timeline's first GitHub link over the review.
     static var opensWebPane: Bool { flag("LGTM_DEBUG_WEBPANE") }
     /// LGTM_DEBUG_DESTINATION=1: a PR snapshot also types a comment and renders the send UI for Claude and for GitHub,

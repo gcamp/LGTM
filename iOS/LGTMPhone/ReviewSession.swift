@@ -158,6 +158,9 @@ final class ReviewSession {
             UIPasteboard.general.string = event["text"]?.stringValue
         case "openPullRequest":
             if let url = event["text"]?.stringValue.flatMap(URL.init(string:)) { UIApplication.shared.open(url) }
+        case "openReview":
+            // Pushed, so Back returns to the review whose stack it was picked from.
+            if let other = event["text"]?.stringValue, model.index?.item(key: other) != nil { model.path.append(other) }
         case "source":
             page.call("sourceDone", ["key": key, "path": event["text"]?.stringValue ?? "", "id": event["id"]?.stringValue ?? ""])
         case "upload":
