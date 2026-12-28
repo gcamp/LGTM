@@ -405,7 +405,7 @@ struct ItemRow: View {
     private var slot: StackSlot? { store.stacks.slot(of: item) }
 
     private var sectionTitle: String? {
-        if case .pullRequest(let pr) = item, pr.section != .draft { return pr.section.title }
+        if case .pullRequest(let pr) = item, pr.section != .draft { return pr.statusTitle }
         return nil
     }
 
@@ -417,7 +417,7 @@ struct ItemRow: View {
     @ViewBuilder private var statusLabel: some View {
         if case .pullRequest(let pr) = item, pr.section != .draft {
             HStack(spacing: 4) {
-                Text(pr.myTurn ? "My turn" : pr.handled ? "\(pr.section.title), handled" : pr.section.title)
+                Text(pr.myTurn ? "My turn" : pr.handled ? "\(pr.section.title), handled" : pr.statusTitle)
                     .foregroundStyle(.status(pr.needsAttention ? Glyph(item: item).color : .secondary))
                 if pr.hasConflicts {
                     GlyphImage(Octicon.gitMerge.symbol).foregroundStyle(.status(.orange)).help("Merge conflicts")

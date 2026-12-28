@@ -169,6 +169,7 @@ body:not(.view-conversation) #pr-header .readiness { display: none; }
 .rd-text { flex: 1; min-width: 200px; display: flex; flex-direction: column; }
 .rd-text b { font-size: 16px; font-weight: 600; line-height: 20px; }
 .rd-text span { color: var(--muted); font-size: 14px; }
+.rd-text .link { font-size: 14px; padding: 0; }
 .rd-actions { display: flex; align-items: center; gap: 8px; flex: none; }
 .rd-actions button { font-size: 12px; padding: 3px 12px; }
 .rd-cells { display: grid; grid-template-columns: repeat(3, 1fr); border-top: 1px solid var(--border); }

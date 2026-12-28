@@ -445,10 +445,10 @@ final class RemotePublisher {
         switch hub.status(for: target) {
         case .replied: return "Claude replied"
         case .newCommits: return "New commits"
-        case .waiting: return pullRequest.map(\.section.title) ?? "Waiting on Claude"
+        case .waiting: return pullRequest.map(\.statusTitle) ?? "Waiting on Claude"
         case .unreviewed:
             guard let pullRequest else { return "To review" }
-            return pullRequest.hasConflicts ? "Conflicts" : pullRequest.section.title
+            return pullRequest.hasConflicts ? "Conflicts" : pullRequest.statusTitle
         }
     }
 
@@ -475,7 +475,8 @@ final class RemotePublisher {
         if let conversation = model.conversation.conversation, conversation.state == "OPEN", !conversation.isIssue {
             can.approve = conversation.can.review && !conversation.viewerDidAuthor
         }
-        if store.mergePrompt(for: model) != nil {
+        // The Mac's Merge… stays, since its sheet says what blocks the stack; the phone's would only be refused.
+        if store.mergePrompt(for: model) != nil, model.conversation.conversation?.blockedBelow.isEmpty != false {
             can.merge = true
             can.autoMerge = store.listedPR(model.target)?.section != .readyToMerge
         }

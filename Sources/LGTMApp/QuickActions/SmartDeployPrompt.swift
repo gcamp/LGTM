@@ -82,6 +82,6 @@ extension RemotePR {
     /// What keeps it out of a Smart Deploy, or nil when it is ready.
     var deployBlocker: String? {
         if isReadyToDeploy { return nil }
-        return hasConflicts ? "Conflicts" : section.title
+        return hasConflicts ? "Conflicts" : statusTitle
     }
 }

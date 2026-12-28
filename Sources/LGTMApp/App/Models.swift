@@ -50,7 +50,13 @@ struct RemotePR: Codable, Identifiable, Hashable {
     var status: PRStatus?           // nil until GitHub reported it
 
     var needsAttention: Bool { (section.needsAttention && !handled) || myTurn }
-    /// What Smart Deploy takes: approved, checks passed, no conflicts.
+    /// The section, or for an approved PR the PRs below it that hold it back.
+    var statusTitle: String {
+        guard section == .awaitingReview, let status, status.reviewDecision == "APPROVED", let blockers = status.blockedBelow
+        else { return section.title }
+        return PullRequestStack.blockedLabel(blockers)
+    }
+    /// What Smart Deploy takes: approved, checks passed, no conflicts, nor a PR below it that isn't.
     var isReadyToDeploy: Bool { section == .readyToMerge && !hasConflicts }
     /// Open for review, but nobody was asked to review it, though the user could ask someone.
     var needsReviewer: Bool { hasNoReviewers && !isDraft }
@@ -61,6 +67,15 @@ struct PRStatus: Codable, Hashable, Sendable {
     var reviewDecision: String?
     var checksState: String?
     var hasConflicts = false
+    /// The PRs below it in its stack that GitHub wouldn't merge; nil for none, as copies cached before this was kept.
+    var blockedBelow: [Int]?
+
+    init(reviewDecision: String?, checksState: String?, hasConflicts: Bool, blockedBelow: [PullRequestStack.Entry]) {
+        self.reviewDecision = reviewDecision
+        self.checksState = checksState
+        self.hasConflicts = hasConflicts
+        self.blockedBelow = blockedBelow.isEmpty ? nil : blockedBelow.map(\.number)
+    }
 }
 
 /// What a review window shows: a local trial, or a GitHub draft PR reviewed the same way.

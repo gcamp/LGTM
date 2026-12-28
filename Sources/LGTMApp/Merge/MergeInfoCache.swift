@@ -72,6 +72,7 @@ struct MergePrefetch: Hashable {
     var mergeStateStatus: String?
     var checksState: String?
     var reviewDecision: String?
+    var blockedBelow: [Int]
 
     init?(ref: PullRequestRef?, conversation: PRConversation?) {
         guard let ref, let conversation, !conversation.isIssue, conversation.state == "OPEN", !conversation.isDraft,
@@ -82,6 +83,7 @@ struct MergePrefetch: Hashable {
         mergeStateStatus = conversation.mergeStateStatus
         checksState = conversation.checksState
         reviewDecision = conversation.reviewDecision
+        blockedBelow = conversation.blockedBelow.map(\.number)
     }
 }
 

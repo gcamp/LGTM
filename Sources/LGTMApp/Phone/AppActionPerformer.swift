@@ -421,6 +421,7 @@ final class AppActionPerformer: RemoteActionPerforming {
         if work.conflicts { return "It has conflicts with its base" }
         if work.ciFailing { return "CI is failing" }
         if !work.approved { return "GitHub doesn't show it approved and open" }
+        if !work.blockedBelow.isEmpty { return "\(PullRequestStack.blockedLabel(work.blockedBelow)) below it in its stack" }
         return nil
     }
 

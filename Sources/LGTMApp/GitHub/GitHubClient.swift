@@ -21,7 +21,7 @@ enum GitHubClient {
                 reviewThreads { totalCount }
                 latestOpinionatedReviews(first: 20) { nodes { state submittedAt } }
                 commits(last: 1) { nodes { commit { statusCheckRollup { state } } } }
-                stackEntry { position } stack { number size }
+                \(PullRequestStack.fields)
               }
             }
           }
@@ -45,11 +45,12 @@ enum GitHubClient {
         return prs
     }
 
-    static func classify(isDraft: Bool, reviewDecision: String?, checks: String?) -> PRSection {
+    /// `blockedBelow`: a PR below it in its stack can't merge, so neither can it.
+    static func classify(isDraft: Bool, reviewDecision: String?, checks: String?, blockedBelow: Bool = false) -> PRSection {
         if isDraft { return .draft }
         if checksFailed(checks) { return .ciFailing }
         if reviewDecision == "CHANGES_REQUESTED" { return .changesRequested }
-        if reviewDecision == "APPROVED" && (checks == nil || checks == "SUCCESS") { return .readyToMerge }
+        if reviewDecision == "APPROVED" && (checks == nil || checks == "SUCCESS") && !blockedBelow { return .readyToMerge }
         return .awaitingReview
     }
 
@@ -105,11 +106,6 @@ private struct Node: Decodable {
         var nodes: [Entry]
     }
     struct Count: Decodable { var totalCount: Int }
-    struct StackEntry: Decodable { var position: Int }
-    struct Stack: Decodable {
-        var number: Int
-        var size: Int
-    }
     struct Login: Decodable {
         var login: String
         var __typename: String?
@@ -144,8 +140,7 @@ private struct Node: Decodable {
     var reviewRequests: Count?
     var latestReviews: LatestReviews?
     var reviewThreads: Count?
-    var stackEntry: StackEntry?
-    var stack: Stack?
+    var stack: PullRequestStack.Response?
 
     var reviewThreadCount: (PullRequestRef, Int)? {
         guard let number, let repository, let count = reviewThreads?.totalCount else { return nil }
@@ -175,14 +170,13 @@ private struct Node: Decodable {
             changesRequestedAt: changesRequestedAt, baseRef: baseRefName,
             hasReviewFeedback: (reviews?.totalCount ?? 0) + (reviewThreads?.totalCount ?? 0) > 0,
             hasNoReviewers: hasNoReviewers)
-        if let stack, let stackEntry {
-            pr.stack = StackSlot(number: stack.number, position: stackEntry.position, size: stack.size)
-        }
+        let stack = stack?.stack
+        pr.stack = stack?.slot(of: number)
         pr.applyStatus(
             isDraft: isDraft ?? false,
             reviewDecision: GitHubClient.reviewDecision(reviewDecision, latestOpinions: latestOpinionatedReviews?.nodes.map(\.state) ?? []),
             checks: commits?.nodes.first?.commit.statusCheckRollup?.state,
-            mergeable: mergeable, mergeStateStatus: mergeStateStatus)
+            mergeable: mergeable, mergeStateStatus: mergeStateStatus, blockedBelow: stack?.blocked(below: number) ?? [])
         return pr
     }
 }

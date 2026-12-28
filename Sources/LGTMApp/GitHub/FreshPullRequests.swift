@@ -6,14 +6,13 @@ extension RemotePR {
         if !conversation.title.isEmpty { title = conversation.title }
         applyStatus(
             isDraft: conversation.isDraft, reviewDecision: conversation.reviewDecision, checks: conversation.checksState,
-            mergeable: conversation.mergeable, mergeStateStatus: conversation.mergeStateStatus)
+            mergeable: conversation.mergeable, mergeStateStatus: conversation.mergeStateStatus,
+            blockedBelow: conversation.blockedBelow)
         handled = handled && section == .changesRequested
         myTurn = myTurn && section == .awaitingReview
         hasNoReviewers = conversation.hasNoReviewers
         updatedAt = max(updatedAt, conversation.updatedAt)
-        stack = conversation.stack.flatMap { stack in
-            stack.position(of: number).map { StackSlot(number: stack.number, position: $0, size: stack.entries.count) }
-        }
+        stack = conversation.stack?.slot(of: number)
     }
 }
 

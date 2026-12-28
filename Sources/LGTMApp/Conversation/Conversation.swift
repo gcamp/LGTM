@@ -240,7 +240,12 @@ struct PRConversation: Codable, Hashable, Sendable {
     var hasChangesRequested: Bool { reviewDecision == "CHANGES_REQUESTED" }
     var checksFailing: Bool { GitHubClient.checksFailed(checksState) }
     var status: PRStatus {
-        PRStatus(reviewDecision: reviewDecision, checksState: checksState, hasConflicts: mergeable == "CONFLICTING")
+        PRStatus(reviewDecision: reviewDecision, checksState: checksState, hasConflicts: mergeable == "CONFLICTING", blockedBelow: blockedBelow)
+    }
+    /// The PRs below it in its stack that keep it from merging.
+    var blockedBelow: [PullRequestStack.Entry] {
+        guard let stack, let ref = PullRequestRef.parse(url) else { return [] }
+        return stack.blocked(below: ref.number)
     }
     var hasNoReviewers: Bool {
         can.requestReviewers && reviewers.allSatisfy { $0.reviewer.isBot || $0.reviewer.login == author?.login }

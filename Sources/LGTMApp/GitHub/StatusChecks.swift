@@ -52,13 +52,14 @@ struct StatusCheckContext: Decodable {
 extension RemotePR {
     /// The section and badges that follow from the PR's state on GitHub, whether search or a conversation reported it.
     mutating func applyStatus(
-        isDraft: Bool, reviewDecision: String?, checks: String?, mergeable: String?, mergeStateStatus: String?
+        isDraft: Bool, reviewDecision: String?, checks: String?, mergeable: String?, mergeStateStatus: String?,
+        blockedBelow: [PullRequestStack.Entry] = []
     ) {
         self.isDraft = isDraft
-        section = GitHubClient.classify(isDraft: isDraft, reviewDecision: reviewDecision, checks: checks)
+        section = GitHubClient.classify(isDraft: isDraft, reviewDecision: reviewDecision, checks: checks, blockedBelow: !blockedBelow.isEmpty)
         hasConflicts = mergeable == "CONFLICTING"
         checksFailed = GitHubClient.checksFailed(checks)
         isBehind = mergeStateStatus == "BEHIND"
-        status = PRStatus(reviewDecision: reviewDecision, checksState: checks, hasConflicts: hasConflicts)
+        status = PRStatus(reviewDecision: reviewDecision, checksState: checks, hasConflicts: hasConflicts, blockedBelow: blockedBelow)
     }
 }

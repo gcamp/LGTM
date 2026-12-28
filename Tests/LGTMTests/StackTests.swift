@@ -18,9 +18,10 @@ struct StackTests {
         try JSONDecoder().decode(PullRequestStack.Response.self, from: Data(json.utf8)).stack
     }
 
-    private func entry(_ number: Int, state: String = "OPEN", draft: Bool = false) -> PullRequestStack.Entry {
+    private func entry(_ number: Int, state: String = "OPEN", draft: Bool = false, decision: String? = nil) -> PullRequestStack.Entry {
         .init(number: number, title: "PR \(number)", state: state, isDraft: draft, url: "https://github.com/O/R/pull/\(number)",
-              headRef: "b\(number)", headOid: "oid\(number)")
+              headRef: "b\(number)", headOid: "oid\(number)",
+              blocker: .init(state: state, isDraft: draft, mergeable: nil, mergeStateStatus: nil, reviewDecision: decision))
     }
 
     // MARK: - The stack
@@ -109,6 +110,100 @@ struct StackTests {
         #expect(failed.status == .failed && failed.details?.message == "Conflicts")
     }
 
+    // MARK: - Blocked from below
+
+    /// Transit-Site#2003 as GitHub reported it: approved and CLEAN against the branch below, over two unapproved PRs.
+    private func blockedConversation(belowApproved: Bool = false) throws -> PRConversation {
+        func node(_ position: Int, _ number: Int, _ decision: String, _ state: String) -> String {
+            """
+            {"position":\(position),"pullRequest":{"number":\(number),"title":"PR \(number)","state":"OPEN","isDraft":false,
+            "url":"https://github.com/O/R/pull/\(number)","headRefName":"b\(number)","headRefOid":"o\(number)",
+            "mergeable":"MERGEABLE","mergeStateStatus":"\(state)","reviewDecision":"\(decision)"}}
+            """
+        }
+        let below = belowApproved ? ("APPROVED", "CLEAN") : ("REVIEW_REQUIRED", "BLOCKED")
+        let nodes = [
+            node(1, 1998, below.0, below.1), node(2, 2001, below.0, below.1), node(3, 2003, "APPROVED", "CLEAN"),
+            node(4, 2004, "REVIEW_REQUIRED", "BLOCKED"),
+        ]
+        var conversation = PRConversation(
+            url: "https://github.com/O/R/pull/2003", updatedAt: .now, viewer: "me", state: "OPEN", isDraft: false,
+            mergeable: "MERGEABLE", mergeStateStatus: "CLEAN", reviewDecision: "APPROVED")
+        conversation.viewerDidAuthor = true
+        conversation.can.merge = true
+        conversation.stack = try stack(#"{"number":9,"baseRefName":"main","entries":{"nodes":[\#(nodes.joined(separator: ","))]}}"#)
+        return conversation
+    }
+
+    @Test func aBlockerIsWhatKeepsGitHubFromMergingThePR() {
+        func blocker(_ merge: String?, _ decision: String? = nil, mergeable: String = "MERGEABLE", state: String = "OPEN") -> PullRequestStack.Blocker? {
+            .init(state: state, isDraft: false, mergeable: mergeable, mergeStateStatus: merge, reviewDecision: decision)
+        }
+        #expect(blocker("CLEAN", "APPROVED") == nil)
+        #expect(blocker("UNSTABLE") == nil && blocker("UNKNOWN") == nil)
+        #expect(blocker("BLOCKED", "REVIEW_REQUIRED") == .approvalRequired)
+        #expect(blocker("BLOCKED", "CHANGES_REQUESTED") == .changesRequested)
+        #expect(blocker("BLOCKED", "APPROVED") == .protected)
+        #expect(blocker("BEHIND", "APPROVED") == .behind)
+        #expect(blocker("DIRTY") == .conflicts && blocker("UNKNOWN", mergeable: "CONFLICTING") == .conflicts)
+        #expect(blocker("BLOCKED", "REVIEW_REQUIRED", state: "MERGED") == nil)
+    }
+
+    @Test func anApprovedPROverUnapprovedOnesIsNotReady() throws {
+        guard case .pullRequest(var listed) = pr(2003, age: 0) else { return }
+        listed.update(from: try blockedConversation())
+        #expect(listed.section == .awaitingReview && !listed.isReadyToDeploy)
+        #expect(listed.statusTitle == "Blocked by #1998, #2001")
+        #expect(listed.deployBlocker == "Blocked by #1998, #2001")
+        // The poll's status differs once those below are approved, which refetches the page.
+        let ready = try blockedConversation(belowApproved: true)
+        #expect(try listed.status == blockedConversation().status && listed.status != ready.status)
+        listed.update(from: ready)
+        #expect(listed.section == .readyToMerge && listed.statusTitle == "Ready to merge")
+    }
+
+    @Test func aStatusCachedByAnOlderBuildStillReads() throws {
+        let cached = Data(#"{"reviewDecision":"APPROVED","hasConflicts":false}"#.utf8)
+        let status = try JSONDecoder().decode(PRStatus.self, from: cached)
+        #expect(status == PRStatus(reviewDecision: "APPROVED", checksState: nil, hasConflicts: false, blockedBelow: []))
+    }
+
+    @MainActor @Test func deployWaitsForThePRsBelowOnBothDevices() throws {
+        let blocked = ReviewWork(conversation: try blockedConversation(), handleable: false)
+        #expect(blocked.suggestions.isEmpty && !blocked.isShown)
+        #expect(AppActionPerformer.notDeployable(blocked) == "Blocked by #1998, #2001 below it in its stack")
+        let ready = ReviewWork(conversation: try blockedConversation(belowApproved: true), handleable: false)
+        #expect(ready.suggestions == [.deploy] && AppActionPerformer.notDeployable(ready) == nil)
+    }
+
+    @Test func theMergeSheetNamesTheUnapprovedPRsBelow() throws {
+        var info = info(number: 2003, stack: try blockedConversation().stack)
+        info.status = MergeStatus(mergeable: "MERGEABLE", mergeStateStatus: "CLEAN", reviewDecision: "APPROVED", approvals: 1)
+        #expect(info.assessment.blockers.map(\.message) == [1998, 2001].map {
+            "#\($0) below it still needs an approval, and merging merges it too."
+        })
+        #expect(!info.assessment.canMergeNow)
+        info.stack = try blockedConversation(belowApproved: true).stack
+        #expect(info.assessment.canMergeNow)
+    }
+
+    /// Both devices show this page.
+    @Test func thePageOffersTheMergeOnlyOnceThePRsBelowAreReady() throws {
+        let context = try page()
+        func box(_ conversation: PRConversation) throws -> String {
+            let encoder = JSONEncoder()
+            encoder.dateEncodingStrategy = .millisecondsSince1970
+            context.evaluateScript("state.timeline = { conversation: \(String(decoding: try encoder.encode(conversation), as: UTF8.self)) };")
+            return try #require(context.evaluateScript("readinessHTML()")?.toString())
+        }
+        let blocked = try box(blockedConversation())
+        #expect(blocked.contains("Blocked by a downstack pull request"))
+        #expect(blocked.contains(#"data-action="open-pr" data-url="https://github.com/O/R/pull/1998""#) && blocked.contains("#2001"))
+        #expect(!blocked.contains("Ready to merge") && !blocked.contains("pr-merge"))
+        let ready = try box(blockedConversation(belowApproved: true))
+        #expect(ready.contains("Ready to merge") && ready.contains("Merge 3 pull requests…"))
+    }
+
     // MARK: - The sidebar
 
     private func pr(_ number: Int, age: Double, stack: StackSlot? = nil, repo: String = "O/R") -> ProjectItem {
@@ -150,7 +245,8 @@ struct StackTests {
 
     // MARK: - The header
 
-    @Test func headerPillShowsThePositionAndTheMenuListsTopFirst() throws {
+    /// The page's scripts, without a page.
+    private func page() throws -> JSContext {
         let context = try #require(JSContext())
         context.evaluateScript("var document = { addEventListener() {}, getElementById() { return null; } };" +
             "var window = { addEventListener() {}, webkit: { messageHandlers: {} } }; var ResizeObserver = function () {};")
@@ -158,6 +254,11 @@ struct StackTests {
         for name in page.matches(of: /<script src="(?<name>[\w.-]+)"><\/script>/).map({ String($0.name) }) {
             context.evaluateScript(WebResources.text(name))
         }
+        return context
+    }
+
+    @Test func headerPillShowsThePositionAndTheMenuListsTopFirst() throws {
+        let context = try page()
         let conversation = try JSONEncoder().encode(["url": "https://github.com/O/R/pull/43489"])
         context.evaluateScript("""
             state.timeline = { conversation: Object.assign(\(String(decoding: conversation, as: UTF8.self)),

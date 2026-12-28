@@ -553,7 +553,10 @@ struct StatusRows: View {
     }
 
     private var mergeStatus: (String, String, Color)? {
-        switch conversation.mergeStateStatus {
+        let blocked = conversation.blockedBelow.map(\.number)
+        return switch conversation.mergeStateStatus {
+        case "CLEAN" where !blocked.isEmpty, "HAS_HOOKS" where !blocked.isEmpty, "UNSTABLE" where !blocked.isEmpty:
+            (PullRequestStack.blockedLabel(blocked), "lock", .secondary)
         case "CLEAN": ("Ready to merge", "checkmark.circle", .statusGreen)
         case "BEHIND": ("Behind the base branch", "arrow.down.circle", .orange)
         case "BLOCKED": ("Merging is blocked", "lock", .secondary)

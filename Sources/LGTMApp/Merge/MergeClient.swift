@@ -187,23 +187,30 @@ struct MergeAssessment: Hashable, Sendable {
         return checks.map(\.name).filter { seen.insert($0).inserted }
     }
 
-    /// A stack merges all or none, so a draft or closed PR below this one stops it.
+    /// A stack merges all or none, so a PR below this one that can't merge stops it.
     static func stackBlockers(_ stack: PullRequestStack?, below number: Int) -> [MergeBlocker] {
-        guard let stack, let position = stack.position(of: number) else { return [] }
-        return stack.entries.prefix(position - 1).compactMap { entry in
-            if entry.state == "CLOSED" {
-                return MergeBlocker(message: "#\(entry.number) below it is closed, so the stack can't merge past it.", blocking: true)
-            }
-            if entry.isOpen && entry.isDraft {
-                return MergeBlocker(
-                    message: "#\(entry.number) below it is a draft, and merging merges it too. Mark it ready first.", blocking: true)
-            }
-            return nil
+        (stack?.blocked(below: number) ?? []).compactMap { entry in
+            entry.blocker.map { MergeBlocker(message: "#\(entry.number) below it \($0.reason)", blocking: true) }
         }
     }
 
     private static func count(_ names: [String], _ noun: String) -> String {
         names.count == 1 ? "1 \(noun)" : "\(names.count) \(noun)s"
+    }
+}
+
+private extension PullRequestStack.Blocker {
+    /// What follows "#12 below it".
+    var reason: String {
+        switch self {
+        case .closed: "is closed, so the stack can't merge past it."
+        case .draft: "is a draft, and merging merges it too. Mark it ready first."
+        case .conflicts: "has conflicts, and merging merges it too. Resolve them first."
+        case .changesRequested: "has changes requested, and merging merges it too."
+        case .approvalRequired: "still needs an approval, and merging merges it too."
+        case .behind: "must be brought up to date with its base first."
+        case .protected: "is blocked by branch protection, e.g. a required check, review or resolved conversation."
+        }
     }
 }
 

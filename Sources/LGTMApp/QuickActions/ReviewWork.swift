@@ -8,10 +8,12 @@ struct ReviewWork: Equatable {
     var ciFailing = false
     var approved = false
     var conflicts = false
+    /// The PRs below it in its stack that can't merge yet.
+    var blockedBelow: [Int] = []
 
     var needsReviewWork: Bool { unresolvedThreads > 0 || changesRequested || handleable }
-    /// Deploying waits for CI to pass and the conflicts to be fixed.
-    var canDeploy: Bool { approved && !ciFailing && !conflicts }
+    /// Deploying waits for CI to pass, the conflicts to be fixed and the PRs below it, which ship with it, to be ready.
+    var canDeploy: Bool { approved && !ciFailing && !conflicts && blockedBelow.isEmpty }
     var isShown: Bool { needsReviewWork || ciFailing || conflicts || canDeploy }
 
     /// In the bar's order, most pressing first: CI doesn't run on a conflicted branch, so its conflicts come first.
@@ -30,7 +32,8 @@ extension ReviewWork {
         self.init(
             unresolvedThreads: conversation?.unresolvedThreads ?? 0, changesRequested: conversation?.hasChangesRequested == true,
             handleable: handleable, ciFailing: conversation?.checksFailing == true, approved: conversation?.isApprovedAndOpen == true,
-            conflicts: conversation.map { !$0.isIssue && $0.state == "OPEN" && $0.mergeable == "CONFLICTING" } ?? false)
+            conflicts: conversation.map { !$0.isIssue && $0.state == "OPEN" && $0.mergeable == "CONFLICTING" } ?? false,
+            blockedBelow: conversation?.blockedBelow.map(\.number) ?? [])
     }
 }
 

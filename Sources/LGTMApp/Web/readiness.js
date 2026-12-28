@@ -16,7 +16,8 @@ function readinessHTML() {
   let buttons = "";
   if (conv.isDraft && can.update) buttons += `<button data-action="pr-ready">Ready for review</button>`;
   if (requested && can.review) buttons += `<button data-action="rd-review">Start your review</button>`;
-  if (can.merge && !conv.isDraft) {
+  // GitHub merges a stack all or none, so there is nothing to merge until the PRs below are ready.
+  if (can.merge && !conv.isDraft && !stackBlockedBelow(conv).length) {
     const below = stackOpenBelow(conv);
     const label = below ? `Merge ${below + 1} pull requests…` : "Merge pull request…";
     const help = below ? "Merge it with the open PRs below it in its stack, all or none (⇧⌘M)" : "Merge with the repo’s method (⇧⌘M)";
@@ -30,9 +31,23 @@ function readinessHTML() {
 
 // The open PRs below this one in its stack, which merging it merges too.
 function stackOpenBelow(conv) {
+  return stackBelow(conv).filter((entry) => entry.state === "OPEN").length;
+}
+
+// The PRs below it that can't merge yet, which `mergeStateStatus` leaves out.
+function stackBlockedBelow(conv) {
+  return stackBelow(conv).filter((entry) => entry.blocker);
+}
+
+function stackBelow(conv) {
   const entries = (conv.stack && conv.stack.entries) || [];
-  const index = entries.findIndex((entry) => entry.url === conv.url);
-  return index < 0 ? 0 : entries.slice(0, index).filter((entry) => entry.state === "OPEN").length;
+  return entries.slice(0, Math.max(entries.findIndex((entry) => entry.url === conv.url), 0));
+}
+
+function stackBlockedStatus(blocked) {
+  const links = blocked.map((entry) => `<button class="link" data-action="open-pr" data-url="${escapeHTML(entry.url)}" title="${escapeHTML(entry.title)}">#${entry.number}</button>`);
+  const names = links.length > 1 ? `${links.slice(0, -1).join(", ")} and ${links[links.length - 1]}` : links[0];
+  return ["danger", "x", "Blocked by a downstack pull request", `Resolve the issues in ${names} before merging this pull request.`];
 }
 
 function checkCounts(conv) {
@@ -69,6 +84,8 @@ function readinessStatus(conv) {
   }
   if (conv.isDraft) return ["neutral", "git-pull-request-draft", "Draft", "This pull request is still a work in progress and can’t be merged."];
   if (conv.mergeable === "CONFLICTING") return ["danger", "x", "Conflicts must be resolved", "This branch has conflicts with the base branch."];
+  const blocked = stackBlockedBelow(conv);
+  if (blocked.length && ["CLEAN", "HAS_HOOKS", "UNSTABLE"].includes(conv.mergeStateStatus)) return stackBlockedStatus(blocked);
   if (conv.mergeStateStatus === "CLEAN" || conv.mergeStateStatus === "HAS_HOOKS") return ["success", "check", "Ready to merge", "No action needed."];
   if (conv.mergeStateStatus === "UNSTABLE") return ["success", "check", "Ready to merge", "Some optional checks failed, but nothing blocks merging."];
   if (conv.reviewDecision === "CHANGES_REQUESTED") return ["danger", "x", "Changes requested", "Address the requested changes before merging."];
