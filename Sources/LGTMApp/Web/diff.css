@@ -80,9 +80,10 @@ tr.comment-row > td { padding: 8px 16px 8px 110px; background: var(--side);
 .comment { background: var(--card); border: 1px solid var(--border); border-radius: 6px; padding: 8px 12px;
   max-width: 900px; font: 14px/1.5 -apple-system, sans-serif; white-space: normal; }
 .comment + .comment { margin-top: 8px; }
-.comment .meta { display: flex; justify-content: space-between; color: var(--muted); font-size: 12px; margin-bottom: 4px; }
-.comment.thread > .meta { align-items: center; gap: 8px; }
-.comment.thread > .meta > span:first-child { overflow-wrap: anywhere; }
+.comment .meta { display: flex; justify-content: space-between; gap: 8px; color: var(--muted); font-size: 12px; margin-bottom: 4px; }
+.comment .meta > span + span { flex: none; white-space: nowrap; }
+.comment.thread > .meta { align-items: center; }
+.comment .meta > span:first-child { min-width: 0; overflow-wrap: anywhere; }
 .comment .text, .msg .text { white-space: pre-wrap; overflow-wrap: anywhere; }
 textarea { width: 100%; min-height: 70px; resize: vertical; font: 14px/1.5 -apple-system, sans-serif; padding: 8px 12px;
   border: 1px solid var(--border); border-radius: 6px; background: var(--bg); color: var(--fg); }
@@ -208,7 +209,8 @@ body:not(.view-conversation) #pr-header .readiness { display: none; }
 .kw { color: var(--kw); } .str { color: var(--str); } .com { color: var(--com); font-style: italic; }
 .nu { color: var(--num); } .ty { color: var(--type); }
 .cid { font: 600 12px ui-monospace, SFMono-Regular, Menlo, monospace; color: var(--fg); margin-right: 4px; }
-.tag { font-size: 12px; font-weight: 500; line-height: 18px; padding: 0 7px; border-radius: 2em; border: 1px solid var(--border); margin-left: 6px; }
+.tag { font-size: 12px; font-weight: 500; line-height: 18px; padding: 0 7px; border-radius: 2em; border: 1px solid var(--border); margin-left: 6px;
+  white-space: nowrap; }
 .tag.pending, .queued { color: var(--attention); }
 .tag.resolved { color: var(--added); }
 .tag.dest { border-color: currentColor; }
@@ -527,11 +529,9 @@ html.phone { -webkit-text-size-adjust: 100%; }
 .phone tr.comment-row > td { padding: 8px; }
 .phone .comment { padding: 8px 10px; }
 .phone .comment .meta { flex-wrap: wrap; gap: 2px 8px; }
-.phone .tag { white-space: nowrap; }
 .phone .actions { flex-wrap: wrap; align-items: center; }
 .phone .cm-head { flex-wrap: wrap; }
 .phone .cm-head h2 { flex-basis: 100%; }
 /* Attachments need the Mac. */
 .phone button.attach { display: none; }
-.phone .comment .meta > span { min-width: 0; overflow-wrap: anywhere; }
 .phone .cm-head .spacer { display: none; }
