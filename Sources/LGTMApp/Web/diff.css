@@ -509,6 +509,10 @@ html.phone { -webkit-text-size-adjust: 100%; }
 .phone #main { overflow-wrap: anywhere; }
 .phone #pr-header { padding-top: 12px; }
 .phone .h-title { font-size: 22px; line-height: 28px; }
+/* The stack's menu spans the header, under its pill: anchored to the pill it would leave the screen. */
+.phone .h-meta { position: relative; }
+.phone .stack-wrap { position: static; }
+.phone .stack-wrap .menu { top: 36px; right: 0; min-width: 0; max-width: none; }
 .phone .file-header { padding: 6px 10px 6px 6px; gap: 6px; }
 .phone .file-header .path { flex: 1; }
 .phone .file-header .path .dir { display: block; font-weight: 400; color: var(--muted); }
