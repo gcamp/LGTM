@@ -54,6 +54,10 @@ final class ReviewSession {
     var hasConversation: Bool { review?.timeline != nil }
     /// Nil when the user can't change who reviews it.
     var reviewers: RemoteReviewers? { review?.reviewers }
+    /// The T3 thread the review's messages go to.
+    var thread: T3Thread? { review?.thread }
+    /// Its quick action's T3 thread, unless that is the review's own.
+    var actionThread: RemoteIndex.ActionThread? { item?.actionThread.flatMap { $0.thread == thread ? nil : $0 } }
     var reviewerChanges: [ReviewerChange] { model.reviewerChanges(for: key) }
     /// The user's own list shows it, it is out for review, and nobody was asked: the Mac's No Reviewer button.
     var needsReviewer: Bool { item != nil && reviewers?.needsReviewer(changes: reviewerChanges) == true }

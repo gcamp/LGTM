@@ -113,22 +113,13 @@ final class T3ThreadPage: NSObject, WKNavigationDelegate, WKUIDelegate {
             .first { isSameOrigin($0, origin) && $0.path() == "/pair" && $0.fragment()?.hasPrefix("token=") == true }
     }
 
-    static func threadURL(origin: URL, environmentId: String, threadId: String) -> URL? {
-        let allowed = CharacterSet.alphanumerics.union(CharacterSet(charactersIn: "-._~"))
-        guard let environment = environmentId.addingPercentEncoding(withAllowedCharacters: allowed),
-              let thread = threadId.addingPercentEncoding(withAllowedCharacters: allowed)
-        else { return nil }
-        return URL(string: "/\(environment)/\(thread)", relativeTo: origin)?.absoluteURL
-    }
-
     static func isSameOrigin(_ url: URL, _ origin: URL) -> Bool {
         url.scheme == origin.scheme && url.host() == origin.host() && url.port == origin.port
     }
 
     /// T3's page moves between threads by itself, much faster than loading it again.
     private func openThread(at origin: URL) async throws {
-        guard let threadId, let environmentId = T3Home.environmentId(),
-              let url = Self.threadURL(origin: origin, environmentId: environmentId, threadId: threadId)
+        guard let threadId, let url = T3Threads.thread(threadId)?.pageURL(on: origin)
         else { throw T3Error.unexpected("no environment id in \(T3Home.userdata.path)") }
         if phase == .shown, let current = webView.url, Self.isSameOrigin(current, origin) {
             _ = try await webView.callAsyncJavaScript(

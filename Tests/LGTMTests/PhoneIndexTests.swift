@@ -51,6 +51,18 @@ struct PhoneIndexTests {
         #expect(try JSONDecoder().decode(RemoteIndex.InboxEntry.self, from: JSONEncoder().encode(entry)) == entry)
     }
 
+    @Test func t3ThreadsReachThePhoneAndAnOlderMacHasNone() throws {
+        let thread = T3Thread(environmentId: "env", threadId: "mcp:a")
+        var item = Self.row(1, [])
+        item.actionThread = .init(action: "Fix CI", thread: thread)
+        #expect(try SyncCoding.decoder.decode(RemoteIndex.Item.self, from: SyncCoding.encoder.encode(item)) == item)
+        var review = RemoteReview(key: "k", headSha: nil, diff: nil, header: nil, timeline: nil)
+        review.thread = thread
+        #expect(try SyncCoding.decoder.decode(RemoteReview.self, from: SyncCoding.encoder.encode(review)) == review)
+        let older = Data(#"{"key":"k","diffOmitted":false}"#.utf8)
+        #expect(try SyncCoding.decoder.decode(RemoteReview.self, from: older).thread == nil)
+    }
+
     @Test func statusesRoundTripAndUnknownOnesAreSkipped() throws {
         var item = Self.row(1, [.unread, .claudeReplied])
         item.unreadReplies = 2

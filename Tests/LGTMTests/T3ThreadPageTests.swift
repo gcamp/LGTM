@@ -7,11 +7,6 @@ import Testing
 struct T3ThreadPageTests {
     private let origin = URL(string: "http://127.0.0.1:3773")!
 
-    @Test func linksAThreadOnTheLocalServer() {
-        let url = T3ThreadPage.threadURL(origin: origin, environmentId: "env-1", threadId: "mcp:a")
-        #expect(url?.absoluteString == "http://127.0.0.1:3773/env-1/mcp%3Aa")
-    }
-
     @Test func takesOnlyThisServersPairingLink() {
         let output = "Token: x\nLink: http://127.0.0.1:3773/pair#token=abc\n"
         #expect(T3ThreadPage.pairingLink(in: output, origin: origin)?.fragment() == "token=abc")

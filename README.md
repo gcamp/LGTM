@@ -61,9 +61,9 @@ that share notes across sessions.
 - **Thread panel**: with Agent Work set to T3 Code, a column of its own beside the review (⌃⌘T) shows the T3 thread a
   review goes to, live, in T3's own page. That is the thread the last review went to, else the one that registered the
   trial, which its PR keeps once published, else one T3 linked to the PR. A quick action's banner shows that action's
-  thread there instead. Sign In to T3 there once; it only gets to read and message threads. It is Mac only: the page
-  comes from T3's server on the Mac, which the phone can't reach. With Agent Work set to Claude there is no panel, and
-  sessions open in their own app.
+  thread there instead. Sign In to T3 there once; it only gets to read and message threads. The panel is Mac only;
+  on the phone, a review's Actions menu opens the same threads in the T3 Code app, which has to be connected to this Mac.
+  With Agent Work set to Claude there is no panel, and sessions open in their own app.
 
 ## State
 

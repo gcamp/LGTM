@@ -1,6 +1,7 @@
 import Darwin
 import Foundation
 import LGTMCore
+import LGTMSync
 
 /// Where T3 Code keeps its state: `$T3CODE_HOME` or ~/.t3, the server's own files under userdata.
 enum T3Home {
@@ -151,13 +152,9 @@ enum T3Threads {
         }
     }
 
-    /// `t3code://threads/<environment>/<thread>`; thread ids hold a colon, so they are percent-encoded.
-    static func threadURL(environmentId: String, threadId: String) -> URL? {
-        let allowed = CharacterSet.alphanumerics.union(CharacterSet(charactersIn: "-._~"))
-        guard let thread = threadId.addingPercentEncoding(withAllowedCharacters: allowed),
-              let environment = environmentId.addingPercentEncoding(withAllowedCharacters: allowed)
-        else { return nil }
-        return URL(string: "t3code://threads/\(environment)/\(thread)")
+    /// The thread on this Mac's T3; nil before T3 has run here.
+    static func thread(_ threadId: String, environmentId: String? = T3Home.environmentId()) -> T3Thread? {
+        environmentId.map { T3Thread(environmentId: $0, threadId: threadId) }
     }
 
     /// The id in "Added project <uuid> (<title>) at <path>.", what `t3 project add` prints.
@@ -219,7 +216,7 @@ enum T3Threads {
     }
 
     static func open(_ threadId: String) async throws {
-        guard let environmentId = T3Home.environmentId(), let url = threadURL(environmentId: environmentId, threadId: threadId) else {
+        guard let url = thread(threadId)?.macURL else {
             throw T3Error.unexpected("no environment id in \(T3Home.userdata.path)")
         }
         try await Shell.run(["open", url.absoluteString])

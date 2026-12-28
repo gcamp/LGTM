@@ -182,6 +182,17 @@ public struct RemoteIndex: Codable, Hashable, Sendable {
         }
     }
 
+    /// The T3 thread of the row's quick action, which the Mac's banner for it opens.
+    public struct ActionThread: Codable, Hashable, Sendable {
+        public var action: String       // the action's title
+        public var thread: T3Thread
+
+        public init(action: String, thread: T3Thread) {
+            self.action = action
+            self.thread = thread
+        }
+    }
+
     /// What a GitHub notification is about: its page, which names a comment if that was it, and when it happened.
     public struct Event: Codable, Hashable, Sendable {
         public var url: URL
@@ -228,6 +239,8 @@ public struct RemoteIndex: Codable, Hashable, Sendable {
         /// Where it sits in its stack, and what every review of that stack shares. Nil from an older Mac.
         public var stack: StackSlot?
         public var stackKey: String?
+        /// Nil without a quick action in T3, and from an older Mac.
+        public var actionThread: ActionThread?
         public var id: String { key }
 
         public var statuses: Set<SidebarStatus> {
@@ -280,7 +293,7 @@ public struct RemoteIndex: Codable, Hashable, Sendable {
         private enum CodingKeys: String, CodingKey {
             case key, target, title, subtitle, searchFields, priority, status, needsAttention, snoozedUntil, isSnoozed, headSha, url, updatedAt, document, can
             case statusNames = "statuses", unreadReplies, notified, notifications, event, backFromSnooze, isWaiting, isSnoozedOnGroup
-            case stack, stackKey
+            case stack, stackKey, actionThread
         }
 
         /// An older Mac's index has none of the unread and status fields; they read as empty.
@@ -311,6 +324,7 @@ public struct RemoteIndex: Codable, Hashable, Sendable {
             isSnoozedOnGroup = try container.decodeIfPresent(Bool.self, forKey: .isSnoozedOnGroup)
             stack = try container.decodeIfPresent(StackSlot.self, forKey: .stack)
             stackKey = try container.decodeIfPresent(String.self, forKey: .stackKey)
+            actionThread = try container.decodeIfPresent(ActionThread.self, forKey: .actionThread)
         }
     }
 
@@ -588,6 +602,8 @@ public struct RemoteReview: Codable, Hashable, Sendable {
     public var diffOmitted: Bool
     /// Nil when the user can't ask for reviews on it, and from an older Mac, which couldn't run the change.
     public var reviewers: RemoteReviewers?
+    /// The T3 thread the review's messages go to. Nil without one, and from an older Mac.
+    public var thread: T3Thread?
 
     public init(
         key: String, headSha: String?, diff: JSONValue?, header: JSONValue?, timeline: JSONValue?, diffOmitted: Bool = false,

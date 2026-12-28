@@ -1,4 +1,5 @@
 import Foundation
+import LGTMSync
 import Observation
 
 /// What a run will do and where, before it starts.
@@ -40,6 +41,12 @@ struct QuickActionRun: AgentOwned, Codable, Hashable, Identifiable, Sendable {
     func covers(_ review: ReviewTarget) -> Bool { target == review || alsoTargets?.contains(review) == true }
 
     var isActive: Bool { phase == .working || phase == .blocked }
+
+    /// Its thread, for the phone to open; nil for a Claude run.
+    func phoneThread(environmentId: String? = T3Home.environmentId()) -> RemoteIndex.ActionThread? {
+        guard owner == .t3, let thread = T3Threads.thread(jobId, environmentId: environmentId) else { return nil }
+        return RemoteIndex.ActionThread(action: action.title, thread: thread)
+    }
 
     var statusTitle: String {
         switch phase {

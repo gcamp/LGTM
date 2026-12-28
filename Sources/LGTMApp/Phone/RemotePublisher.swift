@@ -158,6 +158,7 @@ final class RemotePublisher {
         guard var review = reviewDocument(model) else { return nil }
         review.reviewers = await reviewers(of: model)
         reviewerRepos[target] = review.reviewers?.repo
+        review.thread = model.deliveryThreadId.flatMap { T3Threads.thread($0) }
         let document = try await upload(review, to: channel, uploaded: &uploaded)
         if var inputs {
             // As they are now that the conversation loaded, so the next publish compares with what was sent.
@@ -432,6 +433,7 @@ final class RemotePublisher {
         result.event = unread.first.map { RemoteIndex.Event(url: $0.url, at: $0.updatedAt) }
         result.backFromSnooze = store.isBackFromSnooze(target)
         result.isSnoozedOnGroup = rows.snoozedOnGroup.contains(target)
+        result.actionThread = quickActions.latestRun(for: target)?.phoneThread()
         result.isWaiting = SidebarTail.isFolded(statuses, needsUser: rows.needsUser.contains(target))
         return result
     }

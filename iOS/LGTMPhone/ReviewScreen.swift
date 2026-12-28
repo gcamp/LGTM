@@ -224,7 +224,7 @@ struct ReviewScreen: View {
 
     private var hasMenu: Bool {
         (session.canMessageClaude && barIsFull) || session.reviewers != nil || (can.merge && can.autoMerge)
-            || !can.quickActions.isEmpty || githubURL != nil
+            || !can.quickActions.isEmpty || githubURL != nil || session.thread != nil || session.actionThread != nil
     }
 
     private var actionsMenu: some View {
@@ -239,8 +239,14 @@ struct ReviewScreen: View {
                     }
                 }
             }
-            if let url = githubURL {
-                Section { Link(destination: url) { Label("Open on GitHub", systemImage: "safari") } }
+            Section {
+                if let url = session.thread?.phoneURL {
+                    Link(destination: url) { Label("Open in T3", systemImage: "arrow.up.forward.app") }
+                }
+                if let thread = session.actionThread, let url = thread.thread.phoneURL {
+                    Link(destination: url) { Label("Open \(thread.action) in T3", systemImage: "bolt") }
+                }
+                if let url = githubURL { Link(destination: url) { Label("Open on GitHub", systemImage: "safari") } }
             }
         }
         .confirmationDialog("Enable auto-merge?", isPresented: $confirmingAutoMerge, titleVisibility: .visible) {

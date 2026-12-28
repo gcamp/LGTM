@@ -1,5 +1,6 @@
 import Foundation
 import LGTMCore
+import LGTMSync
 import Testing
 @testable import LGTMApp
 
@@ -42,11 +43,22 @@ struct T3ThreadsTests {
         #expect(try JSONDecoder().decode(T3SendResult.self, from: Data(answered.utf8)).delivery == "answered")
     }
 
-    @Test func linksTheThreadInTheApp() {
-        let url = T3Threads.threadURL(
-            environmentId: "69b134e3-6f23-415c-9824-332f1cc6362e", threadId: "mcp:f0cc005d-b75c-431e-8a2f-399269fcb3db")
-        #expect(url?.absoluteString
-            == "t3code://threads/69b134e3-6f23-415c-9824-332f1cc6362e/mcp%3Af0cc005d-b75c-431e-8a2f-399269fcb3db")
+    @Test func linksAThreadWhereverItOpens() throws {
+        let thread = T3Thread(environmentId: "69b134e3-6f23", threadId: "mcp:f0cc005d")
+        #expect(thread.macURL?.absoluteString == "t3code://threads/69b134e3-6f23/mcp%3Af0cc005d")
+        #expect(thread.phoneURL?.absoluteString == "https://app.t3.codes/threads/69b134e3-6f23/mcp%3Af0cc005d")
+        let origin = try #require(URL(string: "http://127.0.0.1:3773"))
+        #expect(thread.pageURL(on: origin)?.absoluteString == "http://127.0.0.1:3773/69b134e3-6f23/mcp%3Af0cc005d")
+        #expect(T3Threads.thread("mcp:a", environmentId: nil) == nil)
+    }
+
+    @Test func onlyAT3QuickActionHasAThreadForThePhone() {
+        var run = QuickActionRun(
+            jobId: "mcp:a", action: .fixCI, target: .trial("t"), title: "T", directory: "/r", startedAt: .now, phase: .working, app: .t3)
+        #expect(run.phoneThread(environmentId: "env-1")
+            == .init(action: QuickAction.fixCI.title, thread: T3Thread(environmentId: "env-1", threadId: "mcp:a")))
+        run.app = nil
+        #expect(run.phoneThread(environmentId: "env-1") == nil)
     }
 
     @Test func readsTheIdProjectAddPrints() {
