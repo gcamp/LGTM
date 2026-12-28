@@ -396,10 +396,13 @@ final class ReviewHub {
                 guard let draft = trial.draftPullRequest else { continue }
                 ref = draft
             }
-            let updatedAt = store.listedPR(.pullRequest(ref))?.updatedAt
+            let listed = store.listedPR(.pullRequest(ref))
+            let (updatedAt, status) = (listed?.updatedAt, listed?.status)
             let conversation = model(for: item.target).conversation
-            let request = ConversationPrefetcher.Request(ref, updatedAt: updatedAt, isCurrent: conversation.isCurrent(asOf: updatedAt)) {
-                await conversation.loadIfStale(ref, updatedAt: updatedAt)
+            let request = ConversationPrefetcher.Request(
+                ref, updatedAt: updatedAt, status: status, isCurrent: conversation.isCurrent(asOf: updatedAt, status: status)
+            ) {
+                await conversation.loadIfStale(ref, updatedAt: updatedAt, status: status)
             }
             if unread.contains(item.target) { notified.append(request) } else { others.append(request) }
         }

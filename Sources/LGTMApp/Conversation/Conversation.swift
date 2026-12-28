@@ -239,6 +239,9 @@ struct PRConversation: Codable, Hashable, Sendable {
 
     var hasChangesRequested: Bool { reviewDecision == "CHANGES_REQUESTED" }
     var checksFailing: Bool { GitHubClient.checksFailed(checksState) }
+    var status: PRStatus {
+        PRStatus(reviewDecision: reviewDecision, checksState: checksState, hasConflicts: mergeable == "CONFLICTING")
+    }
     var hasNoReviewers: Bool {
         can.requestReviewers && reviewers.allSatisfy { $0.reviewer.isBot || $0.reviewer.login == author?.login }
     }
@@ -349,6 +352,15 @@ final class ConversationModel {
     @ObservationIgnored private var fetchedAt: Date?
     /// When the last fetch started: one still running needs no second one for an update made before then.
     @ObservationIgnored private var loadStarted: Date?
+    /// The listed status the next fetch answers, then the one the copy shown answered. Each is fetched for only once,
+    /// so a poll that lags behind the conversation can't have it fetched over and over.
+    @ObservationIgnored private var requestedStatus: PRStatus?
+    @ObservationIgnored private var answeredStatus: PRStatus?
+    @ObservationIgnored private let fetcher: @Sendable (ConversationSubject) async throws -> PRConversation
+
+    init(fetcher: @escaping @Sendable (ConversationSubject) async throws -> PRConversation = { try await $0.fetch() }) {
+        self.fetcher = fetcher
+    }
 
     func load(_ ref: PullRequestRef) async {
         await load(.pullRequest(ref))
@@ -378,12 +390,15 @@ final class ConversationModel {
             let fetch = fetchesStarted
             let started = Date.now
             loadStarted = started
+            let status = requestedStatus
+            requestedStatus = nil
             do {
-                let fetched = try await GitHubWork.$surface.withValue(.conversation) { try await subject.fetch() }
+                let fetched = try await GitHubWork.$surface.withValue(.conversation) { try await fetcher(subject) }
                 guard subject == self.subject else { continue }
                 isRestored = false
                 conversation = unconfirmed.settle(fetched, fetch: fetch, of: subject)
                 fetchedAt = started
+                answeredStatus = status
                 Task { await ConversationCache.save(.init(conversation: fetched, fetchedAt: started), for: subject) }
                 loadedBy = purpose
                 errorMessage = nil
@@ -397,19 +412,21 @@ final class ConversationModel {
         if let subject { await load(subject) }
     }
 
-    /// Fetches unless the cached copy already has the update made at `updatedAt`.
-    func loadIfStale(_ ref: PullRequestRef, updatedAt: Date?) async {
-        await loadIfStale(.pullRequest(ref), updatedAt: updatedAt)
+    /// Fetches unless the cached copy already has the update made at `updatedAt` and the `status` the PR list shows.
+    func loadIfStale(_ ref: PullRequestRef, updatedAt: Date?, status: PRStatus? = nil) async {
+        await loadIfStale(.pullRequest(ref), updatedAt: updatedAt, status: status)
     }
 
-    func loadIfStale(_ subject: ConversationSubject, updatedAt: Date?) async {
+    func loadIfStale(_ subject: ConversationSubject, updatedAt: Date?, status: PRStatus? = nil) async {
         if conversation == nil { await restore(subject) }
-        if isLoading, self.subject == subject, let loadStarted, updatedAt.map({ $0 <= loadStarted }) ?? true {
+        while isLoading, self.subject == subject, let loadStarted, updatedAt.map({ $0 <= loadStarted }) ?? true {
             await withCheckedContinuation { waiters.append($0) }
-            return
+            // That load may have started before the status changed.
+            if errorMessage != nil || has(status) { return }
         }
         // CI can move without the PR's date, so a restored copy is fetched again the first time the user sees it.
-        if self.subject == subject, isCurrent(asOf: updatedAt), !isRestored || GitHubWork.purpose != .view { return }
+        if self.subject == subject, isCurrent(asOf: updatedAt, status: status), !isRestored || GitHubWork.purpose != .view { return }
+        requestedStatus = status
         await load(subject)
     }
 
@@ -424,16 +441,22 @@ final class ConversationModel {
     }
 
     /// A notification's `updatedAt` is ~20 s after the PR's own, so a copy fetched since it is current too.
-    func isCurrent(asOf updatedAt: Date?) -> Bool {
-        guard let conversation else { return false }
+    func isCurrent(asOf updatedAt: Date?, status: PRStatus? = nil) -> Bool {
+        guard let conversation, has(status) else { return false }
         guard let updatedAt else { return true }
         return updatedAt <= conversation.updatedAt || fetchedAt.map { updatedAt <= $0 } ?? false
     }
 
-    /// A poll reported a newer update, or CI changing, which doesn't move `updatedAt`.
+    /// Whether the copy shows the status the PR list does, or was already fetched for it.
+    private func has(_ status: PRStatus?) -> Bool {
+        guard let status, let conversation else { return true }
+        return status == conversation.status || status == answeredStatus
+    }
+
+    /// A poll reported a newer update, or a status that moved without `updatedAt`: CI, or a review GitHub hasn't dated yet.
     func isStale(comparedWith pr: RemotePR?) -> Bool {
-        guard let conversation, let pr, !isLoading else { return false }
-        return pr.updatedAt > conversation.updatedAt || pr.checksFailed != conversation.checksFailing
+        guard let conversation, let pr else { return false }
+        return pr.updatedAt > conversation.updatedAt || !has(pr.status)
     }
 
     /// Runs what the page asked for when the viewer may; false when it wasn't allowed or GitHub refused.

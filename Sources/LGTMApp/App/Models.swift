@@ -47,12 +47,20 @@ struct RemotePR: Codable, Identifiable, Hashable {
     var hasReviewFeedback = false   // any review or review thread
     var hasNoReviewers = false      // no request pending, no review but the author's, and the user can ask for one
     var stack: StackSlot?
+    var status: PRStatus?           // nil until GitHub reported it
 
     var needsAttention: Bool { (section.needsAttention && !handled) || myTurn }
     /// What Smart Deploy takes: approved, checks passed, no conflicts.
     var isReadyToDeploy: Bool { section == .readyToMerge && !hasConflicts }
     /// Open for review, but nobody was asked to review it, though the user could ask someone.
     var needsReviewer: Bool { hasNoReviewers && !isDraft }
+}
+
+/// The state a PR's page shows that can change on GitHub without `updatedAt` moving, or before it does.
+struct PRStatus: Codable, Hashable, Sendable {
+    var reviewDecision: String?
+    var checksState: String?
+    var hasConflicts = false
 }
 
 /// What a review window shows: a local trial, or a GitHub draft PR reviewed the same way.

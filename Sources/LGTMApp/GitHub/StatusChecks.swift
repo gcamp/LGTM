@@ -59,5 +59,6 @@ extension RemotePR {
         hasConflicts = mergeable == "CONFLICTING"
         checksFailed = GitHubClient.checksFailed(checks)
         isBehind = mergeStateStatus == "BEHIND"
+        status = PRStatus(reviewDecision: reviewDecision, checksState: checks, hasConflicts: hasConflicts)
     }
 }

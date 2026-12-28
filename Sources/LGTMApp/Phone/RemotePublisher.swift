@@ -30,6 +30,7 @@ final class RemotePublisher {
     struct RenderInputs: Equatable {
         var head: String?
         var updatedAt: Date?
+        var status: PRStatus?
         var trial: LocalTrial?
         var replies: [ClaudeReply]
         var draft: ReviewDraft
@@ -244,7 +245,7 @@ final class RemotePublisher {
             head = await DiffLoader.currentTip(of: ReviewContext.forTrial(found))
         }
         return RenderInputs(
-            head: head, updatedAt: listed?.updatedAt ?? inboxItem(for: target)?.updatedAt, trial: trial,
+            head: head, updatedAt: listed?.updatedAt ?? inboxItem(for: target)?.updatedAt, status: listed?.status, trial: trial,
             replies: store.replyStore.replies(for: target), draft: ReviewDraft.load(for: target), snooze: store.snooze(for: target),
             project: store.project(for: target)?.id, hidingWhitespace: hidingWhitespace,
             heldReviewers: ReviewersModel.savedPicks(for: target),
@@ -272,7 +273,8 @@ final class RemotePublisher {
             await model.reloadIfTipMoved()
         }
         guard let ref = model.pullRequestRef else { return }
-        await model.conversation.loadIfStale(ref, updatedAt: listed?.updatedAt ?? inboxItem(for: model.target)?.updatedAt)
+        await model.conversation.loadIfStale(
+            ref, updatedAt: listed?.updatedAt ?? inboxItem(for: model.target)?.updatedAt, status: listed?.status)
     }
 
     private func inboxItem(for target: ReviewTarget) -> InboxItem? {

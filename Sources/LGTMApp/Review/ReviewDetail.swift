@@ -22,7 +22,9 @@ struct ReviewDetail: View {
         let ref = model.pullRequestRef
         content(pane)
             .task(id: ref) {
-                if let ref { await model.conversation.loadIfStale(ref, updatedAt: remotePR?.updatedAt ?? inboxItem?.updatedAt) }
+                guard let ref else { return }
+                await model.conversation.loadIfStale(
+                    ref, updatedAt: remotePR?.updatedAt ?? inboxItem?.updatedAt, status: remotePR?.status)
             }
             .prefetchesMergeInfo(ref, conversation: model.conversation.conversation)
             .onChange(of: remotePR) { _, pr in
@@ -145,7 +147,7 @@ struct ReviewDetail: View {
         return model.conversation.conversation?.needsReviewer ?? remotePR?.needsReviewer ?? false
     }
 
-    /// The listed PR behind this review, whose `updatedAt` tells when the conversation is stale.
+    /// The listed PR behind this review, whose `updatedAt` and `status` tell when the conversation is stale.
     private var remotePR: RemotePR? {
         guard let ref = model.pullRequestRef else { return nil }
         return store.listedPR(.pullRequest(ref))
