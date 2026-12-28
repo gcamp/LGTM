@@ -297,7 +297,7 @@ function applyThreads(payload) {
   state.overall = payload.overall || [];
   state.destination = payload.destination || "claude";
   state.access = payload.access || null;
-  // The review sheet may have flipped it; open reply boxes in the diff don't re-render for that.
+  // The review sheet may have flipped it; reply boxes in the diff don't re-render for that.
   document.querySelectorAll(".access-toggle").forEach((box) => { box.checked = state.access === "edit"; });
 }
 
@@ -520,13 +520,11 @@ function threadHTML(comment) {
     </div>`;
   }
   const hide = comment.resolved ? threadLink("collapse-thread", "Hide", id) : "";
-  const sendQueued = messages.some((message) => message.pending)
-    ? threadLink("send-reply", "Send Queued Replies", id) : "";
   return `<div class="comment thread${comment.resolved ? " resolved" : ""}" id="c-${id}">
     <div class="meta"><span>${location}</span><span class="tools">${hide}${resolve}</span></div>
     <div class="text">${escapeHTML(comment.text)}</div>
     ${messages.length ? `<div class="msgs">${messages.map(messageHTML).join("")}</div>` : ""}
-    ${state.replyOpen.has(id) ? replyBoxHTML(id) : `<div class="actions">${sendQueued}${threadLink("reply", "Reply", id)}</div>`}
+    ${replyBoxHTML(id, messages)}
   </div>`;
 }
 
@@ -544,10 +542,11 @@ function messageHTML(message) {
   </div>`;
 }
 
-// `lead` replaces Cancel, for the conversation's box that stays open as GitHub's does.
-function replyBoxHTML(id, lead = `<span class="spacer"></span><button data-action="cancel-reply" data-id="${id}">Cancel</button>`) {
+// The box that ends the conversation and every open thread, always there as GitHub's is.
+function replyBoxHTML(id, messages) {
+  const sendQueued = messages.some((message) => message.pending) ? threadLink("send-reply", "Send Queued Replies", id) : "";
   return `<textarea id="reply-${id}" class="reply-text" placeholder="Reply to Claude${PHONE ? "" : " (⌘↩ sends immediately)"}">${escapeHTML(state.replyDrafts[id] || "")}</textarea>
-    <div class="actions">${accessToggleHTML()}${lead}
+    <div class="actions">${accessToggleHTML()}${sendQueued}<span class="spacer"></span>
       <button data-action="queue-reply" data-id="${id}" title="Include this reply the next time you send a review to Claude">Add to Review</button>
       <button class="primary" data-action="send-reply-now" data-id="${id}">Send Reply Immediately</button></div>`;
 }
@@ -568,11 +567,10 @@ function renderConversation() {
     element.innerHTML = "";
     return;
   }
-  const sendQueued = state.overall.some((message) => message.pending) ? threadLink("send-reply", "Send Queued Replies", OVERALL) : "";
   const focused = document.activeElement && document.activeElement.id === "reply-" + OVERALL ? document.activeElement : null;
   const caret = focused ? [focused.selectionStart, focused.selectionEnd] : null;
   element.innerHTML = `<div class="conv-title">Conversation</div>${state.overall.map(messageHTML).join("")}` +
-    replyBoxHTML(OVERALL, `${sendQueued}<span class="spacer"></span>`);
+    replyBoxHTML(OVERALL, state.overall);
   // Claude's replies re-render the box; keep the user typing where they were.
   if (caret) {
     const box = document.getElementById("reply-" + OVERALL);

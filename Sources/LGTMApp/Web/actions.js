@@ -102,14 +102,7 @@ function deleteComment(id) {
   publishOutline();
 }
 
-function openReply(id) {
-  state.replyOpen.add(id);
-  rerenderCommentFile(id);
-  focusLater("reply-" + id);
-}
-
-function closeReply(id) {
-  state.replyOpen.delete(id);
+function clearReply(id) {
   delete state.replyDrafts[id];
   rerenderCommentFile(id);
   saveDraftsSoon();
@@ -126,7 +119,7 @@ function submitReply(id, sendNow) {
   const text = box ? box.value.trim() : "";
   if (!text) return;
   post({ type: "reply", id, text, send: sendNow });
-  closeReply(id);
+  clearReply(id);
 }
 
 function setResolved(id, resolved) {
@@ -241,8 +234,6 @@ function handleAction(element) {
     case "save-edit": saveEdit(id); break;
     case "cancel-edit": cancelEdit(); break;
     case "delete": deleteComment(id); break;
-    case "reply": openReply(id); break;
-    case "cancel-reply": closeReply(id); break;
     case "queue-reply": submitReply(id, false); break;
     case "send-reply-now": submitReply(id, true); break;
     case "send-reply": post({ type: "sendReply", id }); break;
@@ -322,7 +313,7 @@ document.addEventListener("keydown", (event) => {
       submitReply(commentId, true);
     } else if (event.key === "Escape") {
       event.preventDefault();
-      closeReply(commentId);
+      clearReply(commentId);
     }
     return;
   }

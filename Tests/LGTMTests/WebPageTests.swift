@@ -32,8 +32,30 @@ struct WebPageTests {
         let phone = try Self.page(phone: true)
         #expect(phone.evaluateScript("numCellsHTML({ old: 4, new: 5 })")?.toString() == #"<td class="num">5</td>"#)
         #expect(phone.evaluateScript("numCellsHTML({ old: 4, new: null })")?.toString() == #"<td class="num">4</td>"#)
-        #expect(phone.evaluateScript("newCommentHTML() + replyBoxHTML('c1')")?.toString().contains("⌘") == false)
+        #expect(phone.evaluateScript("newCommentHTML() + replyBoxHTML('c1', [])")?.toString().contains("⌘") == false)
         #expect(phone.evaluateScript("splitPathHTML('a/b/c.swift')")?.toString() == #"<span class="dir">a/<wbr>b/<wbr></span>c.swift"#)
+    }
+
+    /// A comment's thread in the diff ends with the conversation's always-open reply box, not a Reply link that opens one.
+    @Test func everyOpenThreadShowsItsReplyBox() throws {
+        for phone in [false, true] {
+            let page = try Self.page(phone: phone)
+            page.exception = nil    // the stub page has no #main to listen to
+            page.evaluateScript("""
+                const sent = { id: "c1", path: "a.swift", startKey: "R4", endKey: "R4", text: "Why?", sentAt: 1 };
+                const html = (comment, messages) => { state.threads = { c1: messages }; return threadHTML(comment); };
+                state.replyDrafts = { c1: "Half a reply" };
+                const open = html(sent, []);
+                const queued = html(sent, [{ id: "m", author: "you", body: "Later", pending: true }]);
+                const folded = html({ ...sent, resolved: true }, []);
+                """)
+            let open = try #require(page.evaluateScript("open")?.toString())
+            #expect(open.contains(#"<textarea id="reply-c1""#) && open.contains(">Half a reply</textarea>"))
+            #expect(!open.contains(">Reply</button>") && !open.contains("Cancel") && !open.contains("Send Queued Replies"))
+            #expect(page.evaluateScript("queued.includes('Send Queued Replies') && queued.includes('reply-c1')")?.toBool() == true)
+            #expect(page.evaluateScript("folded.includes('textarea')")?.toBool() == false)
+            #expect(page.exception == nil)
+        }
     }
 
     /// The page's scripts over a stub document, as the Mac or, with `phone`, the iPhone app loads them.

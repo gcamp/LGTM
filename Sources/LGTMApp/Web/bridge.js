@@ -26,7 +26,6 @@ const state = {
   currentFile: -1,
   threads: {},            // comment id → messages (Claude's replies and the user's follow-ups)
   overall: [],            // messages that belong to no comment
-  replyOpen: new Set(),   // threads whose reply box is open
   replyDrafts: {},        // unsaved reply text per thread
   expanded: new Set(),    // resolved threads shown in full
   patchLoaded: false,     // false while the Conversation view shows before the diff arrives
@@ -71,7 +70,6 @@ function viewState() {
     selection: selectionKeys(),
     draftText: state.draftText,
     replyDrafts: state.replyDrafts,
-    replyOpen: [...state.replyOpen],
     github: discussionDrafts(),
   };
 }
@@ -93,7 +91,6 @@ function restoreViewState(saved) {
   state.loaded = new Set(saved && saved.loaded ? saved.loaded : []);
   state.draftText = saved ? saved.draftText || "" : "";
   state.replyDrafts = saved && saved.replyDrafts ? saved.replyDrafts : {};
-  state.replyOpen = new Set(saved && saved.replyOpen ? saved.replyOpen : []);
 }
 
 // The comment selection by file path and line keys, which outlive a new version of the diff; indices don't.
