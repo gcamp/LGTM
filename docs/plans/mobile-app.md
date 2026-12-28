@@ -111,8 +111,9 @@ After living with it a couple of weeks: decide on the $99 account, which would a
   only for the user's own reviews nobody was asked to look at, and the files' committers only when GitHub suggests
   nobody. The Mac loads them all when its picker opens.
 - **T3 threads**: a review's document names the thread its messages go to, and its row the one of its latest quick
-  action. The Actions menu shows them in a sheet with T3's own page, as the Mac's panel does, and under the same Agent
-  Work setting. The page comes from the HTTPS address `tailscale serve` gives T3's server, which the index carries;
+  action. The bottom bar's T3 button shows the first, else the second, in a sheet with T3's own page, as the Mac's panel
+  does, and under the same Agent Work setting; with both, the quick action's is in the Actions menu. Icons that don't fit
+  beside Deploy, Approve and Merge go in that menu too: Message Claude first, then Snooze. The page comes from the HTTPS address `tailscale serve` gives T3's server, which the index carries;
   LGTM only reads that setup. Signing in asks the Mac for a one-time link through the relay: it lasts 5 minutes, grants
   what the Mac's panel has (read and message threads), and isn't kept in the Mac's action log. T3 lists the phone as
   "LGTM on iPhone" among its sessions, where it can be revoked. Unlike the Mac, the phone offers no thread for a review

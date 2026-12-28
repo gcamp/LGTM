@@ -54,7 +54,7 @@ struct ReviewScreen: View {
             .sheet(isPresented: $choosingReviewers) { ReviewersSheet(session: session) }
             // The page asks too; these serve it only when the bar has no button for the dialog to point at.
             .modifier(MergeDialog(session: session, isPresented: unanchored($session.confirmingMerge, while: !can.merge)))
-            .modifier(SnoozeDialog(session: session, isPresented: unanchored($session.choosingSnooze, while: session.item == nil)))
+            .modifier(SnoozeDialog(session: session, isPresented: unanchored($session.choosingSnooze, while: !barIcons.contains(.snooze))))
     }
 
     private var page: some View {
@@ -95,8 +95,31 @@ struct ReviewScreen: View {
         actionBar
     }
 
-    /// With all three of these, Message Claude goes in the menu, or the bar would hide Merge in its overflow.
-    private var barIsFull: Bool { can.deploy && can.approve && can.merge }
+    /// The bar's icons, the last ones first to go in the menu.
+    private enum BarIcon: CaseIterable {
+        case done, thread, reviewer, snooze, message
+    }
+
+    private func has(_ icon: BarIcon) -> Bool {
+        switch icon {
+        case .done: model.index?.inboxEntry(reviewKey: session.key) != nil || can.handled != nil
+        case .thread: barThread != nil
+        // On someone else's PR the bar is for reviewing it; Reviewers stays in the menu.
+        case .reviewer: session.needsReviewer && !can.approve
+        case .snooze: session.item != nil
+        case .message: session.canMessageClaude
+        }
+    }
+
+    /// Those that fit beside the titled buttons on a 390 pt screen; with more, the bar would hide Merge in its overflow, as it
+    /// still does when Deploy, Approve and Merge all show.
+    private var barIcons: Set<BarIcon> {
+        let titled = [can.deploy, can.publish, can.approve, can.merge].count { $0 }
+        let room = titled == 0 ? 5 : titled == 1 ? 4 : 2
+        return Set(BarIcon.allCases.filter(has).prefix(room))
+    }
+
+    private func isInMenu(_ icon: BarIcon) -> Bool { has(icon) && !barIcons.contains(icon) }
 
     /// The everyday actions, at thumb's reach; the rest stay in the menu.
     @ToolbarContentBuilder private var actionBar: some ToolbarContent {
@@ -111,21 +134,26 @@ struct ReviewScreen: View {
                 }
             }
         }
-        if session.item?.isSnoozed == true {
+        if let (title, thread) = barThread {
+            ToolbarItem(placement: .bottomBar) {
+                threadButton(title, thread, label: Text("T3").font(.system(.body, design: .rounded, weight: .semibold)))
+                    .accessibilityLabel("Show T3 Thread")
+            }
+        }
+        if barIcons.contains(.snooze), session.item?.isSnoozed == true {
             ToolbarItem(placement: .bottomBar) { Button("Unsnooze", systemImage: "bell") { session.queue(.unsnooze) } }
-        } else if session.item != nil {
+        } else if barIcons.contains(.snooze) {
             ToolbarItem(placement: .bottomBar) {
                 Button("Snooze", systemImage: "moon.zzz") { session.choosingSnooze = true }
                     .modifier(SnoozeDialog(session: session, isPresented: $session.choosingSnooze))
             }
         }
-        if session.canMessageClaude && !barIsFull {
+        if barIcons.contains(.message) {
             ToolbarItem(placement: .bottomBar) {
                 Button("Message Claude", systemImage: "text.bubble") { messaging = true }
             }
         }
-        // On someone else's PR the bar is for reviewing it; Reviewers stays in the menu.
-        if session.needsReviewer && !can.approve {
+        if barIcons.contains(.reviewer) {
             ToolbarItem(placement: .bottomBar) {
                 Button("No Reviewer", systemImage: "person.crop.circle.badge.exclamationmark") { choosingReviewers = true }
                     .tint(.orange)
@@ -233,15 +261,24 @@ struct ReviewScreen: View {
     private var githubURL: URL? { session.item?.url ?? model.index?.inboxEntry(reviewKey: session.key)?.url }
 
     private var hasMenu: Bool {
-        (session.canMessageClaude && barIsFull) || session.reviewers != nil || (can.merge && can.autoMerge)
-            || !can.quickActions.isEmpty || githubURL != nil || session.thread != nil || session.actionThread != nil
+        isInMenu(.message) || isInMenu(.snooze) || session.reviewers != nil || (can.merge && can.autoMerge)
+            || !can.quickActions.isEmpty || githubURL != nil || (session.thread != nil && session.actionThread != nil)
     }
 
     private var actionsMenu: some View {
         Menu("Actions", systemImage: "ellipsis.circle") {
-            // Not in the bar: beside the view picker it would overlap on a 390 pt screen.
-            threadItems
-            if session.canMessageClaude && barIsFull { Button("Message Claude", systemImage: "text.bubble") { messaging = true } }
+            // The bar's T3 button opens the review's own thread, so its quick action's goes here.
+            if session.thread != nil, let thread = session.actionThread {
+                threadButton(thread.action, thread.thread, label: Label("Show \(thread.action) Thread", systemImage: "bolt"))
+            }
+            if isInMenu(.message) { Button("Message Claude", systemImage: "text.bubble") { messaging = true } }
+            if isInMenu(.snooze) {
+                if session.item?.isSnoozed == true {
+                    Button("Unsnooze", systemImage: "bell") { session.queue(.unsnooze) }
+                } else {
+                    Button("Snooze…", systemImage: "moon.zzz") { session.choosingSnooze = true }
+                }
+            }
             if session.reviewers != nil { Button("Reviewers…", systemImage: "person.2") { choosingReviewers = true } }
             if can.merge && can.autoMerge { Button("Enable Auto-Merge…", systemImage: "clock.arrow.circlepath") { confirmingAutoMerge = true } }
             if !can.quickActions.isEmpty {
@@ -260,28 +297,17 @@ struct ReviewScreen: View {
         }
     }
 
-    /// The review's T3 threads: live in a sheet when the phone reaches the Mac's T3, else in the T3 Code app.
-    private var threadItems: some View {
-        Section {
-            if let origin = model.index?.t3Origin {
-                if let thread = session.thread {
-                    Button("Show T3 Thread", systemImage: "text.bubble") {
-                        shownThread = ShownThread(title: "Thread", thread: thread, origin: origin)
-                    }
-                }
-                if let thread = session.actionThread {
-                    Button("Show \(thread.action) Thread", systemImage: "bolt") {
-                        shownThread = ShownThread(title: thread.action, thread: thread.thread, origin: origin)
-                    }
-                }
-            } else {
-                if let url = session.thread?.phoneURL {
-                    Link(destination: url) { Label("Open in T3", systemImage: "arrow.up.forward.app") }
-                }
-                if let thread = session.actionThread, let url = thread.thread.phoneURL {
-                    Link(destination: url) { Label("Open \(thread.action) in T3", systemImage: "bolt") }
-                }
-            }
+    /// The thread the bar's T3 button opens: the review's own, else its quick action's.
+    private var barThread: (title: String, thread: T3Thread)? {
+        session.thread.map { ("Thread", $0) } ?? session.actionThread.map { ($0.action, $0.thread) }
+    }
+
+    /// Opens `thread` in a sheet, live, when the phone reaches the Mac's T3, else in the T3 Code app.
+    @ViewBuilder private func threadButton(_ title: String, _ thread: T3Thread, label: some View) -> some View {
+        if let origin = model.index?.t3Origin {
+            Button { shownThread = ShownThread(title: title, thread: thread, origin: origin) } label: { label }
+        } else if let url = thread.phoneURL {
+            Link(destination: url) { label }
         }
     }
 

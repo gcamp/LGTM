@@ -62,8 +62,8 @@ that share notes across sessions.
   review goes to, live, in T3's own page. That is the thread the last review went to, else the one that registered the
   trial, which its PR keeps once published, else one T3 linked to the PR. A quick action's banner shows that action's
   thread there instead. Sign In to T3 there once; it only gets to read and message threads. On the
-  phone, a review's Actions menu shows the same threads in a sheet, when `tailscale serve` shares T3's server with the
-  tailnet; otherwise it opens them in the T3 Code app, which has to be connected to this Mac.
+  phone, the T3 button in a review's bottom bar shows the thread in a sheet, when `tailscale serve` shares T3's server with
+  the tailnet; otherwise it opens it in the T3 Code app, which has to be connected to this Mac.
   With Agent Work set to Claude there is no panel, and sessions open in their own app.
 
 ## State
