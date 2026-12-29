@@ -1,6 +1,6 @@
 ---
 name: local-pr
-description: Use whenever you are about to open a draft pull request (`gh pr create --draft`, or a PR for a trial change, fix or experiment the user hasn't asked to publish). Instead of opening it, finish the work as a local branch registered for review in LGTM. Also use when you receive a message whose text starts with "Review from LGTM", including one LGTM relays as a message from another session.
+description: Use whenever you are about to open a draft pull request (`gh pr create --draft`, or a PR for a trial change, fix or experiment the user hasn't asked to publish). Instead of opening it, finish the work as a local branch registered for review in LGTM. Also use when the user asks you to publish a trial, or when you receive a message whose text starts with "Review from LGTM", including one LGTM relays as a message from another session.
 ---
 
 # Local PR for LGTM
@@ -50,6 +50,18 @@ lgtm trial snooze <id> --until-trial <other trial id> --note 'pins its shared wo
 7. Remove the branch's worktree once no agent, review pass or build still needs it, as **Removing the worktree** says. Don't wait for the user's review.
 
 A trial that's abandoned or superseded comes out of LGTM with `lgtm trial delete <id>`; it doesn't touch git, so delete the branch and worktree yourself if they should go too.
+
+## Publishing
+
+The user publishes from LGTM, or asks you to. Only when they ask for that trial, or that stack, run:
+
+```bash
+lgtm trial publish <id>
+```
+
+Never push the branch or run `gh pr create` or `gh pr ready` instead: LGTM removes internal references, asks the reviewers, links the stack and hands the review over to the PR. It can take several minutes, so give the command a 10-minute timeout; if it's cut short, run it again to get the result. Publish a stack from the bottom, one at a time.
+
+Give the user the PR as a markdown link to the `url` it prints, and pass on any `warning`. When it fails, tell them why. Add `--as-is`, which skips the cleanup, only if they agree to it. From then on it's a GitHub PR: later commits go out with a plain `git push`.
 
 ## Stacks
 

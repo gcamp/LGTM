@@ -15,6 +15,8 @@ that share notes across sessions.
   (published ones become PR references), projects, LGTM itself. If the commit messages have some too, LGTM squashes the
   branch into one commit with a clean message, unless it was already pushed or another branch is built on it. The old
   commits stay under `refs/lgtm/squashed/`. If Claude fails, nothing goes out until you try again or pick Publish As Is.
+  A session you ask to publish does the same with `lgtm trial publish`, while LGTM is running; it stops if you have
+  review comments you haven't sent.
 - **Private notes**: what Claude wants you alone to know about a trial (`lgtm trial register --notes-file`), shown above its
   description. Its PR keeps them in LGTM after publishing.
 - **Inbox**: GitHub notifications, opened in place and marked done from the app.
@@ -50,8 +52,8 @@ that share notes across sessions.
 
 - The **`local-pr` skill** (`claude/local-pr`) tells sessions to register a trial instead of opening a draft PR, and
   how to answer a review.
-- The **`lgtm` CLI** is what sessions run: `lgtm trial register`, `lgtm project join`, `lgtm group create`, `lgtm reply`.
-  It prints JSON; `lgtm --help` lists the commands.
+- The **`lgtm` CLI** is what sessions run: `lgtm trial register`, `lgtm trial publish`, `lgtm project join`,
+  `lgtm group create`, `lgtm reply`. It prints JSON; `lgtm --help` lists the commands.
 - **Live sessions**: a review goes straight into the running session that owns the branch, over Claude Code's session
   messaging socket.
 - **Background sessions**: with no live session, LGTM resumes the branch's session, or starts one, with `claude --bg`.

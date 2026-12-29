@@ -8,6 +8,7 @@ enum Help {
           lgtm trial update <id>   Change a trial's title, body, base, GitHub draft, priority or notes
           lgtm trial list          List registered trials
           lgtm trial delete <id>   Remove a trial from LGTM, e.g. after deleting its branch
+          lgtm trial publish <id>  Open a trial's PR on GitHub, when the user asks for it
           lgtm trial snooze <id>   Hide a trial until PRs or another trial merge, or until a date
           lgtm trial unsnooze <id> Bring a snoozed trial back
           lgtm pr snooze <pr>      Hide a published PR the same way
@@ -28,7 +29,7 @@ enum Help {
         """
 
     static let trial = """
-        Usage: lgtm trial <register|update|list|delete|snooze|unsnooze> [options]
+        Usage: lgtm trial <register|update|list|delete|publish|snooze|unsnooze> [options]
         Run `lgtm trial <command> --help` for each command's options.
         """
 
@@ -92,6 +93,20 @@ enum Help {
 
         Removes the trial from LGTM, as the app's Discard does, and prints the removed record. It leaves git alone:
         delete the branch and worktree yourself if they should go too.
+        """
+
+    static let trialPublish = """
+        Usage: lgtm trial publish <id> [--as-is]
+
+        Publishes the trial as the app's Publish button does, and prints its PR with a `url` that opens it in LGTM. Run it
+        only when the user asked to publish this trial. LGTM has Claude remove internal references from what the PR says,
+        pushes the branch, opens the PR (or marks its draft ready), asks the picked reviewers and adds it to its stack. The
+        trial then becomes the PR.
+
+        LGTM must be running. It takes a minute or more, so allow for a long timeout; if the command is cut short, LGTM
+        carries on, and running it again waits for the same publish or prints its PR. Publish a stack from the bottom.
+        `warning` is what needs a look in a PR that did go out: tell the user.
+          --as-is    Skip Claude's cleanup, only if it failed and the user agrees
         """
 
     static let trialSnooze = """

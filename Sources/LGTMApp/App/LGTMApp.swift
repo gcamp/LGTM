@@ -19,6 +19,7 @@ struct LGTM: App {
     private let storeChanges: StoreChangeObserver
     private let feedbackJudge: FeedbackJudge
     private var linkServer: LinkServer?
+    private var publishRequests: PublishRequestRunner?
     /// Debug runs render offscreen and must not open the real window.
     private let isDebugRun: Bool
 
@@ -138,6 +139,12 @@ struct LGTM: App {
         }
         store.replyStore.start()
         storeChanges.start()
+        publishRequests = PublishRequestRunner { request in
+            let outcome = await hub.publish(request)
+            Task { await poller.refresh() }
+            return outcome
+        }
+        publishRequests?.start()
         phoneSync.start()
     }
 

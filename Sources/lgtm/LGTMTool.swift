@@ -40,6 +40,9 @@ struct Tool {
     var input: Input
     /// Opened on first use, so `--help` works without one.
     var database: Database?
+    /// How long `trial publish` waits for the app to take the request, then for it to finish.
+    var pickupTimeout: Duration = .seconds(10)
+    var publishTimeout: Duration = .seconds(15 * 60)
 
     private var session: String? {
         environment["CLAUDE_CODE_SESSION_ID"].flatMap { $0.isEmpty ? nil : $0 }
@@ -73,6 +76,7 @@ struct Tool {
         case ("trial", "update"): return wantsHelp ? Help.trialUpdate : try updateTrial(Array(args.dropFirst(2)))
         case ("trial", "list"): return wantsHelp ? Help.trialList : try listTrials(Array(args.dropFirst(2)))
         case ("trial", "delete"): return wantsHelp ? Help.trialDelete : try deleteTrial(Array(args.dropFirst(2)))
+        case ("trial", "publish"): return wantsHelp ? Help.trialPublish : try await publishTrial(Array(args.dropFirst(2)))
         case ("trial", "snooze"): return wantsHelp ? Help.trialSnooze : try snoozeTrial(Array(args.dropFirst(2)))
         case ("trial", "unsnooze"): return wantsHelp ? Help.trialUnsnooze : try unsnoozeTrial(Array(args.dropFirst(2)))
         case ("pr", "snooze"): return wantsHelp ? Help.prSnooze : try await snoozePR(Array(args.dropFirst(2)))
@@ -212,6 +216,64 @@ struct Tool {
         guard let trial = try TrialRecords.record(id, in: db) else { throw TrialError.notFound(id) }
         try TrialRecords.delete(id, in: db)
         return try Self.json(trial)
+    }
+
+    /// The app publishes, as its button does; this waits for what came of it.
+    private func publishTrial(_ args: [String]) async throws -> String {
+        let command = "trial publish"
+        let arguments = try Arguments(args, command: command, switches: ["as-is"])
+        let id = try arguments.operand("id", command: command)
+        let db = try openDatabase()
+        let request = try await finished(PublishRequests.add(trial: id, asIs: arguments.isSet("as-is"), in: db), in: db)
+        switch request.outcome {
+        case .published(let url, let warning): return try Self.json(PublishOutput(trial: id, githubURL: url, warning: warning))
+        case .failed(let message): throw PublishFailure(message)
+        case nil: throw PublishFailure("LGTM is still publishing \(id). Run the command again to keep waiting.")
+        }
+    }
+
+    /// The request once the app is done with it, or as it stands after `publishTimeout`.
+    private func finished(_ request: PublishRequest, in db: Database) async throws -> PublishRequest {
+        let clock = ContinuousClock()
+        let start = clock.now
+        var request = request
+        while request.outcome == nil, clock.now - start < publishTimeout {
+            if request.startedAt == nil, clock.now - start > pickupTimeout, try PublishRequests.withdraw(request.id, in: db) {
+                throw PublishFailure.notTaken
+            }
+            try await Task.sleep(for: .milliseconds(200))
+            guard let current = try PublishRequests.record(request.id, in: db) else { throw PublishFailure.notTaken }
+            request = current
+        }
+        return request
+    }
+
+    struct PublishFailure: Error, CustomStringConvertible {
+        static let notTaken = PublishFailure(
+            "LGTM isn't running, so nothing was published. Open it with `open -ga LGTM` and run the command again.")
+        var description: String
+
+        init(_ description: String) {
+            self.description = description
+        }
+    }
+
+    /// The PR a trial became: on GitHub, and as the `url` that opens it in LGTM.
+    struct PublishOutput: Encodable {
+        var trial: TrialID
+        var pullRequest: String?
+        var githubURL: URL
+        var url: String?
+        var warning: String?
+
+        init(trial: TrialID, githubURL: URL, warning: String?) {
+            let ref = PullRequestRef.parse(githubURL.absoluteString)
+            self.trial = trial
+            self.githubURL = githubURL
+            self.warning = warning
+            pullRequest = ref?.description
+            url = ref.map { DeepLink.pullRequest($0).sharedURL().absoluteString }
+        }
     }
 
     private func listTrials(_ args: [String]) throws -> String {

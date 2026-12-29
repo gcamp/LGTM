@@ -3,7 +3,19 @@ import Foundation
 /// The database schema, versioned by `PRAGMA user_version`: migration N moves version N to N + 1.
 /// Forward-only, so never edit one that shipped; add the next.
 enum Schema {
-    static let migrations: [String] = [version1, version2, version3, version4, version5, version6, version7, version8, version9, version10, version11, version12, version13, version14, version15, version16, version17, version18, version19]
+    static let migrations: [String] = [version1, version2, version3, version4, version5, version6, version7, version8, version9, version10, version11, version12, version13, version14, version15, version16, version17, version18, version19, version20]
+
+    /// What `lgtm trial publish` asks the app to publish. `started_at` is NULL until the app takes it, `outcome` until it ends.
+    private static let version20 = """
+        CREATE TABLE IF NOT EXISTS publish_requests (
+            id TEXT PRIMARY KEY,
+            trial TEXT NOT NULL,
+            as_is INTEGER NOT NULL,
+            requested_at REAL NOT NULL,
+            started_at REAL,
+            outcome TEXT
+        );
+        """
 
     /// Whether the feedback left on a PR at `feedback_at` needs the user, as Claude or the user judged; newer feedback is judged anew.
     private static let version19 = """
