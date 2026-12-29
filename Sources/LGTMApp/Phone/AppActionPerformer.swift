@@ -102,6 +102,10 @@ final class AppActionPerformer: RemoteActionPerforming {
             guard let pr = store.listedPR(target) else { throw Stop.refused("It's no longer listed.") }
             store.setHandled(handled, for: pr)
             return handled ? "Marked as handled." : "No longer marked as handled."
+        case .setMyTurn(let myTurn):
+            guard let pr = store.markablePR(target) else { throw Stop.refused("It's no longer awaiting review.") }
+            store.setMyTurn(myTurn, for: pr)
+            return myTurn ? "Marked as my turn." : "No longer marked as my turn."
         case .quickAction(let raw):
             return try await startQuickAction(raw, on: target)
         case .markRead:

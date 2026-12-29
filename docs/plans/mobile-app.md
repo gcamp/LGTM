@@ -36,7 +36,7 @@ there queue up and run when the Mac wakes.
 **Phone → relay → Mac: actions**
 
 - Comment on a line, send a review to its session, reply in the conversation, approve, merge or enable auto-merge,
-  publish a trial or draft, add, remove or re-request a reviewer, snooze, mark done or handled, and the quick actions (Address review comments, Fix CI,
+  publish a trial or draft, add, remove or re-request a reviewer, snooze, mark done, handled or my turn, and the quick actions (Address review comments, Fix CI,
   Rebase and Fix Conflicts). On a group: edit it, Smart Publish and Smart Deploy. Publishing has Claude clean up what the
   PR says, on the Mac; after a publish failed, the phone offers Publish As Is.
 - Each action has a UUID (the Mac remembers executed ids, so retries and replays never run twice) and the head SHA it

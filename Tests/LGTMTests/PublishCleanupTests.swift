@@ -54,9 +54,9 @@ struct PublishCleanupTests {
 
     @Test func readsClaudesAnswerOrItsError() throws {
         let output = #"{"result":"","structured_output":{"title":"T","body":"B","commitMentions":[],"commitMessage":"","codeMentions":[]}}"#
-        #expect(try PublishCleanup.answer(in: output).title == "T")
+        #expect(try ClaudePrompt<PublishCleanup.Answer>.answer(in: output).title == "T")
         for (output, message) in [(#"{"is_error":true,"result":"Not logged in"}"#, "Not logged in"), ("oops", "Claude's answer wasn't readable.")] {
-            let error = #expect(throws: PublishCleanupError.self) { try PublishCleanup.answer(in: output) }
+            let error = #expect(throws: ClaudePromptError.self) { try ClaudePrompt<PublishCleanup.Answer>.answer(in: output) }
             #expect(error?.description == message)
         }
     }

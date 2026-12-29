@@ -9,7 +9,11 @@ extension RemotePR {
             mergeable: conversation.mergeable, mergeStateStatus: conversation.mergeStateStatus,
             blockedBelow: conversation.blockedBelow)
         handled = handled && section == .changesRequested
-        myTurn = myTurn && section == .awaitingReview
+        if let feedback, conversation.answers(feedback) {
+            self.feedback = nil
+            if myTurnReason == .feedback { myTurnReason = nil }
+        }
+        if section != .awaitingReview { myTurnReason = nil }
         hasNoReviewers = conversation.hasNoReviewers
         updatedAt = max(updatedAt, conversation.updatedAt)
         stack = conversation.stack?.slot(of: number)

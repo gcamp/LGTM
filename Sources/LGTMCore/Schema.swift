@@ -3,7 +3,16 @@ import Foundation
 /// The database schema, versioned by `PRAGMA user_version`: migration N moves version N to N + 1.
 /// Forward-only, so never edit one that shipped; add the next.
 enum Schema {
-    static let migrations: [String] = [version1, version2, version3, version4, version5, version6, version7, version8, version9, version10, version11, version12, version13, version14, version15, version16, version17, version18]
+    static let migrations: [String] = [version1, version2, version3, version4, version5, version6, version7, version8, version9, version10, version11, version12, version13, version14, version15, version16, version17, version18, version19]
+
+    /// Whether the feedback left on a PR at `feedback_at` needs the user, as Claude or the user judged; newer feedback is judged anew.
+    private static let version19 = """
+        CREATE TABLE IF NOT EXISTS my_turn_verdicts (
+            pull_request TEXT PRIMARY KEY,
+            feedback_at REAL NOT NULL,
+            needs_user INTEGER NOT NULL
+        );
+        """
 
     /// The T3 thread that wrote the branch, and its Claude session, which a published trial hands to its PR.
     private static let version18 = """

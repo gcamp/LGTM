@@ -17,6 +17,7 @@ struct LGTM: App {
     private let trialStore: TrialStore
     private let snoozeWaker: SnoozeWaker
     private let storeChanges: StoreChangeObserver
+    private let feedbackJudge: FeedbackJudge
     private var linkServer: LinkServer?
     /// Debug runs render offscreen and must not open the real window.
     private let isDebugRun: Bool
@@ -31,6 +32,8 @@ struct LGTM: App {
         self.trialStore = trialStore
         let snoozeWaker = SnoozeWaker(store: store)
         self.snoozeWaker = snoozeWaker
+        let feedbackJudge = FeedbackJudge(store: store)
+        self.feedbackJudge = feedbackJudge
         let projects = ProjectStore(store: store)
         _projects = State(initialValue: projects)
         let quickActions = QuickActionRunner(projects: projects)
@@ -117,8 +120,10 @@ struct LGTM: App {
         poller.onRefreshed = {
             Task { await projects.refreshIndex() }
             Task { await snoozeWaker.pullRequestsRefreshed() }
+            Task { await feedbackJudge.judgeNewFeedback() }
             phoneSync.publishSoon()
         }
+        feedbackJudge.onDismissed = phoneSync.publishSoon
         snoozeWaker.start()
         claudeHealth.start()
         quickActions.resumeTracking()

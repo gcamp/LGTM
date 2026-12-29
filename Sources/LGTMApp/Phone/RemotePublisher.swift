@@ -458,6 +458,7 @@ final class RemotePublisher {
         var can = hub.loadedModel(for: target).map(reviewAbilities) ?? rendered[target]?.can
             ?? reviewAbilities(of: hub.model(for: target))
         can.handled = store.handleablePR(target)?.handled
+        can.myTurn = store.markablePR(target)?.myTurn
         can.publish = store.isPublishable(target) && !hub.publishing.contains(target)
             && hub.loadedModel(for: target)?.isPublishing != true
         if let subject = store.quickActionSubject(for: target), !quickActions.isBusy(target) {

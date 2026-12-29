@@ -36,6 +36,7 @@ struct SchemaTests {
         #expect(tables.isSuperset(of: [
             "trials", "projects", "project_members", "reviews", "replies", "pull_requests", "handled_reviews", "snoozes",
             "inbox_done", "quick_action_runs", "repo_paths", "dismissed_suggestions", "history", "my_turn_marks",
+            "my_turn_verdicts",
         ]))
         #expect(try db.query("PRAGMA journal_mode").first?.string("journal_mode") == "wal")
         #expect(try db.query("PRAGMA foreign_keys").first?.int("foreign_keys") == 1)

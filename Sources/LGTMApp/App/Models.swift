@@ -40,7 +40,8 @@ struct RemotePR: Codable, Identifiable, Hashable {
     var headOid: String?
     var changesRequestedAt: Date?   // newest outstanding CHANGES_REQUESTED review
     var handled = false             // user marked the changes-requested review as dealt with
-    var myTurn = false              // user marked an awaiting-review PR as waiting on them
+    var feedback: PRFeedback?       // someone's comment or review the user hasn't answered
+    var myTurnReason: MyTurnReason? // why an awaiting-review PR waits on the user
     var baseRef: String?            // branch the PR merges into
     var checksFailed = false        // also set on drafts, whose section hides CI
     var isBehind = false            // the base has commits the branch lacks
@@ -49,6 +50,7 @@ struct RemotePR: Codable, Identifiable, Hashable {
     var stack: StackSlot?
     var status: PRStatus?           // nil until GitHub reported it
 
+    var myTurn: Bool { myTurnReason != nil }
     var needsAttention: Bool { (section.needsAttention && !handled) || myTurn }
     /// The section, or for an approved PR the PRs below it that hold it back.
     var statusTitle: String {

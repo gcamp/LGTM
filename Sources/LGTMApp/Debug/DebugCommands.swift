@@ -12,6 +12,7 @@ import Foundation
 ///   summary; then a PR's and an issue's actions (composer, reply, resolve, reactions, close menu), dry run.
 ///   `snapshot:inbox-actions` renders only those
 /// - `projects`, `prs`, `inbox`, `storage`, `recent-merges`: the grouping, the PRs, the inbox and the database, read-only
+/// - `feedback`: the PRs with unanswered feedback, and whether Claude says it needs the user, changing nothing
 /// - `merge:<pr>`, `snapshot:merge:<pr>`: the merge settings and blockers, the sheet before and after a dry-run merge
 /// - `reviewers:<target>`, `snapshot:reviewers:<target>`: the reviewer suggestions, and the Add Reviewer picker
 /// - `quick-action:<action>:<target>`: a quick action's plan and prompt; `quick-action-e2e:<repo>:<branch>` really runs one

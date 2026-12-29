@@ -92,7 +92,7 @@ struct ReviewScreen: View {
 
     private func has(_ icon: BarIcon) -> Bool {
         switch icon {
-        case .done: model.index?.inboxEntry(reviewKey: session.key) != nil || can.handled != nil
+        case .done: model.index?.inboxEntry(reviewKey: session.key) != nil || can.handled != nil || can.myTurn == true
         case .thread: threadURL != nil
         // On someone else's PR the bar is for reviewing it; Reviewers stays in the menu.
         case .reviewer: session.needsReviewer && !can.approve
@@ -122,6 +122,10 @@ struct ReviewScreen: View {
                 Button(handled ? "Unmark as Handled" : "Mark as Handled", systemImage: handled ? "checkmark.seal.fill" : "checkmark.seal") {
                     session.queue(.setHandled(!handled))
                 }
+            }
+        } else if can.myTurn == true {
+            ToolbarItem(placement: .bottomBar) {
+                Button("Unmark as My Turn", systemImage: "hand.raised.slash") { session.queue(.setMyTurn(false)) }
             }
         }
         if let threadURL {
@@ -251,7 +255,7 @@ struct ReviewScreen: View {
     private var githubURL: URL? { session.item?.url ?? model.index?.inboxEntry(reviewKey: session.key)?.url }
 
     private var hasMenu: Bool {
-        isInMenu(.message) || isInMenu(.snooze) || session.reviewers != nil || (can.merge && can.autoMerge)
+        isInMenu(.message) || isInMenu(.snooze) || can.myTurn != nil || session.reviewers != nil || (can.merge && can.autoMerge)
             || !can.quickActions.isEmpty || githubURL != nil || (session.thread != nil && session.actionThread != nil)
     }
 
@@ -267,6 +271,11 @@ struct ReviewScreen: View {
                     Button("Unsnooze", systemImage: "bell") { session.queue(.unsnooze) }
                 } else {
                     Button("Snooze…", systemImage: "moon.zzz") { session.choosingSnooze = true }
+                }
+            }
+            if let myTurn = can.myTurn {
+                Button(myTurn ? "Unmark as My Turn" : "Mark as My Turn", systemImage: myTurn ? "hand.raised.slash" : "hand.raised") {
+                    session.queue(.setMyTurn(!myTurn))
                 }
             }
             if session.reviewers != nil { Button("Reviewers…", systemImage: "person.2") { choosingReviewers = true } }

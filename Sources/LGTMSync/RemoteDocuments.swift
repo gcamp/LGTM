@@ -145,6 +145,8 @@ public struct RemoteIndex: Codable, Hashable, Sendable {
         public var autoMerge = false
         /// Nil when the review has no changes-requested state to mark; else whether it is marked.
         public var handled: Bool?
+        /// Nil when the review isn't awaiting review; else whether it is the user's turn. Nil from an older Mac.
+        public var myTurn: Bool?
         public var sendToGitHub = false
         public var quickActions: [QuickActionOption] = []
         /// The Mac's action bar would suggest Deploy: approved, CI passing, no conflicts.
@@ -155,7 +157,7 @@ public struct RemoteIndex: Codable, Hashable, Sendable {
         public init() {}
 
         private enum CodingKeys: String, CodingKey {
-            case approve, merge, autoMerge, handled, sendToGitHub, quickActions, deploy, publish
+            case approve, merge, autoMerge, handled, myTurn, sendToGitHub, quickActions, deploy, publish
         }
 
         /// An older Mac's index has no `deploy` or `publish`; they read as false.
@@ -165,6 +167,7 @@ public struct RemoteIndex: Codable, Hashable, Sendable {
             merge = try container.decode(Bool.self, forKey: .merge)
             autoMerge = try container.decode(Bool.self, forKey: .autoMerge)
             handled = try container.decodeIfPresent(Bool.self, forKey: .handled)
+            myTurn = try container.decodeIfPresent(Bool.self, forKey: .myTurn)
             sendToGitHub = try container.decode(Bool.self, forKey: .sendToGitHub)
             quickActions = try container.decode([QuickActionOption].self, forKey: .quickActions)
             deploy = try container.decodeIfPresent(Bool.self, forKey: .deploy) ?? false

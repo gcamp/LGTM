@@ -12,6 +12,8 @@ enum ProjectDebug {
             printGrouping(app)
         case "prs":
             await printPullRequests()
+        case "feedback":
+            await printFeedback()
         case "storage":
             printStorage()
         case "snapshot:project":
@@ -41,13 +43,26 @@ enum ProjectDebug {
         do {
             let fetched = try await GitHubClient.fetchOpenPRs()
             let handled = HandledReviews.reconcile(fetched, records: HandledReviews.load()).prs
-            let prs = MyTurnMarks.reconcile(handled, records: MyTurnMarks.load()).prs
+            let prs = MyTurnMarks.reconcile(handled, records: MyTurnMarks.load(), verdicts: MyTurnMarks.loadVerdicts()).prs
             for section in PRSection.allCases {
                 let matching = prs.filter { $0.section == section }
                 print("\(section.title): \(matching.count)")
                 for pr in matching {
-                    print("  \(pr.id)\(pr.hasConflicts ? " [conflicts]" : "")\(handledDetail(pr))\(pr.myTurn ? " [my turn]" : "") \(pr.title)")
+                    print("  \(pr.id)\(pr.hasConflicts ? " [conflicts]" : "")\(handledDetail(pr))\(pr.myTurnReason.map { " [my turn: \($0)]" } ?? "") \(pr.title)")
                 }
+            }
+        } catch {
+            print("error: \(error.userMessage)")
+        }
+    }
+
+    private static func printFeedback() async {
+        do {
+            for pr in try await GitHubClient.fetchOpenPRs() {
+                guard let feedback = pr.feedback else { continue }
+                let answer: String
+                do { answer = try await FeedbackJudge.askClaude(about: pr) ? "needs you" : "nothing to do" } catch { answer = "\(error)" }
+                print("\(pr.id) [\(pr.section.title)] \(feedback.login) \(feedback.at.ISO8601Format()): \(answer)")
             }
         } catch {
             print("error: \(error.userMessage)")

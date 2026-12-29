@@ -91,6 +91,7 @@ public struct RemoteAction: Codable, Hashable, Sendable, Identifiable {
         case snooze(until: Date)
         case unsnooze
         case setHandled(Bool)
+        case setMyTurn(Bool)
         /// Marks a GitHub notification thread done.
         case markDone(thread: String)
         case createProject(suggestion: String, members: [String], name: String)
@@ -160,6 +161,7 @@ public struct RemoteAction: Codable, Hashable, Sendable, Identifiable {
         case .snooze: "Snooze"
         case .unsnooze: "Unsnooze"
         case .setHandled(let handled): handled ? "Mark as handled" : "Unmark as handled"
+        case .setMyTurn(let myTurn): myTurn ? "Mark as my turn" : "Unmark as my turn"
         case .markDone: "Mark as done"
         case .createProject: "Create project"
         case .dismissSuggestion: "Dismiss suggestion"

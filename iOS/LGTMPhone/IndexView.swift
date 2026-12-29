@@ -311,6 +311,11 @@ struct IndexView: View {
         if let handled = item.can.handled, !handled {
             Button("Handled", systemImage: "checkmark.seal") { model.queue(.setHandled(true), on: item.key, title: item.title) }
                 .tint(.green)
+        } else if item.can.myTurn == true {
+            Button("Not My Turn", systemImage: "hand.raised.slash") {
+                model.queue(.setMyTurn(false), on: item.key, title: item.title)
+            }
+            .tint(.purple)
         }
     }
 

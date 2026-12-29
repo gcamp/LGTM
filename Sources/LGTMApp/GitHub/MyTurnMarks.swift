@@ -1,5 +1,11 @@
 import Foundation
 
+/// Why an awaiting-review PR waits on the user.
+enum MyTurnReason: String, Codable, Sendable {
+    case marked     // the user said so
+    case feedback   // someone commented and the user hasn't answered
+}
+
 /// An awaiting-review PR the user marked as theirs to move, and its head commit then.
 struct MyTurnRecord: Hashable {
     var headOid: String?
@@ -12,8 +18,17 @@ struct MyTurnRecord: Hashable {
     }
 }
 
-/// "My turn" marks: PRs GitHub shows as awaiting review that actually wait on the user, the `my_turn_marks` table
-/// keyed by `PullRequestRef.key`. The opposite of a handled mark.
+/// Whether feedback needs the user: Claude's reading of it, or the user taking the PR out of My Turn.
+struct MyTurnVerdict: Hashable {
+    var feedbackAt: Date
+    var needsUser: Bool
+
+    func covers(_ feedback: PRFeedback) -> Bool { feedback.at <= feedbackAt }
+    func dismisses(_ feedback: PRFeedback) -> Bool { !needsUser && covers(feedback) }
+}
+
+/// PRs GitHub shows as awaiting review that actually wait on the user: those they marked, in `my_turn_marks`, and those with
+/// unanswered feedback, unless `my_turn_verdicts` says it asks nothing of them. Both tables are keyed by `PullRequestRef.key`.
 enum MyTurnMarks {
     struct Reconciliation {
         var prs: [RemotePR] = []
@@ -44,14 +59,37 @@ enum MyTurnMarks {
         }
     }
 
-    /// Sets `myTurn` on `prs`, drops records for closed PRs and those the user pushed to since.
-    static func reconcile(_ prs: [RemotePR], records: [RemotePR.ID: MyTurnRecord]) -> Reconciliation {
+    static func loadVerdicts(in db: Database = .shared) -> [RemotePR.ID: MyTurnVerdict] {
+        var verdicts: [RemotePR.ID: MyTurnVerdict] = [:]
+        for row in (try? db.query("SELECT * FROM my_turn_verdicts")) ?? [] {
+            guard let id = row.string("pull_request"), let feedbackAt = row.date("feedback_at"), let needsUser = row.int("needs_user")
+            else { continue }
+            verdicts[id] = MyTurnVerdict(feedbackAt: feedbackAt, needsUser: needsUser != 0)
+        }
+        return verdicts
+    }
+
+    static func save(_ verdict: MyTurnVerdict, on id: RemotePR.ID, in db: Database = .shared) {
+        do {
+            try db.execute(
+                "INSERT OR REPLACE INTO my_turn_verdicts (pull_request, feedback_at, needs_user) VALUES (?, ?, ?)",
+                id, verdict.feedbackAt, verdict.needsUser ? 1 : 0)
+        } catch {
+            NSLog("LGTM: couldn't save the my-turn verdict: \(error)")
+        }
+    }
+
+    /// Sets `myTurnReason` on `prs`, drops records for closed PRs and those the user pushed to since.
+    static func reconcile(_ prs: [RemotePR], records: [RemotePR.ID: MyTurnRecord], verdicts: [RemotePR.ID: MyTurnVerdict]) -> Reconciliation {
         var result = Reconciliation()
         for var pr in prs {
+            var reason: MyTurnReason?
+            if let feedback = pr.feedback, verdicts[pr.id]?.dismisses(feedback) != true { reason = .feedback }
             if let record = records[pr.id], !record.isTaken(byHead: pr.headOid) {
                 result.records[pr.id] = record
-                pr.myTurn = pr.section == .awaitingReview
+                reason = .marked
             }
+            pr.myTurnReason = pr.section == .awaitingReview ? reason : nil
             result.prs.append(pr)
         }
         return result
@@ -60,7 +98,7 @@ enum MyTurnMarks {
     /// Applies the stored marks to freshly fetched PRs and persists any pruning.
     static func apply(to prs: [RemotePR]) -> Reconciliation {
         let records = load()
-        let result = reconcile(prs, records: records)
+        let result = reconcile(prs, records: records, verdicts: loadVerdicts())
         if result.records != records { save(result.records) }
         return result
     }
@@ -75,6 +113,7 @@ enum MyTurnMarks {
         var records = load()
         records[pr.id] = nil
         save(records)
+        if let feedback = pr.feedback { save(MyTurnVerdict(feedbackAt: feedback.at, needsUser: false), on: pr.id) }
     }
 }
 
@@ -87,7 +126,7 @@ extension AppStore {
             MyTurnMarks.unmark(pr)
         }
         guard let index = remotePRs.firstIndex(where: { $0.id == pr.id }) else { return }
-        remotePRs[index].myTurn = myTurn && remotePRs[index].section == .awaitingReview
+        remotePRs[index].myTurnReason = myTurn && remotePRs[index].section == .awaitingReview ? .marked : nil
     }
 
     /// The listed PR behind a review, when it awaits review and so can be marked as the user's turn.

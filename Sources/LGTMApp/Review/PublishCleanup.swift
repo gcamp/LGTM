@@ -45,39 +45,10 @@ struct PublishCleanup: Hashable, Sendable {
     /// Asks Claude, which only reads and answers: it has no tools.
     @concurrent static func run(_ context: ReviewContext, names: [NamedBranch]) async throws -> PublishCleanup {
         let material = try await PublishMaterial.gather(context, names: names)
-        return PublishCleanup(material: material, answer: try await ask(material.prompt))
+        return PublishCleanup(material: material, answer: try await claude.ask(material.prompt))
     }
 
-    private static func ask(_ prompt: String) async throws -> Answer {
-        let command = [
-            "claude", "-p", "--model", "opus", "--safe-mode", "--tools", "", "--no-session-persistence", "--output-format", "json",
-            "--system-prompt", PublishMaterial.instructions, "--json-schema", schema,
-        ]
-        do {
-            return try answer(in: await Shell.run(
-                command, in: NSTemporaryDirectory(), stdin: prompt, environment: .withoutClaudeSession, timeout: .seconds(300)))
-        } catch let failure as Shell.Failure {
-            if failure.status == 127 { throw PublishCleanupError.claude("claude was not found.") }
-            // It explains itself in the same JSON, e.g. that nobody is logged in.
-            throw PublishCleanupError.claude(result(in: failure.stdout) ?? failure.message)
-        }
-    }
-
-    private struct Output: Decodable {
-        var structured_output: Answer?
-        var result: String?
-    }
-
-    static func answer(in output: String) throws -> Answer {
-        guard let answer = try? JSONDecoder().decode(Output.self, from: Data(output.utf8)).structured_output else {
-            throw PublishCleanupError.claude(result(in: output) ?? "Claude's answer wasn't readable.")
-        }
-        return answer
-    }
-
-    private static func result(in output: String) -> String? {
-        (try? JSONDecoder().decode(Output.self, from: Data(output.utf8)))?.result.flatMap { $0.isEmpty ? nil : $0 }
-    }
+    static let claude = ClaudePrompt<Answer>(model: "opus", instructions: PublishMaterial.instructions, schema: schema)
 
     private static let schema = """
         {"type":"object","additionalProperties":false,"required":["title","body","commitMentions","commitMessage","codeMentions"],\
@@ -88,12 +59,10 @@ struct PublishCleanup: Hashable, Sendable {
 }
 
 enum PublishCleanupError: Error, CustomStringConvertible {
-    case claude(String)
     case changed
 
     var description: String {
         switch self {
-        case .claude(let message): message
         case .changed: "The branch or its description changed while Claude was reading it."
         }
     }

@@ -9,7 +9,7 @@ struct BadgeCountTests {
         var handled = pr(.changesRequested, 3)
         handled.handled = true
         var myTurn = pr(.awaitingReview, 5)
-        myTurn.myTurn = true
+        myTurn.myTurnReason = .marked
         var unasked = pr(.awaitingReview, 6)
         unasked.hasNoReviewers = true
         store.localTrials = [trial("a", reviewedHead: nil)]

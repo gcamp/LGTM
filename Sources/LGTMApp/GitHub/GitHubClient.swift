@@ -15,12 +15,13 @@ enum GitHubClient {
                 number title url headRefName headRefOid baseRefName isDraft reviewDecision mergeable mergeStateStatus updatedAt
                 repository { nameWithOwner viewerPermission }
                 author { login }
-                reviews { totalCount }
+                comments(last: 20) { nodes { author { login __typename } createdAt } }
+                reviews(last: 20) { totalCount nodes { author { login __typename } state submittedAt comments { totalCount } } }
                 reviewRequests { totalCount }
                 latestReviews(first: 20) { nodes { author { login __typename } } }
                 reviewThreads { totalCount }
                 latestOpinionatedReviews(first: 20) { nodes { state submittedAt } }
-                commits(last: 1) { nodes { commit { statusCheckRollup { state } } } }
+                commits(last: 1) { nodes { commit { committedDate statusCheckRollup { state } } } }
                 \(PullRequestStack.fields)
               }
             }
@@ -101,7 +102,10 @@ private struct Node: Decodable {
     }
     struct Commits: Decodable {
         struct Entry: Decodable { var commit: Commit }
-        struct Commit: Decodable { var statusCheckRollup: Rollup? }
+        struct Commit: Decodable {
+            var committedDate: Date?
+            var statusCheckRollup: Rollup?
+        }
         struct Rollup: Decodable { var state: String }
         var nodes: [Entry]
     }
@@ -109,6 +113,26 @@ private struct Node: Decodable {
     struct Login: Decodable {
         var login: String
         var __typename: String?
+
+        var actor: GitHubActor { GitHubActor(login: login, isBot: GitHubActor.isBot(login: login, typename: __typename)) }
+    }
+    struct Comments: Decodable {
+        struct Comment: Decodable {
+            var author: Login?
+            var createdAt: Date
+        }
+        var nodes: [Comment]
+    }
+    /// Every review, those that only carry thread replies among them.
+    struct AllReviews: Decodable {
+        struct Review: Decodable {
+            var author: Login?
+            var state: String
+            var submittedAt: Date?   // nil while pending
+            var comments: Count
+        }
+        var totalCount: Int
+        var nodes: [Review]
     }
     struct LatestReviews: Decodable {
         struct Review: Decodable { var author: Login? }
@@ -136,7 +160,8 @@ private struct Node: Decodable {
     var commits: Commits?
     var latestOpinionatedReviews: Reviews?
     var author: Login?
-    var reviews: Count?
+    var comments: Comments?
+    var reviews: AllReviews?
     var reviewRequests: Count?
     var latestReviews: LatestReviews?
     var reviewThreads: Count?
@@ -150,6 +175,19 @@ private struct Node: Decodable {
     /// Newest outstanding changes-requested review; a reviewer's later approval replaces theirs.
     var changesRequestedAt: Date? {
         latestOpinionatedReviews?.nodes.filter { $0.state == "CHANGES_REQUESTED" }.compactMap(\.submittedAt).max()
+    }
+
+    var feedback: PRFeedback? {
+        let comments = (comments?.nodes ?? []).compactMap { comment in
+            comment.author.map { PRFeedback.Remark(actor: $0.actor, at: comment.createdAt) }
+        }
+        let reviews = (reviews?.nodes ?? []).compactMap { review -> PRFeedback.Remark? in
+            guard let author = review.author, let at = review.submittedAt else { return nil }
+            return PRFeedback.Remark(
+                actor: author.actor, at: at, isBareApproval: review.state == "APPROVED" && review.comments.totalCount == 0)
+        }
+        return PRFeedback.unanswered(
+            in: comments + reviews, author: author?.login, lastCommit: commits?.nodes.first?.commit.committedDate)
     }
 
     /// No pending request and no review from anyone but the author or a bot, so nobody is set to review it. False when
@@ -170,6 +208,7 @@ private struct Node: Decodable {
             changesRequestedAt: changesRequestedAt, baseRef: baseRefName,
             hasReviewFeedback: (reviews?.totalCount ?? 0) + (reviewThreads?.totalCount ?? 0) > 0,
             hasNoReviewers: hasNoReviewers)
+        pr.feedback = feedback
         let stack = stack?.stack
         pr.stack = stack?.slot(of: number)
         pr.applyStatus(

@@ -32,7 +32,7 @@ final class PRPoller {
     private func showCachedPRs() {
         guard store.remotePRs.isEmpty, let cached = LaunchCache.load([RemotePR].self, from: LaunchCache.openPullRequests) else { return }
         let handled = HandledReviews.reconcile(cached, records: HandledReviews.load()).prs
-        store.remotePRs = MyTurnMarks.reconcile(handled, records: MyTurnMarks.load()).prs
+        store.remotePRs = MyTurnMarks.reconcile(handled, records: MyTurnMarks.load(), verdicts: MyTurnMarks.loadVerdicts()).prs
     }
 
     func refresh() async {
