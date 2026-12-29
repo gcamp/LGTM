@@ -40,10 +40,7 @@ final class RemoteActionExecutor {
         } else {
             result = await performer.perform(action)
         }
-        // A sign-in link works once, so it isn't kept to answer a replay.
-        var kept = result
-        kept.link = nil
-        try? log.finish(kept)
+        try? log.finish(result)
         return (result, true)
     }
 

@@ -89,10 +89,7 @@ final class RemotePublisher {
             try await channel.client.deleteDocument(id)
             uploaded[id] = nil
         }
-        var index = index(documents: published)
-        // The same rule as the Mac's thread panel.
-        if AgentApp.preferred.hasThreadPanel { index.t3Origin = await T3Server.tailnetOrigin() }
-        let (plaintext, hash) = try channel.encode(index)
+        let (plaintext, hash) = try channel.encode(index(documents: published))
         if uploaded[DocumentID.index] != hash {
             try await channel.putDocument(DocumentID.index, plaintext: plaintext, hash: hash)
             uploaded[DocumentID.index] = hash

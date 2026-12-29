@@ -18,7 +18,6 @@ import Foundation
 /// - `snapshot:settings`: each pane of the Settings window, and the Agents pane with T3 Code picked
 /// - `dock-menu`: the Dock icon's menu
 /// - `t3-connect`, `t3-connection`, `t3-disconnect`: LGTM's connection to T3 Code for auto mode
-/// - `t3-origin`: where T3's server is on this Mac and from the phone
 /// - `snapshot:thread:<target>[,<target>]`: the thread panel on each review, signing in to T3 if needed
 /// - `claude-health`: the Claude Code and T3 Code checks and the Claude Code Settings section
 /// - `live-actions`: with LGTM_DEBUG_LIVE=<owner/name>, really runs every conversation action on a throwaway PR and

@@ -2,8 +2,7 @@ import AppKit
 import Foundation
 
 /// `t3-connect` opens T3's consent page and waits (LGTM_DEBUG_WAIT, default 30 min) for the user to approve;
-/// `t3-connection` prints whether LGTM is connected; `t3-disconnect` revokes the connection and deletes it;
-/// `t3-origin` prints where T3's server is on this Mac and from the phone.
+/// `t3-connection` prints whether LGTM is connected; `t3-disconnect` revokes the connection and deletes it.
 @MainActor
 enum T3Debug {
     static func run(_ command: String) async -> Bool {
@@ -13,8 +12,6 @@ enum T3Debug {
         case "t3-disconnect":
             await T3ConnectionModel.shared.disconnect()
             print("disconnected; problem: \(T3ConnectionModel.shared.problem ?? "-")")
-        case "t3-origin":
-            print("mac: \((try? T3Server.origin())?.absoluteString ?? "-"), phone: \(await T3Server.tailnetOrigin()?.absoluteString ?? "-")")
         default: return false
         }
         return true

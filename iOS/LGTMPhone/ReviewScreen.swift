@@ -16,16 +16,7 @@ struct ReviewScreen: View {
     @State private var confirmingDeploy = false
     @State private var confirmingPublish = false
     @State private var choosingReviewers = false
-    @State private var shownThread: ShownThread?
     @State private var inboxOrder: [String]
-
-    /// A thread the sheet shows, and what it is called there.
-    private struct ShownThread: Identifiable {
-        var title: String
-        var thread: T3Thread
-        var origin: URL
-        var id: T3Thread { thread }
-    }
 
     init(key: String, model: PhoneModel, inboxOrder: [String]) {
         _inboxOrder = State(initialValue: inboxOrder)
@@ -50,7 +41,6 @@ struct ReviewScreen: View {
                 }
             }
             .sheet(isPresented: $messaging) { MessageSheet(session: session) }
-            .sheet(item: $shownThread) { T3ThreadSheet(title: $0.title, thread: $0.thread, origin: $0.origin) }
             .sheet(isPresented: $choosingReviewers) { ReviewersSheet(session: session) }
             // The page asks too; these serve it only when the bar has no button for the dialog to point at.
             .modifier(MergeDialog(session: session, isPresented: unanchored($session.confirmingMerge, while: !can.merge)))
@@ -103,7 +93,7 @@ struct ReviewScreen: View {
     private func has(_ icon: BarIcon) -> Bool {
         switch icon {
         case .done: model.index?.inboxEntry(reviewKey: session.key) != nil || can.handled != nil
-        case .thread: barThread != nil
+        case .thread: threadURL != nil
         // On someone else's PR the bar is for reviewing it; Reviewers stays in the menu.
         case .reviewer: session.needsReviewer && !can.approve
         case .snooze: session.item != nil
@@ -134,10 +124,10 @@ struct ReviewScreen: View {
                 }
             }
         }
-        if let (title, thread) = barThread {
+        if let threadURL {
             ToolbarItem(placement: .bottomBar) {
-                threadButton(title, thread, label: Text("T3").font(.system(.body, design: .rounded, weight: .semibold)))
-                    .accessibilityLabel("Show T3 Thread")
+                Link(destination: threadURL) { Text("T3").font(.system(.body, design: .rounded, weight: .semibold)) }
+                    .accessibilityLabel("Open in T3")
             }
         }
         if barIcons.contains(.snooze), session.item?.isSnoozed == true {
@@ -268,8 +258,8 @@ struct ReviewScreen: View {
     private var actionsMenu: some View {
         Menu("Actions", systemImage: "ellipsis.circle") {
             // The bar's T3 button opens the review's own thread, so its quick action's goes here.
-            if session.thread != nil, let thread = session.actionThread {
-                threadButton(thread.action, thread.thread, label: Label("Show \(thread.action) Thread", systemImage: "bolt"))
+            if session.thread != nil, let thread = session.actionThread, let url = thread.thread.phoneURL {
+                Link(destination: url) { Label("Open \(thread.action) in T3", systemImage: "bolt") }
             }
             if isInMenu(.message) { Button("Message Claude", systemImage: "text.bubble") { messaging = true } }
             if isInMenu(.snooze) {
@@ -297,19 +287,8 @@ struct ReviewScreen: View {
         }
     }
 
-    /// The thread the bar's T3 button opens: the review's own, else its quick action's.
-    private var barThread: (title: String, thread: T3Thread)? {
-        session.thread.map { ("Thread", $0) } ?? session.actionThread.map { ($0.action, $0.thread) }
-    }
-
-    /// Opens `thread` in a sheet, live, when the phone reaches the Mac's T3, else in the T3 Code app.
-    @ViewBuilder private func threadButton(_ title: String, _ thread: T3Thread, label: some View) -> some View {
-        if let origin = model.index?.t3Origin {
-            Button { shownThread = ShownThread(title: title, thread: thread, origin: origin) } label: { label }
-        } else if let url = thread.phoneURL {
-            Link(destination: url) { label }
-        }
-    }
+    /// The link the bar's T3 button opens in the T3 Code app: the review's own thread, else its quick action's.
+    private var threadURL: URL? { (session.thread ?? session.actionThread?.thread)?.phoneURL }
 
     /// What was queued here lately, and Send while comments wait, as a card floating over the page above the bar.
     private var bottomBar: some View {

@@ -14,8 +14,6 @@ final class PhoneModel {
     /// The navigation stack's review keys; a deep link replaces it.
     var path: [String] = []
     var showsActivity = false
-    /// T3's page, kept across reviews so it loads once.
-    let threadPage = T3ThreadPage()
     private var state = PhoneState.load()
     /// Not observed: nothing shows it, and a view update that filled it would invalidate itself forever.
     @ObservationIgnored private var reviews: [String: RemoteReview] = [:]
@@ -64,7 +62,6 @@ final class PhoneModel {
         index = nil
         reviews = [:]
         path = []
-        threadPage.signOut()
     }
 
     // MARK: - Links
@@ -280,22 +277,6 @@ final class PhoneModel {
         let action = RemoteAction(review: "", target: nil, headSha: nil, kind: .markDone(thread: entry.id))
         add(QueuedAction(action: action, reviewTitle: entry.title, state: .unsent, updatedAt: .now))
         index = index.map(withoutPendingDone)
-    }
-
-    /// Asks the Mac for a one-time link that signs a web view in to T3. Not queued: it is only good while the user waits.
-    func t3SignInLink() async throws -> URL {
-        guard let channel else { throw T3SignInError.noAnswer }
-        let action = RemoteAction(review: "", target: nil, headSha: nil, kind: .signInToT3)
-        try await channel.send(action)
-        let deadline = ContinuousClock.now + .seconds(30)
-        while ContinuousClock.now < deadline {
-            if let result = try await channel.results(for: [action.id]).first {
-                guard let link = result.link else { throw T3SignInError.refused(result.message) }
-                return link
-            }
-            try await Task.sleep(for: .seconds(1))
-        }
-        throw T3SignInError.noAnswer
     }
 
     private func add(_ queued: QueuedAction) {

@@ -1,6 +1,5 @@
 import Foundation
 import LGTMCore
-@testable import LGTMSync
 import Testing
 @testable import LGTMApp
 
@@ -10,37 +9,21 @@ struct T3ThreadPageTests {
 
     @Test func takesOnlyThisServersPairingLink() {
         let output = "Token: x\nLink: http://127.0.0.1:3773/pair#token=abc\n"
-        #expect(T3Server.pairingLink(in: output, origin: origin)?.fragment() == "token=abc")
-        #expect(T3Server.pairingLink(in: "http://evil.example/pair#token=abc", origin: origin) == nil)
-        #expect(T3Server.pairingLink(in: "http://127.0.0.1:3774/pair#token=abc", origin: origin) == nil)
-        #expect(T3Server.pairingLink(in: "http://127.0.0.1:3773/settings", origin: origin) == nil)
+        #expect(T3ThreadPage.pairingLink(in: output, origin: origin)?.fragment() == "token=abc")
+        #expect(T3ThreadPage.pairingLink(in: "http://evil.example/pair#token=abc", origin: origin) == nil)
+        #expect(T3ThreadPage.pairingLink(in: "http://127.0.0.1:3774/pair#token=abc", origin: origin) == nil)
+        #expect(T3ThreadPage.pairingLink(in: "http://127.0.0.1:3773/settings", origin: origin) == nil)
     }
 
     @Test func dismissesTheNoticeForThisEnvironmentOnly() {
-        #expect(T3Page.noticeScript(environmentId: "env-1")
+        #expect(T3ThreadPage.noticeScript(environmentId: "env-1")
             == "try { localStorage.setItem(\"t3code:permission-update:v1:env-1\", 'true') } catch {}")
     }
 
     @Test func asksOnlyToReadAndMessageThreads() {
-        let arguments = T3Server.pairingArguments(origin: origin, label: "L")
+        let arguments = T3ThreadPage.pairingArguments(origin: origin)
         let scopes = zip(arguments, arguments.dropFirst()).filter { $0.0 == "--scope" }.map(\.1)
         #expect(scopes == ["orchestration:read", "orchestration:operate"])
-    }
-
-    @Test func findsTheTailnetAddressServingTheWholeServer() {
-        func served(_ site: String, path: String = "/", proxy: String = "http://127.0.0.1:3773", https: Bool = true) -> URL? {
-            let port = site.split(separator: ":").last!
-            let status = """
-                {"TCP": {"\(port)": {"HTTPS": \(https)}}, "Web": {"\(site)": {"Handlers": {"\(path)": {"Proxy": "\(proxy)"}}}}}
-                """
-            return T3Server.tailnetOrigin(serving: origin, inServeStatus: status)
-        }
-        #expect(served("mac.tail.ts.net:443")?.absoluteString == "https://mac.tail.ts.net")
-        #expect(served("mac.tail.ts.net:8443", proxy: "http://localhost:3773")?.absoluteString == "https://mac.tail.ts.net:8443")
-        #expect(served("mac.tail.ts.net:443", path: "/t3") == nil)
-        #expect(served("mac.tail.ts.net:443", proxy: "http://127.0.0.1:8080") == nil)
-        #expect(served("mac.tail.ts.net:80", https: false) == nil)
-        #expect(T3Server.tailnetOrigin(serving: origin, inServeStatus: "{}") == nil)
     }
 }
 

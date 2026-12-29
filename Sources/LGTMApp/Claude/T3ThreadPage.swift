@@ -1,5 +1,4 @@
 import AppKit
-import LGTMSync
 import Observation
 import SwiftUI
 import WebKit
@@ -13,6 +12,8 @@ final class T3ThreadPage: NSObject, WKNavigationDelegate, WKUIDelegate {
         case failed(String)
     }
 
+    /// Enough to read threads, send messages and answer T3's prompts; nothing about files, terminals or settings.
+    static let scopes = ["orchestration:read", "orchestration:operate"]
     /// Apart from the default store, which holds the user's github.com sign-in.
     private static let storeId = UUID(uuidString: "6B1E3C52-9C0B-4B6B-9B1D-6D1F2C7B7A31")
     private let dataStore: WKWebsiteDataStore
@@ -61,7 +62,9 @@ final class T3ThreadPage: NSObject, WKNavigationDelegate, WKUIDelegate {
         do {
             let origin = try T3Server.origin()
             self.origin = origin
-            webView.load(URLRequest(url: try await T3Server.pairingLink(to: origin, label: "LGTM thread panel")))
+            let output = try await T3Threads.t3(Self.pairingArguments(origin: origin))
+            guard let link = Self.pairingLink(in: output, origin: origin) else { throw T3Error.unexpected("no pairing link") }
+            webView.load(URLRequest(url: link))
             let deadline = ContinuousClock.now + .seconds(20)
             while try await !isSignedIn(at: origin) {
                 guard ContinuousClock.now < deadline else { throw T3Error.unexpected("the sign-in timed out") }
@@ -85,22 +88,61 @@ final class T3ThreadPage: NSObject, WKNavigationDelegate, WKUIDelegate {
         webView.appearance = NSAppearance(named: scheme == .dark ? .darkAqua : .aqua)
     }
 
+    /// T3 warns any client without its full access that permissions changed; this is what its Dismiss button stores.
+    static func noticeScript(environmentId: String) -> String {
+        "try { localStorage.setItem(\(String(reflecting: "t3code:permission-update:v1:\(environmentId)")), 'true') } catch {}"
+    }
+
+    /// T3's terminal needs an access LGTM doesn't ask for, so its button and drawer are left out.
+    static let hideTerminalScript = """
+        {
+          const sheet = new CSSStyleSheet();
+          sheet.replaceSync('button:has(> .lucide-panel-bottom), [data-thread-terminal-drawer] { display: none !important }');
+          document.adoptedStyleSheets = [...document.adoptedStyleSheets, sheet];
+        }
+        """
+
+    static func pairingArguments(origin: URL) -> [String] {
+        ["auth", "pairing", "create", "--ttl", "5m", "--label", "LGTM thread panel", "--base-url", origin.absoluteString]
+            + scopes.flatMap { ["--scope", $0] }
+    }
+
+    /// The `/pair#token=…` link `t3 auth pairing create` prints, only when it is for the running server.
+    static func pairingLink(in output: String, origin: URL) -> URL? {
+        output.split(whereSeparator: \.isWhitespace).lazy.compactMap { URL(string: String($0)) }
+            .first { isSameOrigin($0, origin) && $0.path() == "/pair" && $0.fragment()?.hasPrefix("token=") == true }
+    }
+
+    static func isSameOrigin(_ url: URL, _ origin: URL) -> Bool {
+        url.scheme == origin.scheme && url.host() == origin.host() && url.port == origin.port
+    }
+
     /// T3's page moves between threads by itself, much faster than loading it again.
     private func openThread(at origin: URL) async throws {
         guard let threadId, let url = T3Threads.thread(threadId)?.pageURL(on: origin)
         else { throw T3Error.unexpected("no environment id in \(T3Home.userdata.path)") }
-        if phase == .shown, let current = webView.url, T3Page.isSameOrigin(current, origin) {
+        if phase == .shown, let current = webView.url, Self.isSameOrigin(current, origin) {
             _ = try await webView.callAsyncJavaScript(
-                T3Page.openScript, arguments: ["path": url.path(percentEncoded: true)], contentWorld: .page)
+                "window.history.pushState({}, '', path)", arguments: ["path": url.path(percentEncoded: true)], contentWorld: .page)
         } else {
             webView.load(URLRequest(url: url))
         }
         phase = .shown
     }
 
+    private struct Session: Decodable {
+        var authenticated: Bool
+    }
+
     private func isSignedIn(at origin: URL) async throws -> Bool {
+        let cookies = await webView.configuration.websiteDataStore.httpCookieStore.allCookies()
+        var request = URLRequest(url: origin.appendingPathComponent("api/auth/session"))
+        request.httpShouldHandleCookies = false
+        let own = cookies.filter { $0.domain == origin.host() }
+        for (field, value) in HTTPCookie.requestHeaderFields(with: own) { request.setValue(value, forHTTPHeaderField: field) }
         do {
-            return try await T3Page.isSignedIn(at: origin, cookies: webView.configuration.websiteDataStore.httpCookieStore.allCookies())
+            let (data, _) = try await URLSession.shared.data(for: request)
+            return try JSONDecoder().decode(Session.self, from: data).authenticated
         } catch is URLError {
             throw T3Error.serverNotRunning
         }
@@ -109,7 +151,8 @@ final class T3ThreadPage: NSObject, WKNavigationDelegate, WKUIDelegate {
     private func makeWebView() -> WKWebView {
         let configuration = WKWebViewConfiguration()
         configuration.websiteDataStore = dataStore
-        for script in T3Page.scripts(environmentId: T3Home.environmentId()) {
+        let scripts = [Self.hideTerminalScript] + (T3Home.environmentId().map { [Self.noticeScript(environmentId: $0)] } ?? [])
+        for script in scripts {
             configuration.userContentController.addUserScript(
                 WKUserScript(source: script, injectionTime: .atDocumentStart, forMainFrameOnly: true, in: .page))
         }
@@ -130,7 +173,7 @@ final class T3ThreadPage: NSObject, WKNavigationDelegate, WKUIDelegate {
     /// Only T3's own pages stay here; links in a thread open where they would from T3.
     func webView(_ webView: WKWebView, decidePolicyFor action: WKNavigationAction) async -> WKNavigationActionPolicy {
         guard action.targetFrame?.isMainFrame != false, let url = action.request.url, let origin else { return .allow }
-        if T3Page.isSameOrigin(url, origin) { return .allow }
+        if Self.isSameOrigin(url, origin) { return .allow }
         if action.navigationType == .linkActivated { NSWorkspace.shared.open(url) }
         return .cancel
     }

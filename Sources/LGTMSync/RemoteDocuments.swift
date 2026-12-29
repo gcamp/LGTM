@@ -401,8 +401,6 @@ public struct RemoteIndex: Codable, Hashable, Sendable {
     }
 
     public var suggestions: [Suggestion]?
-    /// Where the phone reaches the Mac's T3 server, to show threads live. Nil when it can't, and from an older Mac.
-    public var t3Origin: URL?
     public var generatedAt: Date
     public var macName: String
     public var sections: [Section]

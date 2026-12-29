@@ -111,8 +111,6 @@ public struct RemoteAction: Codable, Hashable, Sendable, Identifiable {
         case publishAsIs
         /// Asks, re-asks or stops asking someone for a review; a trial or draft holds the pick until it is published.
         case reviewer(ReviewerChange)
-        /// Asks for a one-time link that signs the phone's web view in to T3. It names no review.
-        case signInToT3
     }
 
     /// The `reply` thread of the review's main conversation; `ReviewModel.overallThreadID` on the Mac.
@@ -179,7 +177,6 @@ public struct RemoteAction: Codable, Hashable, Sendable, Identifiable {
         case .markRead: "Mark as read"
         case .publish: "Publish"
         case .publishAsIs: "Publish As Is"
-        case .signInToT3: "Sign in to T3"
         case .reviewer(.add(let actor)): "Add \(actor.login) as Reviewer"
         case .reviewer(.remove(let login)): "Remove \(login) as Reviewer"
         case .reviewer(.rerequest(let login)): "Re-request Review from \(login)"
@@ -201,14 +198,11 @@ public struct RemoteAction: Codable, Hashable, Sendable, Identifiable {
         }
     }
 
-    /// Bookkeeping the phone sends on its own, kept out of its action list.
+    /// Bookkeeping the phone sends on its own, kept out of its action list and the Mac's "actions ran" ping.
     public var isReadMark: Bool {
         if case .markRead = kind { return true }
         return false
     }
-
-    /// Not worth the Mac's "actions ran" ping.
-    public var isQuiet: Bool { isReadMark || kind == .signInToT3 }
 }
 
 /// What came of an action on the Mac.
@@ -224,14 +218,11 @@ public struct RemoteActionResult: Codable, Hashable, Sendable {
     public var outcome: Outcome
     public var message: String
     public var finishedAt: Date
-    /// The one-time link `signInToT3` asked for.
-    public var link: URL?
 
-    public init(id: UUID, outcome: Outcome, message: String, finishedAt: Date = .now, link: URL? = nil) {
+    public init(id: UUID, outcome: Outcome, message: String, finishedAt: Date = .now) {
         self.id = id
         self.outcome = outcome
         self.message = message
         self.finishedAt = finishedAt
-        self.link = link
     }
 }
