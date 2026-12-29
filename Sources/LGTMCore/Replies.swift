@@ -1,7 +1,7 @@
 import Foundation
 
 /// Claude's answer to one of a review's comments (`comment` is its short id, e.g. "c1"), or an overall reply when nil.
-public struct ClaudeReply: Hashable, Sendable {
+public struct ClaudeReply: Codable, Hashable, Sendable {
     public var id: Int64
     public var reviewKey: String
     public var comment: String?

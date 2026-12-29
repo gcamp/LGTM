@@ -13,21 +13,37 @@ final class RemotePublisher {
     private let issues: IssueConversations
     /// The hash of each document on the relay, by id; nil until read back from the relay after launch or pairing.
     private var uploaded: [String: String]?
-    /// What the phone got for each review the Mac hasn't loaded itself, kept in place of its diff.
-    private var rendered: [ReviewTarget: Rendered] = [:]
-    /// The repo whose people each published review can ask, by review.
-    private var reviewerRepos: [ReviewTarget: String] = [:]
+    /// What the phone got, kept across launches in place of the diffs.
+    private var sent = Sent()
+    private var saved: Sent?
+    private let cacheFile: String
+    /// Reviews whose conversation this launch already restored, or tried to.
+    private var restored: Set<ReviewTarget> = []
+    /// Reviews can take minutes to render, and the phone's filters go by the index, so it goes out again meanwhile.
+    private static let indexInterval: TimeInterval = 30
+    private var indexedAt = Date.distantPast
 
-    /// A review rendered from a model that was dropped after upload: enough to skip it, and to fill its index row.
-    struct Rendered {
-        var inputs: RenderInputs
+    struct Sent: Codable, Equatable {
+        /// The build that rendered it; another may render the same review differently.
+        var build: Date?
+        /// Each review's and issue's document, by key.
+        var documents: [String: DocumentRef] = [:]
+        var reviews: [ReviewTarget: Rendered] = [:]
+    }
+
+    /// A review as last uploaded: enough to skip it, and to fill its index row.
+    struct Rendered: Codable, Equatable {
+        /// Nil when it must be rendered again: it came from a model the user had open, or from another build.
+        var inputs: RenderInputs?
         var document: DocumentRef
         var head: String?
         var can: RemoteIndex.Abilities
+        /// The repo whose people can be asked to review it.
+        var reviewerRepo: String?
     }
 
     /// What a review's document depends on that can be read without loading it.
-    struct RenderInputs: Equatable {
+    struct RenderInputs: Codable, Equatable {
         var head: String?
         var updatedAt: Date?
         var status: PRStatus?
@@ -43,38 +59,46 @@ final class RemotePublisher {
         var stack: StackDocument?
     }
 
-    init(store: AppStore, projects: ProjectStore, hub: ReviewHub, quickActions: QuickActionRunner, issues: IssueConversations) {
+    init(
+        store: AppStore, projects: ProjectStore, hub: ReviewHub, quickActions: QuickActionRunner, issues: IssueConversations,
+        cacheFile: String = LaunchCache.published
+    ) {
         self.projects = projects
         self.store = store
         self.hub = hub
         self.quickActions = quickActions
         self.issues = issues
+        self.cacheFile = cacheFile
     }
 
-    /// Forgets what was uploaded, e.g. after pairing again, so the next publish compares with the relay afresh.
+    /// Has the next publish compare with the relay afresh, after pairing again or an error; what it still holds stays.
     func reset() {
         uploaded = nil
-        rendered = [:]
-        reviewerRepos = [:]
     }
 
-    /// Loads what changed since the last publish, then uploads changed documents, drops gone ones and writes the index.
+    /// Loads what changed since the last publish, then uploads changed documents, drops gone ones and writes the index. After a
+    /// launch the index also goes first, with the documents the relay already has.
     func publish(to channel: SyncChannel) async throws {
         var uploaded: [String: String]
         if let known = self.uploaded {
             uploaded = known
         } else {
             uploaded = Dictionary(try await channel.client.documents().map { ($0.id, $0.hash) }, uniquingKeysWith: { first, _ in first })
+            loadSent()
+            // With nothing kept, the list on the relay is better than one whose rows can't be opened: it stays until the end.
+            indexedAt = sent.reviews.isEmpty && uploaded[DocumentID.index] != nil ? .distantFuture : .distantPast
         }
+        try await publishIndexIfDue(to: channel, uploaded: &uploaded)
         var published: [String: DocumentRef] = [:]
         let targets = targetsToPublish()
         for target in targets {
             guard let document = try await publishReview(target, to: channel, uploaded: &uploaded) else { continue }
             published[target.storageKey] = document
+            sent.documents[target.storageKey] = document
+            try await publishIndexIfDue(to: channel, uploaded: &uploaded)
         }
         let publishing = Set(targets)
-        rendered = rendered.filter { publishing.contains($0.key) }
-        reviewerRepos = reviewerRepos.filter { publishing.contains($0.key) }
+        sent.reviews = sent.reviews.filter { publishing.contains($0.key) }
         let people = try await publishPeople(to: channel, uploaded: &uploaded)
         var issueRefs: Set<PullRequestRef> = []
         for item in issueDocumentThreads() {
@@ -89,12 +113,40 @@ final class RemotePublisher {
             try await channel.client.deleteDocument(id)
             uploaded[id] = nil
         }
-        let (plaintext, hash) = try channel.encode(index(documents: published))
-        if uploaded[DocumentID.index] != hash {
-            try await channel.putDocument(DocumentID.index, plaintext: plaintext, hash: hash)
-            uploaded[DocumentID.index] = hash
-        }
+        try await publishIndex(documents: published, to: channel, uploaded: &uploaded)
         self.uploaded = uploaded
+        sent.documents = published
+        await saveSent()
+    }
+
+    /// The index amid a publish, with the last documents the relay has. Saves the progress, for a launch that interrupts it.
+    private func publishIndexIfDue(to channel: SyncChannel, uploaded: inout [String: String]) async throws {
+        guard -indexedAt.timeIntervalSinceNow >= Self.indexInterval else { return }
+        let known = sent.documents.filter { uploaded[$0.value.id] == $0.value.hash }
+        try await publishIndex(documents: known, to: channel, uploaded: &uploaded)
+        await saveSent()
+    }
+
+    private func publishIndex(documents: [String: DocumentRef], to channel: SyncChannel, uploaded: inout [String: String]) async throws {
+        _ = try await upload(index(documents: documents), as: DocumentID.index, to: channel, uploaded: &uploaded)
+        indexedAt = .now
+    }
+
+    private func loadSent() {
+        guard saved == nil else { return }
+        sent = LaunchCache.load(Sent.self, from: cacheFile) ?? Sent()
+        saved = sent
+        if sent.build != LaunchCache.build {
+            for target in sent.reviews.keys { sent.reviews[target]?.inputs = nil }
+            sent.build = LaunchCache.build
+        }
+    }
+
+    private func saveSent() async {
+        guard saved != sent else { return }
+        saved = sent
+        let (sent, file) = (sent, cacheFile)
+        await Task.detached { LaunchCache.save(sent, as: file) }.value
     }
 
     // MARK: - Which reviews
@@ -144,10 +196,10 @@ final class RemotePublisher {
         var inputs: RenderInputs?
         if let loaded = hub.loadedModel(for: target) {
             model = loaded
-            rendered[target] = nil
         } else {
+            await restoreConversations(for: target)
             let current = await renderInputs(for: target)
-            if let previous = rendered[target], previous.inputs == current, uploaded[previous.document.id] == previous.document.hash {
+            if let previous = sent.reviews[target], previous.inputs == current, uploaded[previous.document.id] == previous.document.hash {
                 return previous.document
             }
             model = ReviewModel(
@@ -157,16 +209,32 @@ final class RemotePublisher {
         await GitHubWork.$purpose.withValue(.prefetch) { await refresh(model) }
         guard var review = reviewDocument(model) else { return nil }
         review.reviewers = await reviewers(of: model)
-        reviewerRepos[target] = review.reviewers?.repo
         review.thread = model.deliveryThreadId.flatMap { T3Threads.thread($0) }
         let document = try await upload(review, to: channel, uploaded: &uploaded)
-        if var inputs {
-            // As they are now that the conversation loaded, so the next publish compares with what was sent.
-            inputs.heldReviewers = ReviewersModel.savedPicks(for: target)
-            inputs.reviewers = model.conversation.conversation?.reviewers
-            rendered[target] = Rendered(inputs: inputs, document: document, head: model.diff?.tip, can: reviewAbilities(of: model))
-        }
+        // As they are now that the conversation loaded, so the next publish compares with what was sent.
+        inputs?.heldReviewers = ReviewersModel.savedPicks(for: target)
+        inputs?.reviewers = model.conversation.conversation?.reviewers
+        sent.reviews[target] = Rendered(
+            inputs: inputs, document: document, head: model.diff?.tip, can: reviewAbilities(of: model), reviewerRepo: review.reviewers?.repo)
         return document
+    }
+
+    /// Once per launch, reads back the conversations `renderInputs` looks at: the review's, and the one at the bottom of its stack.
+    private func restoreConversations(for target: ReviewTarget) async {
+        for target in [store.stacks.chain(of: target).first?.target, target].compactMap(\.self)
+        where sent.reviews[target] != nil && restored.insert(target).inserted {
+            let conversation = hub.model(for: target).conversation
+            let listed = store.listedPR(target)
+            let ref = switch target {
+            case .pullRequest(let ref): ref as PullRequestRef?
+            case .trial: store.trial(target)?.draftPullRequest
+            }
+            guard conversation.conversation == nil, let ref else { continue }
+            await GitHubWork.$purpose.withValue(.prefetch) {
+                await conversation.loadIfStale(
+                    ref, updatedAt: listed?.updatedAt ?? inboxItem(for: target)?.updatedAt, status: listed?.status)
+            }
+        }
     }
 
     /// The review's reviewers and who to suggest. The hub's model keeps them, as `model` may be a throwaway. GitHub is
@@ -187,7 +255,7 @@ final class RemotePublisher {
     /// Uploads the people of each repo the phone can pick reviewers in; returns their documents' ids.
     private func publishPeople(to channel: SyncChannel, uploaded: inout [String: String]) async throws -> Set<String> {
         var ids: Set<String> = []
-        for repo in Set(reviewerRepos.values.map { $0.lowercased() }).sorted() {
+        for repo in Set(sent.reviews.values.compactMap { $0.reviewerRepo?.lowercased() }).sorted() {
             let people = await GitHubWork.$surface.withValue(.reviewers) {
                 await GitHubWork.$purpose.withValue(.prefetch) { await ReviewerDirectory.shared.people(in: repo) }
             }
@@ -440,7 +508,7 @@ final class RemotePublisher {
 
     /// The diff the phone will see is the one the Mac loaded; before that, the head the poll reported.
     private func head(of target: ReviewTarget, pullRequest: RemotePR?) -> String? {
-        hub.loadedModel(for: target)?.diff?.tip ?? rendered[target]?.head ?? pullRequest?.headOid ?? hub.tips[target]
+        hub.loadedModel(for: target)?.diff?.tip ?? sent.reviews[target]?.head ?? pullRequest?.headOid ?? hub.tips[target]
     }
 
     private func status(of target: ReviewTarget, pullRequest: RemotePR?) -> String? {
@@ -455,7 +523,7 @@ final class RemotePublisher {
     }
 
     private func abilities(for target: ReviewTarget) -> RemoteIndex.Abilities {
-        var can = hub.loadedModel(for: target).map(reviewAbilities) ?? rendered[target]?.can
+        var can = hub.loadedModel(for: target).map(reviewAbilities) ?? sent.reviews[target]?.can
             ?? reviewAbilities(of: hub.model(for: target))
         can.handled = store.handleablePR(target)?.handled
         can.myTurn = store.markablePR(target)?.myTurn

@@ -12,6 +12,17 @@ enum LaunchCache {
     /// Each PR's review thread count, which sizes its conversation query.
     static let reviewThreadCounts = "review-thread-counts.json"
 
+    /// What the phone was last sent, so a launch only renders the reviews that changed since.
+    static let published = "published.json"
+    /// Everyone who can review in each repo, and the reviewers suggested for each head, for the phone.
+    static let peopleFolder = "People"
+    static let suggestionsFolder = "Suggestions"
+    static let lifetime: TimeInterval = 14 * 24 * 3600
+
+    /// When the running app was built, for what another build may write differently.
+    static let build = Bundle.main.executableURL
+        .flatMap { try? $0.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate }
+
     private static let folder = LGTMPaths.root.appendingPathComponent("Cache")
 
     static func load<Value: Decodable>(_ type: Value.Type, from name: String) -> Value? {

@@ -60,7 +60,12 @@ struct LGTM: App {
         WaitTracker.shared.isEnabled = true
         Telemetry.countRequests(in: .shared)
         try? Telemetry.prune()
-        Task { await ConversationCache.prune() }
+        Task {
+            await ConversationCache.prune()
+            for folder in [LaunchCache.peopleFolder, LaunchCache.suggestionsFolder] {
+                LaunchCache.prune(folder, olderThan: .now.addingTimeInterval(-LaunchCache.lifetime))
+            }
+        }
         Notifier.configure()
         LaunchAtLogin.restore()
         let dockBadge = DockBadge(hub: hub)

@@ -134,7 +134,23 @@ final class ReviewersModel {
     func prefetchSuggestions(ref: PullRequestRef?, files: [DiffFile], head: String?) async {
         guard !suggestionsLoaded, !isLoadingSuggestions, claude.isEmpty, prefetchedHead != head ?? "" else { return }
         prefetchedHead = head ?? ""
+        let file = head.map { "\(LaunchCache.suggestionsFolder)/\($0)-\(ref.map { String($0.number) } ?? "trial").json" }
+        if let file, let known = LaunchCache.load(Suggestions.self, from: file) {
+            (viewer, author, github, maintainers) = (known.viewer, known.author, known.github, known.maintainers)
+            return
+        }
         await GitHubWork.$surface.withValue(.reviewers) { await fetchSuggestions(ref: ref, files: files, forPhone: true) }
+        // Nobody found can mean GitHub failed, or that the PR is too new, so it's asked again next launch.
+        guard let file, !github.isEmpty || !maintainers.isEmpty else { return }
+        LaunchCache.save(Suggestions(viewer: viewer, author: author, github: github, maintainers: maintainers), as: file)
+    }
+
+    /// What `prefetchSuggestions` found for a head, kept across launches.
+    private struct Suggestions: Codable {
+        var viewer: String?
+        var author: String?
+        var github: [ReviewerCandidate]
+        var maintainers: [ReviewerCandidate]
     }
 
     private func fetchSuggestions(ref: PullRequestRef?, files: [DiffFile], forPhone: Bool = false) async {
@@ -276,25 +292,35 @@ final class ReviewerDirectory {
 
     private var results: [String: [ReviewerCandidate]] = [:]
     private var orgsWithoutTeams: Set<String> = []
-    private var everyone: [String: (people: RemotePeople?, checkedAt: Date)] = [:]
+    private var everyone: [String: Listing] = [:]
     private var teams: [String: (teams: [ReviewerCandidate], checkedAt: Date)] = [:]
+    /// A repo's people as last listed, kept across launches; nil people when GitHub refused.
+    private struct Listing: Codable {
+        var people: RemotePeople?
+        var checkedAt: Date
+    }
+
     private static let peopleAge: TimeInterval = 86_400
     private static let retryAge: TimeInterval = 900
 
     /// Everyone who can be asked in `repo`, for the phone to search on its own; fetched again after a day.
     func people(in repo: String) async -> RemotePeople? {
         let key = repo.lowercased()
+        let file = "\(LaunchCache.peopleFolder)/\(key.replacingOccurrences(of: "/", with: "~")).json"
+        if everyone[key] == nil { everyone[key] = LaunchCache.load(Listing.self, from: file) }
         if let known = everyone[key], -known.checkedAt.timeIntervalSinceNow < (known.people == nil ? Self.retryAge : Self.peopleAge) {
             return known.people
         }
         do {
             let (viewer, users) = try await ReviewerClient.allUsers(repo: repo)
             let teams = await allTeams(org: GitHubRepo.split(repo)?.owner.lowercased())
-            everyone[key] = (RemotePeople(repo: repo, viewer: viewer, people: users + teams), .now)
+            let listing = Listing(people: RemotePeople(repo: repo, viewer: viewer, people: users + teams), checkedAt: .now)
+            everyone[key] = listing
+            LaunchCache.save(listing, as: file)
         } catch {
             NSLog("LGTM: listing the people of \(repo) failed: \(error.userMessage)")
             // Keep the last list, and don't ask on every publish while GitHub refuses.
-            everyone[key] = (everyone[key]?.people, .now)
+            everyone[key] = Listing(people: everyone[key]?.people, checkedAt: .now)
         }
         return everyone[key]?.people
     }

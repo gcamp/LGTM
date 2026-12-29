@@ -78,7 +78,7 @@ public enum SnoozeWake: Hashable, Sendable {
 }
 
 /// A snoozed PR or trial, a row of `snoozes`. `wokeAt` keeps the "Back from snooze" dot until it's seen.
-public struct SnoozeRecord: Hashable, Sendable {
+public struct SnoozeRecord: Codable, Hashable, Sendable {
     public var until: Date?
     public var blockers: [PullRequestRef] = []
     public var blockerTrial: TrialID?

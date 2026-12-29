@@ -74,7 +74,7 @@ struct DeliveryRecord: Codable, Hashable, Sendable {
 }
 
 /// The review for a target, a row of `reviews`: pending and sent comments (threads), follow-ups and delivery.
-struct ReviewDraft: Hashable, Sendable {
+struct ReviewDraft: Codable, Hashable, Sendable {
     var comments: [ReviewComment] = []
     var overallComment: String = ""
     var followUps: [FollowUp] = []

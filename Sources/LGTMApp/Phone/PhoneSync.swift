@@ -19,6 +19,7 @@ final class PhoneSync {
 
     @ObservationIgnored private let pairingStore: PhonePairingStore
     @ObservationIgnored private let publisher: RemotePublisher
+    @ObservationIgnored private let poller: PRPoller
     @ObservationIgnored private let executor: RemoteActionExecutor
     @ObservationIgnored private let log: RemoteActionLog
     @ObservationIgnored private let renewal = PhoneRenewal()
@@ -44,6 +45,7 @@ final class PhoneSync {
         pairingStore: PhonePairingStore = .live, db: Database = .shared
     ) {
         self.pairingStore = pairingStore
+        self.poller = poller
         let issues = IssueConversations()
         publisher = RemotePublisher(store: store, projects: projects, hub: hub, quickActions: quickActions, issues: issues)
         log = RemoteActionLog(db: db)
@@ -125,6 +127,7 @@ final class PhoneSync {
     }
 
     private func runPublishing() async {
+        await firstPoll()
         while !Task.isCancelled, let channel {
             wantsPublish = false
             do {
@@ -142,6 +145,14 @@ final class PhoneSync {
             let pause = Task { _ = try? await Task.sleep(for: Self.maximumInterval - Self.minimumInterval) }
             self.pause = pause
             await pause.value
+        }
+    }
+
+    /// Waits for GitHub's PRs after launch: the cached ones may be old, or unreadable to this build. Offline, they do.
+    private func firstPoll() async {
+        let deadline = Date.now.addingTimeInterval(20)
+        while poller.lastRefreshed == nil, poller.lastError == nil, .now < deadline, !Task.isCancelled {
+            try? await Task.sleep(for: .milliseconds(200))
         }
     }
 

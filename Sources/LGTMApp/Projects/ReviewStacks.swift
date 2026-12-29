@@ -130,8 +130,8 @@ struct ReviewStacks: Hashable, Sendable {
 }
 
 /// The stack a review's header shows when trials are in it, as the page takes it.
-struct StackDocument: Encodable, Hashable, Sendable {
-    struct Entry: Encodable, Hashable, Sendable {
+struct StackDocument: Codable, Hashable, Sendable {
+    struct Entry: Codable, Hashable, Sendable {
         var title: String
         var subtitle: String        // "#12 · branch", or a trial's branch
         var state: String           // trial, draft, open, merged or closed
