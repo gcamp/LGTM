@@ -126,6 +126,12 @@ struct ProjectHeader: View {
             if unread || !tail.actionable.isEmpty {
                 SidebarCountBadge(count: tail.actionable.count, unread: unread, ready: ready)
                     .help(badgeHelp(unread: unread, ready: ready))
+            } else if group.isDone {
+                Image(systemName: "checkmark.circle.fill")
+                    .foregroundStyle(isSelected ? AnyShapeStyle(.primary) : AnyShapeStyle(Color.statusGreen))
+                    .frame(minWidth: 22)
+                    .help("Nothing left in this project")
+                    .accessibilityLabel("Nothing left")
             }
         }
         .help(hasNotes ? "Click to see notes" : "")

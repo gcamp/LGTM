@@ -105,6 +105,18 @@ struct PhoneIndexTests {
         #expect(Self.index.filtered(by: SidebarFilter(statuses: [])) == Self.index)
     }
 
+    @Test func needsMeAndNowListTheProjectsWithNothingLeft() throws {
+        var index = Self.index
+        var done = RemoteIndex.Section(title: "Done", items: [], lastActivity: Self.date)
+        done.isDone = true
+        index.sections += [done, .init(title: "Empty", items: [], lastActivity: Self.date)]
+        index = try JSONDecoder().decode(RemoteIndex.self, from: JSONEncoder().encode(index))
+        func titles(_ filter: SidebarFilter) -> Set<String> { Set(index.filtered(by: filter).sections.map(\.title)) }
+        #expect(titles(FilterPreset.needsMeNow.filter) == ["A", "Done"])
+        #expect(titles(FilterPreset.needsMe.filter) == ["A", "Done"] && titles(FilterPreset.unread.filter) == ["A"])
+        #expect(!titles(SidebarFilter(statuses: SidebarStatus.needsMeNow, priorities: [.high])).contains("Done"))
+    }
+
     @Test func prioritiesCombineWithStatusesAndKeepNotifications() throws {
         var index = Self.index
         index.sections[0].items[0].priority = .high

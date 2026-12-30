@@ -23,6 +23,7 @@ that share notes across sessions.
 - **Projects**: trials, PRs and sessions grouped by the work they belong to, with a shared `NOTES.md`.
   **New Thread…** (⌘N, the project's page, or a right-click on it; a long-press on its header on the iPhone) starts Claude
   on the project itself, with its notes, its open PRs and trials, and what you ask, in the repo you pick.
+  A project with no trial or open PR left and no thread running gets a green checkmark, and shows under **Needs Me** and **Now** too.
 - **Groups**: trials and PRs with one goal that ship together, as one sidebar row showing how far along they are ("1 of 3
   published", "Ready to merge"). A group sits inside one project or outside all of them; moving some of its reviews to
   another project takes them out, moving all of them moves it. Right-click reviews on the Mac, or long-press one on the

@@ -58,6 +58,31 @@ struct SidebarFilterTests {
         #expect(SidebarFilter().apply(to: sidebar, statuses: statuses, keeping: []) == sidebar)
     }
 
+    @Test func needsMeAndNowListTheProjectsWithNothingLeft() {
+        let waiting = ProjectItem.pullRequest(pr(.awaitingReview))
+        var archived = group("archived", [])
+        archived.project.archived = true
+        var busy = group("busy", [])
+        busy.project.sessionIds = ["s"]
+        let sidebar = SidebarGrouping(groups: [group("waiting", [waiting]), group("done", []), archived, group("working", []), busy])
+        let done = sidebar.doneProjects(working: ["working"], busySessions: ["s"])
+        #expect(done == ["done"])
+
+        func shown(_ filter: SidebarFilter, selection: Set<SidebarSelection> = []) -> [ProjectGroup] {
+            SidebarLayout(
+                sidebar, statuses: [waiting.target: [.awaitingReview]], needsUser: [], filter: filter, selection: selection,
+                collapsed: [], expandedTails: [], done: done).shown.groups
+        }
+        let now = FilterPreset.needsMeNow.filter
+        #expect(shown(now).map(\.id) == ["done"] && shown(now)[0].isDone)
+        // One kept for being selected still has a review waiting, which the filter hides.
+        #expect(shown(now, selection: [.project("waiting")]).map(\.isDone) == [false, true])
+        #expect(shown(FilterPreset.needsMe.filter).map(\.id) == ["done"] && shown(FilterPreset.unread.filter).isEmpty)
+        #expect(shown(SidebarFilter(statuses: SidebarStatus.needsMeNow, priorities: [.high])).isEmpty)
+        #expect(shown(SidebarFilter()).filter(\.isDone).map(\.id) == ["done"])
+        #expect(now.matching([.project("done"), .project("busy")], statuses: [:], notified: [], inbox: [], done: done) == [.project("done")])
+    }
+
     @Test func countsEachStatusAndNeedsMeOncePerItem() {
         let counts = SidebarStatusCounts([[.draft, .newCommits], [.ciFailing], [.awaitingReview]])
         #expect(counts.byStatus[.draft] == 1 && counts.byStatus[.ciFailing] == 1)

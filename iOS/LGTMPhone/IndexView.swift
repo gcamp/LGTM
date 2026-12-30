@@ -140,7 +140,7 @@ struct IndexView: View {
                 title: section.title, count: groups.visible.count,
                 ready: groups.visible.contains { $0.statuses.contains(.readyToMerge) },
                 unread: section.items.contains(where: \.notified), isCollapsed: collapsed.contains(section.id),
-                archived: section.archived == true
+                archived: section.archived == true, done: section.isDone == true
             ) { toggleSection(section.id) }
                 .contextMenu {
                     if section.checkouts != nil {
@@ -375,6 +375,8 @@ struct SectionHeader: View {
     let unread: Bool
     let isCollapsed: Bool
     var archived = false
+    /// Nothing is left in it.
+    var done = false
     let toggle: () -> Void
 
     var body: some View {
@@ -386,7 +388,9 @@ struct SectionHeader: View {
                     .foregroundStyle(Color.primary)
                     .lineLimit(1)
                 Spacer(minLength: 8)
-                if unread || count > 0 {
+                if done {
+                    Image(systemName: "checkmark.circle.fill").foregroundStyle(.green).accessibilityLabel("Nothing left")
+                } else if unread || count > 0 {
                     HStack(spacing: 3) {
                         if unread {
                             Image(systemName: "bell.fill").imageScale(.small)

@@ -88,6 +88,20 @@ struct ProjectThreadTests {
         #expect(index.threadCheckouts(for: older) == nil)
     }
 
+    @Test func anEmptyProjectIsDoneOnceEveryReviewIsKnownAndNoThreadRuns() throws {
+        let id = try #require(projects.create(name: "Empty"))
+        #expect(try phoneIndex().sections[0].isDone == false)
+        store.hasReadPullRequests = true
+        #expect(try phoneIndex().sections[0].isDone == false)
+        store.hasReadSessionIndex = true
+        #expect(try phoneIndex().sections[0].isDone == true)
+        QuickActionRuns.save([QuickActionRun(
+            jobId: "j", sessionId: nil, action: .newThread, target: nil, title: "", url: nil, directory: "/dev/web",
+            projectId: id, startedAt: Self.day, phase: .working)], in: db)
+        let running = QuickActionRunner(projects: projects, db: db)
+        #expect(ReviewHub(store: store).doneProjects(store.sidebar, quickActions: running).isEmpty)
+    }
+
     @Test func theMacRefusesAThreadItCannotStart() async throws {
         _ = try makeProject()
         let performer = AppActionPerformer(

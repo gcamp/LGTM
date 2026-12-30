@@ -84,6 +84,7 @@ final class ProjectStore {
         defer { isIndexing = false }
         let index = await SessionIndexer.shared.index()
         if store.sessionIndex != index { store.sessionIndex = index }
+        if !store.hasReadSessionIndex { store.hasReadSessionIndex = true }
         let untitled = suggestions.map(\.sessionId).filter { index.titles[$0] == nil && firstPrompts[$0] == nil }
         guard !untitled.isEmpty else { return }
         firstPrompts.merge(await Self.firstPrompts(of: untitled)) { _, new in new }

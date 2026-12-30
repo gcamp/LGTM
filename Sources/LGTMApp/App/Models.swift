@@ -194,6 +194,8 @@ struct ProjectGroup: Hashable, Identifiable {
     var items: [ProjectItem]
     /// The groups in the project, holding only items listed here.
     var reviewGroups: [ReviewGroup] = []
+    /// Nothing is left in it: no trial or open PR, nor Claude at work. The sidebar marks it, for the user to archive.
+    var isDone = false
     var id: ProjectID { project.id }
 
     var lastActivity: Date { items.map(\.date).max().map { max($0, project.createdAt) } ?? project.createdAt }
@@ -207,6 +209,13 @@ struct SidebarGrouping: Hashable {
     var loose: [ProjectItem] = []
     /// The groups outside every project, holding only loose items.
     var looseReviewGroups: [ReviewGroup] = []
+
+    /// The projects with nothing left in them. `working` have a thread running, `busySessions` are mid-turn.
+    func doneProjects(working: Set<ProjectID>, busySessions: Set<String>) -> Set<ProjectID> {
+        Set(groups.filter {
+            $0.items.isEmpty && !$0.project.archived && !working.contains($0.id) && busySessions.isDisjoint(with: $0.project.sessionIds)
+        }.map(\.id))
+    }
 
     /// Every item, top to bottom.
     var items: [ProjectItem] { groups.flatMap(\.items) + loose }

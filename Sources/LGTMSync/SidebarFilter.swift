@@ -55,6 +55,9 @@ public struct SidebarFilter: RawRepresentable, Equatable, Sendable {
     public var isNeedsMe: Bool { statuses == SidebarStatus.needsMe }
     public var isNeedsMeNow: Bool { statuses == SidebarStatus.needsMeNow }
     public var isUnread: Bool { statuses == [.unread] }
+    /// Needs Me and Needs Me Now also list the projects with nothing left, to archive or give more work. They have no
+    /// priority to match.
+    public var showsDoneProjects: Bool { (isNeedsMe || isNeedsMeNow) && priorities.isEmpty }
 
     /// What no preset button shows as picked: priorities, and statuses unless they are a preset's.
     public var customChoices: [FilterChoice] {
@@ -95,8 +98,8 @@ public enum FilterPreset: Int, CaseIterable, Sendable {
     public var help: String {
         switch self {
         case .all: "Show everything"
-        case .needsMe: "Needs Me: reviews to do and PRs waiting on you (⌥⌘F)"
-        case .needsMeNow: "Needs Me Now: PRs approved, failing CI, with changes requested or no reviewer, or marked My Turn"
+        case .needsMe: "Needs Me: reviews to do, PRs waiting on you and projects with nothing left (⌥⌘F)"
+        case .needsMeNow: "Needs Me Now: PRs approved, failing CI, with changes requested or no reviewer, or marked My Turn, and projects with nothing left"
         case .unread: "Unread: GitHub notifications and Claude replies (⌥⌘U)"
         }
     }

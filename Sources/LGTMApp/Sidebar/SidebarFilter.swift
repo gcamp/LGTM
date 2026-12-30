@@ -48,19 +48,21 @@ extension SidebarFilter {
     func matching(
         _ selection: Set<SidebarSelection>, statuses: [ReviewTarget: Set<SidebarStatus>],
         priorities: [ReviewTarget: TrialPriority] = [:], notified: Set<ReviewTarget>, inbox items: [InboxItem],
-        replies: Set<InboxItem.ID> = []
+        replies: Set<InboxItem.ID> = [], done: Set<ProjectID> = []
     ) -> Set<SidebarSelection> {
         let inboxIds = Set(inbox(items, selected: replies).map(\.id))
         return selection.filter { selected in
             switch selected {
             case .review(let target): notified.contains(target) || matches(statuses[target] ?? [], priority: priorities[target])
             case .inbox(let id): inboxIds.contains(id)
-            case .project, .group: !isActive
+            case .project(let id): !isActive || (showsDoneProjects && done.contains(id))
+            case .group: !isActive
             }
         }
     }
 
-    /// Hides non-matching items and the projects left empty, except what `keeping` holds and `notified` rows.
+    /// Hides non-matching items and the projects left empty, except what `keeping` holds, `notified` rows and, for Needs Me
+    /// and Needs Me Now, done projects.
     func apply(
         to sidebar: SidebarGrouping, statuses: [ReviewTarget: Set<SidebarStatus>], keeping selection: Set<SidebarSelection>,
         notified: Set<ReviewTarget> = []
@@ -70,7 +72,7 @@ extension SidebarFilter {
         result.loose = sidebar.loose.filter { isVisible($0, statuses: statuses, selection: selection, notified: notified) }
         for var group in sidebar.groups {
             group.items = group.items.filter { isVisible($0, statuses: statuses, selection: selection, notified: notified) }
-            if !group.items.isEmpty || selection.contains(.project(group.id)) { result.groups.append(group) }
+            if !group.items.isEmpty || selection.contains(.project(group.id)) || (showsDoneProjects && group.isDone) { result.groups.append(group) }
         }
         return result
     }
@@ -102,6 +104,14 @@ struct SidebarStatusCounts: Equatable {
 }
 
 extension ReviewHub {
+    /// The projects with nothing left in them; none until every review is known.
+    func doneProjects(_ sidebar: SidebarGrouping, quickActions: QuickActionRunner) -> Set<ProjectID> {
+        guard store.hasReadPullRequests, store.hasReadSessionIndex else { return [] }
+        return sidebar.doneProjects(
+            working: Set(quickActions.runs.filter(\.isActive).compactMap(\.projectId)),
+            busySessions: Set(liveSessions.filter { $0.status == "busy" }.map(\.sessionId)))
+    }
+
     /// Every sidebar item's statuses, by review.
     func sidebarStatuses(
         _ sidebar: SidebarGrouping, quickActions: QuickActionRunner, snoozed: Set<ReviewTarget> = [],

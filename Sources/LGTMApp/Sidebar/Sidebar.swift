@@ -31,13 +31,15 @@ struct Sidebar: View {
         let full = search.apply(to: store.sidebar)
         let notified = store.inboxFolding.unreadRows
         let statuses = hub.sidebarStatuses(full, quickActions: quickActions, snoozed: store.snoozedTargets, unread: notified)
+        let done = hub.doneProjects(full, quickActions: quickActions)
         // A search shows every match: nothing it finds stays folded away.
         let layout = SidebarLayout(
             full, statuses: statuses, needsUser: hub.needsUser(statuses, quickActions: quickActions), filter: filter,
             selection: kept, collapsed: search.isActive ? [] : collapsed,
             expandedTails: search.isActive ? Set(full.groups.map(\.id) + [SidebarLayout.looseKey]) : expandedTails,
             collapsedSections: search.isActive ? [] : collapsedSections,
-            collapsedGroups: search.isActive ? [] : collapsedGroups, snoozedOnGroup: store.snoozedOnGroup, notified: notified)
+            collapsedGroups: search.isActive ? [] : collapsedGroups, snoozedOnGroup: store.snoozedOnGroup, notified: notified,
+            done: done)
         let sidebar = layout.shown
         let searchedInbox = store.inboxList.filter { !search.isActive || search.matches($0) }
         let replies = hub.unreadReplyInbox(store.inboxList)
@@ -88,7 +90,8 @@ struct Sidebar: View {
         .onChange(of: filter) {
             let priorities = Dictionary(full.items.compactMap { item in item.priority.map { (item.target, $0) } }) { first, _ in first }
             selection = filter.matching(
-                selection, statuses: statuses, priorities: priorities, notified: notified, inbox: store.inboxList, replies: replies)
+                selection, statuses: statuses, priorities: priorities, notified: notified, inbox: store.inboxList, replies: replies,
+                done: done)
         }
         .alert("Rename Project", isPresented: renamingBinding, presenting: renaming) { project in
             TextField("Name", text: $newName)

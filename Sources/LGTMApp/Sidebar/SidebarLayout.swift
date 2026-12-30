@@ -60,8 +60,10 @@ struct SidebarLayout: Equatable {
         _ sidebar: SidebarGrouping, statuses: [ReviewTarget: Set<SidebarStatus>], needsUser: Set<ReviewTarget>,
         filter: SidebarFilter, selection: Set<SidebarSelection>, collapsed: Set<ProjectID>, expandedTails: Set<String>,
         collapsedSections: Set<SidebarSectionKey> = [], collapsedGroups: Set<ReviewGroup.ID> = [],
-        snoozedOnGroup: Set<ReviewTarget> = [], notified: Set<ReviewTarget> = []
+        snoozedOnGroup: Set<ReviewTarget> = [], notified: Set<ReviewTarget> = [], done: Set<ProjectID> = []
     ) {
+        var sidebar = sidebar
+        for index in sidebar.groups.indices { sidebar.groups[index].isDone = done.contains(sidebar.groups[index].id) }
         shown = filter.apply(to: sidebar, statuses: statuses, keeping: selection, notified: notified)
         let needsUser = needsUser.union(notified)
         for group in shown.groups {

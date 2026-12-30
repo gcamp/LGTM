@@ -69,6 +69,8 @@ public struct RemoteIndex: Codable, Hashable, Sendable {
         public var lastActivity: Date?
         public var projectID: String?
         public var archived: Bool?
+        /// Nothing is left in the project, which gets a green checkmark. Nil from an older Mac.
+        public var isDone: Bool?
         /// Nil from a Mac without groups, which would refuse to edit them.
         public var groups: [Group]?
         /// The repos the project touches, for a new thread. Nil for loose reviews and from a Mac that can't start one.
@@ -526,7 +528,7 @@ public struct RemoteIndex: Codable, Hashable, Sendable {
             var section = section
             if filter.isActive {
                 section.items = section.items.filter { $0.notified || filter.matches($0.statuses, priority: $0.priority) }
-                if section.items.isEmpty { return nil }
+                if section.items.isEmpty && !(filter.showsDoneProjects && section.isDone == true) { return nil }
             }
             if sort == .priority {
                 let urgentFirst = section.items.sorted {

@@ -435,10 +435,12 @@ final class RemotePublisher {
                     deployable: quickActions.deployable(targets, in: store).map(\.target.storageKey))
             }
         }
+        let done = hub.doneProjects(sidebar, quickActions: quickActions)
         var sections = sidebar.groups.map { group in
             var section = RemoteIndex.Section(title: group.project.name, items: published(group.items), lastActivity: group.lastActivity)
             section.projectID = group.id
             section.archived = group.project.archived
+            section.isDone = done.contains(group.id)
             section.groups = published(group.reviewGroups)
             section.checkouts = projects.checkouts(of: group)
             return section

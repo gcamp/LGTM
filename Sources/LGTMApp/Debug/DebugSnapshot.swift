@@ -40,6 +40,7 @@ struct DebugApp {
         await inbox.refresh()
         let fetched = (try? await GitHubClient.fetchOpenPRs()) ?? []
         store.remotePRs = HandledReviews.reconcile(fetched, records: HandledReviews.load()).prs
+        store.hasReadPullRequests = true
         projects.reload()
         let start = Date.now
         await projects.refreshIndex()

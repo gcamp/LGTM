@@ -36,6 +36,10 @@ final class AppStore {
     /// Every group as saved; `sidebar` holds them as the lists show them.
     var savedGroups: [ReviewGroup] = [] { didSet { groupingCache = nil } }
     var sessionIndex = SessionIndex() { didSet { groupingCache = nil } }
+    /// Whether the open PRs, from the launch cache or GitHub, and the sessions that made them were read yet. Until both, a
+    /// project may only look empty.
+    var hasReadPullRequests = false
+    var hasReadSessionIndex = false
     var showsArchivedProjects = false { didSet { groupingCache = nil } }
     var sidebarSort = Preferences.sidebarSort {
         didSet {

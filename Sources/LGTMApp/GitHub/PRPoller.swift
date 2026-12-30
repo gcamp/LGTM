@@ -33,6 +33,7 @@ final class PRPoller {
         guard store.remotePRs.isEmpty, let cached = LaunchCache.load([RemotePR].self, from: LaunchCache.openPullRequests) else { return }
         let handled = HandledReviews.reconcile(cached, records: HandledReviews.load()).prs
         store.remotePRs = MyTurnMarks.reconcile(handled, records: MyTurnMarks.load(), verdicts: MyTurnMarks.loadVerdicts()).prs
+        store.hasReadPullRequests = true
     }
 
     func refresh() async {
@@ -47,6 +48,7 @@ final class PRPoller {
             let open = MyTurnMarks.apply(to: handled.prs).prs.filter { !store.mergedPRs.contains($0.id) }
             let previous = store.remotePRs
             store.remotePRs = store.overlayingFreshConversations(store.overlayingPublished(open))
+            if !store.hasReadPullRequests { store.hasReadPullRequests = true }
             let remaining = Set(store.remotePRs.map(\.id)).union(store.mergedPRs)
             onLeftOpenList?(previous.filter { !remaining.contains($0.id) })
             lastError = nil
