@@ -112,18 +112,24 @@ struct SchemaTests {
     @Test func twoConnectionsShareTheFileInWAL() async throws {
         let app = try TestDatabase.make()
         let cli = try Database(path: app.path)
-        let writing = Task.detached {
+        let (inserted, insertion) = AsyncStream<Void>.makeStream()
+        let read = DispatchSemaphore(value: 0)
+        async let writing: Void = BlockingThread.run(throwing: {
+            defer { insertion.finish() }
             try app.transaction {
                 try app.execute("INSERT INTO repo_paths (repo, path) VALUES ('a/a', '/a')")
+                insertion.finish()
+                _ = read.wait(timeout: .now() + 10)
                 Thread.sleep(forTimeInterval: 0.4)
             }
-        }
-        try await Task.sleep(for: .milliseconds(100))
+        })
+        for await _ in inserted {}
         #expect(try TestDatabase.repoPaths(in: cli).isEmpty)
         let started = Date.now
+        read.signal()
         try cli.execute("INSERT INTO repo_paths (repo, path) VALUES ('b/b', '/b')")
         #expect(Date.now.timeIntervalSince(started) > 0.1)
-        try await writing.value
+        try await writing
         #expect(try TestDatabase.repoPaths(in: app) == ["a/a", "b/b"])
     }
 }

@@ -30,6 +30,16 @@ struct ShellTests {
         #expect(try await Shell.run(["echo", "a"], timeout: .seconds(20)) == "a\n")
     }
 
+    // More than the cooperative pool has threads: when their reads blocked it, nothing else ran until they exited.
+    @Test func runningCommandsLeaveOtherTasksRunning() async throws {
+        let commands = (0..<ProcessInfo.processInfo.activeProcessorCount * 2).map { _ in
+            Task { try await Shell.run(["sleep", "30"], timeout: .seconds(1)) }
+        }
+        let start = ContinuousClock.now
+        for command in commands { await #expect(throws: Shell.TimedOut.self) { try await command.value } }
+        #expect(ContinuousClock.now - start < .seconds(20))
+    }
+
     @Test func failureCarriesTheExitStatus() async {
         await #expect(throws: Shell.Failure.self) { try await Shell.run(["sh", "-c", "exit 3"]) }
     }

@@ -2,6 +2,7 @@ import AppKit
 import CryptoKit
 import Darwin
 import Foundation
+import LGTMCore
 import Observation
 
 /// LGTM's own MCP sign-in to T3, approved by the user on T3's consent page, which lets threads start in auto mode.
@@ -203,7 +204,7 @@ final class LoopbackReceiver: @unchecked Sendable {
     /// The first request for `path`, within `timeout`; anything else, like a favicon, gets a 404.
     func request(for path: String, timeout: Duration) async throws -> URL {
         let deadline = Date.now.addingTimeInterval(Double(timeout.components.seconds))
-        return try await Task.detached { try self.accept(path: path, deadline: deadline) }.value
+        return try await BlockingThread.run(throwing: { try self.accept(path: path, deadline: deadline) })
     }
 
     /// "/lgtm/t3-callback?code=…" from "GET /lgtm/t3-callback?code=… HTTP/1.1".

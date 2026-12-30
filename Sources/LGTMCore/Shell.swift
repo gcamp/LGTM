@@ -135,8 +135,8 @@ public enum Shell {
         }
         if let input, let stdin { feed(stdin, to: input.fileHandleForWriting) }
         // Drain both pipes while the process runs; reading only at exit deadlocks past the 64 KB pipe buffer.
-        async let stdoutData = Task.detached { out.fileHandleForReading.readDataToEndOfFile() }.value
-        async let stderrData = Task.detached { err.fileHandleForReading.readDataToEndOfFile() }.value
+        async let stdoutData = BlockingThread.run { out.fileHandleForReading.readDataToEndOfFile() }
+        async let stderrData = BlockingThread.run { err.fileHandleForReading.readDataToEndOfFile() }
         let (stdout, stderr) = await (String(decoding: stdoutData, as: UTF8.self), String(decoding: stderrData, as: UTF8.self))
         await exit.wait()
         deadline?.cancel()
@@ -151,7 +151,7 @@ public enum Shell {
     /// with SIGPIPE.
     private static func feed(_ text: String, to handle: FileHandle) {
         _ = fcntl(handle.fileDescriptor, F_SETNOSIGPIPE, 1)
-        Task.detached {
+        Thread.detachNewThread {
             try? handle.write(contentsOf: Data(text.utf8))
             try? handle.close()
         }
