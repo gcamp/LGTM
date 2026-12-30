@@ -15,6 +15,26 @@ struct DiffDocument: Encodable, Equatable {
     var identity: String { "\(key)#\(version)" }
 }
 
+/// A diff ready for the page: its oversized files cut, with a copy that leaves out whitespace changes.
+struct PageDiff: Sendable {
+    var diff: LoadedDiff
+    var filteredPatch: String?
+
+    init(_ diff: LoadedDiff, filteredPatch: String?) {
+        self.diff = diff
+        self.filteredPatch = filteredPatch
+    }
+
+    init(preparing loaded: LoadedDiff) async {
+        diff = await OversizedFiles.cut(loaded)
+        filteredPatch = await HiddenWhitespace.filtered(diff.patch)
+    }
+
+    func patch(hidingWhitespace: Bool) -> String {
+        hidingWhitespace ? filteredPatch ?? diff.patch : diff.patch
+    }
+}
+
 /// Conversation state the page updates in place, without re-rendering the diff.
 struct DiffThreads: Encodable, Equatable {
     struct Message: Encodable, Equatable {

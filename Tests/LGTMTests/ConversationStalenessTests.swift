@@ -73,7 +73,7 @@ struct ConversationStalenessTests {
         #expect(conversation.conversation?.reviewDecision == "APPROVED" && conversation.conversation?.checksState == "SUCCESS")
 
         let review = ReviewModel(target: .pullRequest(ref), conversation: conversation)
-        let document = try #require(RemotePublisher.document(model: review, header: nil, hidingWhitespace: false))
+        let document = try #require(await RemotePublisher.document(model: review, header: nil, hidingWhitespace: false))
         let timeline = String(decoding: try JSONEncoder().encode(document.timeline), as: UTF8.self)
         #expect(timeline.contains(#""reviewDecision":"APPROVED""#))
     }

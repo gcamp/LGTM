@@ -48,6 +48,8 @@ final class RemotePublisher {
         var updatedAt: Date?
         var status: PRStatus?
         var trial: LocalTrial?
+        /// The commit of a PR last reviewed, which the diff since then starts at; a trial's is in `trial`.
+        var reviewedHead: String?
         var replies: [ClaudeReply]
         var draft: ReviewDraft
         var snooze: SnoozeRecord?
@@ -207,7 +209,7 @@ final class RemotePublisher {
             inputs = current
         }
         await GitHubWork.$purpose.withValue(.prefetch) { await refresh(model) }
-        guard var review = reviewDocument(model) else { return nil }
+        guard var review = await reviewDocument(model) else { return nil }
         review.reviewers = await reviewers(of: model)
         review.thread = model.deliveryThreadId.flatMap { T3Threads.thread($0) }
         let document = try await upload(review, to: channel, uploaded: &uploaded)
@@ -215,7 +217,7 @@ final class RemotePublisher {
         inputs?.heldReviewers = ReviewersModel.savedPicks(for: target)
         inputs?.reviewers = model.conversation.conversation?.reviewers
         sent.reviews[target] = Rendered(
-            inputs: inputs, document: document, head: model.diff?.tip, can: reviewAbilities(of: model), reviewerRepo: review.reviewers?.repo)
+            inputs: inputs, document: document, head: review.headSha, can: reviewAbilities(of: model), reviewerRepo: review.reviewers?.repo)
         return document
     }
 
@@ -314,9 +316,14 @@ final class RemotePublisher {
             trial = found
             head = await DiffLoader.currentTip(of: ReviewContext.forTrial(found))
         }
+        var reviewedHead: String?
+        if case .pullRequest(let ref) = target {
+            reviewedHead = PullRequestState.load(repo: ref.repo, number: ref.number).reviewedHead
+        }
         return RenderInputs(
             head: head, updatedAt: listed?.updatedAt ?? inboxItem(for: target)?.updatedAt, status: listed?.status, trial: trial,
-            replies: store.replyStore.replies(for: target), draft: ReviewDraft.load(for: target), snooze: store.snooze(for: target),
+            reviewedHead: reviewedHead, replies: store.replyStore.replies(for: target), draft: ReviewDraft.load(for: target),
+            snooze: store.snooze(for: target),
             project: store.project(for: target)?.id, hidingWhitespace: hidingWhitespace,
             heldReviewers: ReviewersModel.savedPicks(for: target),
             reviewers: hub.model(for: target).conversation.conversation?.reviewers, stack: hub.stackDocument(of: target))
@@ -327,8 +334,8 @@ final class RemotePublisher {
     }
 
     /// What the page would get for the review, from a model brought up to date.
-    private func reviewDocument(_ model: ReviewModel) -> RemoteReview? {
-        Self.document(
+    private func reviewDocument(_ model: ReviewModel) async -> RemoteReview? {
+        await Self.document(
             model: model, header: ReviewHeader(model: model, store: store, hub: hub, inboxItem: inboxItem(for: model.target)).header,
             hidingWhitespace: hidingWhitespace)
     }
@@ -352,22 +359,38 @@ final class RemotePublisher {
         return store.inbox.first { InboxSubject($0).reviewTarget == target }
     }
 
-    /// What `DiffWebView` hands the page for the review, as JSON; nil when nothing has loaded.
-    static func document(model: ReviewModel, header: DiffHeader?, hidingWhitespace: Bool) -> RemoteReview? {
+    /// The part of a `DiffDocument` that depends on which commits it spans.
+    private struct DiffChanges: Encodable {
+        var patch: String
+        var generated: [String: Bool]
+        var cut: [OversizedFiles.CutFile]
+    }
+
+    /// What `DiffWebView` hands the page for the review, as JSON, with the diff both whole and since the last review; nil when
+    /// nothing has loaded.
+    static func document(model: ReviewModel, header: DiffHeader?, hidingWhitespace: Bool) async -> RemoteReview? {
         let key = model.target.storageKey
-        var diff = model.document(for: .changes, hidingWhitespace: hidingWhitespace)
-            ?? model.document(for: .conversation, hidingWhitespace: hidingWhitespace)
+        let diffs = await model.diffsForPhone()
+        var diff = diffs == nil ? model.document(for: .conversation, hidingWhitespace: hidingWhitespace)
+            : model.document(of: diffs?.full, hidingWhitespace: hidingWhitespace)
         diff?.viewState = nil
-        let omitted = (diff?.patch?.utf8.count ?? 0) > maxPatchBytes
-        if omitted { diff?.patch = nil }
+        if (diff?.patch?.utf8.count ?? 0) > maxPatchBytes { diff?.patch = nil }
+        let since = diffs?.sinceLastReview.flatMap { page -> DiffChanges? in
+            let patch = page.patch(hidingWhitespace: hidingWhitespace)
+            return patch.utf8.count > maxPatchBytes ? nil
+                : DiffChanges(patch: patch, generated: page.diff.generated, cut: page.diff.cut)
+        }
         let timeline = model.pullRequestRef == nil ? nil : model.conversation.document(key: key)
         guard diff != nil || timeline?.conversation != nil else { return nil }
         let timelineEncoder = JSONEncoder()
         timelineEncoder.dateEncodingStrategy = .millisecondsSince1970
-        return RemoteReview(
-            key: key, headSha: model.diff?.tip, diff: diff.flatMap { try? JSONValue(encoding: $0) },
+        var review = RemoteReview(
+            key: key, headSha: diffs?.tip, diff: diff.flatMap { try? JSONValue(encoding: $0) },
             header: header.flatMap { try? JSONValue(encoding: $0) },
-            timeline: timeline.flatMap { try? JSONValue(encoding: $0, encoder: timelineEncoder) }, diffOmitted: omitted)
+            timeline: timeline.flatMap { try? JSONValue(encoding: $0, encoder: timelineEncoder) },
+            diffOmitted: diffs != nil && diff?.patch == nil)
+        review.sinceLastReview = since.flatMap { try? JSONValue(encoding: $0) }
+        return review
     }
 
     // MARK: - Index

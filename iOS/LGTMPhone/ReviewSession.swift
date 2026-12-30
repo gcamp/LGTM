@@ -15,6 +15,8 @@ final class ReviewSession {
     var pane = "changes" {
         didSet { page.setPane(pane) }
     }
+    /// The user's pick of diff; new commits go back to showing only those, as on the Mac.
+    private var picksSinceLastReview = true
     /// The page's comments not yet sent, the Mac's and the phone's.
     private(set) var pendingComments: [JSONValue] = []
     /// A message to Claude being written, kept if its sheet is dismissed.
@@ -52,6 +54,16 @@ final class ReviewSession {
     /// Claude works on a trial's or pull request's branch; an inbox issue has none.
     var canMessageClaude: Bool { (item?.target ?? model.index?.inboxEntry(reviewKey: key)?.target) != nil }
     var hasConversation: Bool { review?.timeline != nil }
+    /// Commits came after the last review and the whole diff is here too, so the user can switch.
+    var canToggleSinceLastReview: Bool { review?.canToggleSinceLastReview == true }
+    var showsSinceLastReview: Bool {
+        get { review?.showsSinceLastReview(picked: picksSinceLastReview) == true }
+        set {
+            picksSinceLastReview = newValue
+            rendered = nil
+            if let review { show(review) }
+        }
+    }
     /// Nil when the user can't change who reviews it.
     var reviewers: RemoteReviewers? { review?.reviewers }
     /// The T3 thread the review's messages go to.
@@ -97,11 +109,13 @@ final class ReviewSession {
     private func show(_ review: RemoteReview) {
         // The description and comments first, as on the Mac; for the first copy only, so the user's pick stands.
         if self.review == nil, review.hasConversation { pane = "conversation" }
+        if let previous = self.review, previous.headSha != review.headSha { picksSinceLastReview = true }
         self.review = review
         guard review != rendered else { return }
         rendered = review
-        if review.diff?["patch"] == nil || review.diff?["patch"] == .null, review.timeline != nil { pane = "conversation" }
-        page.show(diff: diff(of: review), header: review.header.map(Self.readOnly), timeline: review.timeline, pane: pane)
+        let diff = diff(of: review)
+        if diff["patch"] == nil || diff["patch"] == .null, review.timeline != nil { pane = "conversation" }
+        page.show(diff: diff, header: review.header.map(Self.readOnly), timeline: review.timeline, pane: pane)
     }
 
     /// Titles and descriptions are edited on the Mac; the page hides Edit when the header says so.
@@ -113,7 +127,7 @@ final class ReviewSession {
 
     /// The Mac's document, with the comments typed here still unsent and the page's saved scroll and folds.
     private func diff(of review: RemoteReview) -> JSONValue {
-        guard case .object(var diff)? = review.diff else { return Self.emptyDiff(key) }
+        guard case .object(var diff)? = review.diff(sinceLastReview: showsSinceLastReview) else { return Self.emptyDiff(key) }
         let published = diff["comments"]?.arrayValue ?? []
         let sent = Set(published.filter { !Self.isPending($0) }.compactMap { $0["id"]?.stringValue })
         let drafts = model.draftComments(key).filter { !sent.contains($0["id"]?.stringValue ?? "") }

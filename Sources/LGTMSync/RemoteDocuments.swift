@@ -599,9 +599,12 @@ public struct RemoteReview: Codable, Hashable, Sendable {
     public var headSha: String?
     /// What `window.lgtm.render`, `setHeader` and `setTimeline` take, exactly as the Mac passes them.
     public var diff: JSONValue?
+    /// The fields of `diff` that differ when it shows only what came after the last review. Nil when nothing did, and from an
+    /// older Mac, whose `diff` is whichever one its window showed.
+    public var sinceLastReview: JSONValue?
     public var header: JSONValue?
     public var timeline: JSONValue?
-    /// The diff was too big to send; the conversation still is.
+    /// The whole diff was too big to send; the conversation, and the diff since the last review if it fits, still are.
     public var diffOmitted: Bool
     /// Nil when the user can't ask for reviews on it, and from an older Mac, which couldn't run the change.
     public var reviewers: RemoteReviewers?
@@ -619,5 +622,17 @@ public struct RemoteReview: Codable, Hashable, Sendable {
         self.timeline = timeline
         self.diffOmitted = diffOmitted
         self.reviewers = reviewers
+    }
+
+    /// Both diffs came, so the user can switch between them.
+    public var canToggleSinceLastReview: Bool { sinceLastReview != nil && !diffOmitted }
+
+    /// Whether to show only what came after the last review, given the user's pick; alone, it shows whatever the pick.
+    public func showsSinceLastReview(picked: Bool) -> Bool { sinceLastReview != nil && (picked || diffOmitted) }
+
+    /// What `window.lgtm.render` takes for either diff, with the same comments and threads.
+    public func diff(sinceLastReview: Bool) -> JSONValue? {
+        guard sinceLastReview, case .object(let changes)? = self.sinceLastReview, case .object(let fields)? = diff else { return diff }
+        return .object(fields.merging(changes) { _, change in change })
     }
 }

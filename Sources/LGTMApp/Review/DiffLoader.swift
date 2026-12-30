@@ -30,6 +30,22 @@ enum DiffLoader {
         return try await diff(in: directory, base: context.baseRef, tip: tip, reviewedHead: context.reviewedHead, mode: mode)
     }
 
+    /// The diff of a commit already loaded, in either mode, without fetching again. Nil when `mode` has nothing of its own to show.
+    static func load(_ context: ReviewContext, mode: DiffMode, at tip: String) async throws -> LoadedDiff? {
+        guard let directory = directory(of: context) else { return nil }
+        if mode == .sinceLastReview {
+            guard let reviewedHead = context.reviewedHead, reviewedHead != tip, await commitExists(reviewedHead, in: directory)
+            else { return nil }
+        }
+        let loaded = try await diff(in: directory, base: context.baseRef, tip: tip, reviewedHead: context.reviewedHead, mode: mode)
+        return loaded.mode == mode ? loaded : nil
+    }
+
+    /// Where the review's commits are; nil for a PR with no local clone.
+    private static func directory(of context: ReviewContext) -> String? {
+        context.pullRequest == nil ? context.workingDirectory : context.repoPath
+    }
+
     private static func diff(
         in directory: String, base: String, tip: String, reviewedHead: String?, mode: DiffMode
     ) async throws -> LoadedDiff {
@@ -96,7 +112,7 @@ enum DiffLoader {
 
     /// A file as of `tip`, for the page to show the lines between hunks.
     static func source(of path: String, at tip: String, in context: ReviewContext) async throws -> String {
-        if let directory = context.pullRequest == nil ? context.workingDirectory : context.repoPath {
+        if let directory = directory(of: context) {
             return try await Shell.run(["git", "show", "\(tip):\(path)"], in: directory)
         }
         guard let pullRequest = context.pullRequest else { throw ReviewError.missingTrial(context.branch) }

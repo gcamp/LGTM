@@ -159,6 +159,46 @@ struct PhonePublishTests {
         #expect(try await row()?.document != nil)
     }
 
+    @Test func thePhoneGetsBothDiffsWhicheverTheMacShows() async throws {
+        let model = ReviewModel(target: .trial(trial.id))
+        await model.load()
+        let unreviewed = try #require(await RemotePublisher.document(model: model, header: nil, hidingWhitespace: false))
+        #expect(unreviewed.sinceLastReview == nil && !unreviewed.canToggleSinceLastReview)
+
+        var reviewed = trial
+        reviewed.reviewedHead = try await DiffLoader.revParse("feature", in: trial.worktreePath)
+        try TrialStore.save(reviewed)
+        try Data("later\n".utf8).write(to: URL(fileURLWithPath: trial.worktreePath).appendingPathComponent("b.txt"))
+        try await Shell.run(["git", "add", "."], in: trial.worktreePath)
+        try await Shell.run(["git", "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-qm", "more"], in: trial.worktreePath)
+
+        var sent: [RemoteReview] = []
+        for mode in [DiffMode.full, .sinceLastReview] {
+            let model = ReviewModel(target: .trial(trial.id))
+            model.mode = mode
+            await model.load()
+            #expect(model.diff?.mode == mode)
+            let review = try #require(await RemotePublisher.document(model: model, header: nil, hidingWhitespace: false))
+            let whole = try #require(review.diff(sinceLastReview: false)?["patch"]?.stringValue)
+            let since = try #require(review.diff(sinceLastReview: true)?["patch"]?.stringValue)
+            #expect(whole.contains("a.txt") && whole.contains("b.txt"))
+            #expect(!since.contains("a.txt") && since.contains("b.txt"))
+            #expect(review.canToggleSinceLastReview && review.headSha == model.diff?.tip)
+            sent.append(review)
+        }
+        #expect(sent[0].sinceLastReview == sent[1].sinceLastReview)
+        #expect(sent[0].diff?["patch"] == sent[1].diff?["patch"])
+
+        // Reviewed up to here, though the Mac still shows the diff the review was about.
+        let shown = ReviewModel(target: .trial(trial.id))
+        shown.mode = .sinceLastReview
+        await shown.load()
+        reviewed.reviewedHead = shown.diff?.tip
+        shown.refreshTrial(reviewed, projects: [])
+        let done = try #require(await RemotePublisher.document(model: shown, header: nil, hidingWhitespace: false))
+        #expect(done.sinceLastReview == nil && done.diff?["patch"]?.stringValue?.contains("a.txt") == true)
+    }
+
     @Test func aRelayErrorDoesNotRenderEverythingAgain() async throws {
         let publisher = launch()
         try await publisher.publish(to: channel)

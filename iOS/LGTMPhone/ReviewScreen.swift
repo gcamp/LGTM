@@ -59,7 +59,12 @@ struct ReviewScreen: View {
                     }
                 }
             }
-            .safeAreaInset(edge: .top) { UnreadReasons(item: session.unreadItem, entry: session.unreadEntry) }
+            .safeAreaInset(edge: .top) {
+                VStack(spacing: 0) {
+                    UnreadReasons(item: session.unreadItem, entry: session.unreadEntry)
+                    if session.pane == "changes", session.showsSinceLastReview { SinceLastReviewLabel() }
+                }
+            }
             .safeAreaInset(edge: .bottom) { bottomBar }
     }
 
@@ -256,11 +261,18 @@ struct ReviewScreen: View {
 
     private var hasMenu: Bool {
         isInMenu(.message) || isInMenu(.snooze) || can.myTurn != nil || session.reviewers != nil || (can.merge && can.autoMerge)
-            || !can.quickActions.isEmpty || githubURL != nil || (session.thread != nil && session.actionThread != nil)
+            || !can.quickActions.isEmpty || githubURL != nil || togglesSinceLastReview || (session.thread != nil && session.actionThread != nil)
     }
+
+    private var togglesSinceLastReview: Bool { session.pane == "changes" && session.canToggleSinceLastReview }
 
     private var actionsMenu: some View {
         Menu("Actions", systemImage: "ellipsis.circle") {
+            if togglesSinceLastReview {
+                Section {
+                    Toggle("Since Last Review", systemImage: "plus.forwardslash.minus", isOn: $session.showsSinceLastReview)
+                }
+            }
             // The bar's T3 button opens the review's own thread, so its quick action's goes here.
             if session.thread != nil, let thread = session.actionThread, let url = thread.thread.phoneURL {
                 Link(destination: url) { Label("Open \(thread.action) in T3", systemImage: "bolt") }
@@ -371,6 +383,19 @@ struct SnoozeDialog: ViewModifier {
                 Button(preset.title(from: .now)) { session.queue(.snooze(until: preset.date(from: .now))) }
             }
         }
+    }
+}
+
+/// Says that the diff leaves out what the user already reviewed.
+struct SinceLastReviewLabel: View {
+    var body: some View {
+        Label("Only changes since your last review", systemImage: "plus.forwardslash.minus")
+            .font(.subheadline)
+            .foregroundStyle(.secondary)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.horizontal, 16)
+            .padding(.vertical, 8)
+            .background(.bar)
     }
 }
 

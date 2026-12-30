@@ -21,6 +21,8 @@ final class ReviewModel {
     private(set) var diffVersion = 0
     /// The diff's patch without whitespace-only changes, filtered as it loads.
     @ObservationIgnored private var filteredPatch: String?
+    /// The diff in the mode not shown, kept for the phone until either diff would differ.
+    @ObservationIgnored private var otherDiff: (version: Int, mode: DiffMode, reviewedHead: String?, page: PageDiff?)?
     private(set) var draft: ReviewDraft
     private(set) var isLoading = false
     /// Who started the running load, and who loaded the diff shown, for the wait telemetry.
@@ -159,12 +161,11 @@ final class ReviewModel {
             let context = try await GitHubWork.$surface.withValue(.diff) { try await ReviewContext.resolve(target) }
             self.context = context
             let loaded = try await GitHubWork.$surface.withValue(.diff) { try await DiffLoader.load(context, mode: wanted) }
-            let diff = await OversizedFiles.cut(loaded)
-            let filtered = await HiddenWhitespace.filtered(diff.patch)
-            self.diff = diff
-            filteredPatch = filtered
+            let page = await PageDiff(preparing: loaded)
+            diff = page.diff
+            filteredPatch = page.filteredPatch
             diffLoadedBy = purpose
-            mode = diff.mode
+            mode = page.diff.mode
             bumpDiffVersion()
             errorMessage = nil
         } catch {
@@ -185,15 +186,41 @@ final class ReviewModel {
     /// The Conversation view needs no diff: before it loads, the page gets a document without a patch.
     func document(for pane: ReviewPane, hidingWhitespace: Bool) -> DiffDocument? {
         if let diff {
-            // Versions stay unique per key: each diff gets one for each whitespace setting.
-            return DiffDocument(
-                key: target.storageKey, version: diffVersion * 2 + (hidingWhitespace ? 1 : 0),
-                patch: hidingWhitespace ? filteredPatch ?? diff.patch : diff.patch, comments: comments, threads: threads,
-                viewState: pageState, generated: diff.generated, cut: diff.cut)
+            return document(of: PageDiff(diff, filteredPatch: filteredPatch), hidingWhitespace: hidingWhitespace)
         }
         guard pane == .conversation, context != nil || conversation.conversation != nil else { return nil }
         return DiffDocument(
             key: target.storageKey, version: 0, patch: nil, comments: comments, threads: threads, viewState: pageState)
+    }
+
+    /// The page's document for `page`, or for a diff that couldn't be read without one.
+    func document(of page: PageDiff?, hidingWhitespace: Bool) -> DiffDocument {
+        // Versions stay unique per key: each diff gets one for each whitespace setting.
+        DiffDocument(
+            key: target.storageKey, version: diffVersion * 2 + (hidingWhitespace ? 1 : 0),
+            patch: page?.patch(hidingWhitespace: hidingWhitespace), comments: comments, threads: threads,
+            viewState: pageState, generated: page?.diff.generated, cut: page?.diff.cut)
+    }
+
+    /// The whole diff, and what came after the last review if anything did, both at the commit loaded here. The phone picks
+    /// between them itself, whichever one the window shows. Nil before a diff loads.
+    func diffsForPhone() async -> (tip: String?, full: PageDiff?, sinceLastReview: PageDiff?)? {
+        guard let diff else { return nil }
+        let shown = PageDiff(diff, filteredPatch: filteredPatch)
+        guard let tip = diff.tip, let context else { return (diff.tip, shown, nil) }
+        if diff.mode == .full { return (tip, shown, await otherDiff(.sinceLastReview, at: tip, in: context)) }
+        let full = await otherDiff(.full, at: tip, in: context)
+        // Sending a review leaves the diff it was about on screen, though nothing came after it yet.
+        return (tip, full, context.reviewedHead == diff.from ? shown : nil)
+    }
+
+    private func otherDiff(_ mode: DiffMode, at tip: String, in context: ReviewContext) async -> PageDiff? {
+        let version = diffVersion, reviewedHead = context.reviewedHead
+        if let otherDiff, otherDiff.version == version, otherDiff.mode == mode, otherDiff.reviewedHead == reviewedHead { return otherDiff.page }
+        guard let loaded = try? await DiffLoader.load(context, mode: mode, at: tip) else { return nil }
+        let page = await PageDiff(preparing: loaded)
+        if version == diffVersion, diff != nil { otherDiff = (version, mode, reviewedHead, page) }
+        return page
     }
 
     /// Each sent comment's conversation, and the replies that belong to no comment.
@@ -746,6 +773,7 @@ final class ReviewModel {
         guard diff != nil, !isLoading, !isBusy else { return }
         diff = nil
         filteredPatch = nil
+        otherDiff = nil
     }
 
     private func bumpDiffVersion() {

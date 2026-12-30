@@ -63,6 +63,25 @@ struct PhoneIndexTests {
         #expect(try SyncCoding.decoder.decode(RemoteReview.self, from: older).thread == nil)
     }
 
+    @Test func thePhoneSwitchesBetweenTheWholeDiffAndTheOneSinceTheLastReview() throws {
+        var review = RemoteReview(
+            key: "k", headSha: "abc", diff: .object(["patch": .string("whole"), "comments": .array([.string("c")])]), header: nil, timeline: nil)
+        // From an older Mac, or with nothing new: the one diff there is, and nothing to switch.
+        #expect(!review.canToggleSinceLastReview && !review.showsSinceLastReview(picked: true))
+        #expect(review.diff(sinceLastReview: true) == review.diff)
+
+        review.sinceLastReview = .object(["patch": .string("since")])
+        #expect(try SyncCoding.decoder.decode(RemoteReview.self, from: SyncCoding.encoder.encode(review)) == review)
+        #expect(review.canToggleSinceLastReview)
+        #expect(review.showsSinceLastReview(picked: true) && !review.showsSinceLastReview(picked: false))
+        #expect(review.diff(sinceLastReview: true) == .object(["patch": .string("since"), "comments": .array([.string("c")])]))
+        #expect(review.diff(sinceLastReview: false)?["patch"] == .string("whole"))
+
+        // Too big to send whole: only the smaller one is left.
+        review.diffOmitted = true
+        #expect(!review.canToggleSinceLastReview && review.showsSinceLastReview(picked: false))
+    }
+
     @Test func statusesRoundTripAndUnknownOnesAreSkipped() throws {
         var item = Self.row(1, [.unread, .claudeReplied])
         item.unreadReplies = 2

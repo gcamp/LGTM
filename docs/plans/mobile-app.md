@@ -105,6 +105,10 @@ After living with it a couple of weeks: decide on the $99 account, which would a
   limit, up to 100 unread ones topped up with read ones to 30. A patch over
   5 MB is left out; the conversation still goes. A review the user hasn't opened on the Mac is loaded only to upload it,
   then dropped; it reloads when its head, conversation, replies or draft change.
+- **Since last review**: when commits came after the last review, the document carries that diff beside the whole one, and
+  the phone's Actions menu switches between them, whatever the Mac's window shows. One difference: the phone always opens
+  on the changes since the last review, under a line that says so. The Mac opens on the whole diff, and switches by itself
+  only when commits land while it has the review loaded.
 - **Reviewers**: a review's document carries who is asked, who is held for publishing and who to suggest, and each repo's
   people and teams go in a document of their own, refreshed daily, so the phone searches without GitHub. The rules are
   the Mac's, shared in `LGTMSync/Reviewers.swift`. One difference, to save requests: the phone gets GitHub's suggestions
