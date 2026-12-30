@@ -440,6 +440,7 @@ final class RemotePublisher {
             section.projectID = group.id
             section.archived = group.project.archived
             section.groups = published(group.reviewGroups)
+            section.checkouts = projects.checkouts(of: group)
             return section
         }
         if !sidebar.loose.isEmpty {
@@ -463,6 +464,7 @@ final class RemotePublisher {
             return entry
         }
         var index = RemoteIndex(generatedAt: now, macName: PhonePairingStore.macName, sections: sections, inbox: inbox)
+        index.checkouts = projects.usedCheckouts
         index.suggestions = projects.suggestions.map {
             RemoteIndex.Suggestion(id: $0.id, name: $0.name, members: $0.members.map(\.key))
         }

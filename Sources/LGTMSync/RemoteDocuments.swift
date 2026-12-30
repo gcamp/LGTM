@@ -71,6 +71,8 @@ public struct RemoteIndex: Codable, Hashable, Sendable {
         public var archived: Bool?
         /// Nil from a Mac without groups, which would refuse to edit them.
         public var groups: [Group]?
+        /// The repos the project touches, for a new thread. Nil for loose reviews and from a Mac that can't start one.
+        public var checkouts: [Checkout]?
         public var id: String { projectID.map { "project:" + $0 } ?? title }
 
         private var priorityRank: Int { items.compactMap { $0.priority?.rank }.min() ?? Int.max }
@@ -404,6 +406,8 @@ public struct RemoteIndex: Codable, Hashable, Sendable {
     }
 
     public var suggestions: [Suggestion]?
+    /// The repos any project or open review uses; nil from an older Mac.
+    public var checkouts: [Checkout]?
     public var generatedAt: Date
     public var macName: String
     public var sections: [Section]

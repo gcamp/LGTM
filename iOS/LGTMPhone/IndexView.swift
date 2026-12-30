@@ -18,6 +18,7 @@ struct IndexView: View {
     @State private var publishing: RemoteIndex.Group?
     @State private var deploying: RemoteIndex.Group?
     @State private var renaming: RemoteIndex.Group?
+    @State private var threading: RemoteIndex.Section?
     @State private var newName = ""
     @AppStorage("expandedWaitingTails") private var expandedTailList = ""
     @AppStorage("expandedSnoozedSections") private var expandedSnoozedList = ""
@@ -80,6 +81,7 @@ struct IndexView: View {
             .sheet(item: $grouping) { request in NewGroupSheet(request: request) }
             .sheet(item: $publishing) { group in SmartPublishSheet(id: group.id) }
             .sheet(item: $deploying) { group in SmartDeploySheet(id: group.id) }
+            .sheet(item: $threading) { section in NewThreadSheet(section: section) }
             .alert("Rename Group", isPresented: renamingBinding, presenting: renaming) { group in
                 TextField("Name", text: $newName)
                 Button("Rename") {
@@ -140,6 +142,11 @@ struct IndexView: View {
                 unread: section.items.contains(where: \.notified), isCollapsed: collapsed.contains(section.id),
                 archived: section.archived == true
             ) { toggleSection(section.id) }
+                .contextMenu {
+                    if section.checkouts != nil {
+                        Button("New Thread…", systemImage: "square.and.pencil") { threading = section }
+                    }
+                }
         }
     }
 

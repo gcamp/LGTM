@@ -22,7 +22,8 @@ struct QuickActionRun: AgentOwned, Codable, Hashable, Identifiable, Sendable {
     var jobId: String
     var sessionId: String?
     var action: QuickAction
-    var target: ReviewTarget
+    /// Nil for a project's thread, which works on no review.
+    var target: ReviewTarget?
     var title: String
     var url: URL?
     var directory: String
@@ -224,10 +225,8 @@ final class QuickActionRunner {
             jobId: started.jobId, sessionId: started.sessionId, action: plan.action, target: target, title: plan.subject.title,
             url: plan.subject.url, directory: directory, sessionDirectory: started.directory, projectId: project?.id,
             startedAt: .now, phase: .working, app: started.app)
-        runs = Array((runs + [run]).suffix(Self.keptRuns))
         launches[target] = nil
-        save()
-        startPolling()
+        record(run)
         return run
     }
 
@@ -306,6 +305,29 @@ final class QuickActionRunner {
             jobId: started.jobId, sessionId: started.sessionId, action: action, target: owner.target, title: title,
             url: owner.url, directory: clone, sessionDirectory: started.directory, projectId: project?.id, startedAt: .now,
             phase: .working, app: started.app, alsoTargets: others)
+        record(run)
+    }
+
+    /// Starts a thread on the project itself, in the repo's main checkout; several can run at once.
+    @discardableResult
+    func startThread(in group: ProjectGroup, at checkout: Checkout, instructions: String) async throws -> QuickActionRun {
+        let project = group.project
+        let branch = GitHubRemote.defaultBranch(ofCheckout: checkout.path)
+        let prompt = ProjectThreadPrompt(project: brief(of: project), checkout: checkout, defaultBranch: branch, items: group.items)
+        let title = ProjectThreadPrompt.title(project: project.name, instructions: instructions)
+        let started = try await (agentApp ?? AgentApp.preferred).start(
+            message: prompt.text(instructions: instructions), worktree: checkout.path, branch: branch ?? "", clone: checkout.path,
+            name: title, model: model)
+        if let sessionId = started.sessionId { projects.addSession(sessionId, to: project.id) }
+        let run = QuickActionRun(
+            jobId: started.jobId, sessionId: started.sessionId, action: .newThread, target: nil, title: title, url: nil,
+            directory: checkout.path, sessionDirectory: started.directory, projectId: project.id, startedAt: .now,
+            phase: .working, app: started.app)
+        record(run)
+        return run
+    }
+
+    private func record(_ run: QuickActionRun) {
         runs = Array((runs + [run]).suffix(Self.keptRuns))
         save()
         startPolling()

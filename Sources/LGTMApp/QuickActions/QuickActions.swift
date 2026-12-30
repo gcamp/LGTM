@@ -7,6 +7,8 @@ enum QuickAction: String, Codable, CaseIterable, Identifiable, Sendable {
     case smartPublish
     /// Deploys several ready PRs in the order they need; started from the sidebar or a group too.
     case smartDeploy
+    /// Works on a project rather than a review; started from the project, never this menu.
+    case newThread
 
     var id: String { rawValue }
 
@@ -21,6 +23,7 @@ enum QuickAction: String, Codable, CaseIterable, Identifiable, Sendable {
         case .custom: "Custom Prompt"
         case .smartPublish: "Smart Publish"
         case .smartDeploy: "Smart Deploy"
+        case .newThread: "New Thread"
         }
     }
 
@@ -37,6 +40,7 @@ enum QuickAction: String, Codable, CaseIterable, Identifiable, Sendable {
         case .continueProject: "folder"
         case .custom: "text.cursor"
         case .smartPublish: "link"
+        case .newThread: "square.and.pencil"
         }
     }
 
@@ -50,6 +54,7 @@ enum QuickAction: String, Codable, CaseIterable, Identifiable, Sendable {
         case .continueProject: "Continuing the project…"
         case .custom: "Running a custom prompt…"
         case .smartPublish: "Linking the published PRs…"
+        case .newThread: "Working on the project…"
         case .smartDeploy: "Deploying the PRs together…"
         }
     }
@@ -66,7 +71,7 @@ enum QuickAction: String, Codable, CaseIterable, Identifiable, Sendable {
         case .deploy: subject.pullRequest.map { !$0.isDraft } ?? false
         case .continueProject: inProject
         case .custom: true
-        case .smartPublish, .smartDeploy: false
+        case .smartPublish, .smartDeploy, .newThread: false
         }
     }
 }
@@ -348,7 +353,7 @@ struct QuickActionPrompt: Hashable, Sendable {
                 """
         case .continueProject:
             return "Continue this project's work, starting from its notes. The user's instructions:\n\n\(instructions)"
-        case .custom, .smartPublish, .smartDeploy:
+        case .custom, .smartPublish, .smartDeploy, .newThread:
             return instructions
         }
     }

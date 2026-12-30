@@ -307,6 +307,8 @@ struct Sidebar: View {
     }
 
     @ViewBuilder private func projectMenu(_ project: Project) -> some View {
+        Button("New Thread…", systemImage: QuickAction.newThread.symbol) { openWindow.newThread(in: project.id) }
+        Divider()
         Button("Rename…") {
             newName = project.name
             renaming = project

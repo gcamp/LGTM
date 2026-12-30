@@ -234,6 +234,20 @@ struct LGTM: App {
         .defaultLaunchBehavior(.suppressed)
         .restorationBehavior(.disabled)
 
+        WindowGroup("New Thread", id: ProjectThreadWindow.id, for: ProjectThreadRequest.self) { $request in
+            if let request {
+                ProjectThreadWindow(request: request)
+                    .environment(store)
+                    .environment(projects)
+                    .environment(quickActions)
+                    .onAppear { dockPresence.windowOpened(request.id) }
+                    .onDisappear { dockPresence.windowClosed(request.id) }
+            }
+        }
+        .windowResizability(.contentSize)
+        .defaultLaunchBehavior(.suppressed)
+        .restorationBehavior(.disabled)
+
         Settings {
             SettingsView()
                 .environment(claudeHealth)

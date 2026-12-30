@@ -127,6 +127,7 @@ enum ProjectDebug {
             defaults.set(allTails, forKey: tailsKey)
             try await DebugSnapshot.capture(window, name: "project-tails")
             window.orderOut(nil)
+            try await snapshotNewThread(projectId, app: app)
             try await snapshotFilterPopover(root)
             if DebugEnvironment.snapshotsSnooze {
                 try await snapshotSnoozePicker(root, store: store, project: projectId)
@@ -134,6 +135,20 @@ enum ProjectDebug {
         } catch {
             print("error: \(error)")
         }
+    }
+
+    /// The New Thread window, and the repos it offers.
+    private static func snapshotNewThread(_ projectId: ProjectID, app: DebugApp) async throws {
+        await app.projects.refreshCheckouts()
+        if let group = app.store.allProjects.groups.first(where: { $0.id == projectId }) {
+            let checkouts = app.projects.threadCheckouts(for: group)
+            print("new thread: \(checkouts.own.map(\.name)), then \(checkouts.others.count) others")
+        }
+        let form = ProjectThreadWindow(request: ProjectThreadRequest(project: projectId))
+            .environment(app.store).environment(app.projects).environment(app.quickActions)
+        let window = DebugSnapshot.window(form, size: NSSize(width: 480, height: 340))
+        try await DebugSnapshot.capture(window, name: "new-thread")
+        window.orderOut(nil)
     }
 
     /// The notes whole, however far they run past the window, in each appearance.

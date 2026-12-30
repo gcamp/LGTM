@@ -1,5 +1,6 @@
 import CoreServices
 import Foundation
+import LGTMSync
 import Observation
 
 /// Mirrors the `projects` table into AppStore.projects and makes every edit; reloaded when the database reports a
@@ -15,6 +16,8 @@ final class ProjectStore {
     private(set) var isIndexing = false
     /// The last edit that couldn't be written, until the user dismisses it.
     var lastError: String?
+    /// The clones under ~/Dev, where a project's thread can start.
+    var checkouts: [Checkout] = []
     /// First prompts of sessions with no usable title, for naming their suggestion.
     private var firstPrompts: [String: String] = [:]
 
@@ -41,6 +44,13 @@ final class ProjectStore {
         startEventStream()
         reload()
         Task { await refreshIndex() }
+        Task { await refreshCheckouts() }
+    }
+
+    func refreshCheckouts() async {
+        let db = db
+        let found = await BlockingThread.run { RepoLocator.checkouts(in: db) }.sorted { $0.name < $1.name }
+        if checkouts != found { checkouts = found }
     }
 
     func reload() {

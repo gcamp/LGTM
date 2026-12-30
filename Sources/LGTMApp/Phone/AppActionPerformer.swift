@@ -60,6 +60,7 @@ final class AppActionPerformer: RemoteActionPerforming {
         if case .group(let edit) = action.kind { return try change(edit) }
         if case .smartPublish(let request) = action.kind { return try await smartPublish(request) }
         if case .smartDeploy(let request) = action.kind { return try await smartDeploy(request) }
+        if case .startThread(let request) = action.kind { return try await startThread(request) }
         if case .createProject(let id, let members, let name) = action.kind {
             guard let suggestion = projects.suggestions.first(where: { $0.id == id }),
                   Set(suggestion.members.map(\.key)) == Set(members) else {
@@ -116,7 +117,7 @@ final class AppActionPerformer: RemoteActionPerforming {
             return try await publish(target, asIs: true)
         case .reviewer(let change):
             return try await changeReviewer(change, of: target)
-        case .markDone, .createProject, .dismissSuggestion, .group, .smartPublish, .smartDeploy:
+        case .markDone, .createProject, .dismissSuggestion, .group, .smartPublish, .smartDeploy, .startThread:
             return ""
         }
     }
@@ -413,6 +414,18 @@ final class AppActionPerformer: RemoteActionPerforming {
     }
 
     // MARK: - Inbox and quick actions
+
+    private func startThread(_ request: RemoteAction.StartThread) async throws -> String {
+        guard let group = store.allProjects.groups.first(where: { $0.id == request.project }) else {
+            throw Stop.refused("That project is gone.")
+        }
+        guard !request.instructions.allSatisfy(\.isWhitespace) else { throw Stop.refused("Say what Claude should do.") }
+        guard let checkout = projects.threadCheckouts(for: group).checkout(at: request.checkout) else {
+            throw Stop.refused("The Mac no longer has that repo's clone.")
+        }
+        try await quickActions.startThread(in: group, at: checkout, instructions: request.instructions)
+        return "Claude started in \(checkout.name)."
+    }
 
     private func markDone(_ thread: String) async -> String {
         guard let item = inbox.item(thread) else { return "Already done." }

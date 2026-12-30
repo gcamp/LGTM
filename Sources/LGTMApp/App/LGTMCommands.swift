@@ -34,6 +34,11 @@ struct LGTMCommands: Commands {
 
     var body: some Commands {
         CommandGroup(replacing: .newItem) {
+            let project = window?.isPresenting == false ? hub.selectedProject ?? hub.selectedReviewProject?.id : nil
+            Button("New Thread in Project…") { if let project { openWindow.newThread(in: project) } }
+                .keyboardShortcut("n")
+                .disabled(project == nil)
+            Divider()
             Button("Open \(AppName.display) Window") {
                 openWindow(id: MainWindow.id)
                 NSApp.activate()

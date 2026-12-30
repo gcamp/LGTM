@@ -1,4 +1,5 @@
 import Foundation
+import LGTMSync
 
 /// Finds the local clone of a GitHub repo by scanning ~/Dev two levels deep; the mapping is cached in `repo_paths`.
 enum RepoLocator {
@@ -7,15 +8,26 @@ enum RepoLocator {
     /// Main checkout whose `origin` is `repo` ("owner/name"), or nil when there is none.
     static func clone(of repo: String, in db: Database = .shared) -> String? {
         let key = repo.lowercased()
-        var cache = cachedPaths(in: db)
-        if let cached = cache[key], originSlug(ofCheckout: cached) == key { return cached }
+        if let cached = cachedPaths(in: db)[key], originSlug(ofCheckout: cached) == key { return cached }
+        return rescan(in: db)[key]
+    }
 
+    /// Every clone under ~/Dev, named as its remote spells it, with a scan for ones added since.
+    static func checkouts(in db: Database = .shared) -> [Checkout] {
+        rescan(in: db).compactMap { slug, path in
+            guard let name = GitHubRemote.originRepo(ofCheckout: path), name.lowercased() == slug else { return nil }
+            return Checkout(name: name, path: FilePaths.canonical(path))
+        }
+    }
+
+    private static func rescan(in db: Database) -> [String: String] {
+        var cache = cachedPaths(in: db)
         for (slug, path) in scan() {
             if let existing = cache[slug], originSlug(ofCheckout: existing) == slug { continue }
             cache[slug] = path
         }
         saveCache(cache, in: db)
-        return cache[key]
+        return cache
     }
 
     static func cachedPaths(in db: Database = .shared) -> [String: String] {

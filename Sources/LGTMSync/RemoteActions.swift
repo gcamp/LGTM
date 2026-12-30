@@ -78,6 +78,20 @@ public struct RemoteAction: Codable, Hashable, Sendable, Identifiable {
         }
     }
 
+    /// A thread on a project rather than on one of its reviews.
+    public struct StartThread: Codable, Hashable, Sendable {
+        public var project: String
+        /// The `Checkout` it starts in, by path; the Mac takes only one it offered.
+        public var checkout: String
+        public var instructions: String
+
+        public init(project: String, checkout: String, instructions: String) {
+            self.project = project
+            self.checkout = checkout
+            self.instructions = instructions
+        }
+    }
+
     public enum Kind: Codable, Hashable, Sendable {
         /// Approves at the head the phone saw.
         case approve(body: String)
@@ -101,6 +115,7 @@ public struct RemoteAction: Codable, Hashable, Sendable, Identifiable {
         case smartPublish(SmartPublish)
         /// Has Claude deploy a group's ready PRs in the order they need.
         case smartDeploy(SmartDeploy)
+        case startThread(StartThread)
         /// A `QuickAction` raw value, e.g. "fixCI".
         case quickAction(String)
         /// The phone opened the review: marks it read as opening it on the Mac does.
@@ -175,6 +190,7 @@ public struct RemoteAction: Codable, Hashable, Sendable, Identifiable {
             }
         case .smartPublish: "Smart Publish"
         case .smartDeploy: "Smart Deploy"
+        case .startThread: "New Thread"
         case .quickAction(let action): Self.quickActionTitles[action] ?? action
         case .markRead: "Mark as read"
         case .publish: "Publish"

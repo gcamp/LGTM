@@ -5,6 +5,7 @@ struct ProjectPage: View {
     @Environment(AppStore.self) private var store
     @Environment(ProjectStore.self) private var projects
     @Environment(ReviewHub.self) private var hub
+    @Environment(\.openWindow) private var openWindow
     let projectId: ProjectID
     @State private var name = ""
     @State private var draft = ""
@@ -45,10 +46,14 @@ struct ProjectPage: View {
 
     private func header(_ project: Project) -> some View {
         VStack(alignment: .leading, spacing: 4) {
-            TextField("Project name", text: $name)
-                .textFieldStyle(.plain)
-                .font(.largeTitle.weight(.semibold))
-                .onSubmit { projects.rename(projectId, to: name) }
+            HStack {
+                TextField("Project name", text: $name)
+                    .textFieldStyle(.plain)
+                    .font(.largeTitle.weight(.semibold))
+                    .onSubmit { projects.rename(projectId, to: name) }
+                Button("New Thread…", systemImage: QuickAction.newThread.symbol) { openWindow.newThread(in: projectId) }
+                    .help("Starts Claude with this project's notes and open reviews")
+            }
             HStack(spacing: 6) {
                 Text(project.id).font(.caption.monospaced())
                 Text("·")
