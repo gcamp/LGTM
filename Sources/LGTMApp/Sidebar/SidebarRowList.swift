@@ -5,7 +5,7 @@ import Foundation
 struct SidebarRow: Equatable, Identifiable {
     enum ID: Hashable {
         case section(SidebarSectionKey), inbox(InboxItem.ID), inboxFooter, inboxZero, suggestion(String), project(ProjectID)
-        case group(ReviewGroup.ID), review(ReviewTarget), waitingToggle(String), archivedToggle
+        case group(ReviewGroup.ID), review(ReviewTarget), waitingToggle(String)
     }
 
     enum Content: Equatable {
@@ -19,7 +19,6 @@ struct SidebarRow: Equatable, Identifiable {
         case review(ProjectItem)
         /// `section` is the project's id or `SidebarLayout.looseKey`.
         case waitingToggle(section: String, count: Int)
-        case archivedToggle(count: Int, shown: Bool)
     }
 
     var content: Content
@@ -40,7 +39,6 @@ struct SidebarRow: Equatable, Identifiable {
         case .group(let group): .group(group.id)
         case .review(let item): .review(item.target)
         case .waitingToggle(let section, _): .waitingToggle(section)
-        case .archivedToggle: .archivedToggle
         }
     }
 
@@ -51,7 +49,7 @@ struct SidebarRow: Equatable, Identifiable {
         case .project(let id): .project(id)
         case .group(let id): .group(id)
         case .review(let target): .review(target)
-        case .section, .inboxFooter, .inboxZero, .suggestion, .waitingToggle, .archivedToggle: nil
+        case .section, .inboxFooter, .inboxZero, .suggestion, .waitingToggle: nil
         }
     }
 
@@ -64,7 +62,7 @@ struct SidebarRow: Equatable, Identifiable {
         case .review: 78.5
         case .inbox: 62
         case .suggestion: 120
-        case .waitingToggle, .inboxFooter, .inboxZero, .archivedToggle: 37
+        case .waitingToggle, .inboxFooter, .inboxZero: 37
         }
     }
 

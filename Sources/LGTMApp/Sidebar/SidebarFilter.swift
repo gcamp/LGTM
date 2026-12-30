@@ -148,7 +148,7 @@ struct SidebarFilterBar: View {
                 filterLabel
             }
             .buttonStyle(.plain)
-            .help("Filter by status or priority, and sort")
+            .help("Filter by status or priority, sort, and show archived projects")
             .popover(isPresented: $showsPopover, arrowEdge: .top) {
                 SidebarFilterPopover(filter: $filter, counts: counts)
             }
@@ -228,7 +228,7 @@ private struct FilterChoiceIcon: View {
     }
 }
 
-/// The statuses as toggle chips with counts, grouped by whose move it is, then the priorities and the sort.
+/// The statuses as toggle chips with counts, grouped by whose move it is, then the priorities, the sort and archived projects.
 struct SidebarFilterPopover: View {
     @Environment(AppStore.self) private var store
     @Binding var filter: SidebarFilter
@@ -261,6 +261,12 @@ struct SidebarFilterPopover: View {
                 ForEach(SidebarSort.allCases, id: \.self) { Text($0.title).tag($0) }
             }
             .pickerStyle(.segmented)
+            let archived = store.projects.count(where: \.archived)
+            if archived > 0 {
+                Toggle(isOn: $store.showsArchivedProjects) {
+                    Text("Show Archived Projects \(Text("\(archived)").monospacedDigit().foregroundStyle(.secondary))")
+                }
+            }
         }
         .padding(14)
         .frame(width: 330)

@@ -52,7 +52,6 @@ struct Sidebar: View {
             + layout.rows(
                 selection: kept, collapsedSections: search.isActive ? [] : collapsedSections, isSearching: search.isActive,
                 notified: notified)
-            + archivedRows
         GeometryReader { geometry in
             SidebarTable(
                 rows: rows, selection: $selection, animates: !search.isActive, bottomInset: geometry.safeAreaInsets.bottom,
@@ -140,11 +139,6 @@ struct Sidebar: View {
         return [header] + (isExpanded ? suggestions.map { SidebarRow(content: .suggestion($0, titles: titles(of: $0, in: loose))) } : [])
     }
 
-    private var archivedRows: [SidebarRow] {
-        let archived = store.projects.count(where: \.archived)
-        return archived > 0 ? [SidebarRow(content: .archivedToggle(count: archived, shown: store.showsArchivedProjects))] : []
-    }
-
     @ViewBuilder private func rowContent(_ row: SidebarRow, isSelected: Bool) -> some View {
         SidebarIndented(row: row, setExpanded: { setExpanded(row, $0) }) {
             switch row.content {
@@ -167,10 +161,6 @@ struct Sidebar: View {
                 ItemRow(item: item, isSelected: isSelected)
             case .waitingToggle(let section, let count):
                 WaitingTailToggle(count: count, expanded: row.isExpanded ?? false) { toggleTail(section) }
-            case .archivedToggle(let count, let shown):
-                Button(shown ? "Hide Archived Projects" : "Show \(count) Archived") { store.showsArchivedProjects.toggle() }
-                    .buttonStyle(.link)
-                    .font(.caption)
             }
         }
     }
