@@ -92,6 +92,41 @@ struct InboxFoldingTests {
         #expect(hub.selectedItems == [.inbox("1")])
     }
 
+    @MainActor @Test func theLastShownThreadLeavesNothingSelected() throws {
+        let store = AppStore(db: try TestDatabase.make())
+        let hub = ReviewHub(store: store)
+        store.remotePRs = [pr(.awaitingReview, number: 9)]
+        var items = (1...3).map { thread("\($0)", number: $0) }
+        items[2].unread = false
+        store.inbox = items
+        hub.selectedItems = [.inbox("1")]
+        hub.reviewsChanged()
+        // Read while selected, "1" folds away with "3" once "2" is selected.
+        items[0].unread = false
+        store.inbox = items
+        hub.selectedItems = [.inbox("2")]
+        store.inbox = [items[0], items[2]]
+        #expect(hub.selectedItems.isEmpty)
+        // The window calls again for the same change, and later for others.
+        hub.reviewsChanged()
+        store.remotePRs.append(pr(.ciFailing, number: 10))
+        hub.reviewsChanged()
+        #expect(hub.selectedItems.isEmpty)
+    }
+
+    @MainActor @Test func onlyALaunchSelectsTheFirstReview() throws {
+        let store = AppStore(db: try TestDatabase.make())
+        let hub = ReviewHub(store: store)
+        hub.reviewsChanged()
+        let (first, second) = (pr(.ciFailing, number: 1), pr(.ciFailing, number: 2))
+        store.remotePRs = [first, second]
+        hub.reviewsChanged()
+        #expect(hub.selection == hub.targets.first)
+        store.remotePRs.removeAll { $0.target == hub.selection }
+        hub.reviewsChanged()
+        #expect(hub.selectedItems.isEmpty && hub.targets.count == 1)
+    }
+
     @Test func threadsClaudeWorksOnStayOnTop() {
         var items = (1...4).map { thread("\($0)", number: $0) }
         for index in items.indices where index != 1 { items[index].unread = false }

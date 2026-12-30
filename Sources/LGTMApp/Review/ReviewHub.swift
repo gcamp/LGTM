@@ -33,8 +33,13 @@ struct InboxOpening: Equatable {
 @Observable
 final class ReviewHub {
     var selectedItems: Set<SidebarSelection> = [] {
-        didSet { shownTargets.forEach(used) }
+        didSet {
+            if !selectedItems.isEmpty { selectsFirstReview = false }
+            shownTargets.forEach(used)
+        }
     }
+    /// Only a launch opens on the first review; after that, a selection that empties stays empty.
+    @ObservationIgnored private var selectsFirstReview = true
     /// How many reviews keep their diff in memory; the others reload theirs when shown again.
     static let loadedDiffLimit = 40
     /// Latest known branch tip per review, for the status badges.
@@ -72,7 +77,7 @@ final class ReviewHub {
     /// Reviews shown or prefetched, most recent last, deciding whose diffs stay loaded.
     @ObservationIgnored private var recentlyUsed: [ReviewTarget] = []
     @ObservationIgnored private var isRefreshing = false
-    /// The inbox as `reviewsChanged` last saw it, to select a removed notification's neighbour.
+    /// The inbox before its latest change, to select a removed notification's neighbour.
     @ObservationIgnored private var lastInbox: [InboxItem] = []
     @ObservationIgnored let store: AppStore
     /// Set once at launch, for what Claude is running on inbox threads.
@@ -86,7 +91,7 @@ final class ReviewHub {
     init(store: AppStore) {
         self.store = store
         store.onInboxChanged = { [weak self] in
-            self?.leaveGoneThreads()
+            self?.inboxChanged()
             self?.prefetchSoon()
         }
         store.onPullRequestsChanged = { [weak self] in self?.prefetchSoon() }
@@ -283,9 +288,8 @@ final class ReviewHub {
         let folding = store.inboxFolding
         let selectedInbox = Set(selectedInboxIDs)
         let gone = selectedInbox.subtracting(inbox)
-        // The neighbour as the sidebar showed it, where the selected thread sat on top; else in the inbox's own order.
+        // The neighbour as the sidebar showed it, never a thread the filter or the footer hides.
         let nextInbox = InboxRows.successor(of: gone, in: inboxRowOrder(lastInbox, selected: selectedInbox), listed: inbox)
-            ?? InboxRows.successor(of: gone, in: lastInbox.map(\.id), listed: inbox)
         defer { lastInbox = list }
         // A selected thread whose PR got a row hands the selection to that row.
         selectedItems = Set(selectedItems.compactMap { item in
@@ -319,9 +323,15 @@ final class ReviewHub {
         // A notification marked done hands the selection to the next one, so ⇧⌘D can work down the inbox.
         if let next = nextInbox {
             selectedItems = [.inbox(next)]
-        } else {
+        } else if selectsFirstReview {
             selection = targets.first
         }
+    }
+
+    /// Keeps `lastInbox` current when threads are only read, so one that folded away can't take the selection.
+    private func inboxChanged() {
+        leaveGoneThreads()
+        lastInbox = store.inboxList
     }
 
     /// Moves the selection off threads that left the inbox at once: a view update in between would tear the review pane

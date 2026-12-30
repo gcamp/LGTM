@@ -107,6 +107,12 @@ struct MainWindow: View {
         case .project(let id): ProjectPage(projectId: id).id(id)
         case .group(let id): ReviewGroupPage(id: id).id(id)
         case .several(let items): SelectionSummary(selection: items)
+        case .nothing where !hub.targets.isEmpty || !store.inboxList.isEmpty:
+            ContentUnavailableView {
+                Label { Text("Nothing selected") } icon: { GlyphImage(Octicon.gitPullRequest.symbol) }
+            } description: {
+                Text("Pick a review or a notification in the sidebar.")
+            }
         case .nothing:
             ContentUnavailableView {
                 Label { Text("Nothing to review") } icon: { GlyphImage(Octicon.gitPullRequest.symbol) }
