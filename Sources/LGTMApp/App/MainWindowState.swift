@@ -99,7 +99,7 @@ final class MainWindowState {
 
     /// GitHub links open in the window over the selected review; an inbox PR's, others, and ⌘-clicks, in the browser.
     func openLink(_ url: URL, hub: ReviewHub, inBrowser: Bool = false) {
-        guard !inBrowser, GitHubBrowser.staysInView(url), let target = hub.selection else {
+        guard !inBrowser, GitHubBrowser.staysInView(url), let target = hub.navigation.selection else {
             NSWorkspace.shared.open(url)
             return
         }
@@ -109,7 +109,7 @@ final class MainWindowState {
 
     /// A PR picked from a stack's menu: its own review when the sidebar lists it, else its GitHub page.
     func openPullRequest(_ url: URL, hub: ReviewHub) {
-        if let ref = PullRequestRef.parse(url.absoluteString), hub.selectListed(ref) { return }
+        if let ref = PullRequestRef.parse(url.absoluteString), hub.navigation.selectListed(ref) { return }
         openLink(url, hub: hub)
     }
 
@@ -127,7 +127,7 @@ final class MainWindowState {
         } else if event.type == "openPullRequest", let url = event.text.flatMap(URL.init(string:)) {
             openPullRequest(url, hub: hub)
         } else if event.type == "openReview", let key = event.text {
-            hub.selectListed(key: key)
+            hub.navigation.selectListed(key: key)
         } else if event.type == "openFile", let path = event.text,
                   let directory = hub.model(key: event.key)?.context?.workingDirectory {
             Editor.open(URL(fileURLWithPath: directory).appending(path: path).path, line: event.index)
@@ -172,7 +172,7 @@ final class MainWindowState {
         case "openPullRequest":
             if let url = event.text.flatMap(URL.init(string:)) { openPullRequest(url, hub: hub) }
         case "openReview":
-            if let key = event.text { hub.selectListed(key: key) }
+            if let key = event.text { hub.navigation.selectListed(key: key) }
         default:
             break
         }
@@ -285,7 +285,7 @@ final class MainWindowState {
 
     /// The selected thread, when it is the only one selected.
     func shownInboxItem(hub: ReviewHub, store: AppStore) -> InboxItem? {
-        let ids = hub.selectedInboxIDs
+        let ids = hub.navigation.selectedInboxIDs
         return ids.count == 1 ? store.inboxItems(ids).first : nil
     }
 

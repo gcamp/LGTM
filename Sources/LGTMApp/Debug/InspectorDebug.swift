@@ -17,7 +17,7 @@ enum InspectorDebug {
     private static func snapshot(_ target: ReviewTarget, app: DebugApp) async throws {
         GitHubWrites.dryRun = true
         await app.loadProjectState()
-        app.hub.selection = target
+        app.hub.navigation.selection = target
         // The files come from the diff page, which only the main window loads.
         let state = MainWindowState()
         let main = DebugSnapshot.window(app.mainWindow(state))

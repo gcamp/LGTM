@@ -156,14 +156,14 @@ final class RemotePublisher {
     func targetsToPublish() -> [ReviewTarget] {
         let sidebar = store.allProjects
         let folding = phoneInbox(sidebar)
-        let replies = hub.unreadReplyInbox(folding.unfolded)
+        let replies = store.unreadReplyInbox(folding.unfolded)
         let unreadThreads = folding.unfolded.filter { $0.unread || replies.contains($0.id) }
         let inbox = (unreadThreads + folding.unfolded).compactMap { InboxSubject($0).reviewTarget }
 
         let archived = Set(sidebar.groups.filter(\.project.archived).flatMap(\.items).map(\.target))
         let rows = sidebar.items.filter { !store.isSnoozed($0.target) }
         let notified = folding.unreadRows
-        let unread = rows.filter { notified.contains($0.target) || hub.hasUnreadReplies($0.target) }
+        let unread = rows.filter { notified.contains($0.target) || store.hasUnreadReplies($0.target) }
         let current = rows.filter { !archived.contains($0.target) }
         let statuses = hub.sidebarStatuses(sidebar, quickActions: quickActions)
         let needsMeNow = current.filter { !SidebarStatus.needsMeNow.isDisjoint(with: statuses[$0.target] ?? []) }

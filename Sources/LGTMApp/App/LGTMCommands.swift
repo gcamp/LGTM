@@ -35,7 +35,7 @@ struct LGTMCommands: Commands {
 
     var body: some Commands {
         CommandGroup(replacing: .newItem) {
-            let project = window?.isPresenting == false ? hub.selectedProject ?? hub.selectedReviewProject?.id : nil
+            let project = window?.isPresenting == false ? hub.navigation.selectedProject ?? hub.navigation.selectedReviewProject?.id : nil
             Button("New Thread in Project…") { if let project { openWindow.newThread(in: project) } }
                 .keyboardShortcut("n")
                 .disabled(project == nil)
@@ -92,7 +92,7 @@ struct LGTMCommands: Commands {
             Toggle("Filter: Needs Me Now", isOn: needsMeNowBinding)
             Toggle("Filter: Unread", isOn: unreadBinding)
                 .keyboardShortcut("u", modifiers: [.command, .option])
-            Button("Search Sidebar") { hub.focusSidebarSearch() }
+            Button("Search Sidebar") { hub.navigation.focusSidebarSearch() }
                 .keyboardShortcut("f", modifiers: [.command, .shift])
                 .disabled(window == nil || window?.isPresenting == true)
             Button("Clear Filter") { filter = SidebarFilter() }
@@ -128,7 +128,7 @@ struct LGTMCommands: Commands {
             navigation
         }
         CommandMenu("Inbox") {
-            InboxActions(items: selectedInbox, open: hub.openInbox, placement: .mainMenu).environment(inbox)
+            InboxActions(items: selectedInbox, open: hub.navigation.openInbox, placement: .mainMenu).environment(inbox)
             Button(doneThreads.count > 1 ? "Mark \(doneThreads.count) as Done" : "Mark as Done") { inbox.markDone(doneThreads) }
                 .keyboardShortcut("d", modifiers: [.command, .shift])
                 .disabled(doneThreads.isEmpty)
@@ -150,7 +150,7 @@ struct LGTMCommands: Commands {
     /// Notifications selected in the main window, when it is focused and nothing modal covers it.
     private var selectedInbox: [InboxItem] {
         guard let window, !window.isPresenting else { return [] }
-        return store.inboxItems(hub.selectedInboxIDs)
+        return store.inboxItems(hub.navigation.selectedInboxIDs)
     }
 
     @ViewBuilder private var reviewActions: some View {
@@ -225,9 +225,9 @@ struct LGTMCommands: Commands {
         .keyboardShortcut(DeliveryBanner.openShortcut)
         .disabled(model?.canShowInAgentApp != true)
         CopyMenu(targets: copyTargets, linkShortcut: KeyboardShortcut("c", modifiers: [.command, .shift]))
-        Button("Show Project Notes") { if let id = hub.selectedReviewProject?.id { hub.selectedProject = id } }
+        Button("Show Project Notes") { if let id = hub.navigation.selectedReviewProject?.id { hub.navigation.selectedProject = id } }
             .keyboardShortcut("n", modifiers: [.command, .shift])
-            .disabled(window == nil || window?.isPresenting == true || hub.selectedReviewProject == nil)
+            .disabled(window == nil || window?.isPresenting == true || hub.navigation.selectedReviewProject == nil)
     }
 
     /// The review's row, else the open PR's own facts, else the selected notifications.
@@ -243,15 +243,15 @@ struct LGTMCommands: Commands {
     /// What ⇧⌘D marks done: the selected notifications, or those folded into the selected review's row.
     private var doneThreads: [InboxItem] {
         guard let window, !window.isPresenting else { return [] }
-        return hub.selection.map(store.rowNotifications) ?? selectedInbox
+        return hub.navigation.selection.map(store.rowNotifications) ?? selectedInbox
     }
 
     @ViewBuilder private var navigation: some View {
         let canNavigate = window != nil && window?.isPresenting == false
-        Button("Next Review") { hub.selectReview(offset: 1) }
+        Button("Next Review") { hub.navigation.selectReview(offset: 1) }
             .keyboardShortcut(.downArrow, modifiers: [.command, .option])
             .disabled(!canNavigate)
-        Button("Previous Review") { hub.selectReview(offset: -1) }
+        Button("Previous Review") { hub.navigation.selectReview(offset: -1) }
             .keyboardShortcut(.upArrow, modifiers: [.command, .option])
             .disabled(!canNavigate)
         Button("Next File") { window?.stepFile(1) }

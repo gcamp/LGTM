@@ -50,7 +50,7 @@ extension ReviewHub {
     private func badgeStatuses(_ item: ProjectItem) -> Set<SidebarStatus> {
         let review = status(for: item.target)
         return SidebarStatus.of(
-            item, review: review == .waiting && hasUnreadReplies(item.target) ? .replied : review, quickActionRunning: false,
+            item, review: review == .waiting && store.hasUnreadReplies(item.target) ? .replied : review, quickActionRunning: false,
             snoozed: store.isSnoozed(item.target))
     }
 }

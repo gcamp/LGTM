@@ -182,7 +182,7 @@ struct ProjectPage: View {
                     VStack(alignment: .leading, spacing: 8) {
                         ReviewGroupHeader(group: reviewGroup)
                             .contentShape(.rect)
-                            .onTapGesture { hub.selectedItems = [.group(reviewGroup.id)] }
+                            .onTapGesture { hub.navigation.selectedItems = [.group(reviewGroup.id)] }
                         ForEach(items) { card($0).padding(.leading, 24) }
                     }
                 }

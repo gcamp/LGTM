@@ -337,7 +337,7 @@ struct InboxDetail: View {
     /// Fixed size, or the buttons truncate their titles to fit the placeholder's width.
     private var actions: some View {
         HStack {
-            InboxActions(items: items, open: hub.openInbox, placement: .detail)
+            InboxActions(items: items, open: hub.navigation.openInbox, placement: .detail)
         }
         .fixedSize()
     }

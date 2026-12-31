@@ -83,13 +83,13 @@ struct InboxFoldingTests {
         let hub = ReviewHub(store: store)
         let items = (1...3).map { thread("\($0)", number: $0) }
         store.inbox = items
-        #expect(hub.selectedItems.isEmpty)
-        hub.selectedItems = [.inbox("2")]
+        #expect(hub.navigation.selectedItems.isEmpty)
+        hub.navigation.selectedItems = [.inbox("2")]
         hub.reviewsChanged()
         store.inbox = [items[0], items[2]]
-        #expect(hub.selectedItems == [.inbox("3")])
+        #expect(hub.navigation.selectedItems == [.inbox("3")])
         store.inbox = [items[0]]
-        #expect(hub.selectedItems == [.inbox("1")])
+        #expect(hub.navigation.selectedItems == [.inbox("1")])
     }
 
     @MainActor @Test func theLastShownThreadLeavesNothingSelected() throws {
@@ -99,19 +99,19 @@ struct InboxFoldingTests {
         var items = (1...3).map { thread("\($0)", number: $0) }
         items[2].unread = false
         store.inbox = items
-        hub.selectedItems = [.inbox("1")]
+        hub.navigation.selectedItems = [.inbox("1")]
         hub.reviewsChanged()
         // Read while selected, "1" folds away with "3" once "2" is selected.
         items[0].unread = false
         store.inbox = items
-        hub.selectedItems = [.inbox("2")]
+        hub.navigation.selectedItems = [.inbox("2")]
         store.inbox = [items[0], items[2]]
-        #expect(hub.selectedItems.isEmpty)
+        #expect(hub.navigation.selectedItems.isEmpty)
         // The window calls again for the same change, and later for others.
         hub.reviewsChanged()
         store.remotePRs.append(pr(.ciFailing, number: 10))
         hub.reviewsChanged()
-        #expect(hub.selectedItems.isEmpty)
+        #expect(hub.navigation.selectedItems.isEmpty)
     }
 
     @MainActor @Test func onlyALaunchSelectsTheFirstReview() throws {
@@ -121,10 +121,10 @@ struct InboxFoldingTests {
         let (first, second) = (pr(.ciFailing, number: 1), pr(.ciFailing, number: 2))
         store.remotePRs = [first, second]
         hub.reviewsChanged()
-        #expect(hub.selection == hub.targets.first)
-        store.remotePRs.removeAll { $0.target == hub.selection }
+        #expect(hub.navigation.selection == hub.navigation.targets.first)
+        store.remotePRs.removeAll { $0.target == hub.navigation.selection }
         hub.reviewsChanged()
-        #expect(hub.selectedItems.isEmpty && hub.targets.count == 1)
+        #expect(hub.navigation.selectedItems.isEmpty && hub.navigation.targets.count == 1)
     }
 
     @Test func threadsClaudeWorksOnStayOnTop() {

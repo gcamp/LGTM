@@ -105,7 +105,7 @@ extension ReviewHub {
         for item in sidebar.items {
             result[item.target] = SidebarStatus.of(
                 item, review: status(for: item.target), quickActionRunning: quickActions.activeRun(for: item.target) != nil,
-                snoozed: snoozed.contains(item.target), unread: unread.contains(item.target) || hasUnreadReplies(item.target))
+                snoozed: snoozed.contains(item.target), unread: unread.contains(item.target) || store.hasUnreadReplies(item.target))
         }
         return result
     }

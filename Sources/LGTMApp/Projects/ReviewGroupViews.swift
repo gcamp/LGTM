@@ -106,7 +106,7 @@ struct ReviewGroupPage: View {
                             .onSubmit(rename)
                         HStack(spacing: 6) {
                             if let project = items.first.flatMap({ store.project(for: $0.target) }) {
-                                Button(project.name, systemImage: "folder") { hub.selectedProject = project.id }
+                                Button(project.name, systemImage: "folder") { hub.navigation.selectedProject = project.id }
                                     .buttonStyle(.link)
                                 Text("·").foregroundStyle(.secondary)
                             }
@@ -165,7 +165,7 @@ struct ReviewCard: View {
             .frame(maxWidth: .infinity, alignment: .leading)
             .background(.background.secondary, in: .rect(cornerRadius: 8))
             .contentShape(.rect)
-            .onTapGesture { hub.selection = item.target }
+            .onTapGesture { hub.navigation.selection = item.target }
     }
 }
 
@@ -212,14 +212,14 @@ struct ReviewGroupingMenu: View {
 extension ReviewHub {
     /// Selects the new group, whose page is where it gets a better name.
     func newGroup(of targets: [ReviewTarget], in projects: ProjectStore) {
-        projects.attempt { selectedItems = [.group(try projects.createGroup(of: inSidebarOrder(targets)))] }
+        projects.attempt { navigation.selectedItems = [.group(try projects.createGroup(of: navigation.inSidebarOrder(targets)))] }
     }
 
     func ungroup(_ group: ReviewGroup, in projects: ProjectStore) {
         let first = store.items(of: group).first?.target
         projects.attempt {
             try projects.ungroup(group.id)
-            if selectedItems.contains(.group(group.id)) { selection = first }
+            if navigation.selectedItems.contains(.group(group.id)) { navigation.selection = first }
         }
     }
 }

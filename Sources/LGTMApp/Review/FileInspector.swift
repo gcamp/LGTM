@@ -70,7 +70,7 @@ struct ProjectNotesSection: View {
         } accessory: {
             HStack(spacing: 2) {
                 InspectorHeaderButton(title: "Open Project (⇧⌘N)", systemImage: "arrow.up.forward.square") {
-                    hub.showProject(of: target)
+                    hub.navigation.showProject(of: target)
                 }
                 InspectorHeaderButton(
                     title: showsProjectNotes ? "Hide the Project's Notes" : "Show the Project's Notes",

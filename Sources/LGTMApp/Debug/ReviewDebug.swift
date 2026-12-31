@@ -133,7 +133,7 @@ enum ReviewDebug {
         if case .pullRequest(let ref) = target, store.listedPR(target) == nil {
             store.remotePRs.append(try await remoteDraft(repo: ref.repo, number: ref.number))
         }
-        hub.selection = target
+        hub.navigation.selection = target
         let state = MainWindowState()
         let window = DebugSnapshot.window(app.mainWindow(state), size: NSSize(width: DebugEnvironment.width, height: DebugEnvironment.height))
         let model = hub.model(for: target)

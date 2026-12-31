@@ -20,8 +20,9 @@ struct MainWindow: View {
 
     var body: some View {
         @Bindable var hub = hub
+        @Bindable var navigation = hub.navigation
         NavigationSplitView {
-            Sidebar(selection: $hub.selectedItems, window: window)
+            Sidebar(selection: $navigation.selectedItems, window: window)
                 .navigationSplitViewColumnWidth(min: 230, ideal: 290, max: 420)
         } detail: {
             detailAndThread
@@ -42,27 +43,27 @@ struct MainWindow: View {
             window.inboxPage.onEvent = { [window, store, hub] event in window.handleInbox(event, store: store, hub: hub) }
             window.reviewBrowser.onDone = inbox.doneOnPage
             if DebugEnvironment.command != nil { DebugUI.focusedWindow = window }
-            hub.prefetches = true
+            hub.prefetcher.isOn = true
             hub.reviewsChanged()
         }
         .onChange(of: colorScheme, initial: true) { _, scheme in window.threadPage.follow(scheme) }
-        .onChange(of: hub.targets) { hub.reviewsChanged() }
+        .onChange(of: hub.navigation.targets) { hub.reviewsChanged() }
         .onChange(of: store.projects) { hub.reviewsChanged() }
         .onChange(of: store.savedGroups) { hub.reviewsChanged() }
         .onChange(of: store.localTrials) { hub.trialsChanged() }
         .onChange(of: store.inboxList.map(\.id)) { hub.reviewsChanged() }
-        .onChange(of: hub.inboxOpening, initial: true) { _, opening in if let opening { show(opening.id) } }
-        .onChange(of: hub.selectedInboxIDs, initial: true) { _, ids in
+        .onChange(of: hub.navigation.inboxOpening, initial: true) { _, opening in if let opening { show(opening.id) } }
+        .onChange(of: hub.navigation.selectedInboxIDs, initial: true) { _, ids in
             inbox.hold(Set(ids))
             if ids.count == 1 { show(ids[0]) }
         }
-        .onChange(of: hub.selection, initial: true) { _, target in
+        .onChange(of: hub.navigation.selection, initial: true) { _, target in
             markRowRead(target)
-            hub.prefetchNeighbors()
+            hub.prefetcher.neighbors()
         }
-        .onChange(of: hub.selectedInboxIDs.first, initial: true) { hub.prefetchSoon() }
-        .onChange(of: hub.selectedItems) { _, items in LastSelection.save(items) }
-        .task(id: hub.selectedItems) { await showSelectedPane() }
+        .onChange(of: hub.navigation.selectedInboxIDs.first, initial: true) { hub.prefetcher.soon() }
+        .onChange(of: hub.navigation.selectedItems) { _, items in LastSelection.save(items) }
+        .task(id: hub.navigation.selectedItems) { await showSelectedPane() }
         .onChange(of: store.tipWatcher.tips) { _, tips in
             for (target, tip) in tips { hub.noteTip(tip, for: target) }
         }
@@ -107,7 +108,7 @@ struct MainWindow: View {
         case .project(let id): ProjectPage(projectId: id).id(id)
         case .group(let id): ReviewGroupPage(id: id).id(id)
         case .several(let items): SelectionSummary(selection: items)
-        case .nothing where !hub.targets.isEmpty || !store.inboxList.isEmpty:
+        case .nothing where !hub.navigation.targets.isEmpty || !store.inboxList.isEmpty:
             ContentUnavailableView {
                 Label { Text("Nothing selected") } icon: { GlyphImage(Octicon.gitPullRequest.symbol) }
             } description: {
@@ -124,7 +125,7 @@ struct MainWindow: View {
 
     /// The selection's pane, or the last one for the frame in which the sidebar moves to a new selection.
     private var pane: MainPane {
-        if let shown, shown.selection != hub.selectedItems { return shown.pane }
+        if let shown, shown.selection != hub.navigation.selectedItems { return shown.pane }
         return selectedPane
     }
 
@@ -133,20 +134,20 @@ struct MainWindow: View {
         if let item = window.shownInboxItem(hub: hub, store: store) {
             return .thread(item, review: InboxSubject(item).reviewTarget.map(hub.model(for:)))
         }
-        if !hub.selectedInboxIDs.isEmpty { return .threads(hub.selectedInboxIDs) }
-        if let project = hub.selectedProject { return .project(project) }
-        if let group = hub.selectedGroup { return .group(group) }
-        return hub.selectedItems.count > 1 ? .several(hub.selectedItems) : .nothing
+        if !hub.navigation.selectedInboxIDs.isEmpty { return .threads(hub.navigation.selectedInboxIDs) }
+        if let project = hub.navigation.selectedProject { return .project(project) }
+        if let group = hub.navigation.selectedGroup { return .group(group) }
+        return hub.navigation.selectedItems.count > 1 ? .several(hub.navigation.selectedItems) : .nothing
     }
 
     /// Drawing a review takes several times as long as the sidebar, so the sidebar's change goes on screen before it.
     /// Pressing ⇧⌘D again within the frame cancels this, and only the thread the user stops on is drawn.
     private func showSelectedPane() async {
-        if let shown, shown.selection != hub.selectedItems {
+        if let shown, shown.selection != hub.navigation.selectedItems {
             try? await Task.sleep(for: .milliseconds(16))
             if Task.isCancelled { return }
         }
-        shown = ShownPane(selection: hub.selectedItems, pane: selectedPane)
+        shown = ShownPane(selection: hub.navigation.selectedItems, pane: selectedPane)
     }
 
     /// Showing a thread marks it read through the API, as its GitHub page would.
@@ -265,7 +266,7 @@ private struct SelectionSummary: View {
                 .help(homes.count > 1 ? ReviewGroupError.acrossProjects.description : "")
             Button("New Project from Selection") {
                 let name = ProjectMembership.suggestedName(titles: items.map(\.title), sessionTitle: nil, firstPrompt: nil)
-                if let id = projects.create(name: name, members: items.map(\.member)) { hub.selectedProject = id }
+                if let id = projects.create(name: name, members: items.map(\.member)) { hub.navigation.selectedProject = id }
             }
             .disabled(items.isEmpty)
         }

@@ -91,7 +91,7 @@ enum ReviewerDebug {
             DebugUI.showsReviewerPicker = false
             DebugUI.reviewerQuery = ""
         }
-        app.hub.selection = target
+        app.hub.navigation.selection = target
         let state = MainWindowState()
         if model.pullRequestRef != nil, case .pullRequest = target { state.show(.conversation, for: model) }
         let window = DebugSnapshot.window(app.mainWindow(state))

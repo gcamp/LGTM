@@ -85,7 +85,7 @@ struct HistoryWindow: View {
     /// A PR opens as a review in the main window; anything else on GitHub opens in the browser.
     private func open(_ entry: HistoryEntry) {
         if let target = entry.reviewTarget {
-            hub.visit(target)
+            hub.navigation.visit(target)
             MainWindowOpener.open()
         } else if let url = entry.url {
             NSWorkspace.shared.open(url)

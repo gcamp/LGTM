@@ -33,17 +33,17 @@ final class ReviewActions {
 
     /// Several selected reviews, in sidebar order, when every selected row is a trial or draft not already publishing.
     var publishableSelection: [ReviewTarget] {
-        let targets = hub.selectedItems.compactMap(\.reviewTarget)
-        guard targets.count > 1, targets.count == hub.selectedItems.count, targets.allSatisfy(store.isPublishable),
+        let targets = hub.navigation.selectedItems.compactMap(\.reviewTarget)
+        guard targets.count > 1, targets.count == hub.navigation.selectedItems.count, targets.allSatisfy(store.isPublishable),
               !isPublishing(anyOf: targets)
         else { return [] }
-        return hub.inSidebarOrder(targets)
+        return hub.navigation.inSidebarOrder(targets)
     }
 
     /// Publishes each in sidebar order, after the trial it is stacked on. Claude first cleans up what they all say, unless
     /// `asIs`; if it can't for one, none goes out. A review published alone keeps the selection as its PR.
     func publish(_ targets: [ReviewTarget], asIs: Bool = false) async -> PublishOutcome {
-        let targets = basesFirst(hub.inSidebarOrder(targets.filter { !publishing.contains($0) }))
+        let targets = basesFirst(hub.navigation.inSidebarOrder(targets.filter { !publishing.contains($0) }))
         guard !targets.isEmpty else { return PublishOutcome() }
         publishing.formUnion(targets)
         defer { publishing.subtract(targets) }
@@ -70,10 +70,10 @@ final class ReviewActions {
                 continue
             }
             // Read now: the user may have moved on to another review while it was going out.
-            let isShownAlone = targets.count == 1 && hub.selection == target
+            let isShownAlone = targets.count == 1 && hub.navigation.selection == target
             if let pr = list(target, context: context, at: url) {
                 outcome.published.append(pr)
-                if isShownAlone { hub.selection = pr.target }
+                if isShownAlone { hub.navigation.selection = pr.target }
             }
             if let warning { outcome.problems.append(targets.count == 1 ? warning : problem(target, title: context.title, warning)) }
         }

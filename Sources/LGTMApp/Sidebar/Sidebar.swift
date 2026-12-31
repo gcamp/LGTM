@@ -26,7 +26,7 @@ struct Sidebar: View {
     @FocusState private var searchFocused: Bool
 
     var body: some View {
-        let query = hub.sidebarQuery
+        let query = hub.navigation.sidebarQuery
         let search = SidebarSearch(query)
         let full = search.apply(to: store.sidebar)
         let notified = store.inboxFolding.unreadRows
@@ -42,7 +42,7 @@ struct Sidebar: View {
             done: done)
         let sidebar = layout.shown
         let searchedInbox = store.inboxList.filter { !search.isActive || search.matches($0) }
-        let replies = hub.unreadReplyInbox(store.inboxList)
+        let replies = store.unreadReplyInbox(store.inboxList)
         let unreadInbox = showsInbox ? searchedInbox.count { $0.unread || replies.contains($0.id) } : 0
         let keepVisible = Set(kept.compactMap(Self.inboxId)).union(replies)
         let inboxList = filter.inbox(searchedInbox, selected: keepVisible)
@@ -65,7 +65,7 @@ struct Sidebar: View {
         }
         .searchable(text: queryBinding, placement: .sidebar, prompt: "Search")
         .searchFocused($searchFocused)
-        .onChange(of: hub.sidebarSearchRequest) { searchFocused = true }
+        .onChange(of: hub.navigation.sidebarSearchRequest) { searchFocused = true }
         .overlay {
             if sidebar.groups.isEmpty && sidebar.loose.isEmpty && (search.isActive || projects.suggestions.isEmpty) && inboxList.isEmpty {
                 Text(search.isActive ? "Nothing matches “\(query)”" : filter.isActive ? "Nothing matches the filter" : "No reviews")
@@ -80,7 +80,7 @@ struct Sidebar: View {
             }
             .background { SidebarBottomFade() }
         }
-        .onChange(of: layout.reviewOrder(selection: kept), initial: true) { _, order in hub.sidebarOrder = order }
+        .onChange(of: layout.reviewOrder(selection: kept), initial: true) { _, order in hub.navigation.sidebarOrder = order }
         .sheet(item: snoozePromptBinding) { prompt in SnoozeSheet(prompt: prompt) }
         .onChange(of: selection) { old, new in
             for case .review(let target) in old.union(new) { store.markSnoozeSeen(target) }
@@ -184,7 +184,7 @@ struct Sidebar: View {
         let groups = items.compactMap(Self.groupId).compactMap(store.sidebar.reviewGroup)
         let inboxIds = items.compactMap(Self.inboxId)
         if !inboxIds.isEmpty, inboxIds.count == items.count {
-            InboxActions(items: store.inboxItems(inboxIds), open: hub.openInbox)
+            InboxActions(items: store.inboxItems(inboxIds), open: hub.navigation.openInbox)
             Divider()
             CopyMenu(targets: store.inboxItems(inboxIds).map(\.copyTarget))
         }
@@ -270,14 +270,14 @@ struct Sidebar: View {
     /// Return or double-click: one thread opens in the window, several in the browser.
     private func openInbox(_ ids: [InboxItem.ID]) {
         if ids.count == 1 {
-            hub.openInbox(ids[0])
+            hub.navigation.openInbox(ids[0])
         } else {
             store.inboxItems(ids).forEach { inbox.openInBrowser($0) }
         }
     }
 
     private func openSmartAction(_ action: QuickAction, on targets: [ReviewTarget]) {
-        openWindow(id: SmartActionWindow.id, value: SmartActionRequest(action: action, targets: hub.inSidebarOrder(targets)))
+        openWindow(id: SmartActionWindow.id, value: SmartActionRequest(action: action, targets: hub.navigation.inSidebarOrder(targets)))
         NSApp.activate()
     }
 
@@ -311,7 +311,7 @@ struct Sidebar: View {
             ForEach(store.projects.filter { $0.id != project.id && !$0.archived }.sorted { $0.name < $1.name }) { other in
                 Button(other.name) {
                     projects.merge(project.id, into: other.id)
-                    hub.selectedProject = other.id
+                    hub.navigation.selectedProject = other.id
                 }
             }
         }
@@ -323,7 +323,7 @@ struct Sidebar: View {
         let titles = targets.compactMap { target in store.sidebarItem(target)?.title }
         let name = ProjectMembership.suggestedName(titles: titles, sessionTitle: nil, firstPrompt: nil)
         guard let id = projects.create(name: name, members: members(targets)) else { return }
-        hub.selectedProject = id
+        hub.navigation.selectedProject = id
     }
 
     private func members(_ targets: [ReviewTarget]) -> [ProjectMember] {
@@ -404,7 +404,7 @@ struct Sidebar: View {
     }
 
     private var queryBinding: Binding<String> {
-        Binding(get: { hub.sidebarQuery }, set: { hub.sidebarQuery = $0 })
+        Binding(get: { hub.navigation.sidebarQuery }, set: { hub.navigation.sidebarQuery = $0 })
     }
 
     private var renamingBinding: Binding<Bool> {

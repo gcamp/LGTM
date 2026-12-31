@@ -80,10 +80,10 @@ struct LGTM: App {
         }
         Notifier.onThreadOpened = { id in
             if let target = store.inboxFolding.row(of: id) {
-                hub.selection = target
+                hub.navigation.selection = target
             } else {
                 guard inbox.item(id) != nil else { return false }
-                hub.openInbox(id)
+                hub.navigation.openInbox(id)
             }
             MainWindowOpener.open()
             return true
@@ -92,12 +92,12 @@ struct LGTM: App {
             switch link {
             case .trial(let id):
                 trialStore.scheduleReload()
-                hub.open(.review(.trial(id)))
+                hub.navigation.open(.review(.trial(id)))
             case .project(let id):
                 projects.scheduleReload()
-                hub.open(.project(id))
+                hub.navigation.open(.project(id))
             case .pullRequest(let ref):
-                hub.open(.review(.pullRequest(ref)))
+                hub.navigation.open(.review(.pullRequest(ref)))
             }
             MainWindowOpener.open()
         }
@@ -108,7 +108,7 @@ struct LGTM: App {
         AppDelegate.dockMenu = { DockMenu.make(store: store, hub: hub, poller: poller, inbox: inbox) }
         Notifier.onReviewOpened = { key in
             guard let target = ReviewTarget(snoozeKey: key), store.sidebarItem(target) != nil else { return false }
-            hub.selection = target
+            hub.navigation.selection = target
             MainWindowOpener.open()
             return true
         }
@@ -122,7 +122,7 @@ struct LGTM: App {
                 }
             }
         }
-        hub.prefetches = true
+        hub.prefetcher.isOn = true
         poller.start()
         inbox.start()
         trialStore.start()

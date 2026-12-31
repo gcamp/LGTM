@@ -30,12 +30,12 @@ enum SelectionDebug {
         let mode = DebugEnvironment.benchFrom
         for _ in 0..<DebugEnvironment.rounds {
             if mode != "review" {
-                for project in projects { fromProject.add(await time { app.hub.selectedItems = [project] }) }
+                for project in projects { fromProject.add(await time { app.hub.navigation.selectedItems = [project] }) }
             }
             if mode != "project" {
                 for (project, review) in zip(projects, reviews) {
-                    _ = await time { app.hub.selectedItems = [review] }
-                    fromReview.add(await time { app.hub.selectedItems = [project] })
+                    _ = await time { app.hub.navigation.selectedItems = [review] }
+                    fromReview.add(await time { app.hub.navigation.selectedItems = [project] })
                 }
             }
         }
@@ -89,8 +89,8 @@ enum SelectionDebug {
         let sidebar = app.store.sidebar
         let statuses = (sidebar.groups.flatMap(\.items) + sidebar.loose).map { "\($0.target.storageKey) \(app.hub.status(for: $0.target))" }
         var digest: UInt64 = 5381
-        for byte in (statuses + app.hub.sidebarOrder.map(\.storageKey)).joined(separator: "\n").utf8 { digest = digest &* 33 &+ UInt64(byte) }
-        print("fingerprint: \(digest), badge \(app.hub.badgeCount(inbox: .all, rows: .needsMe)), \(app.hub.sidebarOrder.count) rows")
+        for byte in (statuses + app.hub.navigation.sidebarOrder.map(\.storageKey)).joined(separator: "\n").utf8 { digest = digest &* 33 &+ UInt64(byte) }
+        print("fingerprint: \(digest), badge \(app.hub.badgeCount(inbox: .all, rows: .needsMe)), \(app.hub.navigation.sidebarOrder.count) rows")
         window.orderOut(nil)
     }
 
@@ -114,7 +114,7 @@ enum SelectionDebug {
         MainWindowOpener.action?(id: MainWindow.id)
         try? await Task.sleep(for: .seconds(1))
         NSApp.windows.first { $0.identifier?.rawValue.hasPrefix(MainWindow.id) == true }?.setFrameOrigin(NSPoint(x: -4000, y: 0))
-        app.hub.openInbox(app.store.inboxList.first?.id ?? "")
+        app.hub.navigation.openInbox(app.store.inboxList.first?.id ?? "")
         print("\(app.store.inboxList.count) threads listed, \(app.store.sidebar.loose.count) loose PRs")
         guard app.store.inboxList.count > 2 else { return print("not enough threads: \(app.inbox.lastError ?? "remove inbox_done rows from the copy")") }
         fflush(stdout)
@@ -131,7 +131,7 @@ enum SelectionDebug {
         try? await Task.sleep(for: .seconds(2))
         var samples = Samples()
         for _ in 0..<min(DebugEnvironment.rounds, app.store.inboxList.count - 1) {
-            let selected = app.store.inboxItems(app.hub.selectedInboxIDs)
+            let selected = app.store.inboxItems(app.hub.navigation.selectedInboxIDs)
             samples.add(await time { app.inbox.markDone(selected) })
             try? await Task.sleep(for: .milliseconds(500))
         }

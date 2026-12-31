@@ -136,7 +136,7 @@ struct CleanupWindow: View {
                             Text("Created \(trial.createdAt, style: .date)").foregroundStyle(.secondary)
                         }
                         Spacer()
-                        Button("Review") { hub.visit(.trial(trial.id)); MainWindowOpener.open() }
+                        Button("Review") { hub.navigation.visit(.trial(trial.id)); MainWindowOpener.open() }
                     }.padding(.vertical, 4)
                 }.overlay { if trials.isEmpty { Text("No matching trials") } }
             } else if category == .branches {

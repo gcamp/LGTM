@@ -18,15 +18,16 @@ enum SidebarGhostDebug {
 
     /// The sidebar as the main window holds it, without the reviews, which take most of a step's time.
     private struct SidebarAlone: View {
-        @Bindable var hub: ReviewHub
+        let hub: ReviewHub
 
         var body: some View {
+            @Bindable var navigation = hub.navigation
             NavigationSplitView {
-                Sidebar(selection: $hub.selectedItems, window: MainWindowState()).navigationSplitViewColumnWidth(min: 240, ideal: 290, max: 400)
+                Sidebar(selection: $navigation.selectedItems, window: MainWindowState()).navigationSplitViewColumnWidth(min: 240, ideal: 290, max: 400)
             } detail: {
                 Color.clear
             }
-            .onChange(of: hub.targets) { hub.reviewsChanged() }
+            .onChange(of: hub.navigation.targets) { hub.reviewsChanged() }
         }
     }
 
@@ -51,7 +52,7 @@ enum SidebarGhostDebug {
         func run() async {
             for key in Self.settings { UserDefaults.standard.removeObject(forKey: key) }
             fill()
-            app.hub.selectedItems = []
+            app.hub.navigation.selectedItems = []
             let window = DebugSnapshot.window(
                 SidebarAlone(hub: app.hub).withStores(app), size: NSSize(width: 700, height: 920), type: DebugSnapshot.KeyWindow.self)
             defer { window.orderOut(nil) }
@@ -124,10 +125,10 @@ enum SidebarGhostDebug {
             case 6:
                 guard let pr = store.remotePRs.randomElement(using: &random) else { return }
                 log.append("select and merge \(pr.id)")
-                app.hub.selection = pr.target
+                app.hub.navigation.selection = pr.target
                 store.noteMerged(pr.id)
             case 7:
-                guard let pr = store.remotePRs.first(where: { $0.target == app.hub.selection }) else { return }
+                guard let pr = store.remotePRs.first(where: { $0.target == app.hub.navigation.selection }) else { return }
                 log.append("merge the selected \(pr.id)")
                 store.noteMerged(pr.id)
             case 8:
@@ -161,7 +162,7 @@ enum SidebarGhostDebug {
                 log.append("ungroup \(group)")
                 store.savedGroups.remove(at: group)
             default:
-                guard let target = app.hub.selection else { return }
+                guard let target = app.hub.navigation.selection else { return }
                 log.append("snooze the selected \(target.snoozeKey)")
                 store.snoozes[target.snoozeKey] = SnoozeRecord(wake: .until(.distantFuture), note: nil, at: .now)
             }
@@ -202,7 +203,7 @@ enum SidebarGhostDebug {
             }
             let shown = Set(coordinator.rows.compactMap(\.selection))
             let selected = Set(table.selectedRowIndexes.compactMap { coordinator.rows[$0].selection })
-            if selected != app.hub.selectedItems.intersection(shown) { problems.append("selected \(selected), not \(app.hub.selectedItems)") }
+            if selected != app.hub.navigation.selectedItems.intersection(shown) { problems.append("selected \(selected), not \(app.hub.navigation.selectedItems)") }
             if table.numberOfRows != coordinator.rows.count { problems.append("\(table.numberOfRows) rows, not \(coordinator.rows.count)") }
             return problems
         }

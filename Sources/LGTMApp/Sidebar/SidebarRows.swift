@@ -317,7 +317,7 @@ struct SuggestionRow: View {
 
     private func accept() {
         guard let id = projects.accept(suggestion, name: name) else { return }
-        hub.selectedProject = id
+        hub.navigation.selectedProject = id
     }
 }
 

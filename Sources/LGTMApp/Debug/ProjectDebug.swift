@@ -113,8 +113,8 @@ enum ProjectDebug {
             defaults.removeObject(forKey: tailsKey)
             if DebugEnvironment.hidesInbox { defaults.set(false, forKey: Preferences.showsInboxKey) }
             store.replyStore.start()
-            app.hub.selectedProject = projectId
-            if let search = DebugEnvironment.search { app.hub.sidebarQuery = search }
+            app.hub.navigation.selectedProject = projectId
+            if let search = DebugEnvironment.search { app.hub.navigation.sidebarQuery = search }
             let root = app.mainWindow(MainWindowState())
             let window = DebugSnapshot.window(root, size: NSSize(width: DebugEnvironment.width, height: DebugEnvironment.height))
             await app.hub.refresh()

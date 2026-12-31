@@ -165,17 +165,17 @@ struct MenuContentView: View {
     }
 
     private func openNotification(_ id: InboxItem.ID) {
-        hub.openInbox(id)
+        hub.navigation.openInbox(id)
         openMainWindow()
     }
 
     private func openReview(_ target: ReviewTarget) {
-        hub.selection = target
+        hub.navigation.selection = target
         openMainWindow()
     }
 
     private func openProject(_ id: ProjectID) {
-        hub.selectedProject = id
+        hub.navigation.selectedProject = id
         openMainWindow()
     }
 

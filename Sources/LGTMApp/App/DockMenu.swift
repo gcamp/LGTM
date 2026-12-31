@@ -13,7 +13,7 @@ enum DockMenu {
             for target in targets.prefix(limit) {
                 guard let item = store.sidebarItem(target) else { continue }
                 menu.addItem(ActionItem(title: shortened(item.title)) {
-                    hub.selection = target
+                    hub.navigation.selection = target
                     MainWindowOpener.open()
                 })
             }
@@ -24,7 +24,7 @@ enum DockMenu {
         let unread = store.unreadInbox
         if let first = unread.first {
             menu.addItem(ActionItem(title: unread.count == 1 ? "1 Unread Notification" : "\(unread.count) Unread Notifications") {
-                hub.openInbox(first.id)
+                hub.navigation.openInbox(first.id)
                 MainWindowOpener.open()
             })
         }

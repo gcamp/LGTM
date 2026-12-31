@@ -38,12 +38,12 @@ enum ThreadDebug {
             await model.load()
             guard let threadId = model.deliveryThreadId else {
                 print("\(target.storageKey): no thread")
-                app.hub.selection = target
+                app.hub.navigation.selection = target
                 try await DebugSnapshot.capture(window, name: "thread-\(index)")
                 continue
             }
             let start = Date.now
-            app.hub.selection = target
+            app.hub.navigation.selection = target
             try await DebugSnapshot.wait(seconds: 15) { page.threadId == threadId && page.phase != .checking }
             if page.phase == .signedOut {
                 try await DebugSnapshot.capture(window, name: "thread-signed-out")

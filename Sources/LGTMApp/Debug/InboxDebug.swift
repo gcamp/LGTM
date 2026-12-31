@@ -72,7 +72,7 @@ enum InboxDebug {
             print(
                 "\(store.inbox.count) in the inbox, \(store.inboxList.count) listed (the rest on their PR's row), " +
                 "\(store.unreadInbox.count) unread, \(store.remotePRs.count) PRs")
-            app.hub.selectedItems = []
+            app.hub.navigation.selectedItems = []
             if store.unreadInbox.count < 2 {
                 inbox.simulate(unread: Set(store.inbox.enumerated().filter { $0.offset % 3 == 0 }.map(\.element.id)), done: [])
             }
@@ -135,7 +135,7 @@ enum InboxDebug {
                 continue
             }
             let subject = InboxSubject(item)
-            app.hub.openInbox(item.id)
+            app.hub.navigation.openInbox(item.id)
             try await Task.sleep(for: .milliseconds(500))
             try await DebugSnapshot.wait(seconds: 30) {
                 subject == .summary || app.hub.inboxThreads.conversation(for: subject) != nil || app.hub.inboxThreads.error(for: subject) != nil
@@ -182,7 +182,7 @@ enum InboxDebug {
             return print("actions: no PR in the inbox")
         }
         let subject = InboxSubject(pr)
-        app.hub.openInbox(pr.id)
+        app.hub.navigation.openInbox(pr.id)
         var state = MainWindowState()
         var window = DebugSnapshot.window(app.mainWindow(state))
         try await Task.sleep(for: .milliseconds(500))
@@ -214,7 +214,7 @@ enum InboxDebug {
         try await DebugSnapshot.capture(window, name: "inbox-actions-composer", webView: state.page.webView)
         if let reviewable = await reviewablePR(inbox) {
             window.orderOut(nil)
-            app.hub.openInbox(reviewable.id)
+            app.hub.navigation.openInbox(reviewable.id)
             state = MainWindowState()
             window = DebugSnapshot.window(app.mainWindow(state))
             try await DebugSnapshot.wait(seconds: 30) { app.hub.inboxThreads.conversation(for: InboxSubject(reviewable)) != nil }
@@ -227,7 +227,7 @@ enum InboxDebug {
             return print("actions: no issue in the inbox")
         }
         window.orderOut(nil)
-        app.hub.openInbox(issue.id)
+        app.hub.navigation.openInbox(issue.id)
         state = MainWindowState()
         window = DebugSnapshot.window(app.mainWindow(state))
         try await Task.sleep(for: .milliseconds(500))
