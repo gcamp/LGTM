@@ -97,7 +97,7 @@ struct PhonePublishTests {
         store.localTrials = [trial]
         let projects = ProjectStore(store: store, db: db)
         return RemotePublisher(
-            store: store, projects: projects, hub: ReviewHub(store: store), quickActions: QuickActionRunner(projects: projects),
+            projects: projects, actions: .offline(ReviewHub(store: store), QuickActionRunner(projects: projects)),
             issues: IssueConversations(), cacheFile: cacheFile)
     }
 

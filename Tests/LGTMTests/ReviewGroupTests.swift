@@ -60,12 +60,12 @@ struct ReviewGroupTests {
 
     private func performer() -> AppActionPerformer {
         AppActionPerformer(
-            store: store, projects: projects, hub: hub, poller: PRPoller(store: store), inbox: InboxPoller(store: store),
-            quickActions: actions, issues: IssueConversations())
+            projects: projects, actions: .offline(hub, actions),
+            poller: PRPoller(store: store), inbox: InboxPoller(store: store), issues: IssueConversations())
     }
 
     private func index() -> RemoteIndex {
-        RemotePublisher(store: store, projects: projects, hub: hub, quickActions: actions, issues: IssueConversations())
+        RemotePublisher(projects: projects, actions: .offline(hub, actions), issues: IssueConversations())
             .index(documents: [:])
     }
 
@@ -313,10 +313,10 @@ struct ReviewGroupTests {
     @Test func aStackPublishesFromTheBottom() throws {
         try list(trials: [trial("top", base: "b-middle"), trial("alone", age: 1), trial("middle", base: "origin/b-base", age: 2), trial("base", age: 3)])
         let order = ["top", "alone", "middle", "base"].map(ReviewTarget.trial)
-        #expect(hub.basesFirst(order) == ["alone", "base", "middle", "top"].map(ReviewTarget.trial))
+        #expect(ReviewActions.offline(hub, actions).basesFirst(order) == ["alone", "base", "middle", "top"].map(ReviewTarget.trial))
         // Branches based on each other still all publish.
         store.localTrials = [trial("x", base: "b-y"), trial("y", base: "b-x")]
-        #expect(hub.basesFirst([.trial("x"), .trial("y")]).count == 2)
+        #expect(ReviewActions.offline(hub, actions).basesFirst([.trial("x"), .trial("y")]).count == 2)
     }
 
     @Test func aStackedTrialsUnpublishedBaseIsPushedOnce() async throws {

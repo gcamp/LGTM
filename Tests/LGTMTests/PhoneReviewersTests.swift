@@ -96,8 +96,8 @@ struct PhoneReviewersTests {
         let store = AppStore(db: db)
         let projects = ProjectStore(store: store, db: db)
         let performer = AppActionPerformer(
-            store: store, projects: projects, hub: ReviewHub(store: store), poller: PRPoller(store: store), inbox: InboxPoller(store: store),
-            quickActions: QuickActionRunner(projects: projects), issues: IssueConversations())
+            projects: projects, actions: .offline(ReviewHub(store: store), QuickActionRunner(projects: projects)),
+            poller: PRPoller(store: store), inbox: InboxPoller(store: store), issues: IssueConversations())
         let id = "phone-reviewers-\(UUID().uuidString)"
         func perform(_ change: ReviewerChange) async -> RemoteActionResult {
             await performer.perform(RemoteAction(review: id, target: .trial(id), headSha: nil, kind: .reviewer(change)))

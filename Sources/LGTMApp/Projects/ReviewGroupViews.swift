@@ -52,7 +52,7 @@ struct ShipProgressLabel: View {
 /// Opens Smart Publish on the group: what isn't out yet is published, then every PR links the others.
 struct SmartPublishGroupButton: View {
     @Environment(AppStore.self) private var store
-    @Environment(ReviewHub.self) private var hub
+    @Environment(ReviewActions.self) private var actions
     @Environment(\.openWindow) private var openWindow
     let group: ReviewGroup
     let progress: ShipProgress
@@ -62,7 +62,7 @@ struct SmartPublishGroupButton: View {
             openWindow(id: SmartActionWindow.id, value: SmartActionRequest(action: .smartPublish, group: group.id))
             NSApp.activate()
         }
-        .disabled(!progress.canPublish || !hub.publishing.isDisjoint(with: store.items(of: group).map(\.target)))
+        .disabled(!progress.canPublish || actions.isPublishing(anyOf: store.items(of: group).map(\.target)))
         .help(progress.publishTitle)
     }
 }

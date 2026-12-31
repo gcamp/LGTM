@@ -41,16 +41,15 @@ final class PhoneSync {
     static let actionMemory: TimeInterval = 45 * 86400
 
     init(
-        store: AppStore, projects: ProjectStore, hub: ReviewHub, poller: PRPoller, inbox: InboxPoller, quickActions: QuickActionRunner,
+        projects: ProjectStore, actions: ReviewActions, poller: PRPoller, inbox: InboxPoller,
         pairingStore: PhonePairingStore = .live, db: Database = .shared
     ) {
         self.pairingStore = pairingStore
         self.poller = poller
         let issues = IssueConversations()
-        publisher = RemotePublisher(store: store, projects: projects, hub: hub, quickActions: quickActions, issues: issues)
+        publisher = RemotePublisher(projects: projects, actions: actions, issues: issues)
         log = RemoteActionLog(db: db)
-        let performer = AppActionPerformer(
-            store: store, projects: projects, hub: hub, poller: poller, inbox: inbox, quickActions: quickActions, issues: issues)
+        let performer = AppActionPerformer(projects: projects, actions: actions, poller: poller, inbox: inbox, issues: issues)
         executor = RemoteActionExecutor(log: log, performer: performer)
     }
 

@@ -11,18 +11,17 @@ final class AppActionPerformer: RemoteActionPerforming {
     private let poller: PRPoller
     private let inbox: InboxPoller
     private let quickActions: QuickActionRunner
+    private let actions: ReviewActions
     private let issues: IssueConversations
 
-    init(
-        store: AppStore, projects: ProjectStore, hub: ReviewHub, poller: PRPoller, inbox: InboxPoller, quickActions: QuickActionRunner,
-        issues: IssueConversations
-    ) {
+    init(projects: ProjectStore, actions: ReviewActions, poller: PRPoller, inbox: InboxPoller, issues: IssueConversations) {
         self.projects = projects
-        self.store = store
-        self.hub = hub
+        self.actions = actions
+        store = actions.store
+        hub = actions.hub
+        quickActions = actions.quickActions
         self.poller = poller
         self.inbox = inbox
-        self.quickActions = quickActions
         self.issues = issues
     }
 
@@ -340,18 +339,11 @@ final class AppActionPerformer: RemoteActionPerforming {
     /// What the window's Publish button does: pushes a trial and opens its PR, or marks a draft ready.
     private func publish(_ target: ReviewTarget, asIs: Bool) async throws -> String {
         guard store.isPublishable(target) else { throw Stop.refused("It's no longer a trial or draft.") }
-        let model = hub.model(for: target)
-        guard !model.isPublishing, !hub.publishing.contains(target) else { throw Stop.refused("It's already publishing.") }
-        guard let (url, warning) = await model.publish(asIs: asIs), let context = model.context else {
-            if let failure = model.cleanupFailure {
-                model.cleanupFailure = nil
-                throw Stop.failed("Claude couldn't clean it up, so nothing was published: \(failure)")
-            }
-            throw Stop.failed(takeError(of: model) ?? "It wasn't published.")
+        guard !actions.isPublishing(anyOf: [target]) else { throw Stop.refused("It's already publishing.") }
+        switch await actions.publishAlone(target, asIs: asIs) {
+        case .published(let url, let warning): return warning ?? "Published \(url.absoluteString)."
+        case .failed(let message): throw Stop.failed(message)
         }
-        _ = hub.published(target, context: context, at: url)
-        await poller.refresh()
-        return warning ?? "Published \(url.absoluteString)."
     }
 
     // MARK: - Groups
@@ -387,11 +379,9 @@ final class AppActionPerformer: RemoteActionPerforming {
               Set(targets.filter(store.isPublishable)) == Set(request.publishing.map { Self.reviewTarget($0.target) }) else {
             throw Stop.refused("The group changed since you looked, so nothing was published.")
         }
-        guard hub.publishing.isDisjoint(with: targets), !targets.contains(where: { hub.loadedModel(for: $0)?.isPublishing == true })
-        else { throw Stop.refused("It's already publishing.") }
-        let problems = await quickActions.smartPublish(
-            targets, goal: group.name, instructions: request.instructions, asIs: request.asIs == true, hub: hub).problems
-        await poller.refresh()
+        guard !actions.isPublishing(anyOf: targets) else { throw Stop.refused("It's already publishing.") }
+        let problems = await actions.smartPublish(
+            targets, goal: group.name, instructions: request.instructions, asIs: request.asIs == true).problems
         if !problems.isEmpty { throw Stop.failed(problems.joined(separator: "\n")) }
         return request.publishing.isEmpty ? "Claude is linking the PRs." : "Published. Claude is linking the PRs."
     }

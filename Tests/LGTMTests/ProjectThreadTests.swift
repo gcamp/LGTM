@@ -55,7 +55,7 @@ struct ProjectThreadTests {
 
     private func phoneIndex() throws -> RemoteIndex {
         let index = RemotePublisher(
-            store: store, projects: projects, hub: ReviewHub(store: store), quickActions: actions, issues: IssueConversations()
+            projects: projects, actions: .offline(ReviewHub(store: store), actions), issues: IssueConversations()
         ).index(documents: [:])
         return try JSONDecoder().decode(RemoteIndex.self, from: JSONEncoder().encode(index))
     }
@@ -105,8 +105,8 @@ struct ProjectThreadTests {
     @Test func theMacRefusesAThreadItCannotStart() async throws {
         _ = try makeProject()
         let performer = AppActionPerformer(
-            store: store, projects: projects, hub: ReviewHub(store: store), poller: PRPoller(store: store),
-            inbox: InboxPoller(store: store), quickActions: actions, issues: IssueConversations())
+            projects: projects, actions: .offline(ReviewHub(store: store), actions), poller: PRPoller(store: store),
+            inbox: InboxPoller(store: store), issues: IssueConversations())
         func start(_ project: String, _ checkout: String, _ instructions: String) async throws -> RemoteActionResult {
             let kind = RemoteAction.Kind.startThread(.init(project: project, checkout: checkout, instructions: instructions))
             let action = RemoteAction(review: "", target: nil, headSha: nil, kind: kind)

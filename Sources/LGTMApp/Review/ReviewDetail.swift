@@ -8,7 +8,7 @@ struct ReviewDetail: View {
     @Environment(AppStore.self) private var store
     @Environment(QuickActionRunner.self) private var quickActions
     @Environment(ReviewHub.self) private var hub
-    @Environment(PRPoller.self) private var poller
+    @Environment(ReviewActions.self) private var actions
     @Environment(\.controlActiveState) private var controlActiveState
     @Environment(\.openURL) private var openURL
     @AppStorage(Preferences.hidesWhitespaceKey) private var hidesWhitespace = Preferences.defaultHidesWhitespace
@@ -328,8 +328,8 @@ struct ReviewDetail: View {
 
     /// Opens the published PR in place of the trial or draft, listed at once though search lags.
     private func publish() {
-        guard !hub.publishing.contains(model.target) else { return }
-        window.publish([model.target], hub: hub, poller: poller)
+        guard !actions.isPublishing(anyOf: [model.target]) else { return }
+        window.publish([model.target], with: actions)
     }
 
     private func discard(_ options: Publishing.DiscardOptions) {

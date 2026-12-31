@@ -8,6 +8,7 @@ struct LGTM: App {
     @State private var hub: ReviewHub
     @State private var projects: ProjectStore
     @State private var quickActions: QuickActionRunner
+    @State private var actions: ReviewActions
     @State private var dockPresence: DockPresence
     @State private var claudeHealth = ClaudeHealthMonitor()
     @State private var phoneSync: PhoneSync
@@ -39,10 +40,12 @@ struct LGTM: App {
         _projects = State(initialValue: projects)
         let quickActions = QuickActionRunner(projects: projects)
         hub.quickActions = quickActions
+        let actions = ReviewActions(hub: hub, quickActions: quickActions, refresh: poller.refresh)
+        _actions = State(initialValue: actions)
         storeChanges = StoreChangeObserver(
             reloads: [trialStore.scheduleReload, projects.scheduleReload, store.replyStore.scheduleReload, store.reloadSnoozes])
         _quickActions = State(initialValue: quickActions)
-        let phoneSync = PhoneSync(store: store, projects: projects, hub: hub, poller: poller, inbox: inbox, quickActions: quickActions)
+        let phoneSync = PhoneSync(projects: projects, actions: actions, poller: poller, inbox: inbox)
         _phoneSync = State(initialValue: phoneSync)
         _store = State(initialValue: store)
         _poller = State(initialValue: poller)
@@ -52,7 +55,8 @@ struct LGTM: App {
         isDebugRun = DebugEnvironment.command != nil
         if let command = DebugEnvironment.command {
             let app = DebugApp(
-                store: store, trialStore: trialStore, poller: poller, inbox: inbox, hub: hub, projects: projects, quickActions: quickActions)
+                store: store, trialStore: trialStore, poller: poller, inbox: inbox, hub: hub, projects: projects, quickActions: quickActions,
+                actions: actions)
             // Debug runs wait on replies the CLI writes, so they listen for its changes like the app does.
             storeChanges.start()
             DebugCommands.run(command, app: app)
@@ -139,11 +143,7 @@ struct LGTM: App {
         }
         store.replyStore.start()
         storeChanges.start()
-        publishRequests = PublishRequestRunner { request in
-            let outcome = await hub.publish(request)
-            Task { await poller.refresh() }
-            return outcome
-        }
+        publishRequests = PublishRequestRunner { request in await actions.publish(request) }
         publishRequests?.start()
         phoneSync.start()
     }
@@ -157,6 +157,7 @@ struct LGTM: App {
                 .environment(hub)
                 .environment(projects)
                 .environment(quickActions)
+                .environment(actions)
         } label: {
             MenuBarLabel(hub: hub).modifier(CapturesOpenWindow())
         }
@@ -170,6 +171,7 @@ struct LGTM: App {
                 .environment(hub)
                 .environment(projects)
                 .environment(quickActions)
+                .environment(actions)
                 .environment(claudeHealth)
                 .modifier(CapturesOpenWindow())
                 .onAppear { dockPresence.windowOpened(MainWindow.id) }
@@ -180,7 +182,8 @@ struct LGTM: App {
         .defaultLaunchBehavior(showsMenuBar || isDebugRun ? .suppressed : .presented)
         .restorationBehavior(.disabled)
         .onChange(of: showsInDockAlways) { _, always in dockPresence.showsAlways = always }
-        .commands { LGTMCommands(store: store, hub: hub, poller: poller, inbox: inbox, projects: projects, quickActions: quickActions) }
+        .commands { LGTMCommands(
+                store: store, hub: hub, poller: poller, inbox: inbox, projects: projects, quickActions: quickActions, actions: actions) }
 
         Window("History", id: HistoryWindow.id) {
             HistoryWindow()
@@ -223,9 +226,8 @@ struct LGTM: App {
             if let request {
                 SmartActionWindow(request: request)
                     .environment(store)
-                    .environment(hub)
-                    .environment(poller)
                     .environment(quickActions)
+                    .environment(actions)
                     .onAppear { dockPresence.windowOpened(request.id) }
                     .onDisappear { dockPresence.windowClosed(request.id) }
             }

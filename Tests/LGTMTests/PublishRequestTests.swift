@@ -87,8 +87,9 @@ struct PublishRequestTests {
         try TrialStore.save(trial)
         defer { try? TrialStore.delete(trial.id) }
         try ReviewDraft(overallComment: "Wait").save(for: .trial(trial.id))
-        let hub = ReviewHub(store: AppStore())
-        guard case .failed(let message) = await hub.publish(PublishRequest(id: UUID(), trial: trial.id, asIs: true)) else {
+        let store = AppStore()
+        let actions = ReviewActions.offline(ReviewHub(store: store), QuickActionRunner(projects: ProjectStore(store: store)))
+        guard case .failed(let message) = await actions.publish(PublishRequest(id: UUID(), trial: trial.id, asIs: true)) else {
             Issue.record("It published over an unsent comment")
             return
         }

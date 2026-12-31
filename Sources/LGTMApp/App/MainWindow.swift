@@ -196,8 +196,7 @@ struct MainWindow: View {
 
 /// What a publish left to say; one Claude couldn't clean up can go out as it is.
 private struct PublishNoticeAlert: ViewModifier {
-    @Environment(ReviewHub.self) private var hub
-    @Environment(PRPoller.self) private var poller
+    @Environment(ReviewActions.self) private var actions
     let window: MainWindowState
 
     func body(content: Content) -> some View {
@@ -205,8 +204,8 @@ private struct PublishNoticeAlert: ViewModifier {
             if notice.uncleaned.isEmpty {
                 Button("OK") {}
             } else {
-                Button("Try Again") { window.publish(notice.uncleaned, hub: hub, poller: poller) }
-                Button("Publish As Is") { window.publish(notice.uncleaned, asIs: true, hub: hub, poller: poller) }
+                Button("Try Again") { window.publish(notice.uncleaned, with: actions) }
+                Button("Publish As Is") { window.publish(notice.uncleaned, asIs: true, with: actions) }
                 Button("Cancel", role: .cancel) {}
             }
         } message: { notice in

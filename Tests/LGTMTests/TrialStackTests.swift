@@ -87,7 +87,7 @@ struct TrialStackTests {
         #expect(store.sidebar.items.map(\.target) == expected)
 
         let publisher = RemotePublisher(
-            store: store, projects: projects, hub: ReviewHub(store: store), quickActions: QuickActionRunner(projects: projects, db: try TestDatabase.make()),
+            projects: projects, actions: .offline(ReviewHub(store: store), QuickActionRunner(projects: projects, db: try TestDatabase.make())),
             issues: IssueConversations())
         let index = try JSONDecoder().decode(RemoteIndex.self, from: JSONEncoder().encode(publisher.index(documents: [:])))
         let phone = index.applying(SidebarFilter(), sort: sort).sections.flatMap(\.items)

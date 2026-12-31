@@ -38,9 +38,7 @@ extension AppStore {
 /// Publishes the items, then starts Claude to link the PRs' descriptions to each other.
 private struct SmartPublishForm: View {
     @Environment(AppStore.self) private var store
-    @Environment(ReviewHub.self) private var hub
-    @Environment(PRPoller.self) private var poller
-    @Environment(QuickActionRunner.self) private var quickActions
+    @Environment(ReviewActions.self) private var actions
     let request: SmartActionRequest
 
     var body: some View {
@@ -53,11 +51,9 @@ private struct SmartPublishForm: View {
             startTitle: published.count == targets.count ? "Link" : "Publish", runningTitle: "Publishing…",
             // Only a group takes PRs that are already published.
             canStart: targets.count > 1 && targets.allSatisfy { store.isPublishable($0) || (published.contains($0) && goal != nil) }
-                && hub.publishing.isDisjoint(with: targets)
+                && !actions.isPublishing(anyOf: targets)
         ) { instructions, asIs in
-            let result = await quickActions.smartPublish(targets, goal: goal, instructions: instructions, asIs: asIs, hub: hub)
-            Task { await poller.refresh() }
-            return result
+            await actions.smartPublish(targets, goal: goal, instructions: instructions, asIs: asIs)
         }
     }
 

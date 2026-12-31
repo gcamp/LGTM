@@ -29,9 +29,9 @@ struct ProjectTests {
         let hub = ReviewHub(store: store)
         let actions = QuickActionRunner(projects: projects)
         let issues = IssueConversations()
-        let publisher = RemotePublisher(store: store, projects: projects, hub: hub, quickActions: actions, issues: issues)
-        let performer = AppActionPerformer(store: store, projects: projects, hub: hub, poller: PRPoller(store: store),
-                                           inbox: InboxPoller(store: store), quickActions: actions, issues: issues)
+        let publisher = RemotePublisher(projects: projects, actions: .offline(hub, actions), issues: issues)
+        let performer = AppActionPerformer(projects: projects, actions: .offline(hub, actions), poller: PRPoller(store: store),
+                                           inbox: InboxPoller(store: store), issues: issues)
         store.localTrials = [trial("a", session: "s"), trial("b", session: "s")]
         let index = publisher.index(documents: [:])
         let suggestion = try #require(index.suggestions?.first)

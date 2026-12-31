@@ -12,6 +12,7 @@ struct DebugApp {
     let hub: ReviewHub
     let projects: ProjectStore
     let quickActions: QuickActionRunner
+    let actions: ReviewActions
 
     /// The main window's content with every store in its environment.
     func mainWindow(_ state: MainWindowState) -> some View {
@@ -57,7 +58,7 @@ struct DebugApp {
 extension View {
     func withStores(_ app: DebugApp) -> some View {
         environment(app.store).environment(app.poller).environment(app.inbox).environment(app.hub).environment(app.projects)
-            .environment(app.quickActions)
+            .environment(app.quickActions).environment(app.actions)
     }
 }
 

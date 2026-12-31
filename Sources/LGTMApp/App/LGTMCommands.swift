@@ -12,6 +12,7 @@ struct LGTMCommands: Commands {
     let inbox: InboxPoller
     let projects: ProjectStore
     let quickActions: QuickActionRunner
+    let actions: ReviewActions
     @FocusedValue(\.mainWindow) private var focusedWindow
     @AppStorage(SidebarFilter.storageKey) private var filter = SidebarFilter()
     @AppStorage(Preferences.hidesWhitespaceKey) private var hidesWhitespace = Preferences.defaultHidesWhitespace
@@ -163,9 +164,9 @@ struct LGTMCommands: Commands {
         }
         .keyboardShortcut("a", modifiers: [.command, .shift])
         .disabled(!hasContext || !canApprove)
-        let batch = window?.isPresenting == false && store.mergePrompt == nil ? hub.publishableSelection : []
+        let batch = window?.isPresenting == false && store.mergePrompt == nil ? actions.publishableSelection : []
         Button(batch.isEmpty ? "Publish" : "Publish \(batch.count) Items") {
-            if batch.isEmpty { window?.publishRequested = true } else { window?.publish(batch, hub: hub, poller: poller) }
+            if batch.isEmpty { window?.publishRequested = true } else { window?.publish(batch, with: actions) }
         }
         .keyboardShortcut("p", modifiers: [.command, .shift])
         .disabled(batch.isEmpty && (!hasContext || model?.canPublish != true || model?.isBusy == true || !ownsReview))

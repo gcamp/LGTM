@@ -38,20 +38,14 @@ final class PublishRequestRunner {
     }
 }
 
-extension ReviewHub {
+extension ReviewActions {
     /// What the Publish button does, except that it won't drop review comments the user hasn't sent.
     func publish(_ request: PublishRequest) async -> PublishRequest.Outcome {
-        let target = ReviewTarget.trial(request.trial)
         guard TrialStore.record(request.trial) != nil else { return .failed(TrialError.notFound(request.trial).description) }
-        guard !publishing.contains(target), !model(for: target).isPublishing else { return .failed("It's already publishing in LGTM.") }
-        let draft = ReviewDraft.load(for: target)
+        let draft = ReviewDraft.load(for: .trial(request.trial))
         guard draft.pendingCount == 0, !draft.hasPendingOverall else {
             return .failed("The user has review comments on it they haven't sent, which publishing would discard. Ask them first.")
         }
-        let outcome = await publish([target], asIs: request.asIs)
-        let problems = outcome.problems.joined(separator: "\n\n")
-        if let pr = outcome.published.first { return .published(url: pr.url, warning: problems.isEmpty ? nil : problems) }
-        guard outcome.uncleaned.isEmpty else { return .failed("Claude couldn't clean it up, so nothing was published. \(problems)") }
-        return .failed(problems.isEmpty ? "LGTM didn't get a PR back. Check GitHub before trying again." : problems)
+        return await publishAlone(.trial(request.trial), asIs: request.asIs)
     }
 }

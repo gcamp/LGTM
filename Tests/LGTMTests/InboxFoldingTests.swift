@@ -140,8 +140,8 @@ struct InboxFoldingTests {
         let store = AppStore(db: db)
         let projects = ProjectStore(store: store, db: db)
         let hub = ReviewHub(store: store)
-        let publisher = RemotePublisher(store: store, projects: projects, hub: hub,
-                                        quickActions: QuickActionRunner(projects: projects), issues: IssueConversations())
+        let publisher = RemotePublisher(projects: projects, actions: .offline(hub, QuickActionRunner(projects: projects)),
+                                        issues: IssueConversations())
         let archived = pr(.awaitingReview, number: 1)
         store.remotePRs = [archived, pr(.ciFailing, number: 2)]
         store.projects = [
@@ -167,8 +167,8 @@ struct InboxFoldingTests {
         let db = try TestDatabase.make()
         let store = AppStore(db: db)
         let projects = ProjectStore(store: store, db: db)
-        let publisher = RemotePublisher(store: store, projects: projects, hub: ReviewHub(store: store),
-                                        quickActions: QuickActionRunner(projects: projects), issues: IssueConversations())
+        let publisher = RemotePublisher(projects: projects, actions: .offline(ReviewHub(store: store), QuickActionRunner(projects: projects)),
+                                        issues: IssueConversations())
         // The least urgent are the newest, so the sidebar's own order would put them first.
         let now = Date.now
         store.localTrials = [trial("critical", .critical, at: now - 900), trial("high", .high, at: now - 800),

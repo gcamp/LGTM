@@ -8,7 +8,7 @@ struct Sidebar: View {
     @Environment(ReviewHub.self) private var hub
     @Environment(InboxPoller.self) private var inbox
     @Environment(QuickActionRunner.self) private var quickActions
-    @Environment(PRPoller.self) private var poller
+    @Environment(ReviewActions.self) private var actions
     @Environment(\.openWindow) private var openWindow
     @Binding var selection: Set<SidebarSelection>
     let window: MainWindowState
@@ -215,12 +215,12 @@ struct Sidebar: View {
         }
         if !reviews.isEmpty, reviews.count == items.count, reviews.allSatisfy(store.isPublishable) {
             Button(reviews.count == 1 ? "Publish" : "Publish \(reviews.count) Items", systemImage: "checkmark.seal") {
-                window.publish(reviews, hub: hub, poller: poller)
+                window.publish(reviews, with: actions)
             }
-            .disabled(!hub.publishing.isDisjoint(with: reviews))
+            .disabled(actions.isPublishing(anyOf: reviews))
             if reviews.count > 1 {
                 Button("Smart Publish…", systemImage: QuickAction.smartPublish.symbol) { openSmartAction(.smartPublish, on: reviews) }
-                    .disabled(!hub.publishing.isDisjoint(with: reviews))
+                    .disabled(actions.isPublishing(anyOf: reviews))
             }
             Divider()
         }

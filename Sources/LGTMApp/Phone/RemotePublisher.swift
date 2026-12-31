@@ -10,6 +10,7 @@ final class RemotePublisher {
     private let store: AppStore
     private let hub: ReviewHub
     private let quickActions: QuickActionRunner
+    private let actions: ReviewActions
     private let issues: IssueConversations
     /// The hash of each document on the relay, by id; nil until read back from the relay after launch or pairing.
     private var uploaded: [String: String]?
@@ -61,14 +62,12 @@ final class RemotePublisher {
         var stack: StackDocument?
     }
 
-    init(
-        store: AppStore, projects: ProjectStore, hub: ReviewHub, quickActions: QuickActionRunner, issues: IssueConversations,
-        cacheFile: String = LaunchCache.published
-    ) {
+    init(projects: ProjectStore, actions: ReviewActions, issues: IssueConversations, cacheFile: String = LaunchCache.published) {
         self.projects = projects
-        self.store = store
-        self.hub = hub
-        self.quickActions = quickActions
+        self.actions = actions
+        store = actions.store
+        hub = actions.hub
+        quickActions = actions.quickActions
         self.issues = issues
         self.cacheFile = cacheFile
     }
@@ -554,8 +553,7 @@ final class RemotePublisher {
             ?? reviewAbilities(of: hub.model(for: target))
         can.handled = store.handleablePR(target)?.handled
         can.myTurn = store.markablePR(target)?.myTurn
-        can.publish = store.isPublishable(target) && !hub.publishing.contains(target)
-            && hub.loadedModel(for: target)?.isPublishing != true
+        can.publish = store.isPublishable(target) && !actions.isPublishing(anyOf: [target])
         if let subject = store.quickActionSubject(for: target), !quickActions.isBusy(target) {
             let inProject = store.project(for: target) != nil
             can.quickActions = Self.phoneQuickActions.filter { $0.isAvailable(for: subject, inProject: inProject) }

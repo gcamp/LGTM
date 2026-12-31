@@ -48,8 +48,6 @@ final class ReviewHub {
     /// `reviewedHead` of listed GitHub PRs whose model hasn't loaded, read from `pull_requests`.
     private(set) var draftReviewedHeads: [ReviewTarget: String] = [:]
     private(set) var inboxOpening: InboxOpening?
-    /// Reviews a batch publish has queued or is publishing, so a second request can't publish them twice.
-    private(set) var publishing: Set<ReviewTarget> = []
     /// The main window's "Mark all as done?" dialog, asked from the sidebar or the Inbox menu.
     var confirmingAllInboxDone = false
     /// What the sidebar's search field holds; this launch only.
@@ -463,113 +461,6 @@ final class ReviewHub {
         }
         models[target] = nil
         tips[target] = nil
-    }
-
-    /// Lists the PR a trial or draft became in its place, though search lags; nil when it can't be built.
-    func published(_ target: ReviewTarget, context: ReviewContext, at url: URL) -> RemotePR? {
-        finished(target)
-        let listed = PullRequestRef.parse(url.absoluteString).flatMap { store.listedPR(.pullRequest($0)) }
-        guard let pr = RemotePR.published(at: url, context: context, listed: listed) else { return nil }
-        store.notePublished(pr)
-        Task { await refetchAfterPublish(pr.target) }
-        return pr
-    }
-
-    /// Several selected reviews, in sidebar order, when every selected row is a trial or draft not already publishing.
-    var publishableSelection: [ReviewTarget] {
-        let targets = selectedItems.compactMap(\.reviewTarget)
-        guard targets.count > 1, targets.count == selectedItems.count, targets.allSatisfy(store.isPublishable),
-              publishing.isDisjoint(with: targets)
-        else { return [] }
-        return inSidebarOrder(targets)
-    }
-
-    /// What a batch publish opened, and why any item failed or only partly worked.
-    struct PublishOutcome {
-        var published: [RemotePR] = []
-        var problems: [String] = []
-        /// What stayed unpublished because Claude couldn't clean it up, and can go out as it is.
-        var uncleaned: [ReviewTarget] = []
-    }
-
-    /// Publishes each in sidebar order, after the trial it is stacked on. Claude first cleans up what they all say, unless
-    /// `asIs`; if it can't for one, none goes out. A review published alone keeps the selection as its PR.
-    func publish(_ targets: [ReviewTarget], asIs: Bool = false) async -> PublishOutcome {
-        let targets = basesFirst(inSidebarOrder(targets.filter { !publishing.contains($0) }))
-        publishing.formUnion(targets)
-        defer { publishing.subtract(targets) }
-        var outcome = PublishOutcome()
-        if !asIs {
-            let failures = await cleanUp(targets)
-            guard failures.isEmpty else {
-                outcome.problems = failures
-                outcome.uncleaned = targets
-                return outcome
-            }
-        }
-        for target in targets {
-            let model = model(for: target)
-            let isShownAlone = targets.count == 1 && selection == target
-            guard let (url, warning) = await model.publish(asIs: asIs), let context = model.context else {
-                if let failure = model.cleanupFailure {
-                    outcome.uncleaned.append(target)
-                    outcome.problems.append(problem(target, failure))
-                } else {
-                    outcome.problems.append(problem(target, model.errorMessage ?? "not published"))
-                }
-                model.cleanupFailure = nil
-                model.errorMessage = nil
-                continue
-            }
-            if let pr = published(target, context: context, at: url) {
-                outcome.published.append(pr)
-                if isShownAlone { selection = pr.target }
-            }
-            if let warning { outcome.problems.append(targets.count == 1 ? warning : problem(target, title: context.title, warning)) }
-        }
-        return outcome
-    }
-
-    private func problem(_ target: ReviewTarget, title: String? = nil, _ message: String) -> String {
-        "\(title ?? store.sidebarItem(target)?.title ?? target.storageKey): \(message)"
-    }
-
-    /// A few at a time, each its own `claude`. Returns why any failed, and then keeps no cleanup.
-    private func cleanUp(_ targets: [ReviewTarget]) async -> [String] {
-        let names = await NamedBranch.load()
-        let models = targets.map(model(for:))
-        await withTaskGroup(of: Void.self) { group in
-            for (index, model) in models.enumerated() {
-                if index >= Self.cleanupsAtOnce { await group.next() }
-                group.addTask { _ = await model.cleanUp(names: names) }
-            }
-        }
-        var failures: [String] = []
-        for model in models {
-            if let failure = model.cleanupFailure { failures.append(problem(model.target, failure)) }
-            model.cleanupFailure = nil
-        }
-        if !failures.isEmpty { models.forEach { $0.dropCleanup() } }
-        return failures
-    }
-
-    private static let cleanupsAtOnce = 4
-
-    /// GitHub refuses a PR whose base branch isn't pushed yet, so a stack goes out from the bottom.
-    func basesFirst(_ targets: [ReviewTarget]) -> [ReviewTarget] {
-        var remaining = targets
-        var result: [ReviewTarget] = []
-        while !remaining.isEmpty {
-            let next = remaining.firstIndex { target in !remaining.contains { isStacked(target, on: $0) } } ?? 0
-            result.append(remaining.remove(at: next))
-        }
-        return result
-    }
-
-    private func isStacked(_ target: ReviewTarget, on base: ReviewTarget) -> Bool {
-        guard target != base, case .trial(let id) = target, case .trial(let baseId) = base,
-              let trial = store.trial(id), let below = store.trial(baseId) else { return false }
-        return trial.repoPath == below.repoPath && Publishing.baseBranch(trial.baseRef) == below.branch
     }
 
     func inSidebarOrder(_ targets: [ReviewTarget]) -> [ReviewTarget] {

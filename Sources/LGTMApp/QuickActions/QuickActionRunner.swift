@@ -230,34 +230,13 @@ final class QuickActionRunner {
         return run
     }
 
-    /// Publishes the trials and drafts among `targets`, then starts a session that links every target's PR to the others.
-    /// `asIs` skips Claude's cleanup of what they say, which publishes nothing when it fails. `goal` is their group's name.
-    func smartPublish(
-        _ targets: [ReviewTarget], goal: String? = nil, instructions: String, asIs: Bool = false, hub: ReviewHub
-    ) async -> SmartActionResult {
-        let unpublished = targets.filter(hub.store.isPublishable)
-        let open = targets.filter { !unpublished.contains($0) }.compactMap(hub.store.listedPR)
-        let outcome = await hub.publish(unpublished, asIs: asIs)
-        guard outcome.uncleaned.isEmpty else {
-            let lead = outcome.published.isEmpty ? "Claude couldn't clean this up, so nothing was published." : "Claude couldn't clean up everything."
-            return SmartActionResult(problems: [lead] + outcome.problems, canRunAsIs: true)
-        }
-        let prs = outcome.published + open
-        var problems = outcome.problems
-        guard prs.count > 1 else {
-            problems.append("Claude didn't start: fewer than two PRs are published, so there is nothing to link.")
-            return SmartActionResult(problems: problems)
-        }
-        do {
-            // Claude edits the PRs through `gh` and leaves the checkout alone, so any repo's clone does.
-            let clone = try await Self.clone(ofAny: prs)
-            let owner = prs.first { activeRun(for: $0.target) == nil } ?? prs[0]
-            let prompt = SmartPublishPrompt(pullRequests: prs, goal: goal).text(instructions: instructions)
-            try await start(.smartPublish, prompt: prompt, on: prs, owner: owner, goal: goal, clone: clone)
-        } catch {
-            problems.append("Claude didn't start: \(error.userMessage)")
-        }
-        return SmartActionResult(problems: problems)
+    /// Starts one session that links every PR's description to the others. `goal` is their group's name.
+    func link(_ prs: [RemotePR], goal: String?, instructions: String) async throws {
+        // Claude edits the PRs through `gh` and leaves the checkout alone, so any repo's clone does.
+        let clone = try await Self.clone(ofAny: prs)
+        let owner = prs.first { activeRun(for: $0.target) == nil } ?? prs[0]
+        let prompt = SmartPublishPrompt(pullRequests: prs, goal: goal).text(instructions: instructions)
+        try await start(.smartPublish, prompt: prompt, on: prs, owner: owner, goal: goal, clone: clone)
     }
 
     /// The PRs among `targets` that can go out now: approved, checks passed, no conflicts, and no run on them already.

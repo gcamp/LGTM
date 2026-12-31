@@ -8,7 +8,7 @@ struct PublishNotice {
     /// What can still go out without Claude's cleanup.
     var uncleaned: [ReviewTarget] = []
 
-    init?(_ outcome: ReviewHub.PublishOutcome) {
+    init?(_ outcome: ReviewActions.PublishOutcome) {
         guard !outcome.problems.isEmpty else { return nil }
         let stopped = outcome.published.isEmpty
         title = stopped ? (outcome.uncleaned.isEmpty ? "Not Published" : "Claude Couldn't Clean It Up") : "Published"
@@ -61,11 +61,9 @@ final class MainWindowState {
     }
 
     /// Publishes the reviews one after another; what failed or only partly worked shows once all are done.
-    func publish(_ targets: [ReviewTarget], asIs: Bool = false, hub: ReviewHub, poller: PRPoller) {
+    func publish(_ targets: [ReviewTarget], asIs: Bool = false, with actions: ReviewActions) {
         Task {
-            let outcome = await hub.publish(targets, asIs: asIs)
-            if let notice = PublishNotice(outcome) { publishNotice = notice }
-            await poller.refresh()
+            if let notice = PublishNotice(await actions.publish(targets, asIs: asIs)) { publishNotice = notice }
         }
     }
 
