@@ -200,9 +200,9 @@ struct PhoneIndexTests {
     }
 
     @Test func countsRowsAndUnreadThreads() {
-        #expect(Self.index.count(matching: [.unread]) == 3)
-        #expect(Self.index.count(matching: [.snoozed]) == 1)
-        #expect(Self.index.count(matching: SidebarStatus.needsMe) == 2)
+        #expect(Self.index.counts[.unread] == 3)
+        #expect(Self.index.counts.byStatus[.snoozed] == 1)
+        #expect(Self.index.counts[.needsMe] == 2 && Self.index.counts[.all] == nil)
     }
 
     @Test func inboxPinsActiveThreadsAndSearchIncludesReadOnes() throws {
@@ -216,7 +216,7 @@ struct PhoneIndexTests {
         #expect(rows.read.map(\.id) == ["read"])
         #expect(copy.inboxRows(searching: true).shown == index.inbox)
         let hidden = copy.scoped(search: SidebarSearch(""), showsArchived: false, showsInbox: false, sort: .newest)
-        #expect(hidden.inbox.isEmpty && hidden.count(matching: [.unread]) == 1)
+        #expect(hidden.inbox.isEmpty && hidden.counts[.unread] == 1)
     }
 
     @Test func filterIndicatorShowsOnlyCustomChoices() {

@@ -77,13 +77,14 @@ public struct RemoteIndex: Codable, Hashable, Sendable {
         public var checkouts: [Checkout]?
         public var id: String { projectID.map { "project:" + $0 } ?? title }
 
-        private var priorityRank: Int { items.compactMap { $0.priority?.rank }.min() ?? Int.max }
-
+        /// Loose reviews come after every project.
         fileprivate func precedes(_ other: Section, by sort: SidebarSort) -> Bool {
-            guard let lastActivity else { return false }
-            guard let otherActivity = other.lastActivity else { return true }
-            if sort == .priority, priorityRank != other.priorityRank { return priorityRank < other.priorityRank }
-            return (lastActivity, title) > (otherActivity, other.title)
+            guard let place else { return false }
+            return other.place.map { sort.puts(place, before: $0) } ?? true
+        }
+
+        private var place: ListPlace? {
+            lastActivity.map { ListPlace(priorities: items.lazy.map(\.priority), date: $0, name: title) }
         }
 
         public init(title: String, items: [Item], lastActivity: Date? = nil) {
@@ -92,14 +93,7 @@ public struct RemoteIndex: Codable, Hashable, Sendable {
             self.items = items
         }
 
-        public struct Rows {
-            public var visible: [Item] = []
-            public var waiting: [Item] = []
-            public var snoozed: [Item] = []
-            /// The rows that show first: the visible ones, and those waiting whose group has one, since it ships as one.
-            public var top: [Item] = []
-        }
-
+        public typealias Rows = ReviewFold<Item>
         public typealias ListRow = ReviewListRow<Item>
 
         /// The same three lists with each group's reviews under it.
@@ -113,32 +107,13 @@ public struct RemoteIndex: Codable, Hashable, Sendable {
             groups?.first { $0.group.members.contains(item.key) }
         }
 
-        /// A status filter reveals waiting matches, but only choosing Snoozed reveals snoozes.
-        /// Keep the groups independent so expanding waiting reviews never uncovers snoozes.
+        /// Snoozes fold apart from the waiting ones, unlike on the Mac, so expanding those never uncovers a snooze.
         public func rows(for filter: SidebarFilter) -> Rows {
-            var rows = Rows()
-            for item in items {
-                if !filter.statuses.contains(.snoozed) && (item.isSnoozed || item.statusNames.contains(SidebarStatus.snoozed.rawValue)) {
-                    rows.snoozed.append(item)
-                } else if !filter.revealsWaiting && item.isWaiting {
-                    rows.waiting.append(item)
-                } else {
-                    rows.visible.append(item)
-                }
+            ReviewFold(items, groups: (groups ?? []).map(\.group), filter: filter, keepsSnoozesApart: true) { item in
+                ListedReview(
+                    key: item.key, isWaiting: item.isWaiting, isSnoozed: item.isSnoozed || item.statuses.contains(.snoozed),
+                    isSnoozedOnGroup: item.isSnoozedOnGroup == true)
             }
-            let groups = (groups ?? []).map(\.group)
-            let snoozedOnGroup = rows.snoozed.filter { $0.isSnoozedOnGroup == true }.map(\.key)
-            let companions = ReviewGroup.companions(
-                of: rows.visible.map(\.key), among: rows.waiting.map(\.key) + snoozedOnGroup, groups: groups)
-            rows.waiting.removeAll { companions.contains($0.key) }
-            // With the whole group waiting, they wait beside it.
-            let waiting = Set(rows.waiting.map(\.key))
-                .union(ReviewGroup.companions(of: rows.waiting.map(\.key), among: snoozedOnGroup, groups: groups))
-            rows.waiting = items.filter { waiting.contains($0.key) && !companions.contains($0.key) }
-            rows.snoozed.removeAll { companions.contains($0.key) || waiting.contains($0.key) }
-            let folded = Set((rows.waiting + rows.snoozed).map(\.key))
-            rows.top = items.filter { !folded.contains($0.key) }
-            return rows
         }
     }
 
@@ -486,33 +461,23 @@ public struct RemoteIndex: Codable, Hashable, Sendable {
         guard search.isActive else { return result }
         result.suggestions = nil
         result.sections = result.sections.compactMap { section in
-            if section.lastActivity != nil && search.matches([section.title]) { return section }
+            guard let found = search.rows(
+                section.items, project: section.lastActivity == nil ? nil : section.title, groups: (section.groups ?? []).map(\.group),
+                key: \.key, fields: { $0.searchFields ?? [$0.title, $0.subtitle] })
+            else { return nil }
             var section = section
-            // A group whose name matches shows all its reviews.
-            let named = Set((section.groups ?? []).filter { search.matches([$0.group.name]) }.flatMap(\.group.members))
-            section.items.removeAll { !named.contains($0.key) && !search.matches($0.searchFields ?? [$0.title, $0.subtitle]) }
-            return section.items.isEmpty ? nil : section
+            section.items = found
+            return section
         }
         result.inbox.removeAll { !search.matches($0.searchFields ?? [$0.title, $0.subtitle]) }
         return result
     }
 
-    public struct InboxRows {
-        public var shown: [InboxEntry] = []
-        public var read: [InboxEntry] = []
-    }
+    public typealias InboxRows = InboxThreadRows<InboxEntry>
 
+    /// A search lists every match.
     public func inboxRows(searching: Bool) -> InboxRows {
-        if searching { return InboxRows(shown: inbox) }
-        var rows = InboxRows()
-        var active: [InboxEntry] = []
-        for thread in inbox {
-            if thread.claudeActive == true { active.append(thread) }
-            else if thread.isUnread { rows.shown.append(thread) }
-            else { rows.read.append(thread) }
-        }
-        rows.shown = active + rows.shown
-        return rows
+        InboxRows(inbox, isActive: { !searching && $0.claudeActive == true }, isUnread: { searching || $0.isUnread })
     }
 
     public func filtered(by filter: SidebarFilter, sort: SidebarSort = .newest) -> RemoteIndex {
@@ -526,29 +491,23 @@ public struct RemoteIndex: Codable, Hashable, Sendable {
         var index = self
         index.sections = sections.compactMap { section in
             var section = section
-            if filter.isActive {
-                section.items = section.items.filter { $0.notified || filter.matches($0.statuses, priority: $0.priority) }
-                if section.items.isEmpty && !(filter.showsDoneProjects && section.isDone == true) { return nil }
-            }
+            section.items = section.items.filter { filter.keeps($0.statuses, priority: $0.priority, isNotified: $0.notified) }
+            guard filter.keepsSection(isEmpty: section.items.isEmpty, isDone: section.isDone == true) else { return nil }
             if sort == .priority {
-                let urgentFirst = section.items.sorted {
-                    let (left, right) = ($0.priority?.rank ?? Int.max, $1.priority?.rank ?? Int.max)
-                    return left != right ? left < right : $0.updatedAt > $1.updatedAt
-                }
-                section.items = StackSlot.keepingTogether(urgentFirst) { item in
-                    item.stackKey.map { ($0, item.stack?.position ?? 0) }
-                }
+                section.items = sort.arrange(
+                    section.items, place: { ListPlace(priorities: [$0.priority], date: $0.updatedAt) },
+                    stack: { item in item.stackKey.map { ($0, item.stack?.position ?? 0) } })
             }
             return section
         }
-        if filter.statuses.contains(.unread) { index.inbox = inbox.filter(\.isUnread) }
+        index.inbox = inbox.filter { filter.keepsThread(isUnread: $0.isUnread) }
         return index
     }
 
-    /// How many rows `statuses` keeps, counting the unread inbox threads under Unread as the Mac's filter bar does.
-    public func count(matching statuses: Set<SidebarStatus>) -> Int {
-        let rows = sections.lazy.flatMap(\.items).count { !$0.statuses.isDisjoint(with: statuses) }
-        return rows + (statuses.contains(.unread) ? inbox.count(where: \.isUnread) : 0)
+    public var counts: SidebarStatusCounts {
+        let items = sections.flatMap(\.items)
+        return SidebarStatusCounts(
+            items.map(\.statuses), priorities: items.compactMap(\.priority), unreadInbox: inbox.count(where: \.isUnread))
     }
 }
 

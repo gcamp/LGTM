@@ -123,9 +123,14 @@ struct ReviewStacks: Hashable, Sendable {
     /// The same for every review of a stack, including those that branch off it.
     func key(of item: ProjectItem) -> String? { keys[item.target] ?? Self.gitHubKey(item) }
 
+    /// Its stack and where it sits in it; nil in none.
+    func place(of item: ProjectItem) -> (stack: String, position: Int)? {
+        key(of: item).map { ($0, slot(of: item)?.position ?? 0) }
+    }
+
     /// Moves each stack's reviews to where its first one sits, top first.
     func keepingTogether(_ items: [ProjectItem]) -> [ProjectItem] {
-        StackSlot.keepingTogether(items) { item in key(of: item).map { ($0, slot(of: item)?.position ?? 0) } }
+        StackSlot.keepingTogether(items, place: place(of:))
     }
 }
 

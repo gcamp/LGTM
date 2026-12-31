@@ -50,7 +50,7 @@ struct IndexView: View {
                 }
             }
             .safeAreaBar(edge: .bottom) {
-                if let scope { ListFilterBar(filter: $filter, sort: $sort, index: scope) }
+                if let scope { ListFilterBar(filter: $filter, sort: $sort, counts: scope.counts) }
             }
             .searchable(text: $query, prompt: "Search reviews and inbox")
             .onChange(of: model.index?.generatedAt, initial: true) { migrateProjectKeys() }
@@ -60,8 +60,7 @@ struct IndexView: View {
             .toolbarTitleDisplayMode(.inlineLarge)
             .navigationSubtitle(model.index.map(syncStatus) ?? Text(""))
             .navigationDestination(for: String.self) { key in
-                let order = (inbox?.shown ?? []) + (showsRead ? inbox?.read ?? [] : [])
-                ReviewScreen(key: key, model: model, inboxOrder: order.map(\.id))
+                ReviewScreen(key: key, model: model, inboxOrder: inbox?.order(showsRead: showsRead) ?? [])
             }
             .toolbar {
                 ToolbarItem(placement: .primaryAction) {

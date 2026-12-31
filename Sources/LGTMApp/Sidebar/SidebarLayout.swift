@@ -68,7 +68,7 @@ struct SidebarLayout: Equatable {
         let needsUser = needsUser.union(notified)
         for group in shown.groups {
             let tail = SidebarTail(
-                group.items, statuses: statuses, needsUser: needsUser, filtering: filter.revealsWaiting,
+                group.items, statuses: statuses, needsUser: needsUser, filter: filter,
                 reviewGroups: group.reviewGroups, snoozedOnGroup: snoozedOnGroup)
             groups.append(Section(
                 id: group.id, group: group, tail: tail,
@@ -77,7 +77,7 @@ struct SidebarLayout: Equatable {
         }
         if !shown.loose.isEmpty {
             let tail = SidebarTail(
-                shown.loose, statuses: statuses, needsUser: needsUser, filtering: filter.revealsWaiting,
+                shown.loose, statuses: statuses, needsUser: needsUser, filter: filter,
                 reviewGroups: shown.looseReviewGroups, snoozedOnGroup: snoozedOnGroup)
             loose = Section(
                 id: Self.looseKey, tail: tail, isCollapsed: collapsedSections.contains(.prs),

@@ -40,8 +40,7 @@ extension SidebarStatus {
 extension SidebarFilter {
     /// The inbox threads it leaves: only Unread narrows the inbox, to unread threads and the `selected` ones.
     func inbox(_ items: [InboxItem], selected: Set<InboxItem.ID>) -> [InboxItem] {
-        guard statuses.contains(.unread) else { return items }
-        return items.filter { $0.unread || selected.contains($0.id) }
+        items.filter { keepsThread(isUnread: $0.unread || selected.contains($0.id)) }
     }
 
     /// The selected rows it shows on their own merits rather than for being selected.
@@ -72,7 +71,9 @@ extension SidebarFilter {
         result.loose = sidebar.loose.filter { isVisible($0, statuses: statuses, selection: selection, notified: notified) }
         for var group in sidebar.groups {
             group.items = group.items.filter { isVisible($0, statuses: statuses, selection: selection, notified: notified) }
-            if !group.items.isEmpty || selection.contains(.project(group.id)) || (showsDoneProjects && group.isDone) { result.groups.append(group) }
+            if selection.contains(.project(group.id)) || keepsSection(isEmpty: group.items.isEmpty, isDone: group.isDone) {
+                result.groups.append(group)
+            }
         }
         return result
     }
@@ -81,25 +82,8 @@ extension SidebarFilter {
         _ item: ProjectItem, statuses: [ReviewTarget: Set<SidebarStatus>], selection: Set<SidebarSelection>,
         notified: Set<ReviewTarget>
     ) -> Bool {
-        selection.contains(.review(item.target)) || notified.contains(item.target)
-            || matches(statuses[item.target] ?? [], priority: item.priority)
-    }
-}
-
-/// How many sidebar items carry each status and priority, for the filter menu.
-struct SidebarStatusCounts: Equatable {
-    var byStatus: [SidebarStatus: Int] = [:]
-    var byPriority: [TrialPriority: Int] = [:]
-    var needsMe = 0
-
-    /// `unreadInbox` adds the inbox's unread threads to the rows' Unread count.
-    init(_ statuses: some Collection<Set<SidebarStatus>>, priorities: [TrialPriority] = [], unreadInbox: Int = 0) {
-        for priority in priorities { byPriority[priority, default: 0] += 1 }
-        for set in statuses {
-            for status in set { byStatus[status, default: 0] += 1 }
-            if !set.isDisjoint(with: SidebarStatus.needsMe) { needsMe += 1 }
-        }
-        if unreadInbox > 0 { byStatus[.unread, default: 0] += unreadInbox }
+        selection.contains(.review(item.target))
+            || keeps(statuses[item.target] ?? [], priority: item.priority, isNotified: notified.contains(item.target))
     }
 }
 

@@ -1,4 +1,5 @@
 import Foundation
+import LGTMSync
 
 /// A sidebar group's items split into those the user can act on and those waiting on a reviewer or Claude,
 /// or snoozed, which collapse into a tail at the end of the group.
@@ -18,32 +19,20 @@ struct SidebarTail: Equatable {
     }
 
     /// `needsUser` overrides the statuses, e.g. Claude replied or got stuck, except a snooze: activity doesn't wake it.
-    /// A filter shows its matches flat, with no tail.
+    /// Choosing a status shows its matches flat, with no tail. Snoozed ones wait with the others, unlike on the phone.
     init(
-        _ items: [ProjectItem], statuses: [ReviewTarget: Set<SidebarStatus>], needsUser: Set<ReviewTarget>, filtering: Bool,
-        reviewGroups: [ReviewGroup] = [], snoozedOnGroup: Set<ReviewTarget> = []
+        _ items: [ProjectItem], statuses: [ReviewTarget: Set<SidebarStatus>], needsUser: Set<ReviewTarget>,
+        filter: SidebarFilter = SidebarFilter(), reviewGroups: [ReviewGroup] = [], snoozedOnGroup: Set<ReviewTarget> = []
     ) {
-        guard !filtering else {
-            actionable = items
-            top = items
-            return
+        let fold = ReviewFold(items, groups: reviewGroups, filter: filter, keepsSnoozesApart: false) { item in
+            let own = statuses[item.target] ?? []
+            return ListedReview(
+                key: item.member.key, isWaiting: Self.isFolded(own, needsUser: needsUser.contains(item.target)),
+                isSnoozed: own.contains(.snoozed), isSnoozedOnGroup: snoozedOnGroup.contains(item.target))
         }
-        for item in items {
-            if Self.isFolded(statuses[item.target] ?? [], needsUser: needsUser.contains(item.target)) {
-                waiting.append(item)
-            } else {
-                actionable.append(item)
-            }
-        }
-        // One snoozed for another reason stays folded, whatever its group does.
-        let companions = ReviewGroup.companions(
-            of: actionable.map(\.member.key),
-            among: waiting.filter { statuses[$0.target]?.contains(.snoozed) != true || snoozedOnGroup.contains($0.target) }
-                .map(\.member.key),
-            groups: reviewGroups)
-        waiting.removeAll { companions.contains($0.member.key) }
-        let folded = Set(waiting.map(\.target))
-        top = items.filter { !folded.contains($0.target) }
+        actionable = fold.visible
+        waiting = fold.folded
+        top = fold.top
     }
 
     /// Whether an item with `statuses` goes in the tail when nothing filters the group.

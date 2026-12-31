@@ -199,8 +199,7 @@ struct ProjectGroup: Hashable, Identifiable {
     var id: ProjectID { project.id }
 
     var lastActivity: Date { items.map(\.date).max().map { max($0, project.createdAt) } ?? project.createdAt }
-    /// Its most urgent item's.
-    var priorityRank: Int { items.map(\.priorityRank).min() ?? TrialPriority.allCases.count }
+    var place: ListPlace { ListPlace(priorities: items.lazy.map(\.priority), date: lastActivity, name: project.name) }
 }
 
 /// The sidebar's layout: projects, most recently active first, then the items in none.

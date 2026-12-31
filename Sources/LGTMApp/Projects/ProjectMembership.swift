@@ -49,10 +49,7 @@ enum ProjectMembership {
                     project: $0, items: sidebarOrder(itemsByProject[$0.id] ?? [], by: sort, stacks: stacks),
                     reviewGroups: placed[$0.id] ?? [])
             }
-            .sorted {
-                let (left, right) = sort == .priority ? ($0.priorityRank, $1.priorityRank) : (0, 0)
-                return left != right ? left < right : ($0.lastActivity, $0.project.name) > ($1.lastActivity, $1.project.name)
-            }
+            .sorted { sort.puts($0.place, before: $1.place) }
         return SidebarGrouping(
             groups: groups, loose: sidebarOrder(loose, by: sort, stacks: stacks), looseReviewGroups: placed[ProjectID?.none] ?? [])
     }
@@ -92,13 +89,7 @@ enum ProjectMembership {
     static func sidebarOrder(
         _ items: [ProjectItem], by sort: SidebarSort = .newest, stacks: ReviewStacks = ReviewStacks()
     ) -> [ProjectItem] {
-        switch sort {
-        case .newest: stacks.keepingTogether(sortedItems(items))
-        case .priority:
-            stacks.keepingTogether(items.sorted {
-                $0.priorityRank != $1.priorityRank ? $0.priorityRank < $1.priorityRank : $0.date > $1.date
-            })
-        }
+        sort.arrange(items, place: { ListPlace(priorities: [$0.priority], date: $0.date) }, stack: stacks.place(of:))
     }
 
     // MARK: - Suggestions

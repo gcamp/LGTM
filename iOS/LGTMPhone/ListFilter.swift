@@ -11,7 +11,7 @@ struct ListFilterBar: View {
     @Binding var filter: SidebarFilter
     @Binding var sort: SidebarSort
     @State private var showingFilters = false
-    let index: RemoteIndex
+    let counts: SidebarStatusCounts
 
     var body: some View {
         ViewThatFits(in: .horizontal) {
@@ -21,7 +21,7 @@ struct ListFilterBar: View {
         }
         .padding(4)
         .sheet(isPresented: $showingFilters) {
-            FilterSheet(filter: $filter, sort: $sort, index: index)
+            FilterSheet(filter: $filter, sort: $sort, counts: counts)
         }
         // The system search field's own cap in landscape and margins in portrait, where it widens above the keyboard.
         .frame(maxWidth: 440)
@@ -43,7 +43,7 @@ struct ListFilterBar: View {
 
     private func presetButton(_ preset: FilterPreset, padding: CGFloat, showsCount: Bool) -> some View {
         let selected = preset.isSelected(in: filter)
-        let count = preset == .all || !showsCount ? 0 : index.count(matching: preset.filter.statuses)
+        let count = showsCount ? counts[preset] ?? 0 : 0
         return Button {
             preset.apply(to: &filter)
         } label: {
@@ -106,15 +106,14 @@ private struct FilterSheet: View {
     @Environment(\.dismiss) private var dismiss
     @Binding var filter: SidebarFilter
     @Binding var sort: SidebarSort
-    let index: RemoteIndex
+    let counts: SidebarStatusCounts
 
     var body: some View {
         NavigationStack {
             List {
                 Section("Priority") {
                     ForEach(TrialPriority.allCases, id: \.self) { priority in
-                        let count = index.sections.lazy.flatMap(\.items).count { $0.priority == priority }
-                        choice(priority.title, icon: priority.bars, count: count, value: priority, selection: $filter.priorities)
+                        choice(priority.title, icon: priority.bars, count: counts.byPriority[priority] ?? 0, value: priority, selection: $filter.priorities)
                     }
                 }
                 Section {
@@ -127,7 +126,7 @@ private struct FilterSheet: View {
                         ForEach(cluster.statuses, id: \.self) { status in
                             let glyph = Glyph(status: status, scheme: scheme)
                             choice(status.title, icon: Image(systemName: glyph.symbol), color: glyph.color,
-                                   count: index.count(matching: [status]), value: status, selection: $filter.statuses)
+                                   count: counts.byStatus[status] ?? 0, value: status, selection: $filter.statuses)
                         }
                     }
                 }

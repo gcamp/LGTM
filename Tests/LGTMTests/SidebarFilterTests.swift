@@ -189,11 +189,11 @@ struct SidebarFilterTests {
             failing.target: [.ciFailing], awaiting.target: [.awaitingReview], replied.target: [.draft, .waitingOnClaude],
             ready.target: [.readyToMerge], handled.target: [.handled],
         ]
-        let tail = SidebarTail(items, statuses: statuses, needsUser: [replied.target], filtering: false)
+        let tail = SidebarTail(items, statuses: statuses, needsUser: [replied.target])
         #expect(tail.actionable == [failing, replied, ready])
         #expect(tail.waiting == [awaiting, handled])
 
-        let flat = SidebarTail(items, statuses: statuses, needsUser: [], filtering: true)
+        let flat = SidebarTail(items, statuses: statuses, needsUser: [], filter: SidebarFilter(statuses: [.ciFailing]))
         #expect(flat.actionable == items && flat.waiting.isEmpty)
     }
 
@@ -201,7 +201,7 @@ struct SidebarFilterTests {
         let awaiting = ProjectItem.pullRequest(pr(.awaitingReview, number: 1))
         let handled = ProjectItem.pullRequest(pr(.changesRequested, number: 2))
         let statuses: [ReviewTarget: Set<SidebarStatus>] = [awaiting.target: [.awaitingReview], handled.target: [.handled]]
-        let tail = SidebarTail([awaiting, handled], statuses: statuses, needsUser: [], filtering: false)
+        let tail = SidebarTail([awaiting, handled], statuses: statuses, needsUser: [])
         #expect(tail.actionable.isEmpty)
         #expect(tail.shownWaiting(expanded: false, selection: []).isEmpty && tail.hiddenCount(expanded: false, selection: []) == 2)
         let selected: Set<SidebarSelection> = [.review(handled.target)]
@@ -231,7 +231,7 @@ struct SidebarFilterTests {
         let statuses = SidebarStatus.of(item, review: .unreviewed, quickActionRunning: false, snoozed: true)
         #expect(statuses == [.snoozed])
         #expect(!SidebarFilter(statuses: SidebarStatus.needsMe).matches(statuses))
-        let tail = SidebarTail([item], statuses: [item.target: statuses], needsUser: [item.target], filtering: false)
+        let tail = SidebarTail([item], statuses: [item.target: statuses], needsUser: [item.target])
         #expect(tail.waiting == [item] && tail.actionable.isEmpty)
     }
 

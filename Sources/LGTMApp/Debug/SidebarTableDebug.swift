@@ -180,7 +180,7 @@ final class SidebarTableDebug {
 
     private static func project(_ id: String) -> SidebarRow {
         let group = ProjectGroup(project: Project(id: id, name: id, createdAt: .distantPast), items: [])
-        return SidebarRow(content: .project(group, SidebarTail([], statuses: [:], needsUser: [], filtering: false)), isExpanded: true)
+        return SidebarRow(content: .project(group, SidebarTail([], statuses: [:], needsUser: [])), isExpanded: true)
     }
 
     private static func table(in view: NSView?) -> SidebarTableView? {

@@ -114,6 +114,10 @@ After living with it a couple of weeks: decide on the $99 account, which would a
   the Mac's, shared in `LGTMSync/Reviewers.swift`. One difference, to save requests: the phone gets GitHub's suggestions
   only for the user's own reviews nobody was asked to look at, and the files' committers only when GitHub suggests
   nobody. The Mac loads them all when its picker opens.
+- **The list**: both apps filter, sort, search, fold and count with `LGTMSync/ReviewList.swift`. Two differences. The phone
+  folds snoozed reviews in a group of their own, and choosing Unread or another status leaves them there, so only choosing
+  Snoozed shows them; the Mac folds them with the ones waiting on others and shows those that match. And the Mac keeps the
+  selected row in view when it stops matching, as its page stays open beside the list.
 - **What a review allows**: `ReviewAbilities` answers for both, with three differences. The phone offers Approve only once
   the Mac loaded the conversation, while the Mac offers it before and lets GitHub decide. The phone hides Merge when a PR
   below it in its stack isn't ready, since the Mac would refuse it; the Mac's sheet opens and says what blocks it. Both
