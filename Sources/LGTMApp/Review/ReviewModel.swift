@@ -135,9 +135,6 @@ final class ReviewModel {
         return backgroundState?.isActive != true || deliveryApp == .t3
     }
 
-    /// A trial or a draft; an open, ready PR has nothing left to publish.
-    var canPublish: Bool { context.map { $0.pullRequest?.isDraft != false } ?? false }
-
     /// The GitHub PR behind the review: the PR itself, or the draft a trial mirrors.
     var pullRequestRef: PullRequestRef? {
         switch target {

@@ -4,6 +4,7 @@ import SwiftUI
 struct SendReviewSheet: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(PRPoller.self) private var poller
+    @Environment(ReviewActions.self) private var actions
     let model: ReviewModel
     var initialVerdict = ConversationMutation.ReviewEvent.comment
     @State private var overall = ""
@@ -86,7 +87,7 @@ struct SendReviewSheet: View {
 
     /// GitHub's three review kinds; the author of a PR can only comment on it.
     private var verdictPicker: some View {
-        let canJudge = model.conversation.conversation?.can.review ?? true
+        let canJudge = actions.abilities(for: model).approve != .no
         return Picker("Review", selection: $verdict) {
             Text("Comment").tag(ConversationMutation.ReviewEvent.comment)
             Text("Approve").tag(ConversationMutation.ReviewEvent.approve).selectionDisabled(!canJudge)

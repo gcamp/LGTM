@@ -114,6 +114,11 @@ After living with it a couple of weeks: decide on the $99 account, which would a
   the Mac's, shared in `LGTMSync/Reviewers.swift`. One difference, to save requests: the phone gets GitHub's suggestions
   only for the user's own reviews nobody was asked to look at, and the files' committers only when GitHub suggests
   nobody. The Mac loads them all when its picker opens.
+- **What a review allows**: `ReviewAbilities` answers for both, with three differences. The phone offers Approve only once
+  the Mac loaded the conversation, while the Mac offers it before and lets GitHub decide. The phone hides Merge when a PR
+  below it in its stack isn't ready, since the Mac would refuse it; the Mac's sheet opens and says what blocks it. Both
+  suggest Deploy only once it is approved, CI passed, and nothing below it is blocked, but the Mac's Quick Actions menu
+  keeps it on any open PR, on purpose, to deploy anyway.
 - **T3 threads**: a review's document names the thread its messages go to, and its row the one of its latest quick
   action. The bottom bar's T3 button opens the first, else the second, in the T3 Code app; with both, the quick action's
   is in the Actions menu. Icons that don't fit beside Deploy, Approve and Merge go in that menu too: Message Claude

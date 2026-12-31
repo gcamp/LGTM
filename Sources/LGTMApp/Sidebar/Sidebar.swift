@@ -427,8 +427,7 @@ struct Sidebar: View {
 extension AppStore {
     /// A trial, or one of the user's draft PRs: what Publish opens or marks ready.
     func isPublishable(_ target: ReviewTarget) -> Bool {
-        if case .trial = target { return sidebarItem(target) != nil }
-        return listedPR(target)?.isDraft == true
+        quickActionSubject(for: target)?.isPublishable == true
     }
 
     /// The sidebar row for a review, wherever it is grouped.

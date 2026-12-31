@@ -47,8 +47,7 @@ struct QuickActionMenu: View {
         } else if quickActions.isBusy(target) {
             Button("Starting…") {}.disabled(true)
         } else if let subject = store.quickActionSubject(for: target) {
-            let inProject = quickActions.project(for: subject) != nil
-            ForEach(QuickAction.allCases.filter { $0.isAvailable(for: subject, inProject: inProject) }) { action in
+            ForEach(quickActions.available(for: subject)) { action in
                 item(action)
             }
         }

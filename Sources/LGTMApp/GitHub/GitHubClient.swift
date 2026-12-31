@@ -51,7 +51,7 @@ enum GitHubClient {
         if isDraft { return .draft }
         if checksFailed(checks) { return .ciFailing }
         if reviewDecision == "CHANGES_REQUESTED" { return .changesRequested }
-        if reviewDecision == "APPROVED" && (checks == nil || checks == "SUCCESS") && !blockedBelow { return .readyToMerge }
+        if reviewDecision == "APPROVED" && checksPassed(checks) && !blockedBelow { return .readyToMerge }
         return .awaitingReview
     }
 
@@ -70,6 +70,11 @@ enum GitHubClient {
     /// Whether a commit's rollup state means a check failed.
     static func checksFailed(_ rollup: String?) -> Bool {
         rollup == "FAILURE" || rollup == "ERROR"
+    }
+
+    /// Every check passed, or the commit has none; false while some still run.
+    static func checksPassed(_ rollup: String?) -> Bool {
+        rollup == nil || rollup == "SUCCESS"
     }
 }
 

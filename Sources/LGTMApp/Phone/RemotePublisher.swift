@@ -553,31 +553,26 @@ final class RemotePublisher {
             ?? reviewAbilities(of: hub.model(for: target))
         can.handled = store.handleablePR(target)?.handled
         can.myTurn = store.markablePR(target)?.myTurn
-        can.publish = store.isPublishable(target) && !actions.isPublishing(anyOf: [target])
-        if let subject = store.quickActionSubject(for: target), !quickActions.isBusy(target) {
-            let inProject = store.project(for: target) != nil
-            can.quickActions = Self.phoneQuickActions.filter { $0.isAvailable(for: subject, inProject: inProject) }
-                .map { RemoteIndex.QuickActionOption(id: $0.rawValue, title: $0.title) }
-            can.deploy = can.deploy && QuickAction.deploy.isAvailable(for: subject, inProject: inProject)
-        } else {
-            can.deploy = false
-        }
+        let row = actions.abilities(for: target)
+        can.publish = row.publish
+        can.quickActions = Self.phoneQuickActions.filter(row.quickActions.contains)
+            .map { RemoteIndex.QuickActionOption(id: $0.rawValue, title: $0.title) }
+        can.deploy = can.deploy && row.quickActions.contains(.deploy)
         return can
     }
 
     /// What the review's own state allows; the index adds what the store decides.
     private func reviewAbilities(of model: ReviewModel) -> RemoteIndex.Abilities {
+        let review = actions.abilities(for: model)
         var can = RemoteIndex.Abilities()
-        if let conversation = model.conversation.conversation, conversation.state == "OPEN", !conversation.isIssue {
-            can.approve = conversation.can.review && !conversation.viewerDidAuthor
-        }
+        can.approve = review.approve == .yes
         // The Mac's Merge… stays, since its sheet says what blocks the stack; the phone's would only be refused.
-        if store.mergePrompt(for: model) != nil, model.conversation.conversation?.blockedBelow.isEmpty != false {
+        if review.mergePrompt != nil, review.work.blockedBelow.isEmpty {
             can.merge = true
-            can.autoMerge = store.listedPR(model.target)?.section != .readyToMerge
+            can.autoMerge = review.autoMerge
         }
-        can.sendToGitHub = model.canSubmitToGitHub
-        can.deploy = ReviewWork(conversation: model.conversation.conversation, handleable: false).canDeploy
+        can.sendToGitHub = review.sendToGitHub
+        can.deploy = review.work.canDeploy
         return can
     }
 

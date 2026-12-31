@@ -75,9 +75,7 @@ struct MergePrefetch: Hashable {
     var blockedBelow: [Int]
 
     init?(ref: PullRequestRef?, conversation: PRConversation?) {
-        guard let ref, let conversation, !conversation.isIssue, conversation.state == "OPEN", !conversation.isDraft,
-              conversation.can.merge, conversation.mergeable != "CONFLICTING"
-        else { return nil }
+        guard let ref, let conversation, conversation.offersMerge else { return nil }
         self.ref = ref
         updatedAt = conversation.updatedAt
         mergeStateStatus = conversation.mergeStateStatus

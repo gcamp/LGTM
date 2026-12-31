@@ -5,6 +5,7 @@ struct ReviewActionBar: View {
     @Environment(\.colorScheme) private var colorScheme
     @Environment(AppStore.self) private var store
     @Environment(QuickActionRunner.self) private var quickActions
+    @Environment(ReviewActions.self) private var actions
     @Environment(\.openWindow) private var openWindow
     let model: ReviewModel
 
@@ -12,41 +13,30 @@ struct ReviewActionBar: View {
     static let shortcut = KeyboardShortcut("k", modifiers: [.command, .shift])
     static let shortcutHint = "⇧⌘K"
 
-    /// The action the shortcut runs: the bar's first button, while the bar offers its buttons.
-    static func shortcutAction(for model: ReviewModel, store: AppStore, quickActions: QuickActionRunner) -> QuickAction? {
-        guard store.quickActionSubject(for: model.target) != nil, quickActions.activeRun(for: model.target) == nil,
-              !quickActions.isBusy(model.target)
-        else { return nil }
-        let work = ReviewWork(conversation: model.conversation.conversation, handleable: store.handleablePR(model.target) != nil)
-        return work.suggestions.first
-    }
-
     var body: some View {
-        let conversation = model.conversation.conversation
+        let can = actions.abilities(for: model)
         let handleable = store.handleablePR(model.target)
         let handled = handleable?.handled == true
-        let work = ReviewWork(conversation: conversation, handleable: handleable != nil)
+        let work = can.work
         // Merging lives in the conversation's status box, so the bar only reports work to do.
         if work.isShown {
             let run = quickActions.activeRun(for: model.target)
-            let busy = quickActions.isBusy(model.target)
-            let canSuggest = store.quickActionSubject(for: model.target) != nil
             HStack(spacing: 8) {
                 GlyphImage(icon(work, handled: handled))
                     .foregroundStyle(tint(work, handled: handled))
                 Text(summary(work, handled: handled))
                     .font(.callout.weight(.medium))
-                if run != nil || busy || canSuggest || handleable != nil {
+                if run != nil || can.isBusy || can.subject != nil || handleable != nil {
                     Divider().frame(height: 14)
                 }
                 if let run {
                     ProgressView().controlSize(.small)
                     Text(run.action.runningLabel).foregroundStyle(.secondary)
-                } else if busy {
+                } else if can.isBusy {
                     ProgressView().controlSize(.small)
                     Text("Starting…").foregroundStyle(.secondary)
-                } else if canSuggest {
-                    ForEach(work.suggestions) { quickActionButton($0, showsShortcut: $0 == work.suggestions.first) }
+                } else {
+                    ForEach(can.suggestions) { quickActionButton($0, showsShortcut: $0 == can.suggestions.first) }
                 }
                 if let handleable { HandledButton(pr: handleable) }
             }

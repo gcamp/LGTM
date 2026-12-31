@@ -171,9 +171,9 @@ struct StackTests {
     @MainActor @Test func deployWaitsForThePRsBelowOnBothDevices() throws {
         let blocked = ReviewWork(conversation: try blockedConversation(), handleable: false)
         #expect(blocked.suggestions.isEmpty && !blocked.isShown)
-        #expect(AppActionPerformer.notDeployable(blocked) == "Blocked by #1998, #2001 below it in its stack")
+        #expect(blocked.deployBlocker == "Blocked by #1998, #2001 below it in its stack")
         let ready = ReviewWork(conversation: try blockedConversation(belowApproved: true), handleable: false)
-        #expect(ready.suggestions == [.deploy] && AppActionPerformer.notDeployable(ready) == nil)
+        #expect(ready.suggestions == [.deploy] && ready.deployBlocker == nil)
     }
 
     @Test func theMergeSheetNamesTheUnapprovedPRsBelow() throws {

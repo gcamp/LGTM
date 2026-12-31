@@ -68,7 +68,7 @@ struct ReviewDetail: View {
             .onChange(of: window.publishRequested) { _, requested in
                 guard requested else { return }
                 window.publishRequested = false
-                if model.canPublish && !model.isBusy { publish() }
+                if canPublish { publish() }
             }
             .alert(AppName.display, isPresented: errorBinding) {
                 Button("OK") { model.errorMessage = nil }
@@ -236,7 +236,7 @@ struct ReviewDetail: View {
                 } else {
                     Button("Publish", systemImage: "checkmark.seal") { publish() }
                         .help("\(publishExplanation) (⇧⌘P)")
-                        .disabled(!model.canPublish || model.isBusy)
+                        .disabled(!canPublish)
                 }
                 Button("Discard", systemImage: "trash") { window.sheet = .discard }
                     .help("Discard this review (⌘⌫)")
@@ -326,9 +326,10 @@ struct ReviewDetail: View {
         return "\(cleanup) runs gh pr ready on #\(context.pullRequest?.number ?? 0)."
     }
 
+    private var canPublish: Bool { model.context != nil && !model.isBusy && actions.abilities(for: model).publish }
+
     /// Opens the published PR in place of the trial or draft, listed at once though search lags.
     private func publish() {
-        guard !actions.isPublishing(anyOf: [model.target]) else { return }
         window.publish([model.target], with: actions)
     }
 

@@ -110,7 +110,7 @@ struct LGTMCommands: Commands {
             Divider()
             let suggested = model.flatMap { model -> QuickAction? in
                 guard window?.isShowingWebPage(of: model) == false else { return nil }
-                return ReviewActionBar.shortcutAction(for: model, store: store, quickActions: quickActions)
+                return actions.abilities(for: model).suggestions.first
             }
             Button(suggested?.suggestionTitle ?? "Run Suggested Quick Action") {
                 guard let suggested, let target = model?.target else { return }
@@ -154,6 +154,7 @@ struct LGTMCommands: Commands {
     }
 
     @ViewBuilder private var reviewActions: some View {
+        let can = model.map { actions.abilities(for: $0) }
         let hasContext = model?.context != nil
         Button(model?.destination == .github ? "Submit Review on GitHub…" : "Send Review to Claude…") { window?.sheet = .send }
             .keyboardShortcut(.return)
@@ -163,13 +164,13 @@ struct LGTMCommands: Commands {
             window?.sheet = .approve
         }
         .keyboardShortcut("a", modifiers: [.command, .shift])
-        .disabled(!hasContext || !canApprove)
+        .disabled(!hasContext || can?.approve == .no)
         let batch = window?.isPresenting == false && store.mergePrompt == nil ? actions.publishableSelection : []
         Button(batch.isEmpty ? "Publish" : "Publish \(batch.count) Items") {
             if batch.isEmpty { window?.publishRequested = true } else { window?.publish(batch, with: actions) }
         }
         .keyboardShortcut("p", modifiers: [.command, .shift])
-        .disabled(batch.isEmpty && (!hasContext || model?.canPublish != true || model?.isBusy == true || !ownsReview))
+        .disabled(batch.isEmpty && (!hasContext || can?.publish != true || model?.isBusy == true || !ownsReview))
         Button("Discard…") {
             if !deletedTextInFocusedField() { window?.sheet = .discard }
         }
@@ -207,7 +208,7 @@ struct LGTMCommands: Commands {
             .disabled(snoozable.map { !store.isSnoozed($0) } ?? true)
         let trial = window?.isPresenting == false ? model.flatMap { store.trial($0.target) } : nil
         PriorityMenu(trials: trial.map { [$0] } ?? []).environment(projects)
-        let mergePrompt = window?.isPresenting == false ? model.flatMap(store.mergePrompt) : nil
+        let mergePrompt = window?.isPresenting == false ? can?.mergePrompt : nil
         Button("Merge…") { if let mergePrompt { store.mergePrompt = mergePrompt } }
             .keyboardShortcut("m", modifiers: [.command, .shift])
             .disabled(mergePrompt == nil)
@@ -274,12 +275,6 @@ struct LGTMCommands: Commands {
                 .keyboardShortcut(KeyEquivalent(Character("\(index + 1)")))
                 .disabled(model == nil || (pane == .conversation && model?.pullRequestRef == nil))
         }
-    }
-
-    /// GitHub refuses an approval from the PR's author, and trials have nowhere to approve.
-    private var canApprove: Bool {
-        guard let model, model.canSubmitToGitHub else { return false }
-        return model.conversation.conversation?.can.review ?? true
     }
 
     private var isShowingConversation: Bool {

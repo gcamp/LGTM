@@ -129,6 +129,13 @@ final class QuickActionRunner {
         activeRun(for: target) != nil || (launches[target].map { $0.error == nil } ?? false)
     }
 
+    /// The Quick Actions menu's items; none while one runs.
+    func available(for subject: QuickActionSubject) -> [QuickAction] {
+        guard !isBusy(subject.reviewTarget) else { return [] }
+        let inProject = project(for: subject) != nil
+        return QuickAction.allCases.filter { $0.isAvailable(for: subject, inProject: inProject) }
+    }
+
     /// Prepares and starts `action` without confirmation; progress and errors show in `launches`.
     func launch(_ action: QuickAction, on subject: QuickActionSubject, instructions: String = "") {
         let target = subject.reviewTarget

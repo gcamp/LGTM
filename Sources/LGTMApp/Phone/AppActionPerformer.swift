@@ -176,7 +176,7 @@ final class AppActionPerformer: RemoteActionPerforming {
 
     private func approve(_ target: ReviewTarget, body: String, at head: String?) async throws -> String {
         let (model, conversation) = try await freshConversation(target)
-        guard conversation.state == "OPEN", conversation.can.review, !conversation.viewerDidAuthor else {
+        guard conversation.canApprove else {
             throw Stop.refused("GitHub doesn't let you approve this pull request.")
         }
         try await perform([.review(pullRequestId: conversation.id, event: .approve, body: body, commit: head)], on: model)
@@ -394,7 +394,7 @@ final class AppActionPerformer: RemoteActionPerforming {
             throw Stop.refused("What is ready in the group changed since you looked, so nothing was deployed.")
         }
         for target in ready {
-            if let reason = Self.notDeployable(ReviewWork(conversation: try await freshConversation(target).1, handleable: false)) {
+            if let reason = try await deployBlocker(of: target) {
                 throw Stop.refused("\(target.storageKey): \(reason), so nothing was deployed.")
             }
         }
@@ -424,19 +424,15 @@ final class AppActionPerformer: RemoteActionPerforming {
     }
 
     /// What keeps the Mac's action bar from suggesting Deploy, from a conversation fetched now.
-    static func notDeployable(_ work: ReviewWork) -> String? {
-        if work.conflicts { return "It has conflicts with its base" }
-        if work.ciFailing { return "CI is failing" }
-        if !work.approved { return "GitHub doesn't show it approved and open" }
-        if !work.blockedBelow.isEmpty { return "\(PullRequestStack.blockedLabel(work.blockedBelow)) below it in its stack" }
-        return nil
+    private func deployBlocker(of target: ReviewTarget) async throws -> String? {
+        ReviewWork(conversation: try await freshConversation(target).1, handleable: false).deployBlocker
     }
 
     private func startQuickAction(_ raw: String, on target: ReviewTarget) async throws -> String {
         guard let action = QuickAction(rawValue: raw), RemotePublisher.phoneQuickActions.contains(action) || action == .deploy else {
             throw Stop.refused("That quick action runs only from the Mac.")
         }
-        if action == .deploy, let reason = Self.notDeployable(ReviewWork(conversation: try await freshConversation(target).1, handleable: false)) {
+        if action == .deploy, let reason = try await deployBlocker(of: target) {
             throw Stop.refused("\(reason), so it wasn't deployed.")
         }
         guard let subject = store.quickActionSubject(for: target) else { throw Stop.refused("It's no longer listed.") }

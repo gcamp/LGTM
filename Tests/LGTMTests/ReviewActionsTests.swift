@@ -30,22 +30,78 @@ struct ReviewActionsTests {
 
     // MARK: - Publishing
 
+    /// The main actor runs these in the order they start, so both others ask before the first can finish.
     @Test func aReviewAlreadyPublishingIsNotPublishedAgain() async throws {
-        let target = ReviewTarget.trial(trial.id)
+        let (actions, performer, target) = (actions, performer(), ReviewTarget.trial(trial.id))
+        let action = RemoteAction(review: target.storageKey, target: .trial(trial.id), headSha: nil, kind: .publishAsIs)
         let first = Task { await actions.publish([target], asIs: true) }
-        for _ in 0..<100 where !actions.isPublishing(anyOf: [target]) { await Task.yield() }
-        try #require(actions.isPublishing(anyOf: [target]))
+        let fromCLI = Task { await actions.publishAlone(target, asIs: true) }
+        let fromPhone = Task { await performer.perform(action) }
 
-        let fromPhone = await performer().perform(
-            RemoteAction(review: target.storageKey, target: .trial(trial.id), headSha: nil, kind: .publishAsIs))
-        #expect(fromPhone.outcome == .refused && fromPhone.message == "It's already publishing.")
-        guard case .failed(let message) = await actions.publishAlone(target, asIs: true) else {
+        guard case .failed(let message) = await fromCLI.value else {
             Issue.record("It published twice")
             return
         }
         #expect(message.contains("already publishing"))
+        let result = await fromPhone.value
+        #expect(result.outcome == .refused && result.message == "It's already publishing.")
 
         #expect(await first.value.problems.count == 1)
         #expect(!actions.isPublishing(anyOf: [target]))
+    }
+
+    // MARK: - What a review allows
+
+    private func conversation(checks: String?, decision: String? = "APPROVED", mergeable: String = "MERGEABLE") -> PRConversation {
+        var conversation = PRConversation(
+            url: "https://github.com/o/r/pull/1", updatedAt: TestDatabase.date, viewer: "me", state: "OPEN", isDraft: false,
+            mergeable: mergeable, reviewDecision: decision)
+        conversation.checksState = checks
+        return conversation
+    }
+
+    private func pr(_ section: PRSection) -> RemotePR {
+        RemotePR(
+            repo: "o/r", number: 1, title: "PR", url: URL(string: "https://github.com/o/r/pull/1")!, headRef: "b",
+            isDraft: section == .draft, section: section, updatedAt: TestDatabase.date)
+    }
+
+    @Test(arguments: [nil, "SUCCESS", "PENDING", "EXPECTED", "FAILURE", "ERROR"], ["MERGEABLE", "CONFLICTING"])
+    func theListAndThePageAgreeOnWhatCanDeploy(checks: String?, mergeable: String) {
+        for decision in ["APPROVED", "CHANGES_REQUESTED", "REVIEW_REQUIRED"] {
+            let conversation = conversation(checks: checks, decision: decision, mergeable: mergeable)
+            var listed = pr(.awaitingReview)
+            listed.update(from: conversation)
+            #expect(ReviewWork(conversation: conversation, handleable: false).canDeploy == listed.isReadyToDeploy)
+        }
+    }
+
+    @Test func approvingIsUnknownUntilTheConversationLoads() {
+        let ref = PullRequestRef(repo: "o/r", number: 1)
+        var can = ReviewAbilities(target: .pullRequest(ref), pullRequest: ref)
+        #expect(can.approve == .unknown && can.mergePrompt == nil && !can.publish)
+        var conversation = conversation(checks: nil)
+        can.conversation = conversation
+        #expect(can.approve == .no)
+        conversation.can.review = true
+        conversation.can.merge = true
+        can.conversation = conversation
+        #expect(can.approve == .yes && can.mergePrompt?.number == 1)
+        conversation.state = "MERGED"
+        can.conversation = conversation
+        #expect(can.approve == .no && can.mergePrompt == nil)
+        #expect(ReviewAbilities(target: .trial("t")).approve == .no)
+    }
+
+    @Test func theRowDecidesWhatPublishesOverWhatThePageLoaded() {
+        var can = ReviewAbilities(target: pr(.draft).target, subject: .pullRequest(pr(.draft)))
+        #expect(can.publish)
+        can.isPublishing = true
+        #expect(!can.publish)
+        // Marked ready on GitHub since the page loaded.
+        can = ReviewAbilities(target: pr(.draft).target, subject: .pullRequest(pr(.awaitingReview)), isUnlistedDraft: true)
+        #expect(!can.publish)
+        can.subject = nil
+        #expect(can.publish)
     }
 }

@@ -100,9 +100,10 @@ struct RemoteActionExecutorTests {
     }
 
     @Test func deployNamesWhatBlocksIt() {
-        #expect(AppActionPerformer.notDeployable(ReviewWork(approved: true)) == nil)
-        #expect(AppActionPerformer.notDeployable(ReviewWork(ciFailing: true, approved: true)) == "CI is failing")
-        #expect(AppActionPerformer.notDeployable(ReviewWork(approved: false))?.contains("approved") == true)
+        #expect(ReviewWork(approved: true).deployBlocker == nil)
+        #expect(ReviewWork(ciFailing: true, approved: true).deployBlocker == "CI is failing")
+        #expect(ReviewWork(approved: false).deployBlocker?.contains("approved") == true)
+        #expect(ReviewWork(ciRunning: true, approved: true).deployBlocker == "CI hasn't finished")
     }
 
     @Test func aDeployIsRefusedWhenTheBranchMovedLikeAMerge() async throws {
