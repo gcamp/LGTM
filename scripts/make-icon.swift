@@ -3,6 +3,11 @@
 // full-bleed square for the iPhone, which masks it itself. Run from the repo root.
 import AppKit
 
+if let option = CommandLine.arguments.dropFirst().first(where: { $0.hasPrefix("-") }) {
+    print("usage: scripts/make-icon.swift [output.icns]\nWrites the Mac icon, Resources/AppIcon.icns by default, and the iPhone's.")
+    exit(["-h", "--help"].contains(option) ? 0 : 2)
+}
+
 // Octicons' git-merge-24 (MIT, github.com/primer/octicons), filled white.
 let glyph = NSImage(data: Data("""
     <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="white">\

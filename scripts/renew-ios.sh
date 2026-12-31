@@ -3,7 +3,9 @@
 # LGTM on the Mac runs this from its own bundle. Takes build-ios.sh's LGTM_TEAM_ID, LGTM_BUNDLE_ID and LGTM_DEVICE.
 #   --if-older-than DAYS  does nothing while the phone's newest profile is younger
 #   --mint                only refreshes Xcode's cached profile, leaving the phone alone
+#   -h, --help            prints this
 set -euo pipefail
+help() { awk 'NR > 1 { if (!/^#/) exit; sub(/^# ?/, ""); print }' "$ZSH_ARGZERO"; }
 HERE="$(cd "$(dirname "$0")" && pwd)"
 TEAM="${LGTM_TEAM_ID:-CKR7YSMTB9}"
 BUNDLE="${LGTM_BUNDLE_ID:-me.gcamp.lgtm.phone}"
@@ -14,7 +16,8 @@ while [ $# -gt 0 ]; do
   case "$1" in
     --mint) MINT_ONLY=1; shift ;;
     --if-older-than) MIN_DAYS="$2"; shift 2 ;;
-    *) echo "Unknown option $1" >&2; exit 2 ;;
+    -h|--help) help; exit 0 ;;
+    *) echo "Unknown option $1. See $0 --help" >&2; exit 2 ;;
   esac
 done
 command -v xcodegen >/dev/null || { echo "xcodegen is missing: brew install xcodegen" >&2; exit 1; }

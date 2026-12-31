@@ -5,7 +5,14 @@
 #   LGTM_BUNDLE_ID  an app id nobody else registered, default me.gcamp.lgtm.phone
 #   LGTM_DEVICE     devicectl's identifier or name for the iPhone, default the first paired iPhone
 #   --simulator     only builds for the iOS Simulator, to check it compiles
+#   -h, --help      prints this
 set -euo pipefail
+help() { awk 'NR > 1 { if (!/^#/) exit; sub(/^# ?/, ""); print }' "$ZSH_ARGZERO"; }
+case "${1:-}" in
+  ""|--simulator) ;;
+  -h|--help) help; exit 0 ;;
+  *) echo "Unknown option $1. See $0 --help" >&2; exit 2 ;;
+esac
 cd "$(dirname "$0")/.."
 command -v xcodegen >/dev/null || { echo "xcodegen is missing: brew install xcodegen" >&2; exit 1; }
 (cd iOS && xcodegen generate --quiet)

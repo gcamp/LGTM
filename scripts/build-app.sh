@@ -1,7 +1,15 @@
 #!/bin/zsh
 # Builds the app into ./build and installs it in ~/Applications, named after Info.plist's CFBundleName, and the
 # `lgtm` CLI in ~/.local/bin.
+#   LGTM_SIGN_IDENTITY  the certificate to sign with, default the first Apple Development one
+#   -h, --help          prints this
 set -euo pipefail
+help() { awk 'NR > 1 { if (!/^#/) exit; sub(/^# ?/, ""); print }' "$ZSH_ARGZERO"; }
+case "${1:-}" in
+  "") ;;
+  -h|--help) help; exit 0 ;;
+  *) echo "Unknown option $1. See $0 --help" >&2; exit 2 ;;
+esac
 cd "$(dirname "$0")/.."
 NAME=$(/usr/libexec/PlistBuddy -c "Print :CFBundleName" Resources/Info.plist)
 EXECUTABLE=$(/usr/libexec/PlistBuddy -c "Print :CFBundleExecutable" Resources/Info.plist)

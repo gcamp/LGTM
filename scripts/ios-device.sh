@@ -1,6 +1,13 @@
 #!/bin/zsh
 # Prints the UDID of $LGTM_DEVICE (devicectl's identifier, UDID or name), or of the first paired iPhone.
+#   -h, --help  prints this
 set -euo pipefail
+help() { awk 'NR > 1 { if (!/^#/) exit; sub(/^# ?/, ""); print }' "$ZSH_ARGZERO"; }
+case "${1:-}" in
+  "") ;;
+  -h|--help) help; exit 0 ;;
+  *) echo "Unknown option $1. See $0 --help" >&2; exit 2 ;;
+esac
 LIST=$(mktemp)
 trap 'rm -f "$LIST"' EXIT
 xcrun devicectl list devices --quiet --timeout 30 --json-output "$LIST" >/dev/null
