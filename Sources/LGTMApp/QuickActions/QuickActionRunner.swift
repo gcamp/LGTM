@@ -141,7 +141,28 @@ final class QuickActionRunner {
         let target = subject.reviewTarget
         guard !isBusy(target) else { return }
         launches[target] = QuickActionLaunch(action: action)
-        Task { await prepareAndStart(action, on: subject, instructions: instructions) }
+        Task {
+            do {
+                try await prepareAndStart(action, on: subject, instructions: instructions)
+            } catch {
+                launches[target] = QuickActionLaunch(action: action, error: error.userMessage)
+            }
+        }
+    }
+
+    /// As `launch`, for someone who waits for the outcome elsewhere, such as the phone: errors are thrown, not shown here.
+    func run(_ action: QuickAction, on subject: QuickActionSubject, instructions: String = "") async throws {
+        let target = subject.reviewTarget
+        guard !isBusy(target) else {
+            throw QuickActionError.alreadyRunning((activeRun(for: target)?.action ?? launches[target]?.action ?? action).runningLabel)
+        }
+        launches[target] = QuickActionLaunch(action: action)
+        do {
+            try await prepareAndStart(action, on: subject, instructions: instructions)
+        } catch {
+            launches[target] = nil
+            throw error
+        }
     }
 
     /// Starts a plan whose prompt the user edited.
@@ -149,29 +170,22 @@ final class QuickActionRunner {
         let target = plan.subject.reviewTarget
         guard !isBusy(target) else { return }
         launches[target] = QuickActionLaunch(action: plan.action)
-        Task { await startLaunched(plan, prompt: prompt) }
+        Task {
+            do {
+                _ = try await start(plan, prompt: prompt)
+            } catch {
+                launches[target] = QuickActionLaunch(action: plan.action, error: error.userMessage)
+            }
+        }
     }
 
     func dismissLaunch(on target: ReviewTarget) {
         launches[target] = nil
     }
 
-    private func prepareAndStart(_ action: QuickAction, on subject: QuickActionSubject, instructions: String) async {
-        do {
-            let plan = try await prepare(action, on: subject)
-            await startLaunched(plan, prompt: plan.prompt.text(instructions: instructions))
-        } catch {
-            launches[subject.reviewTarget] = QuickActionLaunch(action: action, error: error.userMessage)
-        }
-    }
-
-    private func startLaunched(_ plan: QuickActionPlan, prompt: String) async {
-        let target = plan.subject.reviewTarget
-        do {
-            _ = try await start(plan, prompt: prompt)
-        } catch {
-            launches[target] = QuickActionLaunch(action: plan.action, error: error.userMessage)
-        }
+    private func prepareAndStart(_ action: QuickAction, on subject: QuickActionSubject, instructions: String) async throws {
+        let plan = try await prepare(action, on: subject)
+        _ = try await start(plan, prompt: plan.prompt.text(instructions: instructions))
     }
 
     func dismiss(_ run: QuickActionRun) {

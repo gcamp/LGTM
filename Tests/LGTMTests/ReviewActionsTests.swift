@@ -50,6 +50,30 @@ struct ReviewActionsTests {
         #expect(!actions.isPublishing(anyOf: [target]))
     }
 
+    // MARK: - Running
+
+    @Test func aQuickActionThePhoneStartsHoldsTheReviewUntilItFails() async throws {
+        let (runner, target, subject) = (actions.quickActions, ReviewTarget.trial(trial.id), QuickActionSubject.trial(trial))
+        let first = Task { try await runner.run(.custom, on: subject) }
+        let second = Task { () -> (busy: Bool, message: String?) in
+            let busy = runner.isBusy(target)
+            do { try await runner.run(.custom, on: subject) } catch { return (busy, error.userMessage) }
+            return (busy, nil)
+        }
+        let refused = await second.value
+        #expect(refused.busy && refused.message?.contains("already running") == true)
+        // Its clone doesn't exist. The phone shows why, so no banner stays on the Mac.
+        await #expect(throws: (any Error).self) { try await first.value }
+        #expect(!runner.isBusy(target) && runner.launches[target] == nil && runner.runs.isEmpty)
+    }
+
+    @Test func thePhoneMarksHandledOnlyWhatTheMacWould() async {
+        store.remotePRs = [pr(.awaitingReview)]
+        let result = await performer().perform(
+            RemoteAction(review: "", target: .pullRequest(repo: "o/r", number: 1), headSha: nil, kind: .setHandled(true)))
+        #expect(result.outcome == .refused && result.message == "It no longer has changes requested.")
+    }
+
     // MARK: - What a review allows
 
     private func conversation(checks: String?, decision: String? = "APPROVED", mergeable: String = "MERGEABLE") -> PRConversation {

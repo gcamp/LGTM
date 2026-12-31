@@ -55,85 +55,80 @@ final class AppActionPerformer: RemoteActionPerforming {
     }
 
     private func run(_ action: RemoteAction) async throws -> String {
-        if case .markDone(let thread) = action.kind { return await markDone(thread) }
-        if case .group(let edit) = action.kind { return try change(edit) }
-        if case .smartPublish(let request) = action.kind { return try await smartPublish(request) }
-        if case .smartDeploy(let request) = action.kind { return try await smartDeploy(request) }
-        if case .startThread(let request) = action.kind { return try await startThread(request) }
-        if case .createProject(let id, let members, let name) = action.kind {
-            guard let suggestion = projects.suggestions.first(where: { $0.id == id }),
-                  Set(suggestion.members.map(\.key)) == Set(members) else {
-                throw Stop.refused("The suggested project changed. Refresh and try again.")
-            }
-            let title = name.trimmingCharacters(in: .whitespacesAndNewlines)
-            guard !title.isEmpty else { throw Stop.refused("Enter a project name.") }
-            guard projects.accept(suggestion, name: title) != nil else {
-                throw Stop.failed(projects.lastError ?? "Couldn't create the project.")
-            }
-            return "Created \(title)."
-        }
-        if case .dismissSuggestion(let id) = action.kind {
-            guard let suggestion = projects.suggestions.first(where: { $0.id == id }) else {
-                throw Stop.refused("That project is no longer suggested.")
-            }
-            guard projects.dismiss(suggestion) else { throw Stop.failed(projects.lastError ?? "Couldn't dismiss the suggestion.") }
-            return "Dismissed suggestion."
-        }
-        if action.target == nil, let issue = InboxSubject.issue(key: action.review) { return try await run(action.kind, on: issue) }
-        guard let target = action.target.map(Self.reviewTarget) else { throw Stop.refused("It doesn't name a review.") }
         switch action.kind {
         case .approve(let body):
-            return try await approve(target, body: body, at: action.headSha)
+            return try await approve(target(of: action), body: body, at: action.headSha)
         case .merge(let auto):
-            return try await merge(target, auto: auto, expecting: action.headSha)
+            return try await merge(target(of: action), auto: auto, expecting: action.headSha)
         case .conversation(let request):
-            return try await converse(target, request, at: action.headSha)
+            if let issue = issue(of: action) { return try await converse(on: issue, request) }
+            return try await converse(target(of: action), request, at: action.headSha)
         case .sendReview(let comments, let overall, let toGitHub):
-            return try await sendReview(target, comments: comments, overall: overall, toGitHub: toGitHub, at: action.headSha)
+            return try await sendReview(target(of: action), comments: comments, overall: overall, toGitHub: toGitHub, at: action.headSha)
         case .reply(let thread, let text):
-            return try await reply(target, thread: thread, text: text)
+            return try await reply(target(of: action), thread: thread, text: text)
         case .snooze(let until):
-            store.snooze([target], wake: .until(until), note: nil)
+            store.snooze([try target(of: action)], wake: .until(until), note: nil)
             return "Snoozed until \(until.formatted(date: .abbreviated, time: .shortened))."
         case .unsnooze:
-            store.unsnooze([target])
+            store.unsnooze([try target(of: action)])
             return "Unsnoozed."
         case .setHandled(let handled):
-            guard let pr = store.listedPR(target) else { throw Stop.refused("It's no longer listed.") }
+            guard let pr = store.handleablePR(try target(of: action)) else { throw Stop.refused("It no longer has changes requested.") }
             store.setHandled(handled, for: pr)
             return handled ? "Marked as handled." : "No longer marked as handled."
         case .setMyTurn(let myTurn):
-            guard let pr = store.markablePR(target) else { throw Stop.refused("It's no longer awaiting review.") }
+            guard let pr = store.markablePR(try target(of: action)) else { throw Stop.refused("It's no longer awaiting review.") }
             store.setMyTurn(myTurn, for: pr)
             return myTurn ? "Marked as my turn." : "No longer marked as my turn."
         case .quickAction(let raw):
-            return try await startQuickAction(raw, on: target)
+            return try await startQuickAction(raw, on: target(of: action))
         case .markRead:
-            return try markRead(target)
+            if let issue = issue(of: action) { return markRead(issue) }
+            return try markRead(target(of: action))
         case .publish:
-            return try await publish(target, asIs: false)
+            return try await publish(target(of: action), asIs: false)
         case .publishAsIs:
-            return try await publish(target, asIs: true)
+            return try await publish(target(of: action), asIs: true)
         case .reviewer(let change):
-            return try await changeReviewer(change, of: target)
-        case .markDone, .createProject, .dismissSuggestion, .group, .smartPublish, .smartDeploy, .startThread:
-            return ""
+            return try await changeReviewer(change, of: target(of: action))
+        case .markDone(let thread):
+            return await markDone(thread)
+        case .createProject(let id, let members, let name):
+            return try createProject(id, members: members, name: name)
+        case .dismissSuggestion(let id):
+            return try dismissSuggestion(id)
+        case .group(let edit):
+            return try change(edit)
+        case .smartPublish(let request):
+            return try await smartPublish(request)
+        case .smartDeploy(let request):
+            return try await smartDeploy(request)
+        case .startThread(let request):
+            return try await startThread(request)
         }
     }
 
-    private func run(_ kind: RemoteAction.Kind, on issue: PullRequestRef) async throws -> String {
-        switch kind {
-        case .markRead:
-            let unread = store.inbox.filter { $0.unread && InboxSubject($0) == .issue(issue) }
-            if !unread.isEmpty { inbox.markRead(unread) }
-            return "Marked as read."
-        case .conversation(let request):
-            let model = issues.model(for: issue)
-            await model.load(.issue(issue))
-            return try await converse(model, request, at: nil)
-        default:
-            throw Stop.refused("Only a pull request or trial can do that.")
-        }
+    /// The inbox issue an action is about; it has no review.
+    private func issue(of action: RemoteAction) -> PullRequestRef? {
+        action.target == nil ? InboxSubject.issue(key: action.review) : nil
+    }
+
+    private func target(of action: RemoteAction) throws -> ReviewTarget {
+        if let target = action.target { return Self.reviewTarget(target) }
+        throw Stop.refused(issue(of: action) == nil ? "It doesn't name a review." : "Only a pull request or trial can do that.")
+    }
+
+    private func converse(on issue: PullRequestRef, _ request: RemoteAction.ConversationRequest) async throws -> String {
+        let model = issues.model(for: issue)
+        await model.load(.issue(issue))
+        return try await converse(model, request, at: nil)
+    }
+
+    private func markRead(_ issue: PullRequestRef) -> String {
+        let unread = store.inbox.filter { $0.unread && InboxSubject($0) == .issue(issue) }
+        if !unread.isEmpty { inbox.markRead(unread) }
+        return "Marked as read."
     }
 
     /// What showing the review in the window does: Claude's replies, its GitHub notifications and its snooze dot.
@@ -346,7 +341,27 @@ final class AppActionPerformer: RemoteActionPerforming {
         }
     }
 
-    // MARK: - Groups
+    // MARK: - Projects and groups
+
+    private func createProject(_ id: String, members: [String], name: String) throws -> String {
+        guard let suggestion = projects.suggestions.first(where: { $0.id == id }), Set(suggestion.members.map(\.key)) == Set(members) else {
+            throw Stop.refused("The suggested project changed. Refresh and try again.")
+        }
+        let title = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !title.isEmpty else { throw Stop.refused("Enter a project name.") }
+        guard projects.accept(suggestion, name: title) != nil else {
+            throw Stop.failed(projects.lastError ?? "Couldn't create the project.")
+        }
+        return "Created \(title)."
+    }
+
+    private func dismissSuggestion(_ id: String) throws -> String {
+        guard let suggestion = projects.suggestions.first(where: { $0.id == id }) else {
+            throw Stop.refused("That project is no longer suggested.")
+        }
+        guard projects.dismiss(suggestion) else { throw Stop.failed(projects.lastError ?? "Couldn't dismiss the suggestion.") }
+        return "Dismissed suggestion."
+    }
 
     private func change(_ edit: RemoteAction.GroupEdit) throws -> String {
         do {
@@ -437,8 +452,7 @@ final class AppActionPerformer: RemoteActionPerforming {
         }
         guard let subject = store.quickActionSubject(for: target) else { throw Stop.refused("It's no longer listed.") }
         do {
-            let plan = try await quickActions.prepare(action, on: subject)
-            _ = try await quickActions.start(plan, prompt: plan.prompt.text())
+            try await quickActions.run(action, on: subject)
         } catch {
             throw Stop.failed(error.userMessage)
         }
