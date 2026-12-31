@@ -39,6 +39,49 @@ struct PhoneIndexTests {
         #expect(index.inbox[0].unreadReplies == 0 && index.inbox[0].isUnread && index.inbox[0].reason == nil)
     }
 
+    /// Every field an older Mac may leave out, dropped from what this one sends.
+    private static func fromAnOlderMac(_ index: RemoteIndex) throws -> RemoteIndex {
+        var json = try #require(JSONSerialization.jsonObject(with: JSONEncoder().encode(index)) as? [String: Any])
+        let sections = try #require(json["sections"] as? [[String: Any]])
+        json["sections"] = sections.map { section in
+            var older = section.filter { ["title", "items"].contains($0.key) }
+            older["items"] = (section["items"] as? [[String: Any]])?.map { item in
+                item.filter { ["key", "target", "title", "subtitle", "needsAttention", "isSnoozed", "updatedAt", "can"].contains($0.key) }
+            }
+            return older
+        }
+        json["inbox"] = (json["inbox"] as? [[String: Any]])?.map { thread in
+            thread.filter { ["id", "title", "subtitle", "unread", "updatedAt"].contains($0.key) }
+        }
+        return try JSONDecoder().decode(RemoteIndex.self, from: JSONSerialization.data(withJSONObject: json))
+    }
+
+    @Test(arguments: [SidebarSort.newest, .priority])
+    func anOlderMacsListStillSortsSearchesFiltersAndFolds(sort: SidebarSort) throws {
+        var index = Self.index
+        index.sections[0].lastActivity = Self.date
+        index.sections[0].items[0].priority = .low
+        index.sections[0].items[1].isWaiting = true
+        index.sections[0].groups = [.init(group: ReviewGroup(name: "G", members: ["r1", "r2"]), progress: nil)]
+        index.sections[1].items[0].isSnoozed = true
+        let older = try Self.fromAnOlderMac(index)
+
+        // Its order stands: nothing says which section or row is newer or more urgent, and equal dates keep theirs.
+        let all = older.filtered(by: SidebarFilter(), sort: sort)
+        #expect(all.sections.map(\.title) == ["A", "B"] && all.inbox.map(\.id) == ["read", "unread", "replied"])
+        let folds = all.sections.map { $0.rows(for: SidebarFilter()) }
+        #expect(folds[0].visible.map(\.key) == ["r1", "r2", "r3"] && folds[0].folded.isEmpty)
+        #expect(folds[1].snoozed.map(\.key) == ["r4"] && folds[1].top.isEmpty)
+        #expect(all.sections[0].listRows(folds[0]).top.count == 3)
+
+        #expect(older.filtered(by: SidebarFilter(statuses: SidebarStatus.needsMe), sort: sort).sections.isEmpty)
+        #expect(older.filtered(by: SidebarFilter(statuses: [.unread]), sort: sort).inbox.map(\.id) == ["unread"])
+        #expect(older.counts[.needsMe] == 0 && older.counts[.unread] == 1)
+        // Without the Mac's search fields, a row is found by what it shows.
+        let found = older.scoped(search: SidebarSearch("o/r#3"), showsArchived: false, showsInbox: true, sort: sort)
+        #expect(found.sections.flatMap(\.items).map(\.key) == ["r3"] && found.inbox.isEmpty)
+    }
+
     @Test func notificationReasonsRoundTripAndOpeningClearsThem() throws {
         var item = Self.row(1, [.unread], notified: true)
         item.notifications = ["Review requested", "Mentioned"]
