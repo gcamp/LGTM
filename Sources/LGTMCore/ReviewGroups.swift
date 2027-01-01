@@ -2,16 +2,18 @@ import Foundation
 
 public enum ReviewGroupRecordError: Error, CustomStringConvertible, Equatable {
     case tooFew
-    case acrossProjects([String])
+    /// Only `form` can move the reviews itself.
+    case acrossProjects([String], canMove: Bool)
     case taken(String, by: String)
     case notFound(String)
 
     public var description: String {
         switch self {
         case .tooFew: "A group needs at least two reviews."
-        case .acrossProjects(let homes):
+        case .acrossProjects(let homes, let canMove):
             "A group stays inside one project, or outside all of them, and these are in \(homes.joined(separator: ", ")). "
-                + "Pass --project <id> to move them all into one."
+                + (canMove ? "Pass --project <id> to move them all into one."
+                    : "Move them into one first, with `lgtm project leave` and `lgtm project join`.")
         case .taken(let member, let group): "\(member) is already in the group “\(group)”."
         case .notFound(let id): "No group \(id). `lgtm group list` prints them."
         }
@@ -31,6 +33,14 @@ public enum ReviewGroups {
         }
     }
 
+    /// The group with that id, in any case.
+    public static func find(_ id: String, in db: Database = .shared) throws -> ReviewGroup {
+        guard let group = try all(in: db).first(where: { $0.id.uuidString == id.uppercased() }) else {
+            throw ReviewGroupRecordError.notFound(id)
+        }
+        return group
+    }
+
     public static func create(_ group: ReviewGroup, in db: Database = .shared) throws {
         try db.execute("INSERT INTO review_groups (id, name) VALUES (?, ?)", group.id.uuidString, group.name)
         try add(group.members, to: group.id, in: db)
@@ -40,22 +50,13 @@ public enum ReviewGroups {
     public static func form(
         name: String, trials: [TrialID], pullRequests: [String], movingTo project: ProjectID? = nil, in db: Database = .shared
     ) throws -> ReviewGroup {
-        let keys = try pullRequests.map { text in
-            guard let key = PullRequestRef.parse(text)?.key else { throw ProjectError.invalidPullRequest(text) }
-            return key
-        }
+        let keys = try keys(of: pullRequests)
         let group = try db.transaction {
-            var seen: Set<String> = []
-            let members = (trials + keys).filter { seen.insert($0).inserted }
+            let members = unique(trials + keys)
             guard members.count > 1 else { throw ReviewGroupRecordError.tooFew }
-            for group in try all(in: db) {
-                if let member = members.first(where: group.members.contains) { throw ReviewGroupRecordError.taken(member, by: group.name) }
-            }
+            try requireUngrouped(members, in: db)
             let projects = try ProjectRecords.all(in: db)
-            let homes = try trials.map { id in
-                guard let trial = try TrialRecords.record(id, in: db) else { throw TrialError.notFound(id) }
-                return projects.holding(trial)?.id
-            }
+            let homes = try homes(of: trials, among: projects, in: db)
             if let project {
                 for (trial, home) in zip(trials, homes) where home != project {
                     if let home { try ProjectRecords.leave(home, trials: [trial], in: db) }
@@ -68,11 +69,7 @@ public enum ReviewGroups {
                 }
                 try ProjectRecords.join(project, pullRequests: keys, in: db)
             } else {
-                // A PR no project lists may still be in one through its session, which only the app knows.
-                let known = homes + keys.compactMap { key in projects.first { $0.pullRequests.contains(key) }?.id }
-                guard Set(known).count < 2 else {
-                    throw ReviewGroupRecordError.acrossProjects(Set(known.map { $0 ?? "no project" }).sorted())
-                }
+                try requireOneProject(homes, pullRequests: keys, among: projects, canMove: true)
             }
             let group = ReviewGroup(name: name, members: members)
             try create(group, in: db)
@@ -80,6 +77,64 @@ public enum ReviewGroups {
         }
         db.notifyChanged()
         return group
+    }
+
+    /// Adds trials and PRs to a group for a session or script, under `form`'s rules. Those already in it stay put.
+    public static func extend(
+        _ id: String, trials: [TrialID], pullRequests: [String], in db: Database = .shared
+    ) throws -> ReviewGroup {
+        let keys = try keys(of: pullRequests)
+        let group = try db.transaction {
+            var group = try find(id, in: db)
+            let added = unique(trials + keys).filter { !group.members.contains($0) }
+            guard !added.isEmpty else { return group }
+            try requireUngrouped(added, in: db)
+            group.members += added
+            let projects = try ProjectRecords.all(in: db)
+            let groupKeys = group.members.filter { PullRequestRef.parse($0) != nil }
+            let homes = try homes(of: group.members.filter { !groupKeys.contains($0) }, among: projects, in: db)
+            try requireOneProject(homes, pullRequests: groupKeys, among: projects, canMove: false)
+            try add(added, to: group.id, in: db)
+            return group
+        }
+        db.notifyChanged()
+        return group
+    }
+
+    private static func keys(of pullRequests: [String]) throws -> [String] {
+        try pullRequests.map { text in
+            guard let key = PullRequestRef.parse(text)?.key else { throw ProjectError.invalidPullRequest(text) }
+            return key
+        }
+    }
+
+    private static func unique(_ members: [String]) -> [String] {
+        var seen: Set<String> = []
+        return members.filter { seen.insert($0).inserted }
+    }
+
+    private static func requireUngrouped(_ members: [String], in db: Database) throws {
+        for group in try all(in: db) {
+            if let member = members.first(where: group.members.contains) { throw ReviewGroupRecordError.taken(member, by: group.name) }
+        }
+    }
+
+    /// The project each trial is in, nil for none.
+    private static func homes(of trials: [TrialID], among projects: [Project], in db: Database) throws -> [ProjectID?] {
+        try trials.map { id in
+            guard let trial = try TrialRecords.record(id, in: db) else { throw TrialError.notFound(id) }
+            return projects.holding(trial)?.id
+        }
+    }
+
+    private static func requireOneProject(
+        _ homes: [ProjectID?], pullRequests keys: [String], among projects: [Project], canMove: Bool
+    ) throws {
+        // A PR no project lists may still be in one through its session, which only the app knows.
+        let known = homes + keys.compactMap { key in projects.first { $0.pullRequests.contains(key) }?.id }
+        guard Set(known).count < 2 else {
+            throw ReviewGroupRecordError.acrossProjects(Set(known.map { $0 ?? "no project" }).sorted(), canMove: canMove)
+        }
     }
 
     /// Takes the members out of any other group.

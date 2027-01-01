@@ -88,6 +88,7 @@ struct Tool {
         case ("project", "notes"): return wantsHelp ? Help.projectNotes : try projectNotes(Array(args.dropFirst(2)))
         case ("group", "list"): return wantsHelp ? Help.groupList : try listGroups(Array(args.dropFirst(2)))
         case ("group", "create"): return wantsHelp ? Help.groupCreate : try createGroup(Array(args.dropFirst(2)))
+        case ("group", "add"): return wantsHelp ? Help.groupAdd : try addToGroup(Array(args.dropFirst(2)))
         case ("group", "delete"): return wantsHelp ? Help.groupDelete : try deleteGroup(Array(args.dropFirst(2)))
         case ("reply", _): return wantsHelp ? Help.reply : try reply(Array(args.dropFirst()))
         case ("waits", _): return wantsHelp ? Help.waits : try waits(Array(args.dropFirst()))
@@ -548,13 +549,21 @@ struct Tool {
             movingTo: arguments.value("project"), in: openDatabase()))
     }
 
+    private func addToGroup(_ args: [String]) throws -> String {
+        let command = "group add"
+        let arguments = try Arguments(args, command: command, lists: ["trial", "pr"])
+        let id = try arguments.operand("id", command: command)
+        let trials = arguments.list("trial") ?? []
+        let pullRequests = arguments.list("pr") ?? []
+        guard !trials.isEmpty || !pullRequests.isEmpty else { throw UsageError("`lgtm group add` needs --trial or --pr") }
+        return try Self.json(ReviewGroups.extend(id, trials: trials, pullRequests: pullRequests, in: openDatabase()))
+    }
+
     private func deleteGroup(_ args: [String]) throws -> String {
         let command = "group delete"
         let id = try Arguments(args, command: command).operand("id", command: command)
         let db = try openDatabase()
-        guard let group = try ReviewGroups.all(in: db).first(where: { $0.id.uuidString == id.uppercased() }) else {
-            throw ReviewGroupRecordError.notFound(id)
-        }
+        let group = try ReviewGroups.find(id, in: db)
         try ReviewGroups.delete(group.id, in: db)
         db.notifyChanged()
         return try Self.json(group)

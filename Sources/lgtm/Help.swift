@@ -20,6 +20,7 @@ enum Help {
           lgtm project notes <id>  Print the path of a project's NOTES.md
           lgtm group list          List the groups of reviews that ship together
           lgtm group create        Group trials and PRs with one goal
+          lgtm group add <id>      Add trials and PRs to a group
           lgtm group delete <id>   Ungroup reviews, leaving them where they are
           lgtm reply <review-key>  Answer a comment of a review sent from LGTM
           lgtm waits               How long the app waited on GitHub, and the requests it spent
@@ -191,7 +192,7 @@ enum Help {
         """
 
     static let group = """
-        Usage: lgtm group <list|create|delete> [options]
+        Usage: lgtm group <list|create|add|delete> [options]
         Run `lgtm group <command> --help` for each command's options.
         """
 
@@ -210,6 +211,16 @@ enum Help {
           --trial <id>…    Registered trials
           --pr <key>…      Open PRs as owner/name#n
           --project <id>   Move the members into this project first
+        """
+
+    static let groupAdd = """
+        Usage: lgtm group add <id> [--trial <id>…] [--pr <owner/name#n>…]
+
+        Adds reviews after the group's own, trials before PRs, and prints the group. They follow the rules of
+        `lgtm group create`: none in another group, and all in the group's project, or in none like the group.
+        Safe to rerun.
+          --trial <id>…    Registered trials
+          --pr <key>…      Open PRs as owner/name#n
         """
 
     static let groupDelete = """

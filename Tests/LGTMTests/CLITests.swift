@@ -224,6 +224,45 @@ struct ToolTests {
         #expect(try TrialRecords.record("a", in: db)?.projectId == "two")
     }
 
+    @Test func addsReviewsToAGroup() async throws {
+        for id in ["a", "b", "c", "d", "elsewhere", "loose", "x", "y"] {
+            try TrialRecords.save(LocalTrial(
+                id: id, repoPath: "/r", worktreePath: "/w", branch: id, baseRef: "origin/main", title: id, body: "",
+                createdAt: TestDatabase.date), in: db)
+        }
+        for name in ["One", "Two"] { _ = await run(["project", "create", "--name", name]) }
+        _ = await run(["project", "join", "one", "--trial", "a", "b", "c", "d", "x", "y", "--pr", "o/r#1"], session: nil)
+        _ = await run(["project", "join", "two", "--trial", "elsewhere", "--pr", "o/r#2"], session: nil)
+        _ = await run(["group", "create", "--name", "Ship", "--trial", "b", "a"])
+        _ = await run(["group", "create", "--name", "Other", "--trial", "x", "y"])
+        let before = try ReviewGroups.all(in: db)
+        let id = before[0].id.uuidString
+
+        // Each refusal names a valid review first, which must not get in.
+        let across = await run(["group", "add", id, "--trial", "c", "elsewhere"])
+        #expect(across.status == 1 && across.error?.contains("one, two") == true && across.error?.contains("--project") == false)
+        #expect(await run(["group", "add", id, "--trial", "c", "--pr", "o/r#2"]).error?.contains("one, two") == true)
+        #expect(await run(["group", "add", id, "--trial", "c", "loose"]).error?.contains("no project, one") == true)
+        let taken = await run(["group", "add", id, "--trial", "c", "x"])
+        #expect(taken.status == 1 && taken.error?.contains("Other") == true)
+        #expect(await run(["group", "add", id, "--trial", "c", "nope"]).status == 1)
+        #expect(await run(["group", "add", id, "--trial", "c", "--pr", "nope"]).status == 1)
+        #expect(await run(["group", "add", UUID().uuidString, "--trial", "c"]).error?.contains("No group") == true)
+        #expect(await run(["group", "add", id]).status == 2)
+        #expect(await run(["group", "add", "--trial", "c"]).status == 2)
+        #expect(try ReviewGroups.all(in: db) == before)
+
+        let added = await run(["group", "add", id.lowercased(), "--trial", "d", "a", "c", "--pr", "O/R#1"])
+        #expect(added.status == 0, "\(added.error ?? "")")
+        let group = ReviewGroup(id: before[0].id, name: "Ship", members: ["b", "a", "d", "c", "o/r#1"])
+        #expect(try StateCoding.decoder().decode(ReviewGroup.self, from: Data(added.output.utf8)) == group)
+        #expect(try ReviewGroups.all(in: db) == [group, before[1]])
+
+        let again = await run(["group", "add", id, "--trial", "c", "d", "--pr", "o/r#1"])
+        #expect(again.status == 0 && again.output == added.output)
+        #expect(try ReviewGroups.all(in: db) == [group, before[1]])
+    }
+
     @Test func repliesToAReviewComment() async throws {
         try TestDatabase.addReview("trial_myrepo-gcamp-fix", commentIds: ["c1"], in: db)
         let result = await run(["reply", "trial_myrepo-gcamp-fix", "--comment", "c1", "--body-file", "-", "--commit", "abc", "def"], stdin: "Because.\n")
@@ -319,6 +358,7 @@ struct ToolTests {
         #expect(await run(["trial", "register", "-h"]).output.hasPrefix("Usage: lgtm trial register"))
         #expect(await run(["trial", "snooze", "--help"]).output.hasPrefix("Usage: lgtm trial snooze"))
         #expect(await run(["group", "create", "--help"]).output.hasPrefix("Usage: lgtm group create"))
+        #expect(await run(["group", "add", "--help"]).output.hasPrefix("Usage: lgtm group add"))
         #expect(await run(["waits", "--help"]).output.hasPrefix("Usage: lgtm waits"))
         #expect(await run(["frob"]).status == 2)
     }
