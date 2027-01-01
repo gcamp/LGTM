@@ -24,8 +24,12 @@ extension AppStore {
 
     /// Held back by its own snooze or its project's.
     func isSnoozed(_ target: ReviewTarget) -> Bool {
+        isSnoozed(target, projects: snoozedProjects)
+    }
+
+    /// The same for one of many, with `snoozedProjects` read once.
+    func isSnoozed(_ target: ReviewTarget, projects snoozed: Set<ProjectID>) -> Bool {
         if snooze(for: target) != nil { return true }
-        let snoozed = snoozedProjects
         return !snoozed.isEmpty && project(for: target).map { snoozed.contains($0.id) } == true
     }
 

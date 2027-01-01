@@ -60,7 +60,11 @@ final class AppStore {
     /// PRs published from LGTM, kept over polls until search reports them ready.
     @ObservationIgnored var publishedPRs: [RemotePR.ID: RemotePR] = [:]
     /// `sidebar` as last computed; every view update asked for it several times.
-    @ObservationIgnored private var groupingCache: SidebarGrouping? { didSet { if groupingCache == nil { foldingCache = nil } } }
+    @ObservationIgnored private var groupingCache: SidebarGrouping? {
+        didSet { if groupingCache == nil { (foldingCache, allProjectsCache) = (nil, nil) } }
+    }
+    /// `allProjects` as last computed; the phone's index asks for it several times.
+    @ObservationIgnored private var allProjectsCache: SidebarGrouping?
     @ObservationIgnored private var foldingCache: InboxFolding?
     @ObservationIgnored private var stacksCache: ReviewStacks?
     /// What each trial's checkout says of GitHub, by `LocalTrial.repoPath`; read once, since every stack asks for it.
@@ -119,9 +123,14 @@ final class AppStore {
 
     /// The sidebar with every archived project, whatever the window shows.
     var allProjects: SidebarGrouping {
-        ProjectMembership.grouping(
-            projects: projects, trials: localTrials, pullRequests: remotePRs, index: sessionIndex, includeArchived: true,
-            reviewGroups: savedGroups, stacks: stacks)
+        // Reading every input first keeps what uses the grouping observing them.
+        let (projects, trials, pullRequests, index, saved) = (projects, localTrials, remotePRs, sessionIndex, savedGroups)
+        if let allProjectsCache { return allProjectsCache }
+        let grouping = ProjectMembership.grouping(
+            projects: projects, trials: trials, pullRequests: pullRequests, index: index, includeArchived: true,
+            reviewGroups: saved, stacks: stacks)
+        allProjectsCache = grouping
+        return grouping
     }
 
     /// The stacks trials are in, with the PRs published from them.
@@ -181,8 +190,9 @@ final class AppStore {
     var attentionTargets: [ReviewTarget] {
         let candidates = localTrials.map { ReviewTarget.trial($0.id) } + draftsToReview.map(\.target)
             + remotePRs.filter(\.needsAttention).map(\.target)
+        let snoozed = snoozedProjects
         var seen: Set<ReviewTarget> = []
-        return candidates.filter { !isSnoozed($0) && seen.insert($0).inserted }
+        return candidates.filter { !isSnoozed($0, projects: snoozed) && seen.insert($0).inserted }
     }
 
     /// The inbox split between the Inbox section and the sidebar rows of the PRs it is about.
