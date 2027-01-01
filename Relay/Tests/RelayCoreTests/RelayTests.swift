@@ -63,6 +63,42 @@ struct RelayStoreTests {
         #expect(try await store.pending(channel: Self.channel, waiting: .milliseconds(100)).isEmpty)
     }
 
+    @Test func aLongPollReturnsTheDocumentAsSoonAsItChanges() async throws {
+        let store = store
+        try await store.putDocument(channel: Self.channel, id: "index", hash: "h1", body: [1])
+        let started = Date()
+        async let waited = store.document(channel: Self.channel, id: "index", unless: "h1", waiting: .seconds(30))
+        try await Task.sleep(for: .milliseconds(200))
+        // Neither another document nor the same contents again is a change.
+        try await store.putDocument(channel: Self.channel, id: "review", hash: "r1", body: [7])
+        try await store.putDocument(channel: Self.channel, id: "index", hash: "h1", body: [1])
+        try await Task.sleep(for: .milliseconds(200))
+        try await store.putDocument(channel: Self.channel, id: "index", hash: "h2", body: [2])
+        #expect(try await waited?.hash == "h2")
+        #expect(Date().timeIntervalSince(started) < 10)
+    }
+
+    @Test func aDocumentThePhoneDoesNotHaveIsNotWaitedFor() async throws {
+        let started = Date()
+        #expect(try await store.document(channel: Self.channel, id: "index", unless: nil, waiting: .seconds(30)) == nil)
+        try await store.putDocument(channel: Self.channel, id: "index", hash: "h1", body: [1])
+        #expect(try await store.document(channel: Self.channel, id: "index", unless: nil, waiting: .seconds(30))?.hash == "h1")
+        #expect(try await store.document(channel: Self.channel, id: "index", unless: "h0", waiting: .seconds(30))?.hash == "h1")
+        #expect(Date().timeIntervalSince(started) < 10)
+        #expect(try await store.document(channel: Self.channel, id: "index", unless: "h1", waiting: .milliseconds(100))?.hash == "h1")
+    }
+
+    @Test func aLongPollReturnsAsSoonAsOneOfItsActionsIsAnswered() async throws {
+        let store = store
+        let started = Date()
+        async let waited = store.results(channel: Self.channel, ids: ["a1", "a2"], waiting: .seconds(30))
+        try await Task.sleep(for: .milliseconds(200))
+        try await store.putResult(channel: Self.channel, id: "other", body: [1])
+        try await store.putResult(channel: Self.channel, id: "a2", body: [2])
+        #expect(try await waited.map(\.id) == ["a2"])
+        #expect(Date().timeIntervalSince(started) < 10)
+    }
+
     @Test func pruningDropsOldResultsTheirActionsAndStaleDocuments() async throws {
         try await store.putDocument(channel: Self.channel, id: "old", hash: "h", body: [1])
         try await store.enqueue(channel: Self.channel, id: "done", body: [1])
@@ -102,6 +138,12 @@ struct RelayRouterTests {
             try await client.execute(
                 uri: "\(Self.base)/docs/review.owner_repo_1", method: .get, headers: [.ifNoneMatch: "\"abc123\""]
             ) { #expect($0.status == .notModified) }
+            try await client.execute(
+                uri: "\(Self.base)/docs/review.owner_repo_1?wait=1", method: .get, headers: [.ifNoneMatch: "\"abc123\""]
+            ) { #expect($0.status == .notModified) }
+            try await client.execute(
+                uri: "\(Self.base)/docs/review.owner_repo_1?wait=30", method: .get, headers: [.ifNoneMatch: "\"old\""]
+            ) { #expect($0.status == .ok) }
             try await client.execute(uri: "\(Self.base)/docs", method: .get) { response in
                 let listed = try JSONDecoder.relay.decode([DocumentInfo].self, from: Data(buffer: response.body))
                 #expect(listed.map(\.hash) == ["abc123"])

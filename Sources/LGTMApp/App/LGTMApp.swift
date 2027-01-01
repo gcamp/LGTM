@@ -144,7 +144,7 @@ struct LGTM: App {
         quickActions.resumeTracking()
         store.replyStore.onNewReplies = { key, replies in
             hub.repliesArrived(key, replies)
-            phoneSync.publishSoon()
+            phoneSync.replied(on: key)
         }
         store.replyStore.start()
         storeChanges.start()

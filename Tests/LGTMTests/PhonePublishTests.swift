@@ -90,8 +90,9 @@ struct PhonePublishTests {
     }
 
     /// As the app has it after a launch: nothing rendered yet.
-    private func launch(title: String? = nil) -> RemotePublisher {
-        let store = AppStore(db: db)
+    private func launch(title: String? = nil) -> RemotePublisher { launch(title: title, store: AppStore(db: db)) }
+
+    private func launch(title: String? = nil, store: AppStore) -> RemotePublisher {
         var trial = trial
         if let title { trial.title = title }
         store.localTrials = [trial]
@@ -197,6 +198,92 @@ struct PhonePublishTests {
         shown.refreshTrial(reviewed, projects: [])
         let done = try #require(await RemotePublisher.document(model: shown, header: nil, hidingWhitespace: false))
         #expect(done.sinceLastReview == nil && done.diff?["patch"]?.stringValue?.contains("a.txt") == true)
+    }
+
+    @Test func aChangeOnTheMacSendsTheListThenItsReview() async throws {
+        let store = AppStore(db: db)
+        let publisher = launch(store: store)
+        // Nothing goes out before the first publish said what the relay has.
+        try await publisher.publishIndexIfChanged(to: channel)
+        #expect(puts().isEmpty && !publisher.hasUrgent)
+        try await publisher.publish(to: channel)
+        _ = puts()
+
+        try await publisher.publishIndexIfChanged(to: channel)
+        #expect(puts().isEmpty && !publisher.hasUrgent)
+
+        store.snooze([.review(.trial(trial.id))], wake: .until(.now.addingTimeInterval(3600)), note: nil)
+        try await publisher.publishIndexIfChanged(to: channel)
+        #expect(puts() == [DocumentID.index])
+        #expect(try await row()?.isSnoozed == true)
+        #expect(try await row()?.document != nil)
+        #expect(publisher.hasUrgent)
+        try await publisher.publishUrgent(to: channel)
+        #expect(!publisher.hasUrgent)
+        #expect(puts().allSatisfy { $0 == review || $0 == DocumentID.index })
+    }
+
+    @Test func anActionFromThePhoneGetsANewerListEvenIfNothingChanged() async throws {
+        let publisher = launch()
+        try await publisher.publish(to: channel)
+        let before = try #require(try await channel.document(RemoteIndex.self, id: DocumentID.index)?.value.generatedAt)
+        _ = puts()
+        publisher.actionRan(on: ReviewTarget.trial(trial.id).storageKey)
+        try await publisher.publishIndexIfChanged(to: channel)
+        #expect(puts() == [DocumentID.index])
+        #expect(try #require(try await channel.document(RemoteIndex.self, id: DocumentID.index)?.value.generatedAt) > before)
+        #expect(publisher.hasUrgent)
+        try await publisher.publishIndexIfChanged(to: channel)
+        #expect(puts().isEmpty)
+    }
+
+    @Test func aReviewPublishedAmidTheOthersStaysOnTheRelay() async throws {
+        let store = AppStore(db: db)
+        let publisher = launch(store: store)
+        publisher.hurry(ReviewTarget.trial(trial.id).storageKey)
+        try await publisher.publish(to: channel)
+        #expect(puts().filter { $0 == review }.count == 1)
+        #expect(try await row()?.document != nil)
+        #expect(FakeRelay.channels.withLock { $0[channel.pairing.key.channel]?.documents[review] } != nil)
+    }
+
+    @Test func theListIsWatchedForWhateverItShows() async throws {
+        let store = AppStore(db: db)
+        let publisher = launch(store: store)
+        let changes = publisher.changes()
+        try await publisher.publish(to: channel)
+        for snoozed in [true, false, true] {
+            if snoozed {
+                store.snooze([.review(.trial(trial.id))], wake: .until(.now.addingTimeInterval(3600)), note: nil)
+            } else {
+                store.unsnooze([.review(.trial(trial.id))])
+            }
+            for await _ in changes { break }
+            try await publisher.publishIndexIfChanged(to: channel)
+            #expect(try await row()?.isSnoozed == snoozed)
+        }
+    }
+
+    @Test func onlyRowsThatChangedAreRenderedFirst() {
+        func row(_ key: String, title: String = "T", document: String? = nil, merge: Bool = false, head: String? = nil) -> RemoteIndex.Item {
+            RemoteIndex.Item(
+                key: key, target: .trial(key), title: title, subtitle: "", status: nil, needsAttention: false, headSha: head, url: nil,
+                updatedAt: .distantPast, document: document.map { DocumentRef(id: key, hash: $0) },
+                can: { var can = RemoteIndex.Abilities(); can.merge = merge; return can }())
+        }
+        func thread(_ number: Int, at date: Date) -> RemoteIndex.InboxEntry {
+            RemoteIndex.InboxEntry(
+                id: "\(number)", title: "", subtitle: "", unread: true, url: nil, updatedAt: date, reviewKey: nil,
+                target: .pullRequest(repo: "a/b", number: number))
+        }
+        func index(_ rows: [RemoteIndex.Item], _ inbox: [RemoteIndex.InboxEntry]) -> RemoteIndex {
+            RemoteIndex(generatedAt: .now, macName: "Mac", sections: [.init(title: "P", items: rows)], inbox: inbox)
+        }
+        let old = index([row("same"), row("rendered"), row("renamed"), row("pushed", head: "1"), row("gone")], [thread(1, at: .distantPast), thread(2, at: .distantPast)])
+        let new = index(
+            [row("same"), row("rendered", document: "h", merge: true, head: "1"), row("renamed", title: "U"), row("pushed", head: "2"), row("new")],
+            [thread(1, at: .distantPast), thread(2, at: .now), thread(3, at: .now)])
+        #expect(RemotePublisher.changedReviews(from: old, to: new) == ["renamed", "pushed", "new", "a_b_2", "a_b_3"])
     }
 
     @Test func aRelayErrorDoesNotRenderEverythingAgain() async throws {

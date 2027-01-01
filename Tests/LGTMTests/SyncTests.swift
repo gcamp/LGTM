@@ -1,6 +1,6 @@
 import Foundation
 import Testing
-import LGTMSync
+@testable import LGTMSync
 @testable import LGTMApp
 
 struct SyncTests {
@@ -32,6 +32,25 @@ struct SyncTests {
         #expect(channel == PairingKey(data: Data(repeating: 7, count: 32))!.channel)
         #expect(channel != PairingKey.generate().channel)
         #expect(!channel.contains(Self.key.data.map { String(format: "%02x", $0) }.joined().prefix(8)))
+    }
+
+    // MARK: - Long polls
+
+    @Test func aLongPollAsksTheRelayToHoldAndOutlastsIt() {
+        let client = RelayClient(base: Self.relay, channel: Self.key.channel)
+        let held = client.request("docs/index", waiting: LongPoll.hold)
+        #expect(held.url?.query() == "wait=\(LongPoll.hold)")
+        #expect(held.timeoutInterval > TimeInterval(LongPoll.hold))
+        #expect(client.request("docs/index").url?.query() == nil)
+    }
+
+    @Test func thePhoneAsksAgainAtOnceUnlessTheRelayCannotHold() {
+        #expect(LongPoll.pause(changed: true, after: .milliseconds(20)) == .zero)
+        #expect(LongPoll.pause(changed: false, after: .seconds(LongPoll.hold)) == .zero)
+        // A relay that answers "nothing new" at once would otherwise be asked without end.
+        #expect(LongPoll.pause(changed: false, after: .milliseconds(20)) == .seconds(5))
+        #expect(LongPoll.pause(failures: 1) == .seconds(5))
+        #expect(LongPoll.pause(failures: 50) == .seconds(30))
     }
 
     // MARK: - Sealing

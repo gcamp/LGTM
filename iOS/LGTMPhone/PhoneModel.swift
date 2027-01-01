@@ -18,7 +18,9 @@ final class PhoneModel {
     /// Not observed: nothing shows it, and a view update that filled it would invalidate itself forever.
     @ObservationIgnored private var reviews: [String: RemoteReview] = [:]
     @ObservationIgnored private let cache = DocumentCache.shared
+    /// Runs while the app is in front.
     @ObservationIgnored private var loop: Task<Void, Never>?
+    @ObservationIgnored private var actionLoop: Task<Void, Never>?
 
     init() {
         pairing = PairingKeychain.load()
@@ -52,7 +54,8 @@ final class PhoneModel {
             reviews = [:]
         }
         self.pairing = pairing
-        Task { await refresh() }
+        stopRefreshing()
+        startRefreshing()
     }
 
     func unpair() {
@@ -92,39 +95,90 @@ final class PhoneModel {
 
     // MARK: - Refreshing
 
-    /// While the app is in front: results every few seconds while actions wait, the index every half minute.
+    /// While the app is in front, the relay pushes: a request stays open for the index, and one for results while actions wait.
     func startRefreshing() {
         guard loop == nil else { return }
         loop = Task {
-            var tick = 0
-            while !Task.isCancelled {
-                if tick % 6 == 0 { await refresh() } else if waitingCount > 0 { await refreshActions() }
-                tick += 1
-                try? await Task.sleep(for: .seconds(5))
-            }
+            await refresh()
+            await followIndex()
         }
+        followActions()
     }
 
     func stopRefreshing() {
         loop?.cancel()
         loop = nil
+        actionLoop?.cancel()
+        actionLoop = nil
+    }
+
+    private func followIndex() async {
+        var failures = 0
+        while !Task.isCancelled {
+            let started = ContinuousClock.now
+            let pause: Duration
+            do {
+                let changed = try await fetchIndex(wait: LongPoll.hold)
+                failures = 0
+                pause = LongPoll.pause(changed: changed, after: started.duration(to: .now))
+            } catch {
+                guard !Task.isCancelled else { return }
+                refreshError = error.localizedDescription
+                failures += 1
+                pause = LongPoll.pause(failures: failures)
+            }
+            try? await Task.sleep(for: pause)
+        }
+    }
+
+    /// Follows the unfinished actions until each has its result. Called again for a new one, so the open request names it too.
+    private func followActions() {
+        actionLoop?.cancel()
+        guard loop != nil else { return }
+        actionLoop = Task {
+            var failures = 0
+            while !Task.isCancelled, state.actions.contains(where: { !$0.state.isFinished }) {
+                await sendUnsent()
+                let started = ContinuousClock.now
+                let pause: Duration
+                do {
+                    let changed = try await readResults(wait: LongPoll.hold)
+                    failures = 0
+                    pause = LongPoll.pause(changed: changed, after: started.duration(to: .now))
+                } catch {
+                    failures += 1
+                    pause = LongPoll.pause(failures: failures)
+                }
+                try? await Task.sleep(for: pause)
+            }
+        }
     }
 
     func refresh() async {
-        guard let pairing, let channel, !isRefreshing else { return }
+        guard !isRefreshing else { return }
         isRefreshing = true
         defer { isRefreshing = false }
         await refreshActions()
         do {
-            if try await fetch(DocumentID.index, on: channel, knownHash: cache.hash(of: DocumentID.index)) || index == nil {
-                index = readIndex(pairing)
-                forgetAppliedReads()
-            }
-            refreshError = nil
-            lastRefreshed = .now
+            try await fetchIndex()
         } catch {
-            refreshError = error.localizedDescription
+            if !Task.isCancelled { refreshError = error.localizedDescription }
         }
+    }
+
+    /// Reads the index if it changed, giving it up to `wait` seconds to; true when a new one came.
+    @discardableResult
+    private func fetchIndex(wait: Int = 0) async throws -> Bool {
+        guard let pairing, let channel else { return false }
+        let changed = try await fetch(DocumentID.index, on: channel, knownHash: cache.hash(of: DocumentID.index), wait: wait)
+        guard pairing == self.pairing else { return false }
+        if changed || index == nil {
+            index = readIndex(pairing)
+            forgetAppliedReads()
+        }
+        refreshError = nil
+        lastRefreshed = .now
+        return changed
     }
 
     /// The review as last fetched, from memory or the cache, without the network.
@@ -167,8 +221,9 @@ final class PhoneModel {
     }
 
     /// Stores what the relay has if it differs from `knownHash`; true when something new came.
-    private func fetch(_ id: String, on channel: SyncChannel, knownHash: String?) async throws -> Bool {
-        guard let (sealed, hash) = try await channel.client.document(id, knownHash: knownHash) else { return false }
+    private func fetch(_ id: String, on channel: SyncChannel, knownHash: String?, wait: Int = 0) async throws -> Bool {
+        guard let (sealed, hash) = try await channel.client.document(id, knownHash: knownHash, wait: wait),
+              channel.pairing == pairing else { return false }
         cache.store(id, sealed: sealed, hash: hash)
         return true
     }
@@ -302,15 +357,23 @@ final class PhoneModel {
         index = index.map(withoutPendingSuggestions)
         state.actions = Array(state.actions.prefix(PhoneState.keptActions))
         state.save()
-        Task { await sendUnsent() }
+        Task {
+            await sendUnsent()
+            followActions()
+        }
     }
 
     /// Sends what couldn't reach the relay before, oldest first, then reads the results that came in.
     func refreshActions() async {
         await sendUnsent()
-        guard let channel else { return }
+        _ = try? await readResults()
+    }
+
+    /// Reads the results that came in, giving the first up to `wait` seconds to; true when there were any.
+    private func readResults(wait: Int = 0) async throws -> Bool {
         let waiting = state.actions.filter { $0.state == .queued }.map(\.id)
-        guard !waiting.isEmpty, let results = try? await channel.results(for: waiting) else { return }
+        guard !waiting.isEmpty, let channel else { return false }
+        let results = try await channel.results(for: waiting, wait: wait)
         var discarded: [String] = []
         for result in results {
             update(result.id) { queued in
@@ -332,8 +395,8 @@ final class PhoneModel {
             state.save()
             // A failed done mark brings its thread back, and a failed discard its trial.
             if let pairing { index = readIndex(pairing) }
-            await refresh()
         }
+        return !results.isEmpty
     }
 
     private func sendUnsent() async {
@@ -343,6 +406,7 @@ final class PhoneModel {
                 try await channel.send(queued.action)
                 update(queued.id) { $0.state = .queued; $0.updatedAt = .now }
             } catch {
+                guard !Task.isCancelled else { break }
                 update(queued.id) { $0.message = "Not sent yet: \(error.localizedDescription)" }
             }
         }

@@ -12,8 +12,15 @@ final class RemotePublisher {
     private let quickActions: QuickActionRunner
     private let actions: ReviewActions
     private let issues: IssueConversations
-    /// The hash of each document on the relay, by id; nil until read back from the relay after launch or pairing.
-    private var uploaded: [String: String]?
+    /// What the relay has; nil until read back from it after launch, pairing or an error.
+    private var relay: RelayCopy?
+    /// The keys of reviews that just changed, which go before the rest.
+    private var urgent: Set<String> = []
+    /// Reviews to render even if nothing in their `RenderInputs` moved.
+    private var outdated: Set<String> = []
+    /// The phone waits for an index made after its action ran, even if nothing else in it changed.
+    private var owesIndex = false
+    private var indexChanged: AsyncStream<Void>.Continuation?
     /// What the phone got, kept across launches in place of the diffs.
     private var sent = Sent()
     private var saved: Sent?
@@ -23,6 +30,19 @@ final class RemotePublisher {
     /// Reviews can take minutes to render, and the phone's filters go by the index, so it goes out again meanwhile.
     private static let indexInterval: TimeInterval = 30
     private var indexedAt = Date.distantPast
+
+    /// What the relay has, shared by a publish and an index sent meanwhile. Each connection makes its own, so a publish cut short
+    /// by pairing again can't touch the next one's.
+    @MainActor private final class RelayCopy {
+        /// Each document's hash, by id.
+        var hashes: [String: String]
+        /// The last index sent over this connection.
+        var index: RemoteIndex?
+        /// The index being sent; the next one waits for it, or the older could land last.
+        var sendingIndex: Task<Void, any Error>?
+
+        init(hashes: [String: String]) { self.hashes = hashes }
+    }
 
     struct Sent: Codable, Equatable {
         /// The build that rendered it; another may render the same review differently.
@@ -74,62 +94,162 @@ final class RemotePublisher {
 
     /// Has the next publish compare with the relay afresh, after pairing again or an error; what it still holds stays.
     func reset() {
-        uploaded = nil
+        relay = nil
+    }
+
+    /// Whether `publishUrgent` has something to send.
+    var hasUrgent: Bool { relay != nil && !urgent.isEmpty }
+
+    /// Has the review go before the others, as a reply to it came.
+    func hurry(_ key: String) {
+        urgent.insert(key)
+    }
+
+    /// The phone's action on the review `key`, if it is about one, ran: renders it again, since the conversation may have moved
+    /// before the PR's date did, and has an index go out either way.
+    func actionRan(on key: String) {
+        owesIndex = true
+        guard !key.isEmpty else { return }
+        outdated.insert(key)
+        hurry(key)
     }
 
     /// Loads what changed since the last publish, then uploads changed documents, drops gone ones and writes the index. After a
     /// launch the index also goes first, with the documents the relay already has.
     func publish(to channel: SyncChannel) async throws {
-        var uploaded: [String: String]
-        if let known = self.uploaded {
-            uploaded = known
+        let relay: RelayCopy
+        if let known = self.relay {
+            relay = known
         } else {
-            uploaded = Dictionary(try await channel.client.documents().map { ($0.id, $0.hash) }, uniquingKeysWith: { first, _ in first })
+            let listed = try await channel.client.documents()
+            try Task.checkCancellation()
+            relay = RelayCopy(hashes: Dictionary(listed.map { ($0.id, $0.hash) }, uniquingKeysWith: { first, _ in first }))
             loadSent()
             // With nothing kept, the list on the relay is better than one whose rows can't be opened: it stays until the end.
-            indexedAt = sent.reviews.isEmpty && uploaded[DocumentID.index] != nil ? .distantFuture : .distantPast
+            indexedAt = sent.reviews.isEmpty && relay.hashes[DocumentID.index] != nil ? .distantFuture : .distantPast
+            self.relay = relay
         }
-        try await publishIndexIfDue(to: channel, uploaded: &uploaded)
+        try await publishIndexIfDue(to: channel, relay)
         var published: [String: DocumentRef] = [:]
         let targets = targetsToPublish()
+        var publishing = Set(targets)
         for target in targets {
-            guard let document = try await publishReview(target, to: channel, uploaded: &uploaded) else { continue }
+            try Task.checkCancellation()
+            for (target, document) in try await publishUrgent(to: channel, relay) {
+                publishing.insert(target)
+                published[target.storageKey] = document
+            }
+            guard let document = try await publishReview(target, to: channel, relay) else { continue }
             published[target.storageKey] = document
             sent.documents[target.storageKey] = document
-            try await publishIndexIfDue(to: channel, uploaded: &uploaded)
+            try await publishIndexIfDue(to: channel, relay)
         }
-        let publishing = Set(targets)
         sent.reviews = sent.reviews.filter { publishing.contains($0.key) }
-        let people = try await publishPeople(to: channel, uploaded: &uploaded)
+        let people = try await publishPeople(to: channel, relay)
         var issueRefs: Set<PullRequestRef> = []
         for item in issueDocumentThreads() {
             guard case .issue(let ref) = InboxSubject(item), let key = InboxSubject(item).key else { continue }
             issueRefs.insert(ref)
-            guard let document = try await publishIssue(item, ref: ref, key: key, to: channel, uploaded: &uploaded) else { continue }
+            guard let document = try await publishIssue(item, ref: ref, key: key, to: channel, relay) else { continue }
             published[key] = document
         }
         issues.keep(issueRefs)
         let kept = Set(published.values.map(\.id)).union(people).union([DocumentID.index])
-        for id in uploaded.keys where !kept.contains(id) {
+        for id in relay.hashes.keys where !kept.contains(id) {
             try await channel.client.deleteDocument(id)
-            uploaded[id] = nil
+            relay.hashes[id] = nil
         }
-        try await publishIndex(documents: published, to: channel, uploaded: &uploaded)
-        self.uploaded = uploaded
         sent.documents = published
+        try await publishIndex(to: channel, relay)
         await saveSent()
+    }
+
+    // MARK: - As things change
+
+    /// Yields when something the last index shows changed since it was made, whoever changed it. Only the newest stream does.
+    func changes() -> AsyncStream<Void> {
+        let (stream, continuation) = AsyncStream.makeStream(of: Void.self, bufferingPolicy: .bufferingNewest(1))
+        indexChanged = continuation
+        return stream
+    }
+
+    /// Sends the index if it differs from the last one, e.g. as soon as the user snoozes something, even amid a publish. The
+    /// reviews whose rows changed become urgent. Does nothing before the first publish said what the relay has.
+    func publishIndexIfChanged(to channel: SyncChannel) async throws {
+        guard let relay, indexedAt != .distantFuture else { return }
+        try await publishIndex(to: channel, relay, onlyIfChanged: true)
+    }
+
+    /// Renders and sends the reviews that just changed, without going through the others.
+    func publishUrgent(to channel: SyncChannel) async throws {
+        guard let relay else { return }
+        if try await !publishUrgent(to: channel, relay).isEmpty { await saveSent() }
+    }
+
+    private func publishUrgent(to channel: SyncChannel, _ relay: RelayCopy) async throws -> [ReviewTarget: DocumentRef] {
+        guard !urgent.isEmpty else { return [:] }
+        let keys = urgent
+        urgent = []
+        var published: [ReviewTarget: DocumentRef] = [:]
+        for target in targetsToPublish() where keys.contains(target.storageKey) {
+            guard let document = try await publishReview(target, to: channel, relay) else { continue }
+            published[target] = document
+            sent.documents[target.storageKey] = document
+        }
+        try await publishIndexIfChanged(to: channel)
+        return published
+    }
+
+    /// The keys of the reviews whose row or inbox thread is new or changed. Not by their document, which follows from it, nor
+    /// by what rendering them fills in: what they allow, and a trial's head.
+    static func changedReviews(from old: RemoteIndex, to new: RemoteIndex) -> Set<String> {
+        let before = Dictionary(old.sections.flatMap(\.items).map { ($0.key, $0) }, uniquingKeysWith: { first, _ in first })
+        let rows = new.sections.flatMap(\.items).filter { item in
+            guard var same = before[item.key] else { return true }
+            (same.document, same.can) = (item.document, item.can)
+            if same.headSha == nil { same.headSha = item.headSha }
+            return same != item
+        }.map(\.key)
+        let threads = Dictionary(old.inbox.map { ($0.id, $0.updatedAt) }, uniquingKeysWith: { first, _ in first })
+        let inbox = new.inbox.filter { threads[$0.id] != $0.updatedAt }
+            .compactMap { $0.target.map { AppActionPerformer.reviewTarget($0).storageKey } }
+        return Set(rows + inbox)
     }
 
     /// The index amid a publish, with the last documents the relay has. Saves the progress, for a launch that interrupts it.
-    private func publishIndexIfDue(to channel: SyncChannel, uploaded: inout [String: String]) async throws {
+    private func publishIndexIfDue(to channel: SyncChannel, _ relay: RelayCopy) async throws {
         guard -indexedAt.timeIntervalSinceNow >= Self.indexInterval else { return }
-        let known = sent.documents.filter { uploaded[$0.value.id] == $0.value.hash }
-        try await publishIndex(documents: known, to: channel, uploaded: &uploaded)
+        try await publishIndex(to: channel, relay)
         await saveSent()
     }
 
-    private func publishIndex(documents: [String: DocumentRef], to channel: SyncChannel, uploaded: inout [String: String]) async throws {
-        _ = try await upload(index(documents: documents), as: DocumentID.index, to: channel, uploaded: &uploaded)
+    private func publishIndex(to channel: SyncChannel, _ relay: RelayCopy, onlyIfChanged: Bool = false) async throws {
+        while let sending = relay.sendingIndex { _ = await sending.result }
+        let index = withObservationTracking {
+            index(documents: sent.documents.filter { relay.hashes[$0.value.id] == $0.value.hash })
+        } onChange: { [weak self] in
+            Task { @MainActor in self?.indexChanged?.yield() }
+        }
+        if let last = relay.index {
+            var same = last
+            same.generatedAt = index.generatedAt
+            if onlyIfChanged, !owesIndex, same == index { return }
+            urgent.formUnion(Self.changedReviews(from: last, to: index))
+        }
+        let owed = owesIndex
+        owesIndex = false
+        let sending = Task {
+            defer { relay.sendingIndex = nil }
+            _ = try await upload(index, as: DocumentID.index, to: channel, relay)
+            relay.index = index
+        }
+        relay.sendingIndex = sending
+        do {
+            try await sending.value
+        } catch {
+            owesIndex = owesIndex || owed
+            throw error
+        }
         indexedAt = .now
     }
 
@@ -191,8 +311,9 @@ final class RemotePublisher {
     /// Uploads the review if it changed. One the Mac hasn't loaded goes through a throwaway model, so the Mac holds no
     /// more diffs than the user opened but keeps the conversation it fetched, and is skipped while nothing it depends on moved.
     private func publishReview(
-        _ target: ReviewTarget, to channel: SyncChannel, uploaded: inout [String: String]
+        _ target: ReviewTarget, to channel: SyncChannel, _ relay: RelayCopy
     ) async throws -> DocumentRef? {
+        let isOutdated = outdated.remove(target.storageKey) != nil
         let model: ReviewModel
         var inputs: RenderInputs?
         if let loaded = hub.loadedModel(for: target) {
@@ -200,7 +321,8 @@ final class RemotePublisher {
         } else {
             await restoreConversations(for: target)
             let current = await renderInputs(for: target)
-            if let previous = sent.reviews[target], previous.inputs == current, uploaded[previous.document.id] == previous.document.hash {
+            if !isOutdated, let previous = sent.reviews[target], previous.inputs == current,
+               relay.hashes[previous.document.id] == previous.document.hash {
                 return previous.document
             }
             model = ReviewModel(
@@ -211,7 +333,7 @@ final class RemotePublisher {
         guard var review = await reviewDocument(model) else { return nil }
         review.reviewers = await reviewers(of: model)
         review.thread = model.deliveryThreadId.flatMap { T3Threads.thread($0) }
-        let document = try await upload(review, to: channel, uploaded: &uploaded)
+        let document = try await upload(review, to: channel, relay)
         // As they are now that the conversation loaded, so the next publish compares with what was sent.
         inputs?.heldReviewers = ReviewersModel.savedPicks(for: target)
         inputs?.reviewers = model.conversation.conversation?.reviewers
@@ -254,7 +376,7 @@ final class RemotePublisher {
     }
 
     /// Uploads the people of each repo the phone can pick reviewers in; returns their documents' ids.
-    private func publishPeople(to channel: SyncChannel, uploaded: inout [String: String]) async throws -> Set<String> {
+    private func publishPeople(to channel: SyncChannel, _ relay: RelayCopy) async throws -> Set<String> {
         var ids: Set<String> = []
         for repo in Set(sent.reviews.values.compactMap { $0.reviewerRepo?.lowercased() }).sorted() {
             let people = await GitHubWork.$surface.withValue(.reviewers) {
@@ -263,34 +385,34 @@ final class RemotePublisher {
             let id = DocumentID.people(repo)
             // Kept when GitHub can't say: the phone's last list still works.
             ids.insert(id)
-            if let people { _ = try await upload(people, as: id, to: channel, uploaded: &uploaded) }
+            if let people { _ = try await upload(people, as: id, to: channel, relay) }
         }
         return ids
     }
 
-    private func upload(_ review: RemoteReview, to channel: SyncChannel, uploaded: inout [String: String]) async throws -> DocumentRef {
-        try await upload(review, as: DocumentID.review(review.key), to: channel, uploaded: &uploaded)
+    private func upload(_ review: RemoteReview, to channel: SyncChannel, _ relay: RelayCopy) async throws -> DocumentRef {
+        try await upload(review, as: DocumentID.review(review.key), to: channel, relay)
     }
 
     private func upload(
-        _ value: some Encodable, as id: String, to channel: SyncChannel, uploaded: inout [String: String]
+        _ value: some Encodable, as id: String, to channel: SyncChannel, _ relay: RelayCopy
     ) async throws -> DocumentRef {
         let (plaintext, hash) = try channel.encode(value)
-        if uploaded[id] != hash {
+        if relay.hashes[id] != hash {
             try await channel.putDocument(id, plaintext: plaintext, hash: hash)
-            uploaded[id] = hash
+            relay.hashes[id] = hash
         }
         return DocumentRef(id: id, hash: hash)
     }
 
     /// An inbox issue: its conversation with no diff, fetched again only once the notification is newer than the copy.
     private func publishIssue(
-        _ item: InboxItem, ref: PullRequestRef, key: String, to channel: SyncChannel, uploaded: inout [String: String]
+        _ item: InboxItem, ref: PullRequestRef, key: String, to channel: SyncChannel, _ relay: RelayCopy
     ) async throws -> DocumentRef? {
         let model = issues.model(for: ref)
         await GitHubWork.$purpose.withValue(.prefetch) { await model.loadIfStale(.issue(ref), updatedAt: item.updatedAt) }
         guard let review = Self.issueDocument(item, model: model, key: key) else { return nil }
-        return try await upload(review, to: channel, uploaded: &uploaded)
+        return try await upload(review, to: channel, relay)
     }
 
     /// What the Mac's inbox page gets for the issue: a diffless document, its header and its timeline.

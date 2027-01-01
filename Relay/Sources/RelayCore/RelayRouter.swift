@@ -27,13 +27,15 @@ extension DocumentInfo: ResponseEncodable {}
 
 /// The relay's HTTP API. Every route but `open` is under a channel, an id the Mac and phone derive from their shared key.
 ///
-/// - `GET /v1/:channel/docs` lists documents; `GET|PUT|DELETE /v1/:channel/docs/:id` reads, writes, removes one.
+/// - `GET /v1/:channel/docs` lists documents; `GET|PUT|DELETE /v1/:channel/docs/:id` reads, writes, removes one. A read
+///   with `If-None-Match` and `?wait=s` long-polls for the document to change.
 /// - `POST /v1/:channel/actions/:id` queues an action; `GET /v1/:channel/actions?wait=s` lists pending ones, long-polling.
-/// - `PUT /v1/:channel/results/:id` answers an action; `GET /v1/:channel/results?ids=a,b` reads answers.
+/// - `PUT /v1/:channel/results/:id` answers an action; `GET /v1/:channel/results?ids=a,b&wait=s` reads answers,
+///   long-polling for the first.
 /// - `GET /open/<link>` opens `lgtm://<link>` on the phone and the Mac, for chat apps that only open web links.
 public enum RelayRouter {
     static let hashHeader = HTTPField.Name("X-LGTM-Hash")!
-    /// The longest a long-poll for actions holds the request open.
+    /// The longest a long poll holds the request open.
     static let maxWait = 60
 
     public static func build(store: RelayStore, maxBodySize: Int = RelayConfiguration().maxBodySize) -> Router<BasicRequestContext> {
@@ -48,11 +50,13 @@ public enum RelayRouter {
             try await store.documents(channel: try channelId(context))
         }
         channel.get("docs/:id") { request, context in
-            guard let document = try await store.document(channel: try channelId(context), id: try itemId(context)) else {
-                throw HTTPError(.notFound)
-            }
+            let known = request.headers[.ifNoneMatch]
+            guard let document = try await store.document(
+                channel: try channelId(context), id: try itemId(context), unless: known?.trimmingCharacters(in: ["\""]),
+                waiting: wait(of: request))
+            else { throw HTTPError(.notFound) }
             let etag = "\"\(document.hash)\""
-            if request.headers[.ifNoneMatch] == etag { return Response(status: .notModified, headers: [.eTag: etag]) }
+            if known == etag { return Response(status: .notModified, headers: [.eTag: etag]) }
             return Response(
                 status: .ok, headers: [.eTag: etag, .contentType: "application/octet-stream", hashHeader: document.hash],
                 body: .init(byteBuffer: ByteBuffer(bytes: document.body)))
@@ -73,8 +77,7 @@ public enum RelayRouter {
             return added ? HTTPResponse.Status.created : HTTPResponse.Status.ok
         }
         channel.get("actions") { request, context in
-            let wait = min(max(request.uri.queryParameters.get("wait", as: Int.self) ?? 0, 0), maxWait)
-            return try await store.pending(channel: try channelId(context), waiting: .seconds(wait))
+            try await store.pending(channel: try channelId(context), waiting: wait(of: request))
         }
         channel.put("results/:id") { request, context in
             let body = try await bytes(of: request, limit: maxBodySize)
@@ -83,9 +86,13 @@ public enum RelayRouter {
         }
         channel.get("results") { request, context in
             let ids = (request.uri.queryParameters.get("ids") ?? "").split(separator: ",").map(String.init).filter(isValidId)
-            return try await store.results(channel: try channelId(context), ids: Array(ids.prefix(200)))
+            return try await store.results(channel: try channelId(context), ids: Array(ids.prefix(200)), waiting: wait(of: request))
         }
         return router
+    }
+
+    private static func wait(of request: Request) -> Duration {
+        .seconds(min(max(request.uri.queryParameters.get("wait", as: Int.self) ?? 0, 0), maxWait))
     }
 
     /// Hex, 32 to 64 characters: the channel is derived from the key, never chosen by hand.

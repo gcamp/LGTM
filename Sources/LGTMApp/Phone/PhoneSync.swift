@@ -1,8 +1,9 @@
 import AppKit
 import Observation
 
-/// Keeps the phone's copy current and runs the phone's actions while the Mac is awake: a long poll on the relay
-/// lands them in seconds, and waking drains what queued during sleep. Does nothing until the user pairs a phone.
+/// Keeps the phone's copy current and runs the phone's actions while the Mac is awake. What changes goes out at once: the
+/// index, then the reviews it is about; a long poll on the relay lands the phone's actions as fast, and waking drains what
+/// queued during sleep. Does nothing until the user pairs a phone.
 @MainActor
 @Observable
 final class PhoneSync {
@@ -12,9 +13,11 @@ final class PhoneSync {
     /// Why the last read of the action queue failed; nil while it works.
     private(set) var actionsError: String?
 
-    /// The least time between two publishes, however often something asks for one.
+    /// How long changes gather before the index goes out with them: one click often makes several.
+    static let settling: Duration = .milliseconds(300)
+    /// The least time between two publishes of everything, however often something asks for one.
     static let minimumInterval: Duration = .seconds(15)
-    /// Publishes at least this often while awake, to pick up what nothing announces (inbox, snoozes waking).
+    /// Publishes at least this often while awake, to pick up what no row shows (a conversation, the files of a repo).
     static let maximumInterval: Duration = .seconds(120)
 
     @ObservationIgnored private let pairingStore: PhonePairingStore
@@ -24,6 +27,7 @@ final class PhoneSync {
     @ObservationIgnored private let log: RemoteActionLog
     @ObservationIgnored private let renewal = PhoneRenewal()
     @ObservationIgnored private var publishLoop: Task<Void, Never>?
+    @ObservationIgnored private var indexLoop: Task<Void, Never>?
     @ObservationIgnored private var actionLoop: Task<Void, Never>?
     @ObservationIgnored private var pause: Task<Void, Never>?
     @ObservationIgnored private var observers: [NSObjectProtocol] = []
@@ -99,6 +103,12 @@ final class PhoneSync {
         pause?.cancel()
     }
 
+    /// Claude replied on the review `key`, which goes before the others.
+    func replied(on key: String) {
+        publisher.hurry(key)
+        pause?.cancel()
+    }
+
     private func sleep() {
         asleep = true
         suspend()
@@ -112,6 +122,7 @@ final class PhoneSync {
     private func resume() {
         guard pairing != nil, !asleep else { return }
         if publishLoop == nil { publishLoop = Task { await self.runPublishing() } }
+        if indexLoop == nil { indexLoop = Task { await self.runIndex() } }
         if actionLoop == nil { actionLoop = Task { await self.runActions() } }
         renewal.start()
     }
@@ -119,6 +130,8 @@ final class PhoneSync {
     private func suspend() {
         publishLoop?.cancel()
         publishLoop = nil
+        indexLoop?.cancel()
+        indexLoop = nil
         actionLoop?.cancel()
         actionLoop = nil
         renewal.stop()
@@ -129,22 +142,49 @@ final class PhoneSync {
         await firstPoll()
         while !Task.isCancelled, let channel {
             wantsPublish = false
-            do {
-                try await publisher.publish(to: channel)
-                lastPublished = .now
-                publishError = nil
-            } catch is CancellationError {
-                return
-            } catch {
-                publishError = error.userMessage
-                publisher.reset()
+            guard await attempt({ try await publisher.publish(to: channel) }) else { return }
+            let published = ContinuousClock.now
+            while !Task.isCancelled {
+                if publisher.hasUrgent {
+                    guard await attempt({ try await publisher.publishUrgent(to: channel) }) else { return }
+                    continue
+                }
+                let left = (wantsPublish ? Self.minimumInterval : Self.maximumInterval) - published.duration(to: .now)
+                guard left > .zero else { break }
+                let pause = Task { _ = try? await Task.sleep(for: left) }
+                self.pause = pause
+                await pause.value
             }
-            try? await Task.sleep(for: Self.minimumInterval)
-            if wantsPublish { continue }
-            let pause = Task { _ = try? await Task.sleep(for: Self.maximumInterval - Self.minimumInterval) }
-            self.pause = pause
-            await pause.value
         }
+    }
+
+    /// Runs one publish and notes how it went; false when it was cancelled.
+    private func attempt(_ publish: () async throws -> Void) async -> Bool {
+        do {
+            try await publish()
+            lastPublished = .now
+            publishError = nil
+        } catch {
+            guard !(error is CancellationError), !Task.isCancelled else { return false }
+            publishError = error.userMessage
+            publisher.reset()
+        }
+        return true
+    }
+
+    /// Sends the index whenever something it shows changes on the Mac, whoever changed it.
+    private func runIndex() async {
+        for await _ in publisher.changes() {
+            try? await Task.sleep(for: Self.settling)
+            guard !Task.isCancelled, let channel else { return }
+            await sendIndex(to: channel)
+        }
+    }
+
+    /// A failure is left to the next publish of everything, which ends with an index.
+    private func sendIndex(to channel: SyncChannel) async {
+        try? await publisher.publishIndexIfChanged(to: channel)
+        if publisher.hasUrgent { pause?.cancel() }
     }
 
     /// Waits for GitHub's PRs after launch: the cached ones may be old, or unreadable to this build. Offline, they do.
@@ -198,6 +238,10 @@ final class PhoneSync {
             if ranNow, !action.isReadMark { noted += 1 }
             // A result that fails to post leaves the action pending; the next read posts the remembered one.
             try? await channel.post(result)
+            if ranNow {
+                publisher.actionRan(on: action.review)
+                await sendIndex(to: channel)
+            }
         }
         return (ran, noted)
     }

@@ -21,8 +21,8 @@ there queue up and run when the Mac wakes.
 | Piece | Role |
 |---|---|
 | Relay (code in `Relay/`, its own SwiftPM package; deployed as `unraid/lgtm-relay` in gcamp-infra, a compose stack) | Dumb store: SQLite of opaque documents and an action queue. Knows nothing of LGTM's model, so LGTM changes rarely touch it. Swift + Hummingbird. |
-| LGTM on the Mac | Publishes what changed; holds a live connection to the relay while awake (a 50 s long poll) so phone actions land in seconds; drains the queue on wake. |
-| iPhone app | Reads the snapshot, queues actions, shows each as queued → done or failed. Diffs and conversations reuse `Sources/LGTMApp/Web` in a `WKWebView`. |
+| LGTM on the Mac | Publishes what changed as it changes; holds a live connection to the relay while awake (a 50 s long poll) so phone actions land at once; drains the queue on wake. |
+| iPhone app | Reads the snapshot and, while in front, holds a request open on the relay for the next one; queues actions, shows each as queued → done or failed. Diffs and conversations reuse `Sources/LGTMApp/Web` in a `WKWebView`. |
 | ntfy (Unraid) | Notifications, with `upstream-base-url: https://ntfy.sh` for instant iOS delivery; ntfy.sh sees only a message id. Tapping opens `lgtm://review/…`. |
 
 ## Data
@@ -105,6 +105,11 @@ After living with it a couple of weeks: decide on the $99 account, which would a
   limit, up to 100 unread ones topped up with read ones to 30. A patch over
   5 MB is left out; the conversation still goes. A review the user hasn't opened on the Mac is loaded only to upload it,
   then dropped; it reloads when its head, conversation, replies or draft change.
+- **Push**: both ways go through long polls on the relay, with no APNs. The Mac watches what the index shows and sends it
+  0.3 s after a change, then the reviews whose rows changed; it still goes through every review after each GitHub poll and
+  every 2 minutes, for what no row shows, like a comment typed on the Mac or a commit on a trial not reviewed yet. The phone, while in front, asks for the index with `wait=25`, which the relay
+  answers as soon as it changes, and for its actions' results the same way. A relay from before that answers at once, and
+  the phone then asks every 5 s. In the background the phone gets only ntfy's notifications.
 - **Since last review**: when commits came after the last review, the document carries that diff beside the whole one, and
   the phone's Actions menu switches between them, whatever the Mac's window shows. One difference: the phone always opens
   on the changes since the last review, under a line that says so. The Mac opens on the whole diff, and switches by itself

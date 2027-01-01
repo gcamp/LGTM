@@ -43,9 +43,10 @@ public struct RelayClient: Sendable {
         try JSONDecoder().decode([RelayDocumentInfo].self, from: try await send(request("docs")))
     }
 
-    /// The document's sealed bytes and hash; nil when it is missing, or unchanged from `knownHash`.
-    public func document(_ id: String, knownHash: String? = nil) async throws -> (data: Data, hash: String)? {
-        var request = request("docs/\(id)")
+    /// The document's sealed bytes and hash; nil when it is missing, or unchanged from `knownHash`, which `wait` gives up to
+    /// that many seconds to change.
+    public func document(_ id: String, knownHash: String? = nil, wait: Int = 0) async throws -> (data: Data, hash: String)? {
+        var request = request("docs/\(id)", waiting: wait)
         if let knownHash { request.setValue("\"\(knownHash)\"", forHTTPHeaderField: "If-None-Match") }
         let (data, response) = try await session.data(for: request)
         guard let http = response as? HTTPURLResponse else { throw RelayError.badResponse }
@@ -88,18 +89,20 @@ public struct RelayClient: Sendable {
         _ = try await send(request)
     }
 
-    public func results(_ ids: [String]) async throws -> [RelayEnvelope] {
+    /// The answers there are; with `wait`, holds up to that many seconds for the first.
+    public func results(_ ids: [String], wait: Int = 0) async throws -> [RelayEnvelope] {
         guard !ids.isEmpty else { return [] }
-        let request = request("results", query: [URLQueryItem(name: "ids", value: ids.joined(separator: ","))])
+        let request = request("results", query: [URLQueryItem(name: "ids", value: ids.joined(separator: ","))], waiting: wait)
         return try JSONDecoder().decode([RelayEnvelope].self, from: try await send(request))
     }
 
-    func request(_ path: String, method: String = "GET", query: [URLQueryItem] = []) -> URLRequest {
+    func request(_ path: String, method: String = "GET", query: [URLQueryItem] = [], waiting wait: Int = 0) -> URLRequest {
         var url = base.appending(path: "v1/\(channel)/\(path)")
+        let query = wait > 0 ? query + [URLQueryItem(name: "wait", value: String(wait))] : query
         if !query.isEmpty { url.append(queryItems: query) }
         var request = URLRequest(url: url)
         request.httpMethod = method
-        request.timeoutInterval = 60
+        request.timeoutInterval = wait > 0 ? TimeInterval(wait + 15) : 60
         return request
     }
 
@@ -171,9 +174,9 @@ public struct SyncChannel: Sendable {
         try await client.putResult(id, sealed: Data())
     }
 
-    /// The results the relay has for these actions; ones that don't open are left out.
-    public func results(for ids: [UUID]) async throws -> [RemoteActionResult] {
-        try await client.results(ids.map(\.uuidString)).compactMap { envelope in
+    /// The results the relay has for these actions, holding up to `wait` seconds for the first; ones that don't open are left out.
+    public func results(for ids: [UUID], wait: Int = 0) async throws -> [RemoteActionResult] {
+        try await client.results(ids.map(\.uuidString), wait: wait).compactMap { envelope in
             guard let sealed = envelope.data,
                   let result = try? sealer.open(RemoteActionResult.self, from: sealed, as: .result(envelope.id)),
                   result.id.uuidString == envelope.id

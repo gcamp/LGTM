@@ -41,7 +41,14 @@ public struct Retention: Sendable {
 public actor RelayStore {
     private let db: SQLiteConnection
     private let now: @Sendable () -> Date
-    private var waiters: [String: [UUID: CheckedContinuation<Void, Never>]] = [:]
+    /// What a long poll waits on.
+    private enum Topic: Hashable {
+        case document(channel: String, id: String)
+        case actions(channel: String)
+        case results(channel: String)
+    }
+
+    private var waiters: [Topic: [UUID: CheckedContinuation<Void, Never>]] = [:]
 
     public init(path: String, now: @escaping @Sendable () -> Date = Date.init) throws {
         db = try SQLiteConnection(path: path)
@@ -96,10 +103,18 @@ public actor RelayStore {
         return StoredDocument(hash: hash, body: row["body"]?.blob ?? [], updatedAt: Date(timeIntervalSince1970: updated))
     }
 
+    /// The document, waiting up to `timeout` for it to differ from `knownHash` while it doesn't.
+    public func document(channel: String, id: String, unless knownHash: String?, waiting timeout: Duration) async throws -> StoredDocument? {
+        try await read(.document(channel: channel, id: id), waiting: timeout) {
+            try document(channel: channel, id: id)
+        } until: { $0 == nil || $0?.hash != knownHash }
+    }
+
     public func putDocument(channel: String, id: String, hash: String, body: [UInt8]) throws {
         try db.execute(
             "INSERT OR REPLACE INTO documents (channel, id, hash, body, updated_at) VALUES (?, ?, ?, ?, ?)",
             .text(channel), .text(id), .text(hash), .blob(body), .real(now().timeIntervalSince1970))
+        wake(.document(channel: channel, id: id))
     }
 
     @discardableResult
@@ -115,7 +130,7 @@ public actor RelayStore {
         let added = try db.execute(
             "INSERT OR IGNORE INTO actions (channel, id, body, created_at) VALUES (?, ?, ?, ?)",
             .text(channel), .text(id), .blob(body), .real(now().timeIntervalSince1970)) > 0
-        if added { wake(channel) }
+        if added { wake(.actions(channel: channel)) }
         return added
     }
 
@@ -132,26 +147,42 @@ public actor RelayStore {
 
     /// The pending actions, waiting up to `timeout` for one to arrive when there are none.
     public func pending(channel: String, waiting timeout: Duration) async throws -> [Envelope] {
-        let queued = try pending(channel: channel)
-        guard queued.isEmpty, timeout > .zero else { return queued }
-        // No suspension between the read and registering, so an action queued in between can't be missed.
+        try await read(.actions(channel: channel), waiting: timeout) { try pending(channel: channel) } until: { !$0.isEmpty }
+    }
+
+    // MARK: - Long polls
+
+    /// What `read` returns once it `isReady`, or whatever it returns at `timeout`.
+    private func read<Value>(
+        _ topic: Topic, waiting timeout: Duration, _ read: () throws -> Value, until isReady: (Value) -> Bool
+    ) async throws -> Value {
+        let deadline = ContinuousClock.now + timeout
+        while true {
+            let value = try read()
+            let left = ContinuousClock.now.duration(to: deadline)
+            guard !isReady(value), left > .zero else { return value }
+            // No suspension between the read and registering, so a write in between can't be missed.
+            await next(topic, within: left)
+        }
+    }
+
+    private func next(_ topic: Topic, within timeout: Duration) async {
         await withCheckedContinuation { continuation in
             let id = UUID()
-            waiters[channel, default: [:]][id] = continuation
+            waiters[topic, default: [:]][id] = continuation
             Task { [weak self] in
                 try? await Task.sleep(for: timeout)
-                await self?.expire(channel, id)
+                await self?.expire(topic, id)
             }
         }
-        return try pending(channel: channel)
     }
 
-    private func expire(_ channel: String, _ id: UUID) {
-        waiters[channel]?.removeValue(forKey: id)?.resume()
+    private func expire(_ topic: Topic, _ id: UUID) {
+        waiters[topic]?.removeValue(forKey: id)?.resume()
     }
 
-    private func wake(_ channel: String) {
-        for continuation in waiters.removeValue(forKey: channel)?.values ?? [:].values {
+    private func wake(_ topic: Topic) {
+        for continuation in waiters.removeValue(forKey: topic)?.values ?? [:].values {
             continuation.resume()
         }
     }
@@ -163,6 +194,12 @@ public actor RelayStore {
         try db.execute(
             "INSERT OR REPLACE INTO results (channel, id, body, created_at) VALUES (?, ?, ?, ?)",
             .text(channel), .text(id), .blob(body), .real(now().timeIntervalSince1970))
+        wake(.results(channel: channel))
+    }
+
+    /// The results there are for `ids`, waiting up to `timeout` for the first when there are none.
+    public func results(channel: String, ids: [String], waiting timeout: Duration) async throws -> [Envelope] {
+        try await read(.results(channel: channel), waiting: timeout) { try results(channel: channel, ids: ids) } until: { !$0.isEmpty }
     }
 
     public func results(channel: String, ids: [String]) throws -> [Envelope] {
