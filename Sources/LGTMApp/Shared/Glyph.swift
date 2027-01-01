@@ -22,13 +22,15 @@ struct Glyph {
     }
 
     static let trial = Glyph(symbol: "laptopcomputer", color: .accentColor)
+    /// A draft's row: the user reviews and publishes it like a trial, so it isn't grey like a PR waiting on others.
+    static let draft = Glyph(symbol: Glyph(section: .draft).symbol, color: trial.color)
     static let snoozed = Glyph(symbol: "moon.zzz", color: .indigo)
     static let myTurn = Glyph(symbol: "hand.raised.fill", color: .purple)
 
     init(item: ProjectItem) {
         switch item {
         case .trial: self = .trial
-        case .pullRequest(let pr): self = pr.myTurn ? .myTurn : Glyph(section: pr.section)
+        case .pullRequest(let pr): self = pr.myTurn ? .myTurn : pr.section == .draft ? .draft : Glyph(section: pr.section)
         }
     }
 }

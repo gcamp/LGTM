@@ -197,6 +197,23 @@ struct SidebarFilterTests {
         #expect(flat.actionable == items && flat.waiting.isEmpty)
     }
 
+    @Test func aDraftWaitsOnWhoeverATrialWould() {
+        let (draft, trial) = (ProjectItem.pullRequest(pr(.draft)), ProjectItem.trial(trial("a", nil)))
+        for review in [ReviewStatus.unreviewed, .waiting, .replied, .newCommits] {
+            for running in [false, true] {
+                let (ofDraft, ofTrial) = (
+                    SidebarStatus.of(draft, review: review, quickActionRunning: running),
+                    SidebarStatus.of(trial, review: review, quickActionRunning: running))
+                #expect(ofDraft == ofTrial.union([.draft]))
+                #expect(SidebarTail.isWaiting(ofDraft) == SidebarTail.isWaiting(ofTrial))
+                #expect(SidebarFilter(statuses: SidebarStatus.needsMe).matches(ofDraft) == (review != .waiting))
+            }
+        }
+        #expect(Glyph(item: draft).color == Glyph(item: trial).color)
+        #expect(SidebarStatus.clusters.first { $0.statuses.contains(.draft) }?.title == "You")
+        #expect(Set(SidebarStatus.clusters.flatMap(\.statuses)) == Set(SidebarStatus.allCases))
+    }
+
     @Test func collapsedTailKeepsTheSelectedItem() {
         let awaiting = ProjectItem.pullRequest(pr(.awaitingReview, number: 1))
         let handled = ProjectItem.pullRequest(pr(.changesRequested, number: 2))

@@ -377,6 +377,17 @@ struct ReviewActionsTests {
         await GitHubWork.$purpose.withValue(.prefetch) { await model.loadIfStale(subject, updatedAt: nil) }
     }
 
+    @Test func thePhoneListsAnUnreviewedDraftAsItDoesATrial() {
+        var conflicting = pr(.draft, number: 2)
+        conflicting.hasConflicts = true
+        store.remotePRs = [pr(.draft), conflicting, pr(.awaitingReview, number: 3)]
+        let index = RemotePublisher(projects: projects, actions: actions, issues: IssueConversations()).index(documents: [:])
+        func status(_ target: ReviewTarget) -> String? { index.item(key: target.storageKey)?.status }
+        #expect(status(.trial(trial.id)) == "To review" && status(pr(.draft).target) == "To review")
+        #expect(status(conflicting.target) == "Conflicts")
+        #expect(status(pr(.awaitingReview, number: 3).target) == pr(.awaitingReview).statusTitle)
+    }
+
     @Test(arguments: Situation.allCases)
     func thePhoneOffersWhatTheMacDoesButForTheDocumentedDifferences(situation: Situation) async throws {
         let pr = listed(situation)

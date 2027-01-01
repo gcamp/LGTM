@@ -59,7 +59,7 @@ struct MenuContentView: View {
             ForEach(drafts) { pr in
                 let snoozed = store.isSnoozed(pr.target)
                 PRRow(
-                    glyph: snoozed ? .snoozed : Glyph(section: .draft), title: pr.title,
+                    glyph: snoozed ? .snoozed : .draft, title: pr.title,
                     project: store.project(for: pr.target), openProject: openProject,
                     repo: pr.shortRepo, branch: pr.headRef,
                     date: pr.updatedAt, browserURL: pr.url, isDimmed: snoozed, target: pr.target

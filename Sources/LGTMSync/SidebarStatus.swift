@@ -5,10 +5,11 @@ public enum SidebarStatus: String, CaseIterable, Hashable, Sendable {
     case unread, notReviewed, waitingOnClaude, claudeReplied, newCommits, quickActionRunning, draft, ciFailing, changesRequested, handled,
          awaitingReview, myTurn, readyToMerge, snoozed
 
+    /// By whose move it is. A draft is the user's to review and publish, as a trial is.
     public static let clusters: [(title: String, statuses: [SidebarStatus])] = [
-        ("You", [.unread, .notReviewed, .claudeReplied, .newCommits, .ciFailing, .changesRequested, .myTurn, .readyToMerge]),
+        ("You", [.unread, .notReviewed, .draft, .claudeReplied, .newCommits, .ciFailing, .changesRequested, .myTurn, .readyToMerge]),
         ("Claude", [.waitingOnClaude, .quickActionRunning]),
-        ("Others", [.draft, .awaitingReview, .handled, .snoozed]),
+        ("Others", [.awaitingReview, .handled, .snoozed]),
     ]
 
     public var title: String {

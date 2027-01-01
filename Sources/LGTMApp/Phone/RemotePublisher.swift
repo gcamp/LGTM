@@ -540,14 +540,14 @@ final class RemotePublisher {
         hub.loadedModel(for: target)?.diff?.tip ?? sent.reviews[target]?.head ?? pullRequest?.headOid ?? hub.tips[target]
     }
 
+    /// A trial or draft says where the user's own review stands, an open PR where GitHub's does.
     private func status(of target: ReviewTarget, pullRequest: RemotePR?) -> String? {
+        let open = pullRequest.flatMap { $0.section == .draft ? nil : $0 }
         switch hub.status(for: target) {
         case .replied: return "Claude replied"
         case .newCommits: return "New commits"
-        case .waiting: return pullRequest.map(\.statusTitle) ?? "Waiting on Claude"
-        case .unreviewed:
-            guard let pullRequest else { return "To review" }
-            return pullRequest.hasConflicts ? "Conflicts" : pullRequest.statusTitle
+        case .waiting: return open?.statusTitle ?? "Waiting on Claude"
+        case .unreviewed: return pullRequest?.hasConflicts == true ? "Conflicts" : open?.statusTitle ?? "To review"
         }
     }
 
