@@ -71,11 +71,18 @@ public struct RemoteIndex: Codable, Hashable, Sendable {
         public var archived: Bool?
         /// Nothing is left in the project, which gets a green checkmark. Nil from an older Mac.
         public var isDone: Bool?
+        /// Nil for loose reviews and from a Mac that can't snooze projects.
+        public var isSnoozed: Bool?
+        /// Nil too for a snooze that waits on PRs.
+        public var snoozedUntil: Date?
         /// Nil from a Mac without groups, which would refuse to edit them.
         public var groups: [Group]?
         /// The repos the project touches, for a new thread. Nil for loose reviews and from a Mac that can't start one.
         public var checkouts: [Checkout]?
         public var id: String { projectID.map { "project:" + $0 } ?? title }
+
+        /// An archived project is put away already.
+        public var canSnooze: Bool { projectID != nil && isSnoozed != nil && archived != true }
 
         /// Loose reviews come after every project.
         fileprivate func precedes(_ other: Section, by sort: SidebarSort) -> Bool {
@@ -446,6 +453,31 @@ public struct RemoteIndex: Codable, Hashable, Sendable {
             index.sections[position].apply(edit)
         }
         return index
+    }
+
+    /// The index as it will read once the Mac snoozes the project, or ends its snooze when `until` is nil. Only the Mac knows
+    /// the statuses a snooze hid, so those come back with its next index.
+    public func snoozing(project id: String, until: Date?) -> RemoteIndex {
+        var index = self
+        for position in index.sections.indices where index.sections[position].projectID == id {
+            index.sections[position].isSnoozed = until != nil
+            index.sections[position].snoozedUntil = until
+            guard until != nil else { continue }
+            index.sections[position].isDone = false
+            for row in index.sections[position].items.indices {
+                let statuses = index.sections[position].items[row].statuses
+                index.sections[position].items[row].statuses = statuses.intersection(SidebarStatus.keptWhileSnoozed).union([.snoozed])
+            }
+        }
+        return index
+    }
+
+    public typealias SectionFold = ProjectFold<Section>
+
+    /// The sections split as the Mac's sidebar splits its projects, with the loose reviews apart since they go last.
+    public func folded(_ filter: SidebarFilter, searching: Bool) -> (projects: SectionFold, loose: [Section]) {
+        let projects = SectionFold(sections.filter { $0.lastActivity != nil }, filter: filter, isSearching: searching) { $0.isSnoozed == true }
+        return (projects, sections.filter { $0.lastActivity == nil })
     }
 
     /// Narrow the counts and the list together. Sort before search changes the project ranks.

@@ -47,7 +47,7 @@ final class AppStore {
             UserDefaults.standard.set(sidebarSort.rawValue, forKey: Preferences.sidebarSortKey)
         }
     }
-    /// Snoozed PRs and trials by `ReviewTarget.snoozeKey`, and the snooze sheet the window shows.
+    /// Snoozed PRs, trials and projects by `SnoozeSubject.key`, and the snooze sheet the window shows.
     var snoozes: [String: SnoozeRecord]
     var snoozePrompt: SnoozePrompt?
     /// The trials last read, nil before the first read; a snooze on a trial that left unpublished wakes.
@@ -73,12 +73,14 @@ final class AppStore {
     @ObservationIgnored var onPullRequestsChanged: (@MainActor () -> Void)?
     /// Runs before any view sees the new inbox, so the selection can leave a thread in the same update as its row.
     @ObservationIgnored var onInboxChanged: (@MainActor () -> Void)?
+    @ObservationIgnored let db: Database
     @ObservationIgnored let tipWatcher = BranchTipWatcher()
     @ObservationIgnored let replyStore: ReplyStore
     @ObservationIgnored let runTracker = BackgroundRunTracker()
     @ObservationIgnored let history: HistoryLog
 
     init(db: Database = .shared) {
+        self.db = db
         snoozes = SnoozedItems.load(in: db)
         replyStore = ReplyStore(db: db)
         history = HistoryLog(db: db)

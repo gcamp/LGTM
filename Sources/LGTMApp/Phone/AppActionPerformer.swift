@@ -68,10 +68,17 @@ final class AppActionPerformer: RemoteActionPerforming {
         case .reply(let thread, let text):
             return try await reply(target(of: action), thread: thread, text: text)
         case .snooze(let until):
-            store.snooze([try target(of: action)], wake: .until(until), note: nil)
-            return "Snoozed until \(until.formatted(date: .abbreviated, time: .shortened))."
+            store.snooze([.review(try target(of: action))], wake: .until(until), note: nil)
+            return Self.snoozed(until)
         case .unsnooze:
-            store.unsnooze([try target(of: action)])
+            store.unsnooze([.review(try target(of: action))])
+            return "Unsnoozed."
+        case .snoozeProject(let id, let until):
+            guard let project = projects.project(id), !project.archived else { throw Stop.refused("The project was archived or deleted.") }
+            store.snooze([.project(id)], wake: .until(until), note: nil)
+            return Self.snoozed(until)
+        case .unsnoozeProject(let id):
+            store.unsnooze([.project(id)])
             return "Unsnoozed."
         case .setHandled(let handled):
             guard let pr = store.handleablePR(try target(of: action)) else { throw Stop.refused("It no longer has changes requested.") }
@@ -107,6 +114,10 @@ final class AppActionPerformer: RemoteActionPerforming {
         case .startThread(let request):
             return try await startThread(request)
         }
+    }
+
+    private static func snoozed(_ until: Date) -> String {
+        "Snoozed until \(until.formatted(date: .abbreviated, time: .shortened))."
     }
 
     /// The inbox issue an action is about; it has no review.

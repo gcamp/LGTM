@@ -17,7 +17,7 @@ enum Notifier {
             case .claudeReplied: "Claude replied"
             case .quickActionFinished: "Quick action finished"
             case .githubNotification: "GitHub notifications"
-            case .snoozeEnded: "Snoozed PR is back"
+            case .snoozeEnded: "Snoozed review or project is back"
             case .claudeCode: "Claude Code update broke review delivery"
             }
         }
@@ -30,7 +30,7 @@ enum Notifier {
 
     /// Called with the thread id when the user clicks a GitHub notification banner; false opens its page in the browser.
     @MainActor static var onThreadOpened: ((String) -> Bool)?
-    /// Called with `ReviewTarget.snoozeKey` when the user clicks a banner about a review; false falls back to its URL.
+    /// Called with `SnoozeSubject.key` when the user clicks a banner about a review or project; false falls back to its URL.
     @MainActor static var onReviewOpened: ((String) -> Bool)?
 
     /// UNUserNotificationCenter traps without a bundle identifier.

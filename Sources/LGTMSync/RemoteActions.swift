@@ -104,6 +104,9 @@ public struct RemoteAction: Codable, Hashable, Sendable, Identifiable {
         case reply(thread: String, text: String)
         case snooze(until: Date)
         case unsnooze
+        /// Snoozes a project with every review in it.
+        case snoozeProject(id: String, until: Date)
+        case unsnoozeProject(id: String)
         case setHandled(Bool)
         case setMyTurn(Bool)
         /// Marks a GitHub notification thread done.
@@ -175,6 +178,8 @@ public struct RemoteAction: Codable, Hashable, Sendable, Identifiable {
         case .reply(let thread, _): thread == Self.overallThread ? "Message Claude" : "Reply to Claude"
         case .snooze: "Snooze"
         case .unsnooze: "Unsnooze"
+        case .snoozeProject: "Snooze project"
+        case .unsnoozeProject: "Unsnooze project"
         case .setHandled(let handled): handled ? "Mark as handled" : "Unmark as handled"
         case .setMyTurn(let myTurn): myTurn ? "Mark as my turn" : "Unmark as my turn"
         case .markDone: "Mark as done"

@@ -102,7 +102,7 @@ final class ReviewHub {
         if event.type == "openProject" {
             navigation.showProject(of: model.target)
         } else if event.type == "snooze" {
-            store.snoozePrompt = SnoozePrompt(targets: [model.target])
+            store.snoozePrompt = SnoozePrompt(subjects: [.review(model.target)])
         } else if event.type == "merge", let ref = model.pullRequestRef {
             store.promptMerge(ref, title: model.conversation.conversation?.title ?? model.context?.title ?? "")
         } else {

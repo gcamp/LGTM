@@ -6,22 +6,33 @@ enum SnoozePickerMode: Hashable {
     case presets, date, blocker
 }
 
-/// The snooze sheet for the reviews selected in the window, asked from the menus or the review header.
+/// The snooze sheet for the reviews or the project selected in the window, asked from the menus or their header.
 struct SnoozePrompt: Identifiable, Hashable {
-    var targets: [ReviewTarget]
+    var subjects: [SnoozeSubject]
     var mode: SnoozePickerMode = .presets
-    var id: [ReviewTarget] { targets }
+    var id: [SnoozeSubject] { subjects }
 }
 
 extension AppStore {
-    /// The snooze still holding a review back; nil once it woke.
-    func snooze(for target: ReviewTarget) -> SnoozeRecord? {
-        guard let record = snoozes[target.snoozeKey], record.isActive else { return nil }
+    /// A review's or project's own snooze; nil once it woke, and for a review that only its project's holds back.
+    func snooze(for subject: SnoozeSubject) -> SnoozeRecord? {
+        guard let record = snoozes[subject.key], record.isActive else { return nil }
         return record
     }
 
+    func snooze(for target: ReviewTarget) -> SnoozeRecord? { snooze(for: .review(target)) }
+
+    /// Held back by its own snooze or its project's.
     func isSnoozed(_ target: ReviewTarget) -> Bool {
-        snooze(for: target) != nil
+        if snooze(for: target) != nil { return true }
+        let snoozed = snoozedProjects
+        return !snoozed.isEmpty && project(for: target).map { snoozed.contains($0.id) } == true
+    }
+
+    var snoozedProjects: Set<ProjectID> {
+        Set(snoozes.filter(\.value.isActive).keys.compactMap { key in
+            if case .project(let id)? = SnoozeSubject(key: key) { id } else { nil }
+        })
     }
 
     func isBackFromSnooze(_ target: ReviewTarget) -> Bool {
@@ -34,23 +45,25 @@ extension AppStore {
         return record.hasActivity(pr)
     }
 
-    func snooze(_ targets: [ReviewTarget], wake: SnoozeWake, note: String?) {
+    func snooze(_ subjects: [SnoozeSubject], wake: SnoozeWake, note: String?) {
         var changes: [String: SnoozeRecord?] = [:]
-        for target in targets {
-            let record = SnoozeRecord(wake: wake, note: note, at: .now, pr: listedPR(target))
-            snoozes[target.snoozeKey] = record
-            changes[target.snoozeKey] = record
+        for subject in subjects {
+            var pr: RemotePR?
+            if case .review(let target) = subject { pr = listedPR(target) }
+            let record = SnoozeRecord(wake: wake, note: note, at: .now, pr: pr)
+            snoozes[subject.key] = record
+            changes[subject.key] = record
         }
-        SnoozedItems.save(changes)
+        SnoozedItems.save(changes, in: db)
     }
 
-    func unsnooze(_ targets: [ReviewTarget]) {
+    func unsnooze(_ subjects: [SnoozeSubject]) {
         var changes: [String: SnoozeRecord?] = [:]
-        for target in targets {
-            snoozes[target.snoozeKey] = nil
-            changes.updateValue(nil, forKey: target.snoozeKey)
+        for subject in subjects {
+            snoozes[subject.key] = nil
+            changes.updateValue(nil, forKey: subject.key)
         }
-        SnoozedItems.save(changes)
+        SnoozedItems.save(changes, in: db)
     }
 
     /// Looking at a review clears its activity and "Back from snooze" dots.
@@ -62,40 +75,41 @@ extension AppStore {
             record.markSeen(listedPR(target))
             guard record != before else { return }
             snoozes[key] = record
-            SnoozedItems.save([key: record])
+            SnoozedItems.save([key: record], in: db)
         } else {
             snoozes[key] = nil
-            SnoozedItems.save([key: nil])
+            SnoozedItems.save([key: nil], in: db)
         }
     }
 
     /// Picks up snoozes the `lgtm` CLI wrote, and trial blockers that publishing moved to their PR. The CLI can't see the
     /// PR, so its snoozes get their activity baseline here.
     func reloadSnoozes() {
-        var loaded = SnoozedItems.load()
+        var loaded = SnoozedItems.load(in: db)
         var baselined: [String: SnoozeRecord?] = [:]
         for (key, record) in loaded where record.isActive && record.seenUpdatedAt == nil {
             guard let target = ReviewTarget(snoozeKey: key), let pr = listedPR(target) else { continue }
             loaded[key]?.markSeen(pr)
             baselined[key] = loaded[key]
         }
-        if !baselined.isEmpty { SnoozedItems.save(baselined) }
+        if !baselined.isEmpty { SnoozedItems.save(baselined, in: db) }
         if loaded != snoozes { snoozes = loaded }
     }
 
-    /// Wakes the due snoozes and returns their keys.
-    func wakeSnoozes(at now: Date, closedBlockers: Set<PullRequestRef> = []) -> [String] {
+    /// Wakes the due snoozes and returns them by key. A review's stays for its "Back from snooze" dot; a project's goes.
+    func wakeSnoozes(at now: Date, closedBlockers: Set<PullRequestRef> = []) -> [String: SnoozeRecord] {
         // The database is the truth: a trial blocker published a moment ago must not read as discarded.
         reloadSnoozes()
         let due = SnoozedItems.dueKeys(snoozes, at: now, closedBlockers: closedBlockers, liveTrials: liveTrialIds)
-        guard !due.isEmpty else { return [] }
+        let woken = snoozes.filter { due.contains($0.key) }
+        guard !woken.isEmpty else { return [:] }
         var changes: [String: SnoozeRecord?] = [:]
-        for key in due {
-            snoozes[key]?.wokeAt = now
-            changes[key] = snoozes[key]
+        for key in woken.keys {
+            if case .project? = SnoozeSubject(key: key) { snoozes[key] = nil } else { snoozes[key]?.wokeAt = now }
+            changes.updateValue(snoozes[key], forKey: key)
         }
-        SnoozedItems.save(changes)
-        return due
+        SnoozedItems.save(changes, in: db)
+        return woken
     }
 
     /// `openPRs` after a successful poll, `trials` once the trial registry has been read.
@@ -106,7 +120,7 @@ extension AppStore {
         guard pruned != snoozes else { return }
         let removed = Set(snoozes.keys).subtracting(pruned.keys)
         snoozes = pruned
-        SnoozedItems.save(Dictionary(uniqueKeysWithValues: removed.map { ($0, SnoozeRecord?.none) }))
+        SnoozedItems.save(Dictionary(uniqueKeysWithValues: removed.map { ($0, SnoozeRecord?.none) }), in: db)
     }
 
     /// The PRs active snoozes wait on.
@@ -193,10 +207,20 @@ final class SnoozeWaker {
         announce(store.wakeSnoozes(at: .now, closedBlockers: closed))
     }
 
-    private func announce(_ keys: [String]) {
-        for key in keys {
-            guard let target = ReviewTarget(snoozeKey: key), let item = store.sidebarItem(target) else { continue }
-            let note = store.snoozes[key]?.note.map { "\n\($0)" } ?? ""
+    private func announce(_ woken: [String: SnoozeRecord]) {
+        for (key, record) in woken.sorted(by: { $0.key < $1.key }) {
+            guard let subject = SnoozeSubject(key: key) else { continue }
+            let target: ReviewTarget
+            switch subject {
+            case .review(let review): target = review
+            case .project(let id):
+                guard let project = store.projects.first(where: { $0.id == id }) else { continue }
+                Notifier.post(
+                    title: "Back from snooze: \(project.name)", body: record.note ?? "", url: nil, kind: .snoozeEnded, reviewKey: key)
+                continue
+            }
+            guard let item = store.sidebarItem(target) else { continue }
+            let note = record.note.map { "\n\($0)" } ?? ""
             switch item {
             case .pullRequest(let pr):
                 Notifier.post(

@@ -211,7 +211,7 @@ final class ReviewNavigation {
         if let next = nextInbox {
             selectedItems = [.inbox(next)]
         } else if selectsFirstReview {
-            selection = targets.first
+            selection = targets.first { !store.isSnoozed($0) } ?? targets.first
         }
     }
 

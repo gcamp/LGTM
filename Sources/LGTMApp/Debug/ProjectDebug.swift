@@ -193,7 +193,7 @@ enum ProjectDebug {
         guard let target = store.sidebar.groups.first(where: { $0.id == project })?.items.first?.target else { return }
         let modes: [(String, SnoozePickerMode, CGFloat)] = [("presets", .presets, 290), ("date", .date, 420), ("blocker", .blocker, 200)]
         for (name, mode, height) in modes {
-            let picker = SnoozePicker(targets: [target], mode: mode, note: "waiting on Juan's deploy") {}.environment(store)
+            let picker = SnoozePicker(subjects: [.review(target)], mode: mode, note: "waiting on Juan's deploy") {}.environment(store)
             let shown = DebugSnapshot.window(picker, size: NSSize(width: 300, height: height))
             try await DebugSnapshot.capture(shown, name: "snooze-\(name)")
             shown.orderOut(nil)

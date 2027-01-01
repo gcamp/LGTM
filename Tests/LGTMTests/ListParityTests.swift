@@ -24,6 +24,7 @@ struct ListParityTests {
             Project(id: "p", name: "Rollout", createdAt: created, pullRequests: ["o/r#1", "o/r#2", "o/r#8", "o/r#9"]),
             Project(id: "done", name: "Rollout done", createdAt: created),
             Project(id: "old", name: "Rollout archive", createdAt: created, pullRequests: ["o/r#7"], archived: true),
+            Project(id: "later", name: "Rollout later", createdAt: created, pullRequests: ["o/r#10", "o/r#11"]),
         ] { try ProjectRecords.save(project, in: db) }
         store.localTrials = [
             trial("low", .low, on: "critical", age: 1), trial("critical", .critical, age: 50), trial("none", nil, age: 2),
@@ -31,11 +32,11 @@ struct ListParityTests {
         store.remotePRs = [
             pr(1, .awaitingReview, age: 3), pr(2, .ciFailing, age: 4), pr(3, .readyToMerge, age: 5), pr(4, .changesRequested, age: 6),
             pr(5, .awaitingReview, age: 7), pr(6, .draft, age: 8), pr(7, .awaitingReview, age: 9), pr(8, .awaitingReview, age: 10),
-            pr(9, .readyToMerge, age: 11),
+            pr(9, .readyToMerge, age: 11), pr(10, .ciFailing, age: 0), pr(11, .readyToMerge, age: 12),
         ]
         (store.hasReadPullRequests, store.hasReadSessionIndex) = (true, true)
         // Unread on a waiting row, on an archived project's and on no row; read on another row and on none.
-        store.inbox = [thread(5), thread(7), thread(50), thread(1, unread: false), thread(51, unread: false)]
+        store.inbox = [thread(5), thread(7), thread(10), thread(50), thread(1, unread: false), thread(51, unread: false)]
         projects.reload()
         // Shown whole for one of them, waiting whole, and holding one snoozed until another merges.
         try projects.createGroup(name: "Mixed", of: [1, 2].map(target))
@@ -44,6 +45,7 @@ struct ListParityTests {
         store.snoozes = [
             target(4).snoozeKey: SnoozeRecord(wake: .until(.distantFuture), note: nil, at: Self.day),
             target(9).snoozeKey: SnoozeRecord(wake: .merged([PullRequestRef(repo: "o/r", number: 8)]), note: nil, at: Self.day),
+            SnoozeSubject.project("later").key: SnoozeRecord(wake: .until(.distantFuture), note: nil, at: Self.day),
             "none": SnoozeRecord(wake: .merged([PullRequestRef(repo: "o/r", number: 3)]), note: nil, at: Self.day),
         ]
     }
@@ -109,14 +111,18 @@ struct ListParityTests {
             let layout = SidebarLayout(
                 sidebar, statuses: statuses, needsUser: hub.needsUser(statuses, quickActions: runner), filter: filter, selection: [],
                 collapsed: [], expandedTails: [], snoozedOnGroup: store.snoozedOnGroup, notified: notified,
-                done: hub.doneProjects(sidebar, quickActions: runner))
+                done: hub.doneProjects(sidebar, quickActions: runner), snoozedProjects: store.snoozedProjects,
+                showsSnoozedProjects: true, isSearching: search.isActive)
             let shown = scope.applying(filter, sort: sort)
             let label = Comment(rawValue: filter.rawValue)
             #expect(shown.inbox.map(\.id) == filter.inbox(threads, selected: []).map(\.id), label)
-            let sections = layout.groups + (layout.loose.map { [$0] } ?? [])
-            #expect(shown.sections.map(\.title) == sections.map { $0.group?.project.name ?? "Reviews" }, label)
-            try #require(sections.count == shown.sections.count, label)
-            for (section, onPhone) in zip(sections, shown.sections) {
+            let folded = shown.folded(filter, searching: search.isActive)
+            let phoneSections = folded.projects.listed + folded.projects.snoozed + folded.loose
+            let sections = layout.groups + layout.snoozed + (layout.loose.map { [$0] } ?? [])
+            #expect(layout.snoozed.map(\.id) == folded.projects.snoozed.map(\.projectID), label)
+            #expect(phoneSections.map(\.title) == sections.map { $0.group?.project.name ?? "Reviews" }, label)
+            try #require(sections.count == phoneSections.count, label)
+            for (section, onPhone) in zip(sections, phoneSections) {
                 let (mac, phone) = (section.tail, onPhone.rows(for: filter))
                 // The documented difference: a chosen status shows its snoozed matches on the Mac only.
                 let apart = filter.revealsWaiting ? Set(phone.snoozed.map(\.key)) : []

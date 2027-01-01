@@ -36,7 +36,7 @@ there queue up and run when the Mac wakes.
 **Phone → relay → Mac: actions**
 
 - Comment on a line, send a review to its session, reply in the conversation, approve, merge or enable auto-merge,
-  publish a trial or draft, add, remove or re-request a reviewer, snooze, mark done, handled or my turn, and the quick actions (Address review comments, Fix CI,
+  publish a trial or draft, add, remove or re-request a reviewer, snooze (a review or a project), mark done, handled or my turn, and the quick actions (Address review comments, Fix CI,
   Rebase and Fix Conflicts). On a group: edit it, Smart Publish and Smart Deploy. Publishing has Claude clean up what the
   PR says, on the Mac; after a publish failed, the phone offers Publish As Is.
 - Each action has a UUID (the Mac remembers executed ids, so retries and replays never run twice) and the head SHA it
@@ -117,7 +117,9 @@ After living with it a couple of weeks: decide on the $99 account, which would a
 - **The list**: both apps filter, sort, search, fold and count with `LGTMSync/ReviewList.swift`. Two differences. The phone
   folds snoozed reviews in a group of their own, and choosing Unread or another status leaves them there, so only choosing
   Snoozed shows them; the Mac folds them with the ones waiting on others and shows those that match. And the Mac keeps the
-  selected row in view when it stops matching, as its page stays open beside the list.
+  selected row in view when it stops matching, as its page stays open beside the list. A snoozed project folds below the
+  others on both, until a search or choosing Snoozed. The phone snoozes it until one of the preset times, as it does a
+  review; waiting on PRs, picking a date and adding a note stay on the Mac.
 - **What a review allows**: `ReviewAbilities` answers for both, with three differences. The phone offers Approve only once
   the Mac loaded the conversation, while the Mac offers it before and lets GitHub decide. The phone hides Merge when a PR
   below it in its stack isn't ready, since the Mac would refuse it; the Mac's sheet opens and says what blocks it. Both

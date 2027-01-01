@@ -30,6 +30,9 @@ public enum SidebarStatus: String, CaseIterable, Hashable, Sendable {
         }
     }
 
+    /// A snoozed item is only snoozed, save for these.
+    public static let keptWhileSnoozed: Set<SidebarStatus> = [.unread, .quickActionRunning]
+
     /// The Needs Me preset: reviews to do and PRs waiting on the user.
     public static let needsMe: Set<SidebarStatus> = [.notReviewed, .claudeReplied, .newCommits, .ciFailing, .changesRequested, .myTurn, .readyToMerge]
 

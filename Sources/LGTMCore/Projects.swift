@@ -99,9 +99,12 @@ public enum ProjectRecords {
         db.notifyChanged()
     }
 
-    /// Removes the record; its trials go back to no project. The notes folder is left to the caller.
+    /// Removes the record and its snooze; its trials go back to no project. The notes folder is left to the caller.
     public static func delete(_ id: ProjectID, in db: Database = .shared) throws {
-        try db.execute("DELETE FROM projects WHERE id = ?", id)
+        try db.transaction {
+            try db.execute("DELETE FROM projects WHERE id = ?", id)
+            try db.execute("DELETE FROM snoozes WHERE item_key = ?", SnoozeRecords.projectKey(id))
+        }
         db.notifyChanged()
     }
 

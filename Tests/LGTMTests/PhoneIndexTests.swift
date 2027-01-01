@@ -206,6 +206,19 @@ struct PhoneIndexTests {
         #expect(requested.waiting.isEmpty && requested.visible == section.items)
     }
 
+    /// As the Mac will publish it, so the list doesn't change again when its index comes.
+    @Test func aProjectSnoozedHereFoldsAtOnce() {
+        var section = RemoteIndex.Section(title: "A", items: [Self.row(1, [.ciFailing, .unread])], lastActivity: .now)
+        (section.projectID, section.isSnoozed) = ("a", false)
+        let index = RemoteIndex(generatedAt: .now, macName: "Mac", sections: [section], inbox: [])
+        let snoozed = index.snoozing(project: "a", until: .distantFuture)
+        #expect(snoozed.sections[0].items[0].statuses == [.snoozed, .unread] && snoozed.sections[0].snoozedUntil == .distantFuture)
+        #expect(snoozed.folded(SidebarFilter(), searching: false).projects.snoozed.map(\.id) == ["project:a"])
+        #expect(snoozed.folded(SidebarFilter(), searching: true).projects.snoozed.isEmpty)
+        #expect(snoozed.snoozing(project: "a", until: nil).folded(SidebarFilter(), searching: false).projects.listed.map(\.id) == ["project:a"])
+        #expect(index.snoozing(project: "b", until: .distantFuture) == index)
+    }
+
     @Test func snoozesStaySeparateUntilExplicitlyRequested() {
         var snoozed = Self.row(1, [.snoozed, .unread], notified: true)
         snoozed.isSnoozed = true

@@ -45,6 +45,35 @@ struct SidebarRowListTests {
         #expect(rows(loose: true).map(\.id) == [.section(.prs), review(ready), .waitingToggle("prs"), review(snoozed)])
     }
 
+    private func rowsWithSnoozedProject(
+        shows: Bool = false, selection: Set<SidebarSelection> = [], filter: SidebarFilter = SidebarFilter(), searching: Bool = false
+    ) -> [SidebarRow.ID] {
+        let sidebar = SidebarGrouping(
+            groups: [("later", ready), ("now", awaiting)].map { id, item in
+                ProjectGroup(project: Project(id: id, name: id, createdAt: .now), items: [item])
+            }, loose: [snoozed])
+        let layout = SidebarLayout(
+            sidebar, statuses: [ready.target: [.snoozed], awaiting.target: [.myTurn], snoozed.target: [.notReviewed]], needsUser: [],
+            filter: filter, selection: selection, collapsed: [], expandedTails: ["later"], snoozedProjects: ["later"],
+            showsSnoozedProjects: shows, isSearching: searching)
+        let rows = layout.rows(selection: selection, collapsedSections: [], isSearching: searching, notified: [])
+        #expect(layout.reviewOrder(selection: selection) == rows.compactMap { $0.selection?.reviewTarget })
+        return rows.map(\.id)
+    }
+
+    @Test func snoozedProjectsFoldBelowTheOthers() {
+        let now: [SidebarRow.ID] = [.section(.projects), .project("now"), review(awaiting)]
+        let later: [SidebarRow.ID] = [.project("later"), .waitingToggle("later"), review(ready)]
+        let loose: [SidebarRow.ID] = [.section(.prs), review(snoozed)]
+        #expect(rowsWithSnoozedProject() == now + [.snoozedProjects] + loose)
+        #expect(rowsWithSnoozedProject(shows: true) == now + [.snoozedProjects] + later + loose)
+        // The selected one stays, and with no other there is nothing to show.
+        #expect(rowsWithSnoozedProject(selection: [.project("later")]) == now + later + loose)
+        #expect(rowsWithSnoozedProject(selection: [.review(ready.target)]) == now + later + loose)
+        #expect(!rowsWithSnoozedProject(searching: true).contains(.snoozedProjects))
+        #expect(rowsWithSnoozedProject(filter: SidebarFilter(statuses: [.snoozed])) == [.section(.projects), .project("later"), review(ready)])
+    }
+
     /// It crosses the waiting toggle as the same row; as another, its old view was left drawn in place.
     @Test func aSelectedReviewThatWakesMoves() {
         let asleep = rows(.snoozed).map(\.id), awake = rows(.notReviewed).map(\.id)

@@ -16,6 +16,7 @@ struct Sidebar: View {
     @AppStorage("collapsedProjects") private var collapsedList = ""
     @AppStorage("collapsedGroups") private var collapsedGroupList = ""
     @AppStorage("expandedWaitingTails") private var expandedTailList = ""
+    @AppStorage("showsSnoozedProjects") private var showsSnoozedProjects = false
     @AppStorage(Preferences.showsInboxKey) private var showsInbox = Preferences.defaultShowsInbox
     @AppStorage("collapsedSidebarSections") private var collapsedSectionList = ""
     @AppStorage(InboxRows.showsReadKey) private var showsReadInbox = false
@@ -39,7 +40,7 @@ struct Sidebar: View {
             expandedTails: search.isActive ? Set(full.groups.map(\.id) + [SidebarLayout.looseKey]) : expandedTails,
             collapsedSections: search.isActive ? [] : collapsedSections,
             collapsedGroups: search.isActive ? [] : collapsedGroups, snoozedOnGroup: store.snoozedOnGroup, notified: notified,
-            done: done)
+            done: done, snoozedProjects: store.snoozedProjects, showsSnoozedProjects: showsSnoozedProjects, isSearching: search.isActive)
         let sidebar = layout.shown
         let searchedInbox = store.inboxList.filter { !search.isActive || search.matches($0) }
         let replies = store.unreadReplyInbox(store.inboxList)
@@ -160,7 +161,14 @@ struct Sidebar: View {
             case .review(let item):
                 ItemRow(item: item, isSelected: isSelected)
             case .waitingToggle(let section, let count):
-                WaitingTailToggle(count: count, expanded: row.isExpanded ?? false) { toggleTail(section) }
+                let verb = row.isExpanded == true ? "Hide" : "Show"
+                SidebarFoldToggle(
+                    title: "\(verb) \(count) waiting on others", help: "\(verb) items waiting on a reviewer or Claude, or snoozed",
+                    expanded: row.isExpanded ?? false) { toggleTail(section) }
+            case .snoozedProjects(let count):
+                SidebarFoldToggle(
+                    title: ProjectFold<ProjectGroup>.toggleTitle(count: count, isExpanded: showsSnoozedProjects),
+                    help: "Projects put away until their snooze ends", expanded: showsSnoozedProjects) { showsSnoozedProjects.toggle() }
             }
         }
     }
@@ -306,6 +314,7 @@ struct Sidebar: View {
             newName = project.name
             renaming = project
         }
+        if !project.archived { SnoozeMenu(subjects: [.project(project.id)]) }
         Button(project.archived ? "Unarchive" : "Archive") { projects.setArchived(project.id, !project.archived) }
         Menu("Merge Into") {
             ForEach(store.projects.filter { $0.id != project.id && !$0.archived }.sorted { $0.name < $1.name }) { other in

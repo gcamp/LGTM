@@ -176,6 +176,9 @@ struct SnoozeTests {
         let targets: [ReviewTarget] = [.pullRequest(PullRequestRef(repo: "Acme/infra", number: 3631)), .trial("fix-login-2026")]
         for target in targets { #expect(ReviewTarget(snoozeKey: target.snoozeKey) == target) }
         #expect(ReviewTarget(snoozeKey: "") == nil)
+        let project = SnoozeSubject.project("bug-hunt")
+        #expect(SnoozeSubject(key: project.key) == project && ReviewTarget(snoozeKey: project.key) == nil)
+        for target in targets { #expect(SnoozeSubject(key: target.snoozeKey) == .review(target)) }
         #expect(targets[0].snoozeKey == "acme/infra#3631")
     }
 
@@ -194,6 +197,48 @@ struct SnoozeTests {
         let encoder = JSONEncoder()
         encoder.outputFormatting = .sortedKeys
         #expect(String(decoding: try encoder.encode(targets), as: UTF8.self) == #"[{"pullRequest":{"number":1,"repo":"O\/R"}},{"trial":{"_0":"t"}}]"#)
+    }
+
+    // MARK: - Projects
+
+    @MainActor @Test func aSnoozedProjectHoldsBackEveryReviewInIt() throws {
+        let db = try TestDatabase.make()
+        let store = AppStore(db: db)
+        let projects = ProjectStore(store: store, db: db)
+        let hub = ReviewHub(store: store)
+        try ProjectRecords.save(Project(id: "p", name: "P", createdAt: .now, pullRequests: ["o/r#1"]), in: db)
+        projects.reload()
+        store.remotePRs = [Self.pr(updatedAt: .now, section: .ciFailing)]
+        let target = store.remotePRs[0].target
+        #expect(hub.badgeCount(inbox: .nothing, rows: .needsMe) == 1)
+
+        let wake = Date.now.addingTimeInterval(3600)
+        store.snooze([.project("p")], wake: .until(wake), note: "after launch")
+        #expect(store.isSnoozed(target) && store.snooze(for: target) == nil && store.snoozedTargets == [target])
+        #expect(hub.badgeCount(inbox: .nothing, rows: .needsMe) == 0 && store.attentionTargets.isEmpty)
+        // One that joins later is held back too, and polling keeps the snooze.
+        store.localTrials = [LocalTrial(
+            id: "t", repoPath: "/r", worktreePath: "/r", branch: "b2", baseRef: "origin/main", title: "T", body: "", projectId: "p",
+            createdAt: .now)]
+        store.pruneSnoozes(openPRs: store.remotePRs, trials: store.localTrials)
+        #expect(store.isSnoozed(.trial("t")) && AppStore(db: db).snoozedProjects == ["p"])
+
+        #expect(store.wakeSnoozes(at: .now).isEmpty)
+        #expect(store.wakeSnoozes(at: wake.addingTimeInterval(1)).mapValues(\.note) == ["project:p": "after launch"])
+        #expect(!store.isSnoozed(target) && store.snoozes.isEmpty && SnoozedItems.load(in: db).isEmpty)
+    }
+
+    @MainActor @Test func archivingOrDeletingAProjectEndsItsSnooze() throws {
+        let db = try TestDatabase.make()
+        let store = AppStore(db: db)
+        let projects = ProjectStore(store: store, db: db)
+        for end in [{ projects.setArchived($0, true) }, { projects.delete($0) }] as [(ProjectID) -> Void] {
+            let id = try #require(projects.create(name: "P"))
+            store.snooze([.project(id)], wake: .until(.distantFuture), note: nil)
+            #expect(store.snoozedProjects == [id])
+            end(id)
+            #expect(store.snoozes.isEmpty && SnoozedItems.load(in: db).isEmpty)
+        }
     }
 
     // MARK: - Labels

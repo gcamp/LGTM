@@ -7,6 +7,7 @@ struct IndexView: View {
     @State private var query = ""
     @AppStorage("showsReadInbox") private var showsRead = false
     @AppStorage("showsInbox") private var showsInbox = true
+    @AppStorage("showsSnoozedProjects") private var showsSnoozed = false
     @AppStorage("showsArchivedProjects") private var showsArchived = false
     @State private var confirmingUnpair = false
     @AppStorage("listFilter") private var filter = SidebarFilter()
@@ -38,7 +39,7 @@ struct IndexView: View {
                 if let shown {
                     if let inbox, !shown.inbox.isEmpty { inboxSection(inbox, total: shown.inbox.count) }
                     if let suggestions = shown.suggestions, !suggestions.isEmpty { suggestedProjects(suggestions) }
-                    ForEach(shown.sections) { section in projectSection(section) }
+                    projectSections(shown.folded(filter, searching: search.isActive))
                     if shown.sections.isEmpty && shown.inbox.isEmpty && (shown.suggestions ?? []).isEmpty {
                         emptyFilter()
                     }
@@ -125,6 +126,21 @@ struct IndexView: View {
         }
     }
 
+    /// The projects, the snoozed ones behind their toggle, then the loose reviews, as on the Mac.
+    @ViewBuilder private func projectSections(_ sections: (projects: RemoteIndex.SectionFold, loose: [RemoteIndex.Section])) -> some View {
+        let snoozed = sections.projects.snoozed
+        ForEach(sections.projects.listed) { projectSection($0) }
+        if !snoozed.isEmpty {
+            Section {
+                DisclosureRow(
+                    title: RemoteIndex.SectionFold.toggleTitle(count: snoozed.count, isExpanded: showsSnoozed), isExpanded: showsSnoozed
+                ) { showsSnoozed.toggle() }
+            }
+            if showsSnoozed { ForEach(snoozed) { projectSection($0) } }
+        }
+        ForEach(sections.loose) { projectSection($0) }
+    }
+
     private func projectSection(_ section: RemoteIndex.Section) -> some View {
         let groups = section.rows(for: filter)
         let rows = section.listRows(groups)
@@ -139,13 +155,34 @@ struct IndexView: View {
                 title: section.title, count: groups.visible.count,
                 ready: groups.visible.contains { $0.statuses.contains(.readyToMerge) },
                 unread: section.items.contains(where: \.notified), isCollapsed: collapsed.contains(section.id),
-                archived: section.archived == true, done: section.isDone == true
+                archived: section.archived == true, done: section.isDone == true, snooze: snoozeLabel(section)
             ) { toggleSection(section.id) }
                 .contextMenu {
                     if section.checkouts != nil {
                         Button("New Thread…", systemImage: "square.and.pencil") { threading = section }
                     }
+                    if section.canSnooze { snoozeMenu(section) }
                 }
+        }
+    }
+
+    private func snoozeLabel(_ section: RemoteIndex.Section) -> String? {
+        guard section.isSnoozed == true else { return nil }
+        return section.snoozedUntil.map { "until \(SnoozeFormat.time($0, now: .now))" } ?? "until PRs merge"
+    }
+
+    @ViewBuilder private func snoozeMenu(_ section: RemoteIndex.Section) -> some View {
+        Menu("Snooze", systemImage: "moon.zzz") {
+            let now = Date.now
+            ForEach(SnoozePreset.allCases) { preset in
+                let wake = preset.date(from: now)
+                Button("\(preset.title(from: now)) (\(SnoozeFormat.detail(wake, now: now)))") {
+                    withAnimation { model.snooze(section, until: wake) }
+                }
+            }
+        }
+        if section.isSnoozed == true {
+            Button("Unsnooze", systemImage: "bell") { withAnimation { model.snooze(section, until: nil) } }
         }
     }
 
@@ -166,21 +203,9 @@ struct IndexView: View {
             ForEach(rows) { listRow($0, in: section) }
         } else if !rows.isEmpty {
             let expanded = Self.keys(expandedList.wrappedValue).contains(section.id)
-            Button {
+            DisclosureRow(title: "\(expanded ? "Hide" : "Show") \(count) \(label)", isExpanded: expanded) {
                 toggle(section.id, in: expandedList)
-            } label: {
-                HStack(spacing: 8) {
-                    Image(systemName: expanded ? "chevron.up" : "chevron.down")
-                        .font(.caption.weight(.semibold))
-                        .frame(width: 8)
-                    Text("\(expanded ? "Hide" : "Show") \(count) \(label)")
-                    Spacer(minLength: 0)
-                }
-                .font(.subheadline)
-                .foregroundStyle(.secondary)
-                .contentShape(.rect)
             }
-            .buttonStyle(.plain)
             if expanded {
                 ForEach(rows) { listRow($0, in: section) }
             }
@@ -340,6 +365,29 @@ struct IndexView: View {
     }
 }
 
+/// The row that shows or hides what is folded under it.
+private struct DisclosureRow: View {
+    let title: String
+    let isExpanded: Bool
+    let toggle: () -> Void
+
+    var body: some View {
+        Button(action: toggle) {
+            HStack(spacing: 8) {
+                Image(systemName: isExpanded ? "chevron.up" : "chevron.down")
+                    .font(.caption.weight(.semibold))
+                    .frame(width: 8)
+                Text(title)
+                Spacer(minLength: 0)
+            }
+            .font(.subheadline)
+            .foregroundStyle(.secondary)
+            .contentShape(.rect)
+        }
+        .buttonStyle(.plain)
+    }
+}
+
 private struct SuggestionRow: View {
     @Environment(PhoneModel.self) private var model
     let suggestion: RemoteIndex.Suggestion
@@ -376,18 +424,23 @@ struct SectionHeader: View {
     var archived = false
     /// Nothing is left in it.
     var done = false
+    /// When a snoozed project comes back, in place of the count.
+    var snooze: String?
     let toggle: () -> Void
 
     var body: some View {
         Button(action: toggle) {
             HStack(spacing: 6) {
                 if archived { Image(systemName: "archivebox").foregroundStyle(.secondary) }
+                if snooze != nil { Image(systemName: "moon.zzz").foregroundStyle(.secondary) }
                 Text(title)
                     .font(.title3.weight(.bold))
-                    .foregroundStyle(Color.primary)
+                    .foregroundStyle(snooze == nil ? Color.primary : Color.secondary)
                     .lineLimit(1)
                 Spacer(minLength: 8)
-                if done {
+                if let snooze {
+                    Text(snooze).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                } else if done {
                     Image(systemName: "checkmark.circle.fill").foregroundStyle(.green).accessibilityLabel("Nothing left")
                 } else if unread || count > 0 {
                     HStack(spacing: 3) {

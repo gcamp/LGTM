@@ -5,7 +5,7 @@ import Foundation
 struct SidebarRow: Equatable, Identifiable {
     enum ID: Hashable {
         case section(SidebarSectionKey), inbox(InboxItem.ID), inboxFooter, inboxZero, suggestion(String), project(ProjectID)
-        case group(ReviewGroup.ID), review(ReviewTarget), waitingToggle(String)
+        case group(ReviewGroup.ID), review(ReviewTarget), waitingToggle(String), snoozedProjects
     }
 
     enum Content: Equatable {
@@ -19,6 +19,7 @@ struct SidebarRow: Equatable, Identifiable {
         case review(ProjectItem)
         /// `section` is the project's id or `SidebarLayout.looseKey`.
         case waitingToggle(section: String, count: Int)
+        case snoozedProjects(count: Int)
     }
 
     var content: Content
@@ -39,6 +40,7 @@ struct SidebarRow: Equatable, Identifiable {
         case .group(let group): .group(group.id)
         case .review(let item): .review(item.target)
         case .waitingToggle(let section, _): .waitingToggle(section)
+        case .snoozedProjects: .snoozedProjects
         }
     }
 
@@ -49,7 +51,7 @@ struct SidebarRow: Equatable, Identifiable {
         case .project(let id): .project(id)
         case .group(let id): .group(id)
         case .review(let target): .review(target)
-        case .section, .inboxFooter, .inboxZero, .suggestion, .waitingToggle: nil
+        case .section, .inboxFooter, .inboxZero, .suggestion, .waitingToggle, .snoozedProjects: nil
         }
     }
 
@@ -62,7 +64,7 @@ struct SidebarRow: Equatable, Identifiable {
         case .review: 78.5
         case .inbox: 62
         case .suggestion: 120
-        case .waitingToggle, .inboxFooter, .inboxZero: 37
+        case .waitingToggle, .snoozedProjects, .inboxFooter, .inboxZero: 37
         }
     }
 
@@ -88,16 +90,23 @@ extension SidebarLayout {
                 content: .section(key, count: count, badge: badge, badgeHelp: "PRs with unread notifications"), isExpanded: !isCollapsed)
         }
         var rows: [SidebarRow] = []
-        if !groups.isEmpty {
+        if !groups.isEmpty || !snoozed.isEmpty {
             let isCollapsed = collapsedSections.contains(.projects)
             rows.append(header(
-                .projects, count: groups.count, badge: badge(shown.groups.flatMap(\.items), if: isCollapsed), isCollapsed: isCollapsed))
-            for section in groups where !isCollapsed {
-                guard let group = section.group else { continue }
-                rows.append(SidebarRow(content: .project(group, section.tail), isExpanded: isSearching ? nil : !section.isCollapsed))
-                if !section.isCollapsed {
-                    rows += section.listRows(selection: selection, isSearching: isSearching)
+                .projects, count: groups.count, badge: badge(groups.flatMap { $0.group?.items ?? [] }, if: isCollapsed), isCollapsed: isCollapsed))
+            func listed(_ sections: [Section]) -> [SidebarRow] {
+                sections.flatMap { section -> [SidebarRow] in
+                    guard let group = section.group else { return [] }
+                    let header = SidebarRow(content: .project(group, section.tail), isExpanded: isSearching ? nil : !section.isCollapsed)
+                    return [header] + (section.isCollapsed ? [] : section.listRows(selection: selection, isSearching: isSearching))
                 }
+            }
+            if !isCollapsed {
+                let kept = shownSnoozed(selection: selection)
+                let count = showsSnoozed ? snoozed.count : snoozed.count - kept.count
+                rows += listed(groups)
+                if count > 0 { rows.append(SidebarRow(content: .snoozedProjects(count: count), isExpanded: showsSnoozed)) }
+                rows += listed(kept)
             }
         }
         if let loose {

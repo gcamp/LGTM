@@ -88,12 +88,13 @@ extension SidebarFilter {
 }
 
 extension ReviewHub {
-    /// The projects with nothing left in them; none until every review is known.
+    /// The projects with nothing left in them, to archive or give more work, so no snoozed one; none until every review is known.
     func doneProjects(_ sidebar: SidebarGrouping, quickActions: QuickActionRunner) -> Set<ProjectID> {
         guard store.hasReadPullRequests, store.hasReadSessionIndex else { return [] }
         return sidebar.doneProjects(
             working: Set(quickActions.runs.filter(\.isActive).compactMap(\.projectId)),
-            busySessions: Set(liveSessions.filter { $0.status == "busy" }.map(\.sessionId)))
+            busySessions: Set(liveSessions.filter { $0.status == "busy" }.map(\.sessionId))
+        ).subtracting(store.snoozedProjects)
     }
 
     /// Every sidebar item's statuses, by review.

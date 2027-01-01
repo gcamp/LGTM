@@ -206,17 +206,28 @@ final class PhoneModel {
     private func readIndex(_ pairing: Pairing) -> RemoteIndex? {
         guard let index = Self.open(RemoteIndex.self, id: DocumentID.index, cache: cache, pairing: pairing) else { return nil }
         let pending = state.actions.filter { $0.action.isReadMark && !Self.reached($0, index) }
-        return withPendingGroupEdits(
+        return withPendingEdits(
             withoutPendingSuggestions(withoutPendingDone(index.markingRead(Set(pending.map(\.action.review))))))
     }
 
-    /// Shows group edits made here until the Mac publishes an index with them, or they fail.
-    private func withPendingGroupEdits(_ index: RemoteIndex) -> RemoteIndex {
+    /// Shows group edits and project snoozes made here until the Mac publishes an index with them, or they fail.
+    private func withPendingEdits(_ index: RemoteIndex) -> RemoteIndex {
         state.actions.reversed().reduce(index) { result, queued in
-            guard case .group(let edit) = queued.action.kind, queued.state != .failed, queued.state != .refused,
-                  !Self.reached(queued, index) else { return result }
-            return result.applying(edit)
+            guard queued.state != .failed, queued.state != .refused, !Self.reached(queued, index) else { return result }
+            switch queued.action.kind {
+            case .group(let edit): return result.applying(edit)
+            case .snoozeProject(let id, let until): return result.snoozing(project: id, until: until)
+            case .unsnoozeProject(let id): return result.snoozing(project: id, until: nil)
+            default: return result
+            }
         }
+    }
+
+    /// Snoozes a project, or ends its snooze when `until` is nil.
+    func snooze(_ section: RemoteIndex.Section, until: Date?) {
+        guard let id = section.projectID else { return }
+        queue(until.map { .snoozeProject(id: id, until: $0) } ?? .unsnoozeProject(id: id), on: "", title: section.title)
+        index = index?.snoozing(project: id, until: until)
     }
 
     func edit(_ edit: RemoteAction.GroupEdit, title: String) {

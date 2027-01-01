@@ -77,7 +77,7 @@ public enum SnoozeWake: Hashable, Sendable {
     case trialMerged(TrialID)
 }
 
-/// A snoozed PR or trial, a row of `snoozes`. `wokeAt` keeps the "Back from snooze" dot until it's seen.
+/// A snoozed PR, trial or project, a row of `snoozes`. `wokeAt` keeps the "Back from snooze" dot until it's seen.
 public struct SnoozeRecord: Codable, Hashable, Sendable {
     public var until: Date?
     public var blockers: [PullRequestRef] = []
@@ -117,9 +117,14 @@ public struct SnoozeRecord: Codable, Hashable, Sendable {
     }
 }
 
-/// The `snoozes` table, keyed by `PullRequestRef.key` for a PR or the trial id. Writes touch only their own rows, so the app
+/// The `snoozes` table, keyed by `PullRequestRef.key` for a PR, the trial id or `projectKey`. Writes touch only their own rows, so the app
 /// and the CLI never drop each other's snoozes.
 public enum SnoozeRecords {
+    /// No trial id starts with it: git allows no ":" in a branch name.
+    public static let projectPrefix = "project:"
+
+    public static func projectKey(_ id: ProjectID) -> String { projectPrefix + id }
+
     public static func all(in db: Database = .shared) throws -> [String: SnoozeRecord] {
         var records: [String: SnoozeRecord] = [:]
         for row in try db.query("SELECT * FROM snoozes") {

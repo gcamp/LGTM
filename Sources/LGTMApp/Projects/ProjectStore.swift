@@ -158,7 +158,9 @@ final class ProjectStore {
         update(id) { $0.name = trimmed }
     }
 
+    /// Archiving ends a snooze, which would otherwise announce a project put away for good.
     func setArchived(_ id: ProjectID, _ archived: Bool) {
+        if archived, store.snooze(for: .project(id)) != nil { store.unsnooze([.project(id)]) }
         update(id) { $0.archived = archived }
     }
 
@@ -166,6 +168,7 @@ final class ProjectStore {
     func delete(_ id: ProjectID) {
         do {
             try ProjectRecords.delete(id, in: db)
+            store.snoozes[SnoozeSubject.project(id).key] = nil
         } catch {
             lastError = "Couldn't delete the project: \(error.userMessage)"
         }

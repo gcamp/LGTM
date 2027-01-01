@@ -110,8 +110,9 @@ struct ProjectHeader: View {
         let hasNotes = projects.projectsWithNotes.contains(group.id)
         let unread = group.items.contains { store.rowNotifications($0.target).contains(where: \.unread) }
         let ready = tail.actionable.contains(where: Self.isReadyToMerge)
+        let snooze = store.snooze(for: .project(group.id))
         HStack(spacing: 6) {
-            Image(systemName: group.project.archived ? "archivebox" : "folder")
+            Image(systemName: group.project.archived ? "archivebox" : snooze != nil ? "moon.zzz" : "folder")
                 .foregroundStyle(folderStyle)
                 .frame(width: 18)
             Text(group.project.name)
@@ -123,7 +124,13 @@ struct ProjectHeader: View {
                     .foregroundStyle(.tertiary)
             }
             Spacer(minLength: 4)
-            if unread || !tail.actionable.isEmpty {
+            if let snooze {
+                Text(SnoozeFormat.wakeLabel(snooze, now: .now))
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+                    .help(snooze.note ?? "")
+            } else if unread || !tail.actionable.isEmpty {
                 SidebarCountBadge(count: tail.actionable.count, unread: unread, ready: ready)
                     .help(badgeHelp(unread: unread, ready: ready))
             } else if group.isDone {
@@ -135,6 +142,7 @@ struct ProjectHeader: View {
             }
         }
         .help(hasNotes ? "Click to see notes" : "")
+        .opacity(snooze != nil && !isSelected ? 0.7 : 1)
     }
 
     private static func isReadyToMerge(_ item: ProjectItem) -> Bool {
@@ -205,9 +213,11 @@ struct SidebarCountBadge: View {
     }
 }
 
-/// The full-width row that shows or hides a group's items waiting on others; quieter than "Mark all as done".
-struct WaitingTailToggle: View {
-    let count: Int
+/// The full-width row that shows or hides what is folded: a group's items waiting on others, or the snoozed projects.
+/// Quieter than "Mark all as done".
+struct SidebarFoldToggle: View {
+    let title: String
+    let help: String
     let expanded: Bool
     let toggle: () -> Void
     @State private var isHovered = false
@@ -218,7 +228,7 @@ struct WaitingTailToggle: View {
                 Image(systemName: expanded ? "chevron.up" : "chevron.down")
                     .font(.caption2.weight(.semibold))
                     .frame(width: 14)
-                Text("\(expanded ? "Hide" : "Show") \(count) waiting on others")
+                Text(title)
                 Spacer(minLength: 0)
             }
             .font(.callout)
@@ -231,7 +241,7 @@ struct WaitingTailToggle: View {
         }
         .buttonStyle(.plain)
         .onHover { isHovered = $0 }
-        .help(expanded ? "Hide items waiting on a reviewer or Claude, or snoozed" : "Show items waiting on a reviewer or Claude, or snoozed")
+        .help(help)
     }
 }
 
@@ -333,7 +343,7 @@ struct ItemRow: View {
 
     var body: some View {
         HStack(alignment: .firstTextBaseline, spacing: 6) {
-            let glyph = snooze == nil ? Glyph(item: item) : .snoozed
+            let glyph = store.isSnoozed(item.target) ? .snoozed : Glyph(item: item)
             Image(systemName: glyph.symbol)
                 .foregroundStyle(.status(glyph.color))
                 .frame(width: 18)

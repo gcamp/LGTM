@@ -1,9 +1,12 @@
 import SwiftUI
 
 extension AppStore {
-    /// Reviews with an active snooze, for the sidebar statuses.
+    /// Reviews with an active snooze, or in a snoozed project, for the sidebar statuses.
     var snoozedTargets: Set<ReviewTarget> {
-        Set(snoozes.filter(\.value.isActive).keys.compactMap(ReviewTarget.init(snoozeKey:)))
+        let own = Set(snoozes.filter(\.value.isActive).keys.compactMap(ReviewTarget.init(snoozeKey:)))
+        let projects = snoozedProjects
+        guard !projects.isEmpty else { return own }
+        return own.union(sidebar.groups.filter { projects.contains($0.id) }.flatMap(\.items).map(\.target))
     }
 
     /// The review header's snooze line, whose link opens the snooze sheet. Each blocking PR links to it; the note shows
@@ -18,11 +21,11 @@ extension AppStore {
     }
 
     /// The repo a bare `repo#n` or `#n` blocker resolves against: the PR's own, or a trial's mirrored draft.
-    func blockerDefaultRepo(for target: ReviewTarget?) -> String? {
-        switch target {
-        case .pullRequest(let ref)?: ref.repo
-        case .trial(let id)?: trial(id)?.draftPRRepo
-        case nil: nil
+    func blockerDefaultRepo(for subject: SnoozeSubject?) -> String? {
+        switch subject {
+        case .review(.pullRequest(let ref))?: ref.repo
+        case .review(.trial(let id))?: trial(id)?.draftPRRepo
+        case .project?, nil: nil
         }
     }
 }
@@ -30,7 +33,7 @@ extension AppStore {
 /// Presets, a date or a blocking PR, plus an optional note. Shown in the row's popover and the window's sheet.
 struct SnoozePicker: View {
     @Environment(AppStore.self) private var store
-    let targets: [ReviewTarget]
+    let subjects: [SnoozeSubject]
     let done: () -> Void
     @State private var mode: SnoozePickerMode
     @State private var note: String
@@ -39,8 +42,8 @@ struct SnoozePicker: View {
     @State private var showsBlockerError = false
     @FocusState private var focusesBlocker: Bool
 
-    init(targets: [ReviewTarget], mode: SnoozePickerMode = .presets, note: String = "", done: @escaping () -> Void) {
-        self.targets = targets
+    init(subjects: [SnoozeSubject], mode: SnoozePickerMode = .presets, note: String = "", done: @escaping () -> Void) {
+        self.subjects = subjects
         self.done = done
         _mode = State(initialValue: mode)
         _note = State(initialValue: note)
@@ -50,12 +53,12 @@ struct SnoozePicker: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             HStack(alignment: .firstTextBaseline) {
-                Label(targets.count == 1 ? "Snooze" : "Snooze \(targets.count) Items", systemImage: "moon.zzz")
+                Label(title, systemImage: "moon.zzz")
                     .font(.headline)
                 Spacer()
-                if targets.contains(where: store.isSnoozed) {
+                if subjects.contains(where: { store.snooze(for: $0) != nil }) {
                     Button("Unsnooze") {
-                        store.unsnooze(targets)
+                        store.unsnooze(subjects)
                         done()
                     }
                     .controlSize(.small)
@@ -78,8 +81,14 @@ struct SnoozePicker: View {
         .frame(width: 300)
     }
 
+    private var title: String {
+        if subjects.count > 1 { return "Snooze \(subjects.count) Items" }
+        if case .project? = subjects.first { return "Snooze Project" }
+        return "Snooze"
+    }
+
     private var current: SnoozeRecord? {
-        targets.count == 1 ? targets.first.flatMap(store.snooze(for:)) : nil
+        subjects.count == 1 ? subjects.first.flatMap { store.snooze(for: $0) } : nil
     }
 
     private var presets: some View {
@@ -132,8 +141,8 @@ struct SnoozePicker: View {
     }
 
     private func snoozeUntilMerged() {
-        let parsed = PullRequestRef.parseList(blockerText, defaultRepo: store.blockerDefaultRepo(for: targets.first))
-        guard let blockers = parsed, !blockers.contains(where: { targets.contains(.pullRequest($0)) }) else {
+        let parsed = PullRequestRef.parseList(blockerText, defaultRepo: store.blockerDefaultRepo(for: subjects.first))
+        guard let blockers = parsed, !blockers.contains(where: { subjects.contains(.review(.pullRequest($0))) }) else {
             showsBlockerError = true
             return
         }
@@ -141,7 +150,7 @@ struct SnoozePicker: View {
     }
 
     private func snooze(_ wake: SnoozeWake) {
-        store.snooze(targets, wake: wake, note: note)
+        store.snooze(subjects, wake: wake, note: note)
         done()
     }
 }
@@ -181,7 +190,7 @@ struct SnoozeSheet: View {
 
     var body: some View {
         VStack(alignment: .trailing, spacing: 0) {
-            SnoozePicker(targets: prompt.targets, mode: prompt.mode, note: existingNote) { store.snoozePrompt = nil }
+            SnoozePicker(subjects: prompt.subjects, mode: prompt.mode, note: existingNote) { store.snoozePrompt = nil }
             Button("Cancel") { store.snoozePrompt = nil }
                 .keyboardShortcut(.cancelAction)
                 .padding([.horizontal, .bottom], 14)
@@ -189,14 +198,22 @@ struct SnoozeSheet: View {
     }
 
     private var existingNote: String {
-        prompt.targets.count == 1 ? prompt.targets.first.flatMap(store.snooze(for:))?.note ?? "" : ""
+        prompt.subjects.count == 1 ? prompt.subjects.first.flatMap { store.snooze(for: $0) }?.note ?? "" : ""
     }
 }
 
 /// The context menu's "Snooze ▸" and, when any is snoozed, "Unsnooze".
 struct SnoozeMenu: View {
     @Environment(AppStore.self) private var store
-    let targets: [ReviewTarget]
+    let subjects: [SnoozeSubject]
+
+    init(subjects: [SnoozeSubject]) {
+        self.subjects = subjects
+    }
+
+    init(targets: [ReviewTarget]) {
+        self.init(subjects: targets.map(SnoozeSubject.review))
+    }
 
     var body: some View {
         Menu("Snooze", systemImage: "moon.zzz") {
@@ -204,16 +221,16 @@ struct SnoozeMenu: View {
             ForEach(SnoozePreset.allCases) { preset in
                 let wake = preset.date(from: now)
                 Button("\(preset.title(from: now)) (\(SnoozeFormat.detail(wake, now: now)))") {
-                    store.snooze(targets, wake: .until(wake), note: nil)
+                    store.snooze(subjects, wake: .until(wake), note: nil)
                 }
             }
             Divider()
-            Button("Pick a Date…") { store.snoozePrompt = SnoozePrompt(targets: targets, mode: .date) }
-            Button("Until PRs Merge…") { store.snoozePrompt = SnoozePrompt(targets: targets, mode: .blocker) }
-            Button("With a Note…") { store.snoozePrompt = SnoozePrompt(targets: targets) }
+            Button("Pick a Date…") { store.snoozePrompt = SnoozePrompt(subjects: subjects, mode: .date) }
+            Button("Until PRs Merge…") { store.snoozePrompt = SnoozePrompt(subjects: subjects, mode: .blocker) }
+            Button("With a Note…") { store.snoozePrompt = SnoozePrompt(subjects: subjects) }
         }
-        if targets.contains(where: store.isSnoozed) {
-            Button("Unsnooze", systemImage: "sun.max") { store.unsnooze(targets) }
+        if subjects.contains(where: { store.snooze(for: $0) != nil }) {
+            Button("Unsnooze", systemImage: "sun.max") { store.unsnooze(subjects) }
         }
     }
 }
@@ -226,16 +243,16 @@ struct SnoozeHoverButton: View {
     @State private var showsPicker = false
 
     var body: some View {
-        let snoozed = store.isSnoozed(target)
+        let snoozed = store.snooze(for: target) != nil
         Button(snoozed ? "Unsnooze" : "Snooze…", systemImage: snoozed ? "sun.max" : "moon.zzz") {
-            if snoozed { store.unsnooze([target]) } else { showsPicker = true }
+            if snoozed { store.unsnooze([.review(target)]) } else { showsPicker = true }
         }
         .labelStyle(.iconOnly)
         .buttonStyle(.borderless)
         .help(snoozed ? "Unsnooze (⇧⌥⌘S)" : "Snooze… (⌥⌘S)")
         .revealed(isHovered || showsPicker)
         .popover(isPresented: $showsPicker, arrowEdge: .trailing) {
-            SnoozePicker(targets: [target]) { showsPicker = false }
+            SnoozePicker(subjects: [.review(target)]) { showsPicker = false }
         }
     }
 }

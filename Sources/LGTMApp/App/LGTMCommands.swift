@@ -33,6 +33,12 @@ struct LGTMCommands: Commands {
     /// Publishing, discarding and snoozing belong to the user's own reviews, not to a PR opened from the inbox.
     private var ownsReview: Bool { model != nil && hub.selectedModel != nil }
 
+    /// The review on screen, or the selected project unless it's archived.
+    private var snoozeSubject: SnoozeSubject? {
+        if let id = hub.navigation.selectedProject { return projects.project(id)?.archived == false ? .project(id) : nil }
+        return ownsReview ? model.map { .review($0.target) } : nil
+    }
+
     var body: some Commands {
         CommandGroup(replacing: .newItem) {
             let project = window?.isPresenting == false ? hub.navigation.selectedProject ?? hub.navigation.selectedReviewProject?.id : nil
@@ -201,13 +207,13 @@ struct LGTMCommands: Commands {
         }
         .keyboardShortcut("y", modifiers: [.command, .shift])
         .disabled(markable == nil)
-        let snoozable = window?.isPresenting == false && store.snoozePrompt == nil && ownsReview ? model?.target : nil
-        Button("Snooze…") { if let snoozable { store.snoozePrompt = SnoozePrompt(targets: [snoozable]) } }
+        let snoozable = window?.isPresenting == false && store.snoozePrompt == nil ? snoozeSubject : nil
+        Button("Snooze…") { if let snoozable { store.snoozePrompt = SnoozePrompt(subjects: [snoozable]) } }
             .keyboardShortcut("s", modifiers: [.command, .option])
             .disabled(snoozable == nil)
         Button("Unsnooze") { if let snoozable { store.unsnooze([snoozable]) } }
             .keyboardShortcut("s", modifiers: [.command, .option, .shift])
-            .disabled(snoozable.map { !store.isSnoozed($0) } ?? true)
+            .disabled(snoozable.flatMap { store.snooze(for: $0) } == nil)
         let trial = window?.isPresenting == false ? model.flatMap { store.trial($0.target) } : nil
         PriorityMenu(trials: trial.map { [$0] } ?? []).environment(projects)
         let mergePrompt = window?.isPresenting == false ? can?.mergePrompt : nil

@@ -53,6 +53,12 @@ struct ProjectPage: View {
                     .onSubmit { projects.rename(projectId, to: name) }
                 Button("New Thread…", systemImage: QuickAction.newThread.symbol) { openWindow.newThread(in: projectId) }
                     .help("Starts Claude with this project's notes and open reviews")
+                if store.snooze(for: .project(projectId)) != nil {
+                    Button("Unsnooze", systemImage: "sun.max") { store.unsnooze([.project(projectId)]) }
+                } else if !project.archived {
+                    Button("Snooze…", systemImage: "moon.zzz") { store.snoozePrompt = SnoozePrompt(subjects: [.project(projectId)]) }
+                        .help("Puts the project and its reviews away until later (⌥⌘S)")
+                }
             }
             HStack(spacing: 6) {
                 Text(project.id).font(.caption.monospaced())
@@ -61,6 +67,10 @@ struct ProjectPage: View {
                 if project.archived {
                     Text("·")
                     Label("Archived", systemImage: "archivebox")
+                }
+                if let snooze = store.snooze(for: .project(projectId)) {
+                    Text("·")
+                    Label("Snoozed \(SnoozeFormat.wakeLabel(snooze, now: .now))", systemImage: "moon.zzz").help(snooze.note ?? "")
                 }
             }
             .font(.caption)

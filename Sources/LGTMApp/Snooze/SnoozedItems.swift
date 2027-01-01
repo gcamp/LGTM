@@ -45,12 +45,13 @@ enum SnoozedItems {
         records.values.filter(\.isActive).compactMap(\.until).min()
     }
 
-    /// Drops PRs that are no longer open, and trials that are gone when `trials` is known.
+    /// Drops PRs that are no longer open, and trials that are gone when `trials` is known. A project's goes with its record.
     static func pruned(_ records: [String: SnoozeRecord], openPRs: Set<String>?, trials: Set<TrialID>?) -> [String: SnoozeRecord] {
         records.filter { key, _ in
-            switch ReviewTarget(snoozeKey: key) {
-            case .pullRequest?: openPRs?.contains(key) ?? true
-            case .trial(let id)?: trials?.contains(id) ?? true
+            switch SnoozeSubject(key: key) {
+            case .review(.pullRequest)?: openPRs?.contains(key) ?? true
+            case .review(.trial(let id))?: trials?.contains(id) ?? true
+            case .project?: true
             case nil: false
             }
         }
@@ -69,7 +70,7 @@ extension ReviewTarget {
     init?(snoozeKey key: String) {
         if let ref = PullRequestRef.parse(key) {
             self = .pullRequest(ref)
-        } else if !key.isEmpty, !key.contains("#") {
+        } else if !key.isEmpty, !key.contains("#"), !key.hasPrefix(SnoozeRecords.projectPrefix) {
             self = .trial(key)
         } else {
             return nil
@@ -78,33 +79,31 @@ extension ReviewTarget {
 }
 
 
-/// Short wake times for rows and menus: "3:42 PM" today, "tomorrow 9 AM", "Mon 9 AM" this week, then "Dec 18".
-enum SnoozeFormat {
-    static func time(_ date: Date, now: Date, calendar: Calendar = .current) -> String {
-        let today = calendar.startOfDay(for: now)
-        let minutes = calendar.component(.minute, from: date) != 0
-        let clock = minutes ? "jmm" : "j"
-        if calendar.isDate(date, inSameDayAs: now) { return format(date, clock, calendar) }
-        if let tomorrow = calendar.date(byAdding: .day, value: 1, to: today), calendar.isDate(date, inSameDayAs: tomorrow) {
-            return "tomorrow \(format(date, clock, calendar))"
+/// What a snooze holds back: one review, or a project with every review in it, those that join it meanwhile included.
+enum SnoozeSubject: Hashable {
+    case review(ReviewTarget)
+    case project(ProjectID)
+
+    /// Its row in `snoozes`.
+    var key: String {
+        switch self {
+        case .review(let target): target.snoozeKey
+        case .project(let id): SnoozeRecords.projectKey(id)
         }
-        if let week = calendar.date(byAdding: .day, value: 7, to: today), date > now, date < week {
-            return format(date, "EEE\(clock)", calendar)
-        }
-        return format(date, calendar.isDate(date, equalTo: now, toGranularity: .year) ? "MMMd" : "yMMMd", calendar)
     }
 
-    /// Absolute times for the presets: "3:42 PM" today, "Sat 9 AM" this week, then "Fri, Dec 18, 2:30 PM".
-    static func detail(_ date: Date, now: Date, calendar: Calendar = .current) -> String {
-        let clock = calendar.component(.minute, from: date) != 0 ? "jmm" : "j"
-        if calendar.isDate(date, inSameDayAs: now) { return format(date, clock, calendar) }
-        let today = calendar.startOfDay(for: now)
-        if let week = calendar.date(byAdding: .day, value: 7, to: today), date < week {
-            return format(date, "EEE\(clock)", calendar)
+    init?(key: String) {
+        if key.hasPrefix(SnoozeRecords.projectPrefix) {
+            self = .project(String(key.dropFirst(SnoozeRecords.projectPrefix.count)))
+        } else if let target = ReviewTarget(snoozeKey: key) {
+            self = .review(target)
+        } else {
+            return nil
         }
-        return format(date, "EEEMMMd\(clock)", calendar)
     }
+}
 
+extension SnoozeFormat {
     static func wakeLabel(_ record: SnoozeRecord, now: Date, calendar: Calendar = .current) -> String {
         switch record.blockers.count {
         case 0: break
@@ -128,19 +127,5 @@ enum SnoozeFormat {
         }
         parts.append(.init(text: blockers.count == 1 ? " merges" : " merge"))
         return parts
-    }
-
-    /// The labels around the time are English, so the time is too, in the region's style.
-    private static func englishLocale(_ locale: Locale) -> Locale {
-        locale.language.languageCode == .english ? locale : Locale(languageCode: .english, languageRegion: locale.region)
-    }
-
-    private static func format(_ date: Date, _ template: String, _ calendar: Calendar) -> String {
-        let formatter = DateFormatter()
-        formatter.calendar = calendar
-        formatter.timeZone = calendar.timeZone
-        formatter.locale = englishLocale(calendar.locale ?? .current)
-        formatter.setLocalizedDateFormatFromTemplate(template)
-        return formatter.string(from: date)
     }
 }

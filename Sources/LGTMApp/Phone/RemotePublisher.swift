@@ -440,6 +440,9 @@ final class RemotePublisher {
             section.projectID = group.id
             section.archived = group.project.archived
             section.isDone = done.contains(group.id)
+            let snooze = store.snooze(for: .project(group.id))
+            section.isSnoozed = snooze != nil
+            section.snoozedUntil = snooze?.until
             section.groups = published(group.reviewGroups)
             section.checkouts = projects.checkouts(of: group)
             return section

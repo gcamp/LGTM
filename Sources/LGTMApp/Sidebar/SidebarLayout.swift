@@ -53,6 +53,9 @@ struct SidebarLayout: Equatable {
     /// The items the filter leaves, for the suggestions and the empty state.
     var shown = SidebarGrouping()
     var groups: [Section] = []
+    /// The snoozed projects folded below the others.
+    var snoozed: [Section] = []
+    var showsSnoozed = false
     var loose: Section?
 
     /// `notified` rows have an unread GitHub notification, which neither the filter nor the waiting tail hides.
@@ -60,7 +63,8 @@ struct SidebarLayout: Equatable {
         _ sidebar: SidebarGrouping, statuses: [ReviewTarget: Set<SidebarStatus>], needsUser: Set<ReviewTarget>,
         filter: SidebarFilter, selection: Set<SidebarSelection>, collapsed: Set<ProjectID>, expandedTails: Set<String>,
         collapsedSections: Set<SidebarSectionKey> = [], collapsedGroups: Set<ReviewGroup.ID> = [],
-        snoozedOnGroup: Set<ReviewTarget> = [], notified: Set<ReviewTarget> = [], done: Set<ProjectID> = []
+        snoozedOnGroup: Set<ReviewTarget> = [], notified: Set<ReviewTarget> = [], done: Set<ProjectID> = [],
+        snoozedProjects: Set<ProjectID> = [], showsSnoozedProjects: Bool = false, isSearching: Bool = false
     ) {
         var sidebar = sidebar
         for index in sidebar.groups.indices { sidebar.groups[index].isDone = done.contains(sidebar.groups[index].id) }
@@ -75,6 +79,8 @@ struct SidebarLayout: Equatable {
                 isCollapsed: collapsedSections.contains(.projects) || collapsed.contains(group.id),
                 isTailExpanded: expandedTails.contains(group.id), reviewGroups: group.reviewGroups, collapsedGroups: collapsedGroups))
         }
+        let fold = ProjectFold(groups, filter: filter, isSearching: isSearching) { snoozedProjects.contains($0.id) }
+        (groups, snoozed, showsSnoozed) = (fold.listed, fold.snoozed, showsSnoozedProjects)
         if !shown.loose.isEmpty {
             let tail = SidebarTail(
                 shown.loose, statuses: statuses, needsUser: needsUser, filter: filter,
@@ -86,8 +92,16 @@ struct SidebarLayout: Equatable {
         }
     }
 
+    /// Every snoozed project when expanded; collapsed, only those with something selected, so the selection never disappears.
+    func shownSnoozed(selection: Set<SidebarSelection>) -> [Section] {
+        showsSnoozed ? snoozed : snoozed.filter { section in
+            selection.contains(.project(section.id))
+                || section.group?.items.contains { selection.contains(.review($0.target)) } == true
+        }
+    }
+
     /// Every review row in display order, which ⌥⌘↓ and ⌥⌘↑ step through.
     func reviewOrder(selection: Set<SidebarSelection>) -> [ReviewTarget] {
-        (groups + (loose.map { [$0] } ?? [])).flatMap { $0.shownItems(selection: selection) }.map(\.target)
+        (groups + shownSnoozed(selection: selection) + (loose.map { [$0] } ?? [])).flatMap { $0.shownItems(selection: selection) }.map(\.target)
     }
 }

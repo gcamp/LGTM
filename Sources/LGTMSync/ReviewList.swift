@@ -68,6 +68,23 @@ public struct ReviewFold<Item> {
     }
 }
 
+/// The projects listed, and the snoozed ones behind a toggle below them. A search or choosing Snoozed lists them all.
+public struct ProjectFold<Project> {
+    public var listed: [Project] = []
+    public var snoozed: [Project] = []
+
+    public init(_ projects: [Project], filter: SidebarFilter, isSearching: Bool, isSnoozed: (Project) -> Bool) {
+        let folds = !isSearching && !filter.statuses.contains(.snoozed)
+        for project in projects {
+            if folds && isSnoozed(project) { snoozed.append(project) } else { listed.append(project) }
+        }
+    }
+
+    public static func toggleTitle(count: Int, isExpanded: Bool) -> String {
+        "\(isExpanded ? "Hide" : "Show") \(count) snoozed \(count == 1 ? "project" : "projects")"
+    }
+}
+
 extension SidebarFilter {
     /// An unread GitHub notification keeps its row, whatever the filter.
     public func keeps(_ statuses: Set<SidebarStatus>, priority: TrialPriority?, isNotified: Bool) -> Bool {

@@ -168,6 +168,28 @@ struct ReviewActionsTests {
         #expect(actions.quickActions.launches.isEmpty && actions.publishing.isEmpty)
     }
 
+    @Test func thePhoneSnoozesAProject() async throws {
+        let id = try #require(projects.create(name: "P", members: []))
+        let publisher = RemotePublisher(projects: projects, actions: actions, issues: IssueConversations())
+        let until = Date(timeIntervalSince1970: 1_900_000_000)
+        func run(_ kind: RemoteAction.Kind) async throws -> RemoteActionResult.Outcome {
+            let action = try JSONDecoder().decode(
+                RemoteAction.self, from: JSONEncoder().encode(RemoteAction(review: "", target: nil, headSha: nil, kind: kind)))
+            return await performer().perform(action).outcome
+        }
+        func section() throws -> RemoteIndex.Section { try #require(publisher.index(documents: [:]).sections.first { $0.projectID == id }) }
+
+        #expect(try section().isSnoozed == false && section().canSnooze)
+        #expect(try await run(.snoozeProject(id: id, until: until)) == .done)
+        #expect(try section().isSnoozed == true && section().snoozedUntil == until && store.snoozedProjects == [id])
+        #expect(try await run(.unsnoozeProject(id: id)) == .done)
+        #expect(try section().isSnoozed == false && store.snoozes.isEmpty)
+        projects.setArchived(id, true)
+        #expect(try !section().canSnooze)
+        for project in [id, "gone"] { #expect(try await run(.snoozeProject(id: project, until: until)) == .refused) }
+        #expect(store.snoozes.isEmpty)
+    }
+
     @Test func aSuggestedProjectNeedsAName() async throws {
         store.localTrials = ["a", "b"].map { trial($0, session: "s") }
         let suggestion = try #require(projects.suggestions.first)
