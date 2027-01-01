@@ -8,7 +8,7 @@ protocol RemoteActionPerforming {
     func perform(_ action: RemoteAction) async -> RemoteActionResult
 }
 
-/// Runs each phone action at most once, refusing a merge whose branch moved since the phone saw it.
+/// Runs each phone action at most once, refusing one like a merge whose branch moved since the phone saw it.
 @MainActor
 final class RemoteActionExecutor {
     private let log: RemoteActionLog
@@ -44,7 +44,7 @@ final class RemoteActionExecutor {
         return (result, true)
     }
 
-    /// Why a merge, deploy or publish can't go ahead: the phone saw no head, or the branch moved since. Others run as asked.
+    /// Why a merge, deploy, publish or branch deletion can't go ahead: the phone saw no head, or the branch moved since. Others run as asked.
     func refusal(for action: RemoteAction) async -> String? {
         let verb: String
         switch action.kind {
@@ -53,10 +53,11 @@ final class RemoteActionExecutor {
         case .merge: verb = "merged"
         case .quickAction(let raw) where raw == QuickAction.deploy.rawValue: verb = "deployed"
         case .publish, .publishAsIs: verb = "published"
+        case .discard(deletingBranch: true): verb = "discarded"
         default: return nil
         }
         guard let target = action.target else { return "It doesn't name a review, so it wasn't \(verb)." }
-        if case .trial = target, verb != "published" { return "Only a pull request can be \(verb)." }
+        if case .trial = target, ["merged", "deployed"].contains(verb) { return "Only a pull request can be \(verb)." }
         return await moved(target, from: action.headSha, verb: verb)
     }
 

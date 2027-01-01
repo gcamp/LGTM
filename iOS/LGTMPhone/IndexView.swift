@@ -20,6 +20,8 @@ struct IndexView: View {
     @State private var deploying: RemoteIndex.Group?
     @State private var renaming: RemoteIndex.Group?
     @State private var threading: RemoteIndex.Section?
+    /// The key of the trial whose row asks to confirm its discard.
+    @State private var discarding: String?
     @State private var newName = ""
     @AppStorage("expandedWaitingTails") private var expandedTailList = ""
     @AppStorage("expandedSnoozedSections") private var expandedSnoozedList = ""
@@ -235,7 +237,14 @@ struct IndexView: View {
     private func reviewRow(_ item: RemoteIndex.Item, in section: RemoteIndex.Section) -> some View {
         NavigationLink(value: item.key) { ReviewRow(item: item, filter: filter) }
             .swipeActions(edge: .trailing) { swipeActions(item) }
-            .contextMenu { groupingMenu(item, in: section) }
+            .contextMenu {
+                groupingMenu(item, in: section)
+                if item.can.discard {
+                    Section { Button("Discard…", systemImage: "trash", role: .destructive) { discarding = item.key } }
+                }
+            }
+            .modifier(DiscardDialog(key: item.key, title: item.title, isPresented: Binding(
+                get: { discarding == item.key }, set: { if !$0 { discarding = nil } })))
     }
 
     @ViewBuilder private func groupMenu(_ group: RemoteIndex.Group) -> some View {
@@ -354,6 +363,8 @@ struct IndexView: View {
             }
             .tint(.purple)
         }
+        // No destructive role, which would slide the row away before the dialog is answered.
+        if item.can.discard { Button("Discard…", systemImage: "trash") { discarding = item.key }.tint(.red) }
     }
 
     @ViewBuilder private func inboxRow(_ entry: RemoteIndex.InboxEntry) -> some View {

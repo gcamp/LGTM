@@ -15,6 +15,7 @@ struct ReviewScreen: View {
     @State private var confirmingAutoMerge = false
     @State private var confirmingDeploy = false
     @State private var confirmingPublish = false
+    @State private var confirmingDiscard = false
     @State private var choosingReviewers = false
     @State private var inboxOrder: [String]
 
@@ -261,7 +262,7 @@ struct ReviewScreen: View {
 
     private var hasMenu: Bool {
         isInMenu(.message) || isInMenu(.snooze) || can.myTurn != nil || session.reviewers != nil || (can.merge && can.autoMerge)
-            || !can.quickActions.isEmpty || githubURL != nil || togglesSinceLastReview || (session.thread != nil && session.actionThread != nil)
+            || !can.quickActions.isEmpty || can.discard || githubURL != nil || togglesSinceLastReview || (session.thread != nil && session.actionThread != nil)
     }
 
     private var togglesSinceLastReview: Bool { session.pane == "changes" && session.canToggleSinceLastReview }
@@ -302,7 +303,11 @@ struct ReviewScreen: View {
             if let url = githubURL {
                 Section { Link(destination: url) { Label("Open on GitHub", systemImage: "safari") } }
             }
+            if can.discard {
+                Section { Button("Discard…", systemImage: "trash", role: .destructive) { confirmingDiscard = true } }
+            }
         }
+        .modifier(DiscardDialog(key: session.key, title: session.title, isPresented: $confirmingDiscard) { dismiss() })
         .confirmationDialog("Enable auto-merge?", isPresented: $confirmingAutoMerge, titleVisibility: .visible) {
             Button("Enable Auto-Merge") { session.queue(.merge(auto: true)) }
         }
@@ -370,6 +375,29 @@ struct MergeDialog: ViewModifier {
         } message: {
             Text("The Mac merges it with the repo's settings, only if the branch hasn't moved since this copy.")
         }
+    }
+}
+
+/// Confirms discarding a trial: the Mac's Discard sheet, its branch and worktree boxes as two buttons.
+struct DiscardDialog: ViewModifier {
+    @Environment(PhoneModel.self) private var model
+    let key: String
+    let title: String
+    @Binding var isPresented: Bool
+    var onDiscard: () -> Void = {}
+
+    func body(content: Content) -> some View {
+        content.confirmationDialog("Discard \(title)?", isPresented: $isPresented, titleVisibility: .visible) {
+            Button("Delete Branch and Worktree", role: .destructive) { discard(deletingBranch: true) }
+            Button("Keep Branch and Worktree") { discard(deletingBranch: false) }
+        } message: {
+            Text("Either way it leaves LGTM, with your unsent comments. The branch is deleted only if it hasn't moved since this copy.")
+        }
+    }
+
+    private func discard(deletingBranch: Bool) {
+        withAnimation { model.discard(key, title: title, deletingBranch: deletingBranch) }
+        onDiscard()
     }
 }
 

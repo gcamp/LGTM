@@ -133,6 +133,7 @@ struct ReviewActionsTests {
     @Test(arguments: [
         .approve(body: ""), .merge(auto: false), .sendReview(comments: [], overall: "", toGitHub: false), .reply(thread: "overall", text: "Hi"),
         .snooze(until: .distantFuture), .unsnooze, .setHandled(true), .setMyTurn(true), .quickAction("fixCI"), .publish, .publishAsIs,
+        .discard(deletingBranch: false),
         .reviewer(.remove("alice")),
     ] as [RemoteAction.Kind])
     func onlyAReviewTakesAReviewsActions(kind: RemoteAction.Kind) async {
@@ -154,6 +155,7 @@ struct ReviewActionsTests {
         let (listed, gone) = (RemoteTarget.pullRequest(repo: "o/r", number: 1), RemoteTarget.pullRequest(repo: "o/r", number: 9))
         let cases: [(RemoteTarget?, RemoteAction.Kind, String)] = [
             (listed, .publish, "no longer a trial or draft"), (gone, .publishAsIs, "no longer a trial or draft"),
+            (listed, .discard(deletingBranch: true), "no longer a trial"), (.trial("gone"), .discard(deletingBranch: false), "no longer a trial"),
             (listed, .setMyTurn(true), "no longer awaiting review"), (gone, .setHandled(false), "no longer has changes requested"),
             (gone, .quickAction("fixCI"), "no longer listed"), (listed, .quickAction("custom"), "only from the Mac"),
             (.trial(trial.id), .quickAction("deploy"), "Only a pull request"), (.trial(trial.id), .approve(body: ""), "Only a pull request"),
@@ -188,6 +190,50 @@ struct ReviewActionsTests {
         #expect(try !section().canSnooze)
         for project in [id, "gone"] { #expect(try await run(.snoozeProject(id: project, until: until)) == .refused) }
         #expect(store.snoozes.isEmpty)
+    }
+
+    /// A repo with `feature` in a worktree of its own, registered as a trial the Mac lists but never loaded.
+    private func discardable() async throws -> LocalTrial {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent("lgtm-discard-\(UUID().uuidString)")
+        let (repo, worktree) = (root.appendingPathComponent("repo").path, root.appendingPathComponent("feature").path)
+        try FileManager.default.createDirectory(atPath: repo, withIntermediateDirectories: true)
+        try await Shell.run(["git", "init", "-q", "-b", "main"], in: repo)
+        try await Shell.run(["git", "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "--allow-empty", "-m", "base"], in: repo)
+        try await Shell.run(["git", "worktree", "add", "-q", "-b", "feature", worktree], in: repo)
+        let trial = LocalTrial(
+            id: "discard-\(UUID().uuidString)", repoPath: repo, worktreePath: worktree, branch: "feature", baseRef: "main", title: "T",
+            body: "", createdAt: TestDatabase.date)
+        try TrialStore.save(trial)
+        store.localTrials = [trial]
+        return trial
+    }
+
+    private func discard(_ trial: LocalTrial, deletingBranch: Bool) async throws -> RemoteActionResult {
+        let action = RemoteAction(
+            review: ReviewTarget.trial(trial.id).storageKey, target: .trial(trial.id), headSha: nil, kind: .discard(deletingBranch: deletingBranch))
+        return await performer().perform(try JSONDecoder().decode(RemoteAction.self, from: JSONEncoder().encode(action)))
+    }
+
+    @Test(arguments: [true, false]) func thePhoneDiscardsATrialWithOrWithoutItsBranch(deletingBranch: Bool) async throws {
+        let trial = try await discardable()
+        let index = RemotePublisher(projects: projects, actions: actions, issues: IssueConversations()).index(documents: [:])
+        #expect(index.item(key: ReviewTarget.trial(trial.id).storageKey)?.can.discard == true)
+        #expect(try await discard(trial, deletingBranch: deletingBranch).outcome == .done)
+        #expect(TrialStore.record(trial.id) == nil && store.localTrials.isEmpty)
+        #expect(await TrialStore.branchExists(for: trial) == !deletingBranch)
+        #expect(FileManager.default.fileExists(atPath: trial.worktreePath) == !deletingBranch)
+    }
+
+    @Test func aDiscardThatWouldLoseUncommittedWorkFailsAndKeepsTheTrial() async throws {
+        let trial = try await discardable()
+        let file = URL(fileURLWithPath: trial.worktreePath).appendingPathComponent("new.txt")
+        try Data("unsaved".utf8).write(to: file)
+        #expect(try await discard(trial, deletingBranch: true).outcome == .failed)
+        #expect(TrialStore.record(trial.id) != nil && FileManager.default.fileExists(atPath: file.path))
+        #expect(await TrialStore.branchExists(for: trial))
+        // The phone shows why, so no alert waits on the review itself.
+        #expect(actions.hub.model(for: .trial(trial.id)).errorMessage == nil)
+        try TrialStore.delete(trial.id)
     }
 
     @Test func aSuggestedProjectNeedsAName() async throws {
@@ -355,6 +401,7 @@ struct ReviewActionsTests {
         // Everything else is the same.
         #expect(phone.autoMerge == (phone.merge && mac.autoMerge) && mac.autoMerge == [.checksRunning, .blockedBelow].contains(situation))
         #expect(phone.publish == mac.publish && mac.publish == (situation == .draft))
+        #expect(!phone.discard && !mac.discardTrial)
         #expect(phone.sendToGitHub && mac.sendToGitHub)
         #expect(phone.quickActions.map(\.id) == RemotePublisher.phoneQuickActions.filter(mac.quickActions.contains).map(\.rawValue))
         #expect(phone.quickActions.isEmpty == (situation != .conflicting))

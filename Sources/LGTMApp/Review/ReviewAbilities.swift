@@ -28,6 +28,11 @@ struct ReviewAbilities {
 
     var publish: Bool { !isPublishing && (subject?.isPublishable ?? isUnlistedDraft) }
 
+    /// Only the phone asks: the Mac also discards a PR, which forgets its unsent comments and can close it.
+    var discardTrial: Bool {
+        if case .trial? = subject { !isPublishing } else { false }
+    }
+
     /// A listed PR, else an open PR its conversation says the viewer can merge, e.g. from the inbox.
     var mergePrompt: MergePrompt? {
         if let listed { return listed.offersMerge ? MergePrompt(repo: listed.repo, number: listed.number, title: listed.title) : nil }

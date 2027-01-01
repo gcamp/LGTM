@@ -36,12 +36,12 @@ there queue up and run when the Mac wakes.
 **Phone → relay → Mac: actions**
 
 - Comment on a line, send a review to its session, reply in the conversation, approve, merge or enable auto-merge,
-  publish a trial or draft, add, remove or re-request a reviewer, snooze (a review or a project), mark done, handled or my turn, and the quick actions (Address review comments, Fix CI,
+  publish a trial or draft, discard a trial, add, remove or re-request a reviewer, snooze (a review or a project), mark done, handled or my turn, and the quick actions (Address review comments, Fix CI,
   Rebase and Fix Conflicts). On a group: edit it, Smart Publish and Smart Deploy. Publishing has Claude clean up what the
   PR says, on the Mac; after a publish failed, the phone offers Publish As Is.
 - Each action has a UUID (the Mac remembers executed ids, so retries and replays never run twice) and the head SHA it
   was taken against:
-  - merge passes it as GitHub's expected `sha` and refuses if the branch moved; deploy and publish refuse likewise;
+  - merge passes it as GitHub's expected `sha` and refuses if the branch moved; deploy, publish and deleting a trial's branch refuse likewise;
   - approve pins `commit_id` to it;
   - line comments on a moved branch land as outdated, as GitHub does.
 
@@ -87,7 +87,7 @@ After living with it a couple of weeks: decide on the $99 account, which would a
 
 ## Out of scope
 
-- Cleanup, worktrees, editing project notes, anything touching files.
+- Cleanup, worktrees beyond a discarded trial's own, editing project notes, anything touching files.
 - GitHub events while the Mac sleeps (new review requests, CI on others' PRs): that needs an always-on poller with a
   token, which would make the relay smart. GitHub's iOS app covers it.
 
@@ -125,6 +125,10 @@ After living with it a couple of weeks: decide on the $99 account, which would a
   below it in its stack isn't ready, since the Mac would refuse it; the Mac's sheet opens and says what blocks it. Both
   suggest Deploy only once it is approved, CI passed, and nothing below it is blocked, but the Mac's Quick Actions menu
   keeps it on any open PR, on purpose, to deploy anyway.
+- **Discard**: the phone discards trials only, from the row or the review's Actions menu, and its dialog has two choices:
+  delete the branch and worktree, the Mac sheet's default, or keep both. The Mac's sheet sets each alone, and also discards
+  a draft or PR, where it forgets the comments not sent from the Mac and can close it on GitHub. The phone takes the row
+  away at once and brings it back if the Mac refused or failed.
 - **T3 threads**: a review's document names the thread its messages go to, and its row the one of its latest quick
   action. The bottom bar's T3 button opens the first, else the second, in the T3 Code app; with both, the quick action's
   is in the Actions menu. Icons that don't fit beside Deploy, Approve and Merge go in that menu too: Message Claude
@@ -136,6 +140,6 @@ After living with it a couple of weeks: decide on the $99 account, which would a
 - **Re-pairing and rotation**: Pair Again in Settings › iPhone makes a new key, which also moves the relay channel;
   the old phone stops seeing updates and its channel ages out. Unpair stops everything.
 - **Approve on a moved branch** isn't refused: the approval is pinned to the commit the phone showed, as GitHub records
-  it. Only merge, deploy and publish refuse.
+  it. Only merge, deploy, publish and deleting a trial's branch refuse.
 - **Transport**: the phone allows plain HTTP (App Transport Security off), since the relay is reached over the tailnet
   and everything it carries is sealed.

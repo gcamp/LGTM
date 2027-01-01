@@ -335,9 +335,7 @@ struct ReviewDetail: View {
 
     private func discard(_ options: Publishing.DiscardOptions) {
         let target = model.target
-        Task {
-            if await model.discard(options) { hub.finished(target) }
-        }
+        Task { await actions.discard(target, options: options) }
     }
 }
 

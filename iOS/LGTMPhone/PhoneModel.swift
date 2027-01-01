@@ -210,7 +210,7 @@ final class PhoneModel {
             withoutPendingSuggestions(withoutPendingDone(index.markingRead(Set(pending.map(\.action.review))))))
     }
 
-    /// Shows group edits and project snoozes made here until the Mac publishes an index with them, or they fail.
+    /// Shows group edits, project snoozes and discards made here until the Mac publishes an index with them, or they fail.
     private func withPendingEdits(_ index: RemoteIndex) -> RemoteIndex {
         state.actions.reversed().reduce(index) { result, queued in
             guard queued.state != .failed, queued.state != .refused, !Self.reached(queued, index) else { return result }
@@ -218,6 +218,7 @@ final class PhoneModel {
             case .group(let edit): return result.applying(edit)
             case .snoozeProject(let id, let until): return result.snoozing(project: id, until: until)
             case .unsnoozeProject(let id): return result.snoozing(project: id, until: nil)
+            case .discard: return result.discarding(queued.action.review)
             default: return result
             }
         }
@@ -228,6 +229,12 @@ final class PhoneModel {
         guard let id = section.projectID else { return }
         queue(until.map { .snoozeProject(id: id, until: $0) } ?? .unsnoozeProject(id: id), on: "", title: section.title)
         index = index?.snoozing(project: id, until: until)
+    }
+
+    /// Takes a trial off the list now; it comes back if the Mac can't discard it.
+    func discard(_ key: String, title: String, deletingBranch: Bool) {
+        queue(.discard(deletingBranch: deletingBranch), on: key, title: title)
+        index = index?.discarding(key)
     }
 
     func edit(_ edit: RemoteAction.GroupEdit, title: String) {
@@ -304,6 +311,7 @@ final class PhoneModel {
         guard let channel else { return }
         let waiting = state.actions.filter { $0.state == .queued }.map(\.id)
         guard !waiting.isEmpty, let results = try? await channel.results(for: waiting) else { return }
+        var discarded: [String] = []
         for result in results {
             update(result.id) { queued in
                 queued.state = switch result.outcome {
@@ -313,11 +321,16 @@ final class PhoneModel {
                 }
                 queued.message = result.message
                 queued.updatedAt = result.finishedAt
+                // The same branch registered again would show them.
+                if case .discard = queued.action.kind, result.outcome == .done {
+                    discarded.append(queued.action.review)
+                }
             }
         }
+        for key in discarded { (state.draftComments[key], state.viewStates[key]) = (nil, nil) }
         if !results.isEmpty {
             state.save()
-            // A failed done mark brings its thread back.
+            // A failed done mark brings its thread back, and a failed discard its trial.
             if let pairing { index = readIndex(pairing) }
             await refresh()
         }

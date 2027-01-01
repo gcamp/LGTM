@@ -97,6 +97,8 @@ final class AppActionPerformer: RemoteActionPerforming {
             return try await publish(target(of: action), asIs: false)
         case .publishAsIs:
             return try await publish(target(of: action), asIs: true)
+        case .discard(let deletingBranch):
+            return try await discard(target(of: action), deletingBranch: deletingBranch)
         case .reviewer(let change):
             return try await changeReviewer(change, of: target(of: action))
         case .markDone(let thread):
@@ -350,6 +352,18 @@ final class AppActionPerformer: RemoteActionPerforming {
         case .published(let url, let warning): return warning ?? "Published \(url.absoluteString)."
         case .failed(let message): throw Stop.failed(message)
         }
+    }
+
+    /// The Mac's Discard, with its branch and worktree boxes both ticked or both clear.
+    private func discard(_ target: ReviewTarget, deletingBranch: Bool) async throws -> String {
+        guard let trial = store.trial(target) else { throw Stop.refused("It's no longer a trial.") }
+        guard !actions.isPublishing(anyOf: [target]) else { throw Stop.refused("It's publishing.") }
+        let options = deletingBranch ? Publishing.DiscardOptions.deletingBranch(of: trial) : Publishing.DiscardOptions()
+        let model = hub.model(for: target)
+        guard await actions.discard(target, options: options) else {
+            throw Stop.failed(takeError(of: model) ?? "Couldn't discard it.")
+        }
+        return deletingBranch ? "Discarded, and deleted \(trial.branch)." : "Discarded. \(trial.branch) is still on the Mac."
     }
 
     // MARK: - Projects and groups

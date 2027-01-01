@@ -128,6 +128,8 @@ public struct RemoteAction: Codable, Hashable, Sendable, Identifiable {
         case publish
         /// The same without Claude's cleanup.
         case publishAsIs
+        /// Takes a trial out of LGTM. Its branch and worktree go too only if asked, and only at the head the phone saw.
+        case discard(deletingBranch: Bool)
         /// Asks, re-asks or stops asking someone for a review; a trial or draft holds the pick until it is published.
         case reviewer(ReviewerChange)
     }
@@ -200,6 +202,7 @@ public struct RemoteAction: Codable, Hashable, Sendable, Identifiable {
         case .markRead: "Mark as read"
         case .publish: "Publish"
         case .publishAsIs: "Publish As Is"
+        case .discard(let deletingBranch): deletingBranch ? "Discard and delete branch" : "Discard, keep branch"
         case .reviewer(.add(let actor)): "Add \(actor.login) as Reviewer"
         case .reviewer(.remove(let login)): "Remove \(login) as Reviewer"
         case .reviewer(.rerequest(let login)): "Re-request Review from \(login)"

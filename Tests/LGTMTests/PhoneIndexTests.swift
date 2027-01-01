@@ -219,6 +219,19 @@ struct PhoneIndexTests {
         #expect(index.snoozing(project: "b", until: .distantFuture) == index)
     }
 
+    @Test func aTrialDiscardedHereLeavesItsGroupAndSectionAtOnce() {
+        var project = RemoteIndex.Section(title: "A", items: [Self.row(1, []), Self.row(2, [])], lastActivity: .now)
+        project.projectID = "a"
+        project.groups = [.init(group: ReviewGroup(id: UUID(), name: "G", members: ["r1", "r2"]), progress: nil)]
+        let loose = RemoteIndex.Section(title: "Reviews", items: [Self.row(3, [])])
+        let index = RemoteIndex(generatedAt: Self.date, macName: "Mac", sections: [project, loose], inbox: [])
+        let one = index.discarding("r1")
+        #expect(one.sections[0].items.map(\.key) == ["r2"] && one.sections[0].groups == [] && one.sections[1] == loose)
+        // An empty project stays listed; the loose reviews' section doesn't, as on the Mac.
+        #expect(one.discarding("r2").discarding("r3").sections.map(\.title) == ["A"])
+        #expect(index.discarding("gone") == index)
+    }
+
     @Test func snoozesStaySeparateUntilExplicitlyRequested() {
         var snoozed = Self.row(1, [.snoozed, .unread], notified: true)
         snoozed.isSnoozed = true

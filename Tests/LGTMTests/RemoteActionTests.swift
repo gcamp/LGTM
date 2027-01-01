@@ -116,16 +116,24 @@ struct RemoteActionExecutorTests {
     }
 
     @Test func aTrialPublishesOnlyAtTheHeadThePhoneSaw() async throws {
-        try await publishesOnlyAtTheHeadThePhoneSaw(.publish)
-        try await publishesOnlyAtTheHeadThePhoneSaw(.publishAsIs)
+        try await runsOnlyAtTheHeadThePhoneSaw(.publish, verb: "published")
+        try await runsOnlyAtTheHeadThePhoneSaw(.publishAsIs, verb: "published")
     }
 
-    private func publishesOnlyAtTheHeadThePhoneSaw(_ kind: RemoteAction.Kind) async throws {
+    @Test func aDiscardAsksWhereTheBranchIsOnlyToDeleteIt() async throws {
+        try await runsOnlyAtTheHeadThePhoneSaw(.discard(deletingBranch: true), verb: "discarded")
+        let performer = RecordingPerformer(head: "moved")
+        let executor = RemoteActionExecutor(log: RemoteActionLog(db: try TestDatabase.make()), performer: performer)
+        let keep = RemoteAction(review: "t", target: .trial("t"), headSha: nil, kind: .discard(deletingBranch: false))
+        #expect(await executor.run(keep).result.outcome == .done && performer.headLookups == 0)
+    }
+
+    private func runsOnlyAtTheHeadThePhoneSaw(_ kind: RemoteAction.Kind, verb: String) async throws {
         let trial = RemoteAction(review: "repo-branch", target: .trial("repo-branch"), headSha: "abc1234def", kind: kind)
         let moved = RecordingPerformer(head: "fff0000aaa")
         let refused = await RemoteActionExecutor(log: RemoteActionLog(db: try TestDatabase.make()), performer: moved).run(trial)
         #expect(refused.result.outcome == .refused)
-        #expect(refused.result.message.hasSuffix("so it wasn't published."))
+        #expect(refused.result.message.hasSuffix("so it wasn't \(verb)."))
         #expect(moved.performed.isEmpty)
         let same = RecordingPerformer(head: "abc1234def")
         let ran = await RemoteActionExecutor(log: RemoteActionLog(db: try TestDatabase.make()), performer: same).run(trial)

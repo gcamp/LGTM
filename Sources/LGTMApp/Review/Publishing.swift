@@ -6,6 +6,11 @@ enum Publishing {
         var removeWorktree = false
         var deleteBranch = false
         var closePullRequest = false
+
+        /// What Discard does to a trial unless told otherwise: its branch goes, and its worktree if it has its own.
+        static func deletingBranch(of trial: LocalTrial) -> DiscardOptions {
+            DiscardOptions(removeWorktree: hasSeparateWorktree(trial), deleteBranch: true)
+        }
     }
 
     /// Pushes a trial and opens a ready PR, or marks a draft ready; returns the PR URL.

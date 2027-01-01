@@ -117,6 +117,16 @@ final class ReviewActions {
         return SmartActionResult(problems: problems)
     }
 
+    /// Discards a review and selects its neighbour. When it fails, the review's model says why.
+    @discardableResult
+    func discard(_ target: ReviewTarget, options: Publishing.DiscardOptions) async -> Bool {
+        guard await hub.model(for: target).discard(options) else { return false }
+        hub.finished(target)
+        // Before the database reload, so the list the phone gets next doesn't bring it back.
+        if case .trial(let id) = target { store.localTrials.removeAll { $0.id == id } }
+        return true
+    }
+
     /// Lists the PR a trial or draft became in its place, though search lags; nil when it can't be built.
     private func list(_ target: ReviewTarget, context: ReviewContext, at url: URL) -> RemotePR? {
         hub.finished(target)

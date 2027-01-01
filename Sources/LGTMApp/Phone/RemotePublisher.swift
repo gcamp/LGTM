@@ -558,6 +558,7 @@ final class RemotePublisher {
         can.myTurn = store.markablePR(target)?.myTurn
         let row = actions.abilities(for: target)
         can.publish = row.publish
+        can.discard = row.discardTrial
         can.quickActions = Self.phoneQuickActions.filter(row.quickActions.contains)
             .map { RemoteIndex.QuickActionOption(id: $0.rawValue, title: $0.title) }
         can.deploy = can.deploy && row.quickActions.contains(.deploy)

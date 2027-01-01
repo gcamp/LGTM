@@ -139,14 +139,16 @@ public struct RemoteIndex: Codable, Hashable, Sendable {
         public var deploy = false
         /// A trial or draft the Mac's Publish button would push and open, or mark ready.
         public var publish = false
+        /// A trial the phone can take out of LGTM.
+        public var discard = false
 
         public init() {}
 
         private enum CodingKeys: String, CodingKey {
-            case approve, merge, autoMerge, handled, myTurn, sendToGitHub, quickActions, deploy, publish
+            case approve, merge, autoMerge, handled, myTurn, sendToGitHub, quickActions, deploy, publish, discard
         }
 
-        /// An older Mac's index has no `deploy` or `publish`; they read as false.
+        /// An older Mac's index has no `deploy`, `publish` or `discard`; they read as false.
         public init(from decoder: Decoder) throws {
             let container = try decoder.container(keyedBy: CodingKeys.self)
             approve = try container.decode(Bool.self, forKey: .approve)
@@ -158,6 +160,7 @@ public struct RemoteIndex: Codable, Hashable, Sendable {
             quickActions = try container.decode([QuickActionOption].self, forKey: .quickActions)
             deploy = try container.decodeIfPresent(Bool.self, forKey: .deploy) ?? false
             publish = try container.decodeIfPresent(Bool.self, forKey: .publish) ?? false
+            discard = try container.decodeIfPresent(Bool.self, forKey: .discard) ?? false
         }
     }
 
@@ -472,6 +475,16 @@ public struct RemoteIndex: Codable, Hashable, Sendable {
         return index
     }
 
+    /// The index as it will read once the Mac discards the review. Loose reviews have no section without one.
+    public func discarding(_ key: String) -> RemoteIndex {
+        var index = self
+        for position in index.sections.indices { index.sections[position].remove(key) }
+        index.sections.removeAll { section in
+            section.projectID == nil && section.items.isEmpty && sections.contains { $0.id == section.id && !$0.items.isEmpty }
+        }
+        return index
+    }
+
     public typealias SectionFold = ProjectFold<Section>
 
     /// The sections split as the Mac's sidebar splits its projects, with the loose reviews apart since they go last.
@@ -564,6 +577,11 @@ extension RemoteIndex.Section {
         case .ungroup(let id):
             groups?.removeAll { $0.id == id }
         }
+    }
+
+    fileprivate mutating func remove(_ key: String) {
+        detach([key])
+        items.removeAll { $0.key == key }
     }
 
     private func keys(of targets: [RemoteTarget]) -> [String] {

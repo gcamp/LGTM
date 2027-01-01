@@ -46,7 +46,7 @@ that share notes across sessions.
   only adds to a stack's top, so publish from the bottom; several selected trials go out in that order by themselves.
 - **iPhone**: Settings › iPhone pairs an iPhone by QR code. The Mac publishes the sidebar and its reviews, sealed with
   the pairing key, to a relay (`Relay/`); the phone shows them in the same page and queues actions (comments, replies,
-  approve, merge, reviewers, snoozing reviews and projects, quick actions) that the Mac runs when it is awake, refusing a merge if the branch moved.
+  approve, merge, reviewers, snoozing reviews and projects, discarding trials, quick actions) that the Mac runs when it is awake, refusing a merge if the branch moved.
   Notifications go through ntfy. See `docs/plans/mobile-app.md`.
 - **Snooze** for a review or a whole project (right-click it, or hold its header on the iPhone): a snoozed project folds
   below the others with everything in it, reviews that join it later too, and counts nowhere until it wakes. Also a "handled" mark for changes-requested PRs, a "my turn" mark for PRs awaiting review that actually wait on you, set by itself when

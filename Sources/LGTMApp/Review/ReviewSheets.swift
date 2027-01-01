@@ -203,8 +203,7 @@ struct DiscardSheet: View {
     init(context: ReviewContext, onDiscard: @escaping (Publishing.DiscardOptions) -> Void) {
         self.context = context
         self.onDiscard = onDiscard
-        let ownWorktree = context.trial.map(Publishing.hasSeparateWorktree) ?? false
-        _options = State(initialValue: Publishing.DiscardOptions(removeWorktree: ownWorktree, deleteBranch: context.trial != nil))
+        _options = State(initialValue: context.trial.map(Publishing.DiscardOptions.deletingBranch) ?? Publishing.DiscardOptions())
     }
 
     var body: some View {

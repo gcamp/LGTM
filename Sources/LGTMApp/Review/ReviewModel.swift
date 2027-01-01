@@ -740,10 +740,11 @@ final class ReviewModel {
     }
 
     func discard(_ options: Publishing.DiscardOptions) async -> Bool {
-        guard let context else { return false }
         isBusy = true
         defer { isBusy = false }
         do {
+            // The phone can discard a review the Mac never loaded.
+            let context = if let context { context } else { try await ReviewContext.resolve(target) }
             try await Publishing.discard(context, options: options)
             return true
         } catch {
