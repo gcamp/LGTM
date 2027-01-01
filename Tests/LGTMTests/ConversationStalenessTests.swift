@@ -6,7 +6,8 @@ import Testing
 @MainActor
 struct ConversationStalenessTests {
     private let ref = PullRequestRef(repo: "o/r", number: 1)
-    private let opened = Date(timeIntervalSince1970: 1_800_000_000)
+    /// In the past, as a real PR: an update from after a load started would have it fetched again.
+    private let opened = Date(timeIntervalSince1970: 1_700_000_000)
 
     private actor GitHub {
         var conversation: PRConversation
