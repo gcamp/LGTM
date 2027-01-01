@@ -299,6 +299,9 @@ final class InboxPoller {
         await send(subscribed ? NotificationsClient.subscribeCommand(item.id) : NotificationsClient.unsubscribeCommand(item.id))
     }
 
+    /// Whether "Mark all as done" asks first; a lone thread is marked right away, like its own Done button.
+    static func confirmsMarkingAllDone(_ items: [InboxItem]) -> Bool { items.count > 1 }
+
     /// The Inbox section's threads; those shown on a PR's row stay.
     @discardableResult
     func markAllDone() -> Task<Void, Never> {

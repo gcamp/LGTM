@@ -133,8 +133,10 @@ struct LGTMCommands: Commands {
                 .keyboardShortcut("d", modifiers: [.command, .shift])
                 .disabled(doneThreads.isEmpty)
             Divider()
-            Button("Mark All as Done…") { hub.confirmingAllInboxDone = true }
-                .disabled(window == nil || window?.isPresenting == true || store.inboxList.isEmpty)
+            Button(InboxPoller.confirmsMarkingAllDone(store.inboxList) ? "Mark All as Done…" : "Mark All as Done") {
+                hub.markAllInboxDone(inbox)
+            }
+            .disabled(window == nil || window?.isPresenting == true || store.inboxList.isEmpty)
         }
     }
 

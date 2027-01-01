@@ -242,6 +242,17 @@ struct InboxTests {
         #expect(hub.badgeCount(inbox: .nothing, rows: .needsMe) == 0)
     }
 
+    @MainActor @Test func markingAllDoneAsksOnlyForSeveralThreads() throws {
+        let now = Date(timeIntervalSince1970: 1_800_000_000)
+        #expect(!InboxPoller.confirmsMarkingAllDone([item("1", at: now)]))
+        let store = AppStore(db: try TestDatabase.make())
+        store.inbox = [item("1", at: now), item("2", at: now)]
+        let hub = ReviewHub(store: store)
+        hub.markAllInboxDone(InboxPoller(store: store))
+        #expect(hub.confirmingAllInboxDone)
+        #expect(store.inbox.count == 2)
+    }
+
     @Test func announcesOnlyNewOrUpdatedThreads() {
         let now = Date(timeIntervalSince1970: 1_800_000_000)
         let items = [item("1", at: now), item("2", at: now.addingTimeInterval(60)), item("3", at: now)]

@@ -252,7 +252,11 @@ struct InboxMenuSection: View {
             }
         } else {
             Button {
-                confirmingAllDone = true
+                if InboxPoller.confirmsMarkingAllDone(items) {
+                    confirmingAllDone = true
+                } else {
+                    inbox.markDone(items)
+                }
             } label: {
                 Text("Mark all \(items.count) as done").frame(maxWidth: .infinity)
             }

@@ -163,6 +163,15 @@ final class ReviewHub {
         Set(items.filter(isClaudeActive).map(\.id))
     }
 
+    /// Marks the Inbox section's threads done, after the main window's dialog when there are several.
+    func markAllInboxDone(_ inbox: InboxPoller) {
+        if InboxPoller.confirmsMarkingAllDone(store.inboxList) {
+            confirmingAllInboxDone = true
+        } else {
+            inbox.markAllDone()
+        }
+    }
+
     /// GitHub requests CODEOWNERS and auto-assigned teams a moment after a PR opens, after the first fetch saw none.
     func refetchAfterPublish(_ target: ReviewTarget) async {
         for delay in [3, 10] {

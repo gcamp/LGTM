@@ -148,7 +148,7 @@ struct Sidebar: View {
             case .inbox(let item):
                 InboxSidebarRow(item: item, isSelected: isSelected)
             case .inboxFooter(let readCount, let total):
-                InboxFooter(readCount: readCount, total: total, showsRead: $showsReadInbox) { hub.confirmingAllInboxDone = true }
+                InboxFooter(readCount: readCount, total: total, showsRead: $showsReadInbox) { hub.markAllInboxDone(inbox) }
             case .inboxZero:
                 InboxZeroRow()
             case .suggestion(let suggestion, let titles):
