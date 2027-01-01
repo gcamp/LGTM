@@ -155,15 +155,21 @@ struct IndexView: View {
                 title: section.title, count: groups.visible.count,
                 ready: groups.visible.contains { $0.statuses.contains(.readyToMerge) },
                 unread: section.items.contains(where: \.notified), isCollapsed: collapsed.contains(section.id),
-                archived: section.archived == true, done: section.isDone == true, snooze: snoozeLabel(section)
+                archived: section.archived == true, done: section.isDone == true, snooze: snoozeLabel(section),
+                menu: projectMenu(section)
             ) { toggleSection(section.id) }
-                .contextMenu {
-                    if section.checkouts != nil {
-                        Button("New Thread…", systemImage: "square.and.pencil") { threading = section }
-                    }
-                    if section.canSnooze { snoozeMenu(section) }
-                }
         }
+    }
+
+    /// What holding a project's header offers; nil when there is nothing to.
+    private func projectMenu(_ section: RemoteIndex.Section) -> AnyView? {
+        guard section.checkouts != nil || section.canSnooze else { return nil }
+        return AnyView(Group {
+            if section.checkouts != nil {
+                Button("New Thread…", systemImage: "square.and.pencil") { threading = section }
+            }
+            if section.canSnooze { snoozeMenu(section) }
+        })
     }
 
     private func snoozeLabel(_ section: RemoteIndex.Section) -> String? {
@@ -426,46 +432,56 @@ struct SectionHeader: View {
     var done = false
     /// When a snoozed project comes back, in place of the count.
     var snooze: String?
+    /// Opens on a hold. A `contextMenu` never does on a list section's header.
+    var menu: AnyView?
     let toggle: () -> Void
 
     var body: some View {
-        Button(action: toggle) {
-            HStack(spacing: 6) {
-                if archived { Image(systemName: "archivebox").foregroundStyle(.secondary) }
-                if snooze != nil { Image(systemName: "moon.zzz").foregroundStyle(.secondary) }
-                Text(title)
-                    .font(.title3.weight(.bold))
-                    .foregroundStyle(snooze == nil ? Color.primary : Color.secondary)
-                    .lineLimit(1)
-                Spacer(minLength: 8)
-                if let snooze {
-                    Text(snooze).font(.caption).foregroundStyle(.secondary).lineLimit(1)
-                } else if done {
-                    Image(systemName: "checkmark.circle.fill").foregroundStyle(.green).accessibilityLabel("Nothing left")
-                } else if unread || count > 0 {
-                    HStack(spacing: 3) {
-                        if unread {
-                            Image(systemName: "bell.fill").imageScale(.small)
-                        } else if ready {
-                            Image(systemName: "checkmark").imageScale(.small)
-                        }
-                        if count > 0 || !unread { Text("\(count)").monospacedDigit() }
-                    }
-                    .font(.caption.weight(.semibold))
-                    .foregroundStyle(unread || ready ? Color.white : Color.secondary)
-                    .padding(.horizontal, 7)
-                    .padding(.vertical, 2)
-                    .background(badgeFill, in: .capsule)
-                }
-                Image(systemName: "chevron.right")
-                    .font(.caption.weight(.semibold))
-                    .foregroundStyle(.secondary)
-                    .rotationEffect(.degrees(isCollapsed ? 0 : 90))
+        Group {
+            if let menu {
+                Menu { menu } label: { label } primaryAction: { toggle() }
+            } else {
+                Button(action: toggle) { label }
             }
-            .contentShape(.rect)
         }
         .buttonStyle(.plain)
         .accessibilityHint(isCollapsed ? "Shows its rows" : "Hides its rows")
+    }
+
+    private var label: some View {
+        HStack(spacing: 6) {
+            if archived { Image(systemName: "archivebox").foregroundStyle(.secondary) }
+            if snooze != nil { Image(systemName: "moon.zzz").foregroundStyle(.secondary) }
+            Text(title)
+                .font(.title3.weight(.bold))
+                .foregroundStyle(snooze == nil ? Color.primary : Color.secondary)
+                .lineLimit(1)
+            Spacer(minLength: 8)
+            if let snooze {
+                Text(snooze).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+            } else if done {
+                Image(systemName: "checkmark.circle.fill").foregroundStyle(.green).accessibilityLabel("Nothing left")
+            } else if unread || count > 0 {
+                HStack(spacing: 3) {
+                    if unread {
+                        Image(systemName: "bell.fill").imageScale(.small)
+                    } else if ready {
+                        Image(systemName: "checkmark").imageScale(.small)
+                    }
+                    if count > 0 || !unread { Text("\(count)").monospacedDigit() }
+                }
+                .font(.caption.weight(.semibold))
+                .foregroundStyle(unread || ready ? Color.white : Color.secondary)
+                .padding(.horizontal, 7)
+                .padding(.vertical, 2)
+                .background(badgeFill, in: .capsule)
+            }
+            Image(systemName: "chevron.right")
+                .font(.caption.weight(.semibold))
+                .foregroundStyle(.secondary)
+                .rotationEffect(.degrees(isCollapsed ? 0 : 90))
+        }
+        .contentShape(.rect)
     }
 
     private var badgeFill: Color {
