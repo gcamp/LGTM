@@ -268,10 +268,12 @@ body:not(.view-conversation) #pr-header:not(.no-conversation) .h-desc { display:
 .tl-card { position: relative; border: 1px solid var(--border); border-radius: 6px; background: var(--card); }
 .tl-card.success, .tl-card.success > .tl-body { border-color: var(--success-em); }
 .tl-card.danger, .tl-card.danger > .tl-body { border-color: var(--danger-em); }
-.tl-head { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; min-height: 44px; padding: 8px 16px;
+/* When narrow, the text wraps beside the avatar: who on the first line, what and when on the second. */
+.tl-head { display: flex; align-items: center; gap: 4px; min-height: 44px; padding: 8px 16px;
   background: var(--side); color: var(--muted); font-size: 14px; border-radius: 6px 6px 0 0; }
 .tl-card > .tl-head:last-child, .thread > .tl-head:last-child { border-radius: 6px; }
-.tl-head .who { min-width: 0; display: inline-flex; align-items: baseline; gap: 4px; flex-wrap: wrap; }
+.tl-head .who { min-width: 0; display: inline-flex; align-items: baseline; gap: 0 4px; flex-wrap: wrap; overflow-wrap: anywhere; }
+.tl-head > .Label, .tl-head > .tools { flex: none; }
 .tl-head .who b, .ti-body b { color: var(--fg); font-weight: 500; }
 .tl-head .what { font-size: 12px; color: var(--muted); }
 .tl-head .what a.time-link { color: var(--muted); }
