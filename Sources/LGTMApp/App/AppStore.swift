@@ -59,6 +59,8 @@ final class AppStore {
     @ObservationIgnored var freshConversations: [RemotePR.ID: PRConversation] = [:]
     /// PRs published from LGTM, kept over polls until search reports them ready.
     @ObservationIgnored var publishedPRs: [RemotePR.ID: RemotePR] = [:]
+    /// The trial each PR published since launch came from, for the phone to follow.
+    var publishedTrials: [ReviewTarget: TrialID] = [:]
     /// `sidebar` as last computed; every view update asked for it several times.
     @ObservationIgnored private var groupingCache: SidebarGrouping? {
         didSet { if groupingCache == nil { (foldingCache, allProjectsCache) = (nil, nil) } }

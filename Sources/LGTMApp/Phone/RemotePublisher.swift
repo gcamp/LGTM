@@ -657,6 +657,7 @@ final class RemotePublisher {
         result.event = unread.first.map { RemoteIndex.Event(url: $0.url, at: $0.updatedAt) }
         result.backFromSnooze = store.isBackFromSnooze(target)
         result.isSnoozedOnGroup = rows.snoozedOnGroup.contains(target)
+        result.publishedFrom = store.publishedTrials[target].map { ReviewTarget.trial($0).storageKey }
         result.actionThread = quickActions.latestRun(for: target)?.phoneThread()
         result.isWaiting = SidebarTail.isFolded(statuses, needsUser: rows.needsUser.contains(target))
         return result

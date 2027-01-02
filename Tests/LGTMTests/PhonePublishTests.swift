@@ -380,4 +380,21 @@ struct PhonePublishTests {
         try await publisher.publish(to: channel)
         #expect(await github.fetches == 2)
     }
+
+    @Test func aPublishedTrialsPRSaysWhichTrialItWas() throws {
+        let store = AppStore(db: db)
+        store.localTrials = [trial]
+        let hub = ReviewHub(store: store) { _ in throw URLError(.notConnectedToInternet) }
+        let projects = ProjectStore(store: store, db: db)
+        let quickActions = QuickActionRunner(projects: projects)
+        let actions = ReviewActions.offline(hub, quickActions)
+        let publisher = RemotePublisher(projects: projects, actions: actions, issues: IssueConversations(), cacheFile: cacheFile)
+        let url = try #require(URL(string: "https://github.com/o/r/pull/7"))
+        let pr = try #require(actions.list(.trial(trial.id), context: .forTrial(trial, projects: []), at: url))
+        store.localTrials = []
+
+        let (from, to) = (ReviewTarget.trial(trial.id).storageKey, pr.target.storageKey)
+        #expect(publisher.index(documents: [:]).published(from: from) == nil)
+        #expect(publisher.index(documents: [to: DocumentRef(id: to, hash: "h")]).published(from: from)?.key == to)
+    }
 }

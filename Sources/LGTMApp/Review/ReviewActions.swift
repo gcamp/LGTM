@@ -128,10 +128,11 @@ final class ReviewActions {
     }
 
     /// Lists the PR a trial or draft became in its place, though search lags; nil when it can't be built.
-    private func list(_ target: ReviewTarget, context: ReviewContext, at url: URL) -> RemotePR? {
+    func list(_ target: ReviewTarget, context: ReviewContext, at url: URL) -> RemotePR? {
         hub.finished(target)
         let listed = PullRequestRef.parse(url.absoluteString).flatMap { store.listedPR(.pullRequest($0)) }
         guard let pr = RemotePR.published(at: url, context: context, listed: listed) else { return nil }
+        if case .trial(let id) = target { store.publishedTrials[pr.target] = id }
         store.notePublished(pr)
         Task { await hub.refetchAfterPublish(pr.target) }
         return pr

@@ -233,6 +233,8 @@ public struct RemoteIndex: Codable, Hashable, Sendable {
         public var stackKey: String?
         /// Nil without a quick action in T3, and from an older Mac.
         public var actionThread: ActionThread?
+        /// The key of the trial this PR was published from, so a phone showing the trial moves on to it.
+        public var publishedFrom: String?
         public var id: String { key }
 
         public var statuses: Set<SidebarStatus> {
@@ -285,7 +287,7 @@ public struct RemoteIndex: Codable, Hashable, Sendable {
         private enum CodingKeys: String, CodingKey {
             case key, target, title, subtitle, searchFields, priority, status, needsAttention, snoozedUntil, isSnoozed, headSha, url, updatedAt, document, can
             case statusNames = "statuses", unreadReplies, notified, notifications, event, backFromSnooze, isWaiting, isSnoozedOnGroup
-            case stack, stackKey, actionThread
+            case stack, stackKey, actionThread, publishedFrom
         }
 
         /// An older Mac's index has none of the unread and status fields; they read as empty.
@@ -317,6 +319,7 @@ public struct RemoteIndex: Codable, Hashable, Sendable {
             stack = try container.decodeIfPresent(StackSlot.self, forKey: .stack)
             stackKey = try container.decodeIfPresent(String.self, forKey: .stackKey)
             actionThread = try container.decodeIfPresent(ActionThread.self, forKey: .actionThread)
+            publishedFrom = try container.decodeIfPresent(String.self, forKey: .publishedFrom)
         }
     }
 
@@ -409,6 +412,12 @@ public struct RemoteIndex: Codable, Hashable, Sendable {
 
     public func item(key: String) -> Item? {
         sections.lazy.flatMap(\.items).first { $0.key == key }
+    }
+
+    /// The PR the trial `key` became, once the trial is gone and the PR has a page to show in its place.
+    public func published(from key: String) -> Item? {
+        guard item(key: key) == nil else { return nil }
+        return sections.lazy.flatMap(\.items).first { $0.publishedFrom == key && $0.document != nil }
     }
 
     /// Whether publishing the review would add it to a stack on GitHub: a PR is in its stack already.

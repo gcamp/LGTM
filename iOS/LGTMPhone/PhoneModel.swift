@@ -32,8 +32,10 @@ final class PhoneModel {
     /// What the user queued, without the read marks opening a review sends.
     var actions: [QueuedAction] { state.actions.filter { !$0.action.isReadMark } }
 
+    /// Those on a PR include the ones on the trial it was published from, Publish among them.
     func actions(for key: String) -> [QueuedAction] {
-        actions.filter { $0.action.review == key }
+        let trial = index?.item(key: key)?.publishedFrom
+        return actions.filter { $0.action.review == key || (trial != nil && $0.action.review == trial) }
     }
 
     /// Whether the last try at publishing the review, or `group`, failed, so Publish As Is is offered.
@@ -76,7 +78,9 @@ final class PhoneModel {
             return
         }
         switch PhoneLink(url: url) {
-        case .review(let key): path = [key]
+        case .review(let key):
+            path = [key]
+            followPublished()
         case .list: path = []
         case .activity: showsActivity = true
         case nil: break
@@ -175,10 +179,27 @@ final class PhoneModel {
         if changed || index == nil {
             index = readIndex(pairing)
             forgetAppliedReads()
+            followPublished()
         }
         refreshError = nil
         lastRefreshed = .now
         return changed
+    }
+
+    /// Moves an open trial on to the PR it was published as, with the comments typed on it.
+    private func followPublished() {
+        for position in path.indices {
+            let trial = path[position]
+            guard let pr = index?.published(from: trial)?.key else { continue }
+            if let comments = state.draftComments.removeValue(forKey: trial), state.draftComments[pr] == nil {
+                state.draftComments[pr] = comments
+            }
+            if let viewState = state.viewStates.removeValue(forKey: trial), state.viewStates[pr] == nil {
+                state.viewStates[pr] = viewState
+            }
+            state.save()
+            path[position] = pr
+        }
     }
 
     /// The review as last fetched, from memory or the cache, without the network.

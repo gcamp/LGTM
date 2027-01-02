@@ -35,7 +35,7 @@ struct ReviewScreen: View {
             .task(id: upcomingKey) { await prepareUpcoming() }
             .onChange(of: session.version) { Task { await session.load() } }
             // The stack keeps this screen when its path changes under it, as a notification opening another review does.
-            .onChange(of: key) { if key != session.key { session = ReviewSession(key: key, model: model) } }
+            .onChange(of: key) { if key != session.key { show(key) } }
             .sheet(isPresented: $composing) {
                 SendReviewSheet(count: session.pendingComments.count, canSendToGitHub: session.item?.can.sendToGitHub == true) {
                     session.sendReview(overall: $0, toGitHub: $1)
@@ -46,6 +46,13 @@ struct ReviewScreen: View {
             // The page asks too; these serve it only when the bar has no button for the dialog to point at.
             .modifier(MergeDialog(session: session, isPresented: unanchored($session.confirmingMerge, while: !can.merge)))
             .modifier(SnoozeDialog(session: session, isPresented: unanchored($session.choosingSnooze, while: !barIcons.contains(.snooze))))
+    }
+
+    private func show(_ key: String) {
+        let next = ReviewSession(key: key, model: model)
+        // A message being written on a trial goes on, on the PR it was published as.
+        if model.index?.published(from: session.key)?.key == key { next.message = session.message }
+        session = next
     }
 
     private var page: some View {

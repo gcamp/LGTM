@@ -39,6 +39,20 @@ struct PhoneIndexTests {
         #expect(index.inbox[0].unreadReplies == 0 && index.inbox[0].isUnread && index.inbox[0].reason == nil)
     }
 
+    @Test func aTrialMovesOnToItsPROnceThatHasAPage() throws {
+        var index = Self.index
+        index.sections[0].items[1].publishedFrom = "r1"
+        index.sections[0].items[1].document = DocumentRef(id: "d", hash: "h")
+        // The trial is still listed.
+        #expect(index.published(from: "r1") == nil)
+        index.sections[0].items.remove(at: 0)
+        #expect(index.published(from: "r1")?.key == "r2" && index.published(from: "r2") == nil)
+        let sent = try JSONDecoder().decode(RemoteIndex.self, from: JSONEncoder().encode(index))
+        #expect(sent.published(from: "r1")?.key == "r2")
+        index.sections[0].items[0].document = nil
+        #expect(index.published(from: "r1") == nil)
+    }
+
     /// Every field an older Mac may leave out, dropped from what this one sends.
     private static func fromAnOlderMac(_ index: RemoteIndex) throws -> RemoteIndex {
         var json = try #require(JSONSerialization.jsonObject(with: JSONEncoder().encode(index)) as? [String: Any])

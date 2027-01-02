@@ -111,6 +111,8 @@ After living with it a couple of weeks: decide on the $99 account, which would a
   out at once, and a reply from Claude has the Mac fetch it, since Claude often commented on GitHub too. The phone, while in front, asks for the index with `wait=25`, which the relay
   answers as soon as it changes, and for its actions' results the same way. A relay from before that answers at once, and
   the phone then asks every 5 s. In the background the phone gets only ntfy's notifications.
+- **Publishing**: a PR's row names the trial it was published from, whichever device published it. A phone showing the trial
+  moves on to the PR once the PR's page is there, with the comments and message still unsent.
 - **Since last review**: when commits came after the last review, the document carries that diff beside the whole one, and
   the phone's Actions menu switches between them, whatever the Mac's window shows. One difference: the phone always opens
   on the changes since the last review, under a line that says so. The Mac opens on the whole diff, and switches by itself
