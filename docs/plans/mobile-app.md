@@ -99,12 +99,12 @@ After living with it a couple of weeks: decide on the $99 account, which would a
   phone has no project page, so a project's link shows the list. `lgtm` and the messages to sessions give these links
   once a phone is paired, and the Mac's loopback ones otherwise.
 - **What gets published**: the index lists every sidebar row, with the statuses and unread state the sidebar filters
-  and folds it by, and the inbox's threads. Review documents go for 250 reviews at most: the inbox's PRs, unread
-  first, then the unsnoozed sidebar rows: unread ones, those under Needs Me Now, the other PRs, then trials by
-  priority, and archived projects last. PRs go before trials because publishing drops the trial's priority. The inbox's issues have their own
-  limit, up to 100 unread ones topped up with read ones to 30. A patch over
-  5 MB is left out; the conversation still goes. A review the user hasn't opened on the Mac is loaded only to upload it,
-  then dropped; it reloads when its head, conversation, replies or draft change.
+  and folds it by, and the inbox's threads. Every review gets a document except snoozed ones outside the inbox, in
+  this order: the inbox's PRs, unread first, then the unsnoozed sidebar rows: unread ones, those under Needs Me Now,
+  the other PRs, then trials by priority, and archived projects last. PRs go before trials because publishing drops
+  the trial's priority. The inbox's issues have their own limit, up to 100 unread ones topped up with read ones to 30.
+  A patch over 5 MB is left out; the conversation still goes. A review the user hasn't opened on the Mac is loaded
+  only to upload it, then dropped; it reloads when its head, conversation, replies or draft change.
 - **Push**: both ways go through long polls on the relay, with no APNs. The Mac watches what the index shows and sends it
   0.3 s after a change, then the reviews whose rows changed; it still goes through every review after each GitHub poll and
   every 2 minutes, for what no row shows, like a commit on a trial not reviewed yet. A review whose GitHub conversation the Mac fetched anew goes

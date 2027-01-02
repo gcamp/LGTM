@@ -163,7 +163,7 @@ struct InboxFoldingTests {
         #expect(search.inbox.map(\.id) == ["152"] && search.sections.isEmpty)
     }
 
-    @MainActor @Test func phoneGetsTheInboxUnreadNeedsMeNowThenPullRequestsThenTrialsWithinTheLimit() throws {
+    @MainActor @Test func phoneGetsTheInboxUnreadNeedsMeNowThenPullRequestsThenEveryTrial() throws {
         let db = try TestDatabase.make()
         let store = AppStore(db: db)
         let projects = ProjectStore(store: store, db: db)
@@ -187,16 +187,16 @@ struct InboxFoldingTests {
         store.inbox = [thread("read", number: 10), thread("new", number: 11)]
         store.inbox[0].unread = false
 
-        let limit = PhonePreferences.publishedReviewLimit
         func pull(_ number: Int) -> ReviewTarget { .pullRequest(PullRequestRef(repo: "o/r", number: number)) }
         let targets = publisher.targetsToPublish()
-        #expect(targets.count == limit)
+        // 2 inbox PRs, 3 sidebar PRs and 304 trials.
+        #expect(targets.count == 309)
         #expect(targets.prefix(3) == [pull(11), pull(10), .trial("unread")])
         #expect(Set(targets[3..<5]) == [pull(2), pull(3)])
         #expect(targets[5..<9] == [pull(1), .trial("critical"), .trial("high"), .trial("low0")])
-        #expect(!targets.contains(.trial("old")))
+        #expect(targets.last == .trial("old"))
 
-        // With room to spare, archived projects close the list.
+        // Archived projects close the list whether or not the Mac shows them.
         store.localTrials.removeAll { $0.id.hasPrefix("low") }
         for showsArchived in [false, true] {
             store.showsArchivedProjects = showsArchived
