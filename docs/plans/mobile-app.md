@@ -107,7 +107,8 @@ After living with it a couple of weeks: decide on the $99 account, which would a
   then dropped; it reloads when its head, conversation, replies or draft change.
 - **Push**: both ways go through long polls on the relay, with no APNs. The Mac watches what the index shows and sends it
   0.3 s after a change, then the reviews whose rows changed; it still goes through every review after each GitHub poll and
-  every 2 minutes, for what no row shows, like a comment typed on the Mac or a commit on a trial not reviewed yet. The phone, while in front, asks for the index with `wait=25`, which the relay
+  every 2 minutes, for what no row shows, like a commit on a trial not reviewed yet. A review whose GitHub conversation the Mac fetched anew goes
+  out at once, and a reply from Claude has the Mac fetch it, since Claude often commented on GitHub too. The phone, while in front, asks for the index with `wait=25`, which the relay
   answers as soon as it changes, and for its actions' results the same way. A relay from before that answers at once, and
   the phone then asks every 5 s. In the background the phone gets only ntfy's notifications.
 - **Since last review**: when commits came after the last review, the document carries that diff beside the whole one, and

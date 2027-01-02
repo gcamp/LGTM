@@ -144,8 +144,10 @@ struct LGTM: App {
         quickActions.resumeTracking()
         store.replyStore.onNewReplies = { key, replies in
             hub.repliesArrived(key, replies)
-            phoneSync.replied(on: key)
+            phoneSync.changed(on: key)
+            Task { await hub.refetchConversation(of: key) }
         }
+        hub.onConversationChanged = { phoneSync.changed(on: $0.storageKey) }
         store.replyStore.start()
         storeChanges.start()
         publishRequests = PublishRequestRunner { request in await actions.publish(request) }

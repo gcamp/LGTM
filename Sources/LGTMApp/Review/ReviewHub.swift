@@ -32,12 +32,18 @@ final class ReviewHub {
     @ObservationIgnored let store: AppStore
     /// Set once at launch, for what Claude is running on inbox threads.
     @ObservationIgnored var quickActions: QuickActionRunner?
+    /// A review's GitHub conversation changed, whoever fetched it.
+    @ObservationIgnored var onConversationChanged: (@MainActor (ReviewTarget) -> Void)?
+    @ObservationIgnored private let fetchConversation: @Sendable (ConversationSubject) async throws -> PRConversation
 
     let navigation: ReviewNavigation
     @ObservationIgnored private(set) lazy var prefetcher = ReviewPrefetcher(hub: self)
 
-    init(store: AppStore) {
+    init(
+        store: AppStore, fetchConversation: @escaping @Sendable (ConversationSubject) async throws -> PRConversation = { try await $0.fetch() }
+    ) {
         self.store = store
+        self.fetchConversation = fetchConversation
         navigation = ReviewNavigation(store: store)
         navigation.onShow = { [weak self] shown in shown.forEach { self?.used($0) } }
         navigation.claudeActiveInbox = { [weak self] items in self?.claudeActiveInbox(items) ?? [] }
@@ -63,10 +69,12 @@ final class ReviewHub {
     func model(for target: ReviewTarget) -> ReviewModel {
         if let model = models[target] { return model }
         let model = ReviewModel(
-            target: target, tipWatcher: store.tipWatcher, replyStore: store.replyStore, runTracker: store.runTracker)
-        model.conversation.onUpdate = { [store, weak model] in
+            target: target, tipWatcher: store.tipWatcher, replyStore: store.replyStore, runTracker: store.runTracker,
+            conversation: ConversationModel(fetcher: fetchConversation))
+        model.conversation.onUpdate = { [store, weak self, weak model] in
             store.noteConversation($0, for: target)
             model?.adoptTitleAndBody(from: $0)
+            self?.onConversationChanged?(target)
         }
         models[target] = model
         return model
@@ -179,6 +187,15 @@ final class ReviewHub {
             guard let model = models[target], let ref = model.pullRequestRef else { return }
             await model.conversation.load(ref)
         }
+    }
+
+    /// Claude often comments on GitHub just before it replies here, and the next poll can be minutes away.
+    func refetchConversation(of storageKey: String) async {
+        let listed = store.localTrials.map { ReviewTarget.trial($0.id) } + store.remotePRs.map(\.target)
+        guard let target = (listed + models.keys).first(where: { $0.storageKey == storageKey }) else { return }
+        let model = model(for: target)
+        guard let ref = model.pullRequestRef ?? store.trial(target)?.draftPullRequest else { return }
+        await GitHubWork.$purpose.withValue(.prefetch) { await model.conversation.load(ref) }
     }
 
     func noteTip(_ tip: String?, for target: ReviewTarget) {

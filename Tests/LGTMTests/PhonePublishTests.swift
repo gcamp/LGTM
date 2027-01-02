@@ -96,10 +96,55 @@ struct PhonePublishTests {
         var trial = trial
         if let title { trial.title = title }
         store.localTrials = [trial]
-        let projects = ProjectStore(store: store, db: db)
+        return launch(ReviewHub(store: store))
+    }
+
+    private func launch(_ hub: ReviewHub) -> RemotePublisher {
+        let projects = ProjectStore(store: hub.store, db: db)
         return RemotePublisher(
-            projects: projects, actions: .offline(ReviewHub(store: store), QuickActionRunner(projects: projects)),
-            issues: IssueConversations(), cacheFile: cacheFile)
+            projects: projects, actions: .offline(hub, QuickActionRunner(projects: projects)), issues: IssueConversations(),
+            cacheFile: cacheFile)
+    }
+
+    /// The draft the trial mirrors, as GitHub has it; nil while GitHub can't be reached.
+    private actor GitHub {
+        var comments: [String]?
+        private(set) var fetches = 0
+
+        init(comments: [String]?) { self.comments = comments }
+
+        func set(_ comments: [String]) { self.comments = comments }
+
+        func fetch() throws -> PRConversation {
+            fetches += 1
+            guard let comments else { throw URLError(.notConnectedToInternet) }
+            var conversation = PRConversation(
+                url: "https://github.com/o/r/pull/1", updatedAt: Date(timeIntervalSince1970: 1_700_000_000), viewer: "me", state: "OPEN",
+                isDraft: true, mergeable: "MERGEABLE")
+            conversation.items = comments.map {
+                TimelineItem(id: $0, kind: .comment, at: .distantPast, actor: GitHubActor(login: "me", isBot: false), body: $0)
+            }
+            return conversation
+        }
+    }
+
+    /// A hub whose only review is the trial, mirroring a draft nobody else's test reads.
+    private func hub(_ github: GitHub) throws -> ReviewHub {
+        var draft = trial
+        let repo = UUID().uuidString.lowercased()
+        (draft.draftPRNumber, draft.draftPRRepo) = (1, "o/\(repo)")
+        // Known already, so the real GitHub isn't asked who could review it.
+        draft.suggestedReviewers = [SuggestedReviewer(login: "bob", reason: "")]
+        LaunchCache.save(["checkedAt": Date.now], as: "\(LaunchCache.peopleFolder)/o~\(repo).json")
+        try TrialStore.save(draft)
+        let store = AppStore(db: db)
+        store.localTrials = [draft]
+        return ReviewHub(store: store) { _ in try await github.fetch() }
+    }
+
+    private func sentTimeline() async throws -> String {
+        let sent = try #require(try await channel.document(RemoteReview.self, id: review)).value
+        return String(decoding: try JSONEncoder().encode(sent.timeline), as: UTF8.self)
     }
 
     /// What was uploaded since the last call, in order.
@@ -240,7 +285,7 @@ struct PhonePublishTests {
     @Test func aReviewPublishedAmidTheOthersStaysOnTheRelay() async throws {
         let store = AppStore(db: db)
         let publisher = launch(store: store)
-        publisher.hurry(ReviewTarget.trial(trial.id).storageKey)
+        publisher.changed(ReviewTarget.trial(trial.id).storageKey)
         try await publisher.publish(to: channel)
         #expect(puts().filter { $0 == review }.count == 1)
         #expect(try await row()?.document != nil)
@@ -298,5 +343,41 @@ struct PhonePublishTests {
         publisher.reset()
         try await publisher.publish(to: channel)
         #expect(puts().contains(review))
+    }
+
+    @Test func aReplyBringsTheCommentClaudeLeftOnGitHub() async throws {
+        let github = GitHub(comments: ["first"])
+        let hub = try hub(github)
+        let publisher = launch(hub)
+        hub.onConversationChanged = { publisher.changed($0.storageKey) }
+        try await publisher.publish(to: channel)
+        #expect(!publisher.hasUrgent)
+        #expect(try await sentTimeline().contains("first"))
+        _ = puts()
+
+        // Nothing the poll reports says so.
+        await github.set(["first", "second"])
+        try await publisher.publish(to: channel)
+        #expect(!puts().contains(review))
+
+        await hub.refetchConversation(of: ReviewTarget.trial(trial.id).storageKey)
+        #expect(publisher.hasUrgent)
+        try await publisher.publishUrgent(to: channel)
+        #expect(puts().filter { $0 == review }.count == 1)
+        #expect(try await sentTimeline().contains("second"))
+        #expect(!publisher.hasUrgent)
+        #expect(await github.fetches == 2)
+    }
+
+    @Test func aConversationGitHubDidNotAnswerForIsAskedAgain() async throws {
+        let github = GitHub(comments: nil)
+        let publisher = launch(try hub(github))
+        try await publisher.publish(to: channel)
+        #expect(try await !sentTimeline().contains("first"))
+        await github.set(["first"])
+        try await publisher.publish(to: channel)
+        #expect(try await sentTimeline().contains("first"))
+        try await publisher.publish(to: channel)
+        #expect(await github.fetches == 2)
     }
 }

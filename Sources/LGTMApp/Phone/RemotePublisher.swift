@@ -100,8 +100,9 @@ final class RemotePublisher {
     /// Whether `publishUrgent` has something to send.
     var hasUrgent: Bool { relay != nil && !urgent.isEmpty }
 
-    /// Has the review go before the others, as a reply to it came.
-    func hurry(_ key: String) {
+    /// Has the review rendered again, before the others, even if nothing in its `RenderInputs` moved.
+    func changed(_ key: String) {
+        outdated.insert(key)
         urgent.insert(key)
     }
 
@@ -109,9 +110,7 @@ final class RemotePublisher {
     /// before the PR's date did, and has an index go out either way.
     func actionRan(on key: String) {
         owesIndex = true
-        guard !key.isEmpty else { return }
-        outdated.insert(key)
-        hurry(key)
+        if !key.isEmpty { changed(key) }
     }
 
     /// Loads what changed since the last publish, then uploads changed documents, drops gone ones and writes the index. After a
@@ -330,6 +329,12 @@ final class RemotePublisher {
             inputs = current
         }
         await GitHubWork.$purpose.withValue(.prefetch) { await refresh(model) }
+        // What that fetched goes out now, so it needs no second render.
+        outdated.remove(target.storageKey)
+        urgent.remove(target.storageKey)
+        // GitHub didn't answer: the next publish asks again instead of keeping the old conversation.
+        if let wanted = inputs, model.pullRequestRef != nil,
+           !model.conversation.isCurrent(asOf: wanted.updatedAt, status: wanted.status) { inputs = nil }
         guard var review = await reviewDocument(model) else { return nil }
         review.reviewers = await reviewers(of: model)
         review.thread = model.deliveryThreadId.flatMap { T3Threads.thread($0) }

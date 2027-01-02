@@ -103,9 +103,9 @@ final class PhoneSync {
         pause?.cancel()
     }
 
-    /// Claude replied on the review `key`, which goes before the others.
-    func replied(on key: String) {
-        publisher.hurry(key)
+    /// Claude replied on the review `key`, or its conversation moved: it goes before the others.
+    func changed(on key: String) {
+        publisher.changed(key)
         pause?.cancel()
     }
 
